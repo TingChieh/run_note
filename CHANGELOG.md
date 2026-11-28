@@ -12,6 +12,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [2.7.1] - 2026-11-28
+
+### Fixed
+- **Android Companion Full Web UI Loading**:
+  - Restored remote RunNote origin loading (`CapConfig.Builder.setServerUrl(serverUrl)` via build-time `RUNNOTE_SERVER_URL`) as the default Android `MainActivity` entry point instead of the P0 local offline shell, restoring full Web UI navigation (dashboard, activities, activity detail, footprints, and login).
+  - Restored `ServerUrlPolicy` startup validation, `RunNoteWebViewClient` same-origin enforcement against `RUNNOTE_SERVER_URL`, and `CookieManager.flush()` on `onPause()` / `onStop()` without clearing WebView cookies on launch.
+  - Preserved the P0 static mobile bundle (`frontend/src/mobile-routes`), `RunNoteTransport` plugin/core code, and P0 tests intact for future work.
+
+### Breaking
+- None. Existing Android installations (`2.5.1` / `2.7.0`) upgrade in place (`versionCode 20701999`) when signed with the same release keystore.
+
+### Upgrade notes
+- No database migration or server-side change is required when upgrading from `2.7.0`.
+
+---
+
 ## [2.7.0] - 2026-11-28
 
 ### Added

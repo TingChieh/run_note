@@ -77,6 +77,13 @@ class ServerUrlPolicyTest {
     }
 
     @Test
+    fun verifiesConfiguredBuildServerUrlIsValidForBuildMode() {
+        val res = ServerUrlPolicy.validate(BuildConfig.RUNNOTE_SERVER_URL, BuildConfig.DEBUG)
+        assertTrue("BuildConfig.RUNNOTE_SERVER_URL must pass ServerUrlPolicy: ${res.reason}", res.valid)
+        assertNotNull(res.normalizedUrl)
+    }
+
+    @Test
     fun acceptsValidHttpsOriginsAndNormalizesDefaultPort() {
         val res = ServerUrlPolicy.validate("https://Run.Example.Test:443///", false)
         assertTrue(res.valid)

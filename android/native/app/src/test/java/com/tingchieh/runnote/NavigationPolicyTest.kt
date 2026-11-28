@@ -22,6 +22,20 @@ class NavigationPolicyTest {
     }
 
     @Test
+    fun keepsRemoteFullWebUiRoutesInWebViewAndTreatsLocalBundleOriginAsExternal() {
+        for (path in listOf("/", "/dashboard", "/activities", "/activities/123", "/footprints", "/admin")) {
+            assertEquals(
+                NavigationPolicy.Decision.ALLOW_IN_WEBVIEW,
+                NavigationPolicy.classify("$ORIGIN$path", ORIGIN),
+            )
+        }
+        assertEquals(
+            NavigationPolicy.Decision.OPEN_EXTERNAL_BROWSER,
+            NavigationPolicy.classify("${NavigationPolicy.LOCAL_BUNDLE_ORIGIN}/", ORIGIN),
+        )
+    }
+
+    @Test
     fun keepsLocalBundleOriginInWebViewAndRoutesRemoteServerToExternalBrowser() {
         assertEquals(
             NavigationPolicy.Decision.ALLOW_IN_WEBVIEW,
