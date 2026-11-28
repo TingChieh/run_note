@@ -29,6 +29,7 @@
   import { buildWeekPunch, indexCalendarDistances, weekSpanYears } from '#lib/week-punch.ts';
   import { goalInputPop } from '#lib/styles/goal-input-transition.ts';
   import FeedbackState from './FeedbackState.svelte';
+  import Stamp from './Stamp.svelte';
 
   let {
     user,
@@ -90,6 +91,7 @@
   const weekPunch = $derived(streaks ? buildWeekPunch(streaks, weekDistanceMap) : null);
 
   const comparisons = { year: '去年同期', month: '上月同期', week: '上周同期' };
+  const periodCodes: Record<GoalPeriod, string> = { year: 'YTD', month: 'MTD', week: 'WTD' };
   const number = (value: number) => value.toLocaleString('zh-CN', { maximumFractionDigits: 1 });
 
   function failed(cause: unknown) {
@@ -263,17 +265,24 @@
 
 <!-- One ledger table (brand.md §6.6): DOM, keyboard, and screen-reader order match visual order at every breakpoint
      (<800px: week -> streak -> month -> year; >=800px: year -> month -> week -> streak). -->
-<section aria-label="运动目标" class="goal-overview section-hairline" class:even={!goalError}>
-  <div class="section-head goal-head"><h2>运动目标</h2><span class="section-meta">竖线 = 按日期此刻应到的位置</span></div>
+<section aria-label="运动目标" class="goal-overview" class:even={!goalError}>
+  <div class="section-head goal-head">
+    <div class="goal-title-group">
+      <p class="goal-kicker">02 · TARGET LEDGER</p>
+      <h2>运动目标</h2>
+    </div>
+    <span class="section-meta">竖线 = 按日期此刻应到的位置</span>
+  </div>
   {#if goalError}<FeedbackState kind="error" title={goalError}><button class="button-secondary" onclick={() => void readTargets()}>重试目标设置</button></FeedbackState>{/if}
   {#snippet goalCard(card: Card)}
     {@const totals = card.current ? goalTotals(card.current, card.target) : null}
     {@const delta = card.current && card.previous ? (Number(card.current.distance_m) - Number(card.previous.distance_m)) / 1000 : null}
     {@const elapsed = periodElapsed(card.period, user.timezone)}
+    {@const pct = totals?.percent ?? null}
     <article class="goal-card" data-period={card.period} aria-busy={card.loading || goalLoading || !!card.saving}>
       <form onsubmit={(event) => save(card, event)}>
         <div class="goal-heading">
-          <h3>{card.title}</h3>
+          <h3><span class="goal-code" aria-hidden="true">{periodCodes[card.period]}</span>{card.title}</h3>
           {#if !readonly}
             <div class="goal-actions rn-goal-actions">
               <div class="goal-save-reveal" class:is-open={card.editing} inert={!card.editing} aria-hidden={!card.editing}>
@@ -327,7 +336,7 @@
         {/snippet}
         {#if card.editing || (!card.loading && card.current && totals)}
           <p class="goal-value">
-            <strong data-testid={`${card.period}-km`}>{totals ? number(totals.km) : '—'}</strong>{@render targetValue()}
+            <strong data-testid={`${card.period}-km`}>{totals ? number(totals.km) : '—'}</strong>{@render targetValue()}{#if !card.editing && pct !== null}<span class="goal-stamp-wrap"><Stamp variant="badge" tone={pct >= 100 ? 'mark' : 'primary'} value={pct >= 100 ? 'DONE' : `${Math.round(pct)}%`} /></span>{/if}
           </p>
         {/if}
         {#if card.loading}
@@ -364,7 +373,7 @@
   {/snippet}
   {#snippet streakCard()}
     <section class="goal-card streak-card" data-period="streak" aria-label="连续记录" aria-busy={streakLoading}>
-      <div class="goal-heading"><h3>连续记录</h3></div>
+      <div class="goal-heading"><h3><span class="goal-code" aria-hidden="true">STRK</span>连续记录</h3></div>
       {#if streakLoading}
         <FeedbackState kind="loading" title="正在读取连续记录…" />
       {:else if streakError}
@@ -442,12 +451,46 @@
 <style>
   /* Each row: title | figure / target | actions, then the progress rule and its facts. Rows share one height on
      wide screens so the table reads as a grid of equal lines (the streak row included). */
+  .goal-overview {
+    padding-top: var(--space-4);
+    border-top: 1px dashed var(--perforation-line);
+    min-width: 0;
+  }
   .goal-head {
-    margin-bottom: var(--space-2);
+    margin-bottom: var(--space-3);
+    align-items: flex-end;
+  }
+  .goal-title-group {
+    min-width: 0;
+  }
+  .goal-kicker {
+    margin: 0 0 var(--space-1);
+    color: var(--primary);
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    font-weight: var(--weight-bold);
+    letter-spacing: var(--tracking-caps);
+    line-height: var(--line-height-solid);
+  }
+  .goal-code {
+    display: inline-block;
+    margin-right: 0.375rem;
+    color: var(--primary);
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    font-weight: var(--weight-bold);
+    letter-spacing: var(--tracking-caps);
+  }
+  .goal-stamp-wrap {
+    margin-left: auto;
+    align-self: center;
   }
   .goal-rows {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     min-width: 0;
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
   }
   .goal-overview.even .goal-rows {
     grid-auto-rows: 1fr;
@@ -460,11 +503,11 @@
     padding: var(--space-3) 0;
   }
   .goal-card + .goal-card {
-    border-top: 1px solid var(--border);
+    border-top: 1px dashed var(--perforation-line);
   }
   form {
     display: grid;
-    grid-template-columns: 5.5rem minmax(0, 1fr) auto;
+    grid-template-columns: 7.25rem minmax(0, 1fr) auto;
     grid-template-areas: 'title value actions' 'title progress progress' 'title facts facts';
     column-gap: var(--space-4);
     align-items: center;
@@ -627,7 +670,7 @@
   }
   .streak-card {
     display: grid;
-    grid-template-columns: 5.5rem minmax(0, 1fr) auto;
+    grid-template-columns: 7.25rem minmax(0, 1fr) auto;
     grid-template-areas: 'title value strip' 'title facts facts';
     column-gap: var(--space-4);
     align-items: center;
@@ -688,7 +731,7 @@
     }
     .goal-card {
       justify-content: flex-start;
-      padding: var(--space-2) var(--space-6);
+      padding: var(--space-3) var(--space-4);
     }
     .goal-card:first-child {
       padding-left: 0;
@@ -698,7 +741,7 @@
     }
     .goal-card + .goal-card {
       border-top: 0;
-      border-left: 1px solid var(--border);
+      border-left: 1px dashed var(--perforation-line);
     }
     form {
       grid-template-columns: minmax(0, 1fr) auto;

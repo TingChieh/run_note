@@ -27,8 +27,8 @@
     applyMercatorPinch,
     TouchGestureTracker,
   } from '#lib/map/province-touch.ts';
-  // appearance="ledger": Editorial Receipt block (2px rule, no card, 4px map frame) for migrated pages; the AI assistant keeps the card.
-  let { appearance = 'card' }: { appearance?: 'card' | 'ledger' } = $props();
+  // appearance="ledger": Editorial Receipt block (2px rule, no card, 4px map frame); appearance="receipt": embedded inside a receipt sheet; the AI assistant keeps 'card'.
+  let { appearance = 'card' }: { appearance?: 'card' | 'ledger' | 'receipt' } = $props();
 
   const view = useViewContext();
   const readGlobalFootprints = view.bind(scoped_readGlobalFootprints, 1);
@@ -1750,13 +1750,14 @@
 <section
   class="province-map-card"
   class:ledger={appearance === 'ledger'}
+  class:receipt={appearance === 'receipt'}
   class:section-rule={appearance === 'ledger'}
   aria-label="足迹地图"
   aria-busy={loading}
 >
   <div class="map-heading">
     <div>
-      {#if appearance === 'card'}<p class="eyebrow">用脚步点亮地图</p>{/if}
+      {#if appearance === 'card'}<p class="eyebrow">用脚步点亮地图</p>{:else if appearance === 'receipt'}<p class="receipt-kicker">03B · FOOTPRINT ATLAS</p>{/if}
       <h2>足迹地图</h2>
     </div>
     <div class="map-totals">
@@ -2260,8 +2261,76 @@
   .ledger .footprint-chip {
     border-radius: var(--radius-control);
   }
+  .receipt {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+  .receipt-kicker {
+    margin: 0 0 var(--space-1);
+    color: var(--primary);
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    font-weight: var(--weight-bold);
+    letter-spacing: var(--tracking-caps);
+    line-height: var(--line-height-solid);
+  }
+  .receipt .map-heading {
+    align-items: flex-end;
+  }
+  .receipt .map-stats dd {
+    font-size: var(--text-section);
+    color: var(--foreground);
+  }
+  .receipt .map-stats dt,
+  .receipt .map-year {
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+  }
+  .receipt .globe-stage {
+    margin-top: var(--space-3);
+    border-radius: var(--radius-well);
+    background: var(--receipt-well);
+  }
+  .receipt .globe-canvas:focus-visible {
+    border-radius: var(--radius-well);
+  }
+  .receipt .footprint-chip {
+    border-radius: var(--radius-sheet);
+    background: var(--paper);
+  }
+  .receipt .footprint-chip[aria-pressed='true'] {
+    border-color: var(--primary);
+    background: var(--primary-soft);
+    color: var(--primary);
+  }
+  .receipt .region-detail {
+    border-top: 1px dashed var(--perforation-line);
+  }
+  .receipt .focus-line {
+    display: grid;
+    grid-template-columns: auto minmax(0.75rem, 1fr) auto;
+    align-items: baseline;
+    gap: var(--space-2);
+  }
+  .receipt .focus-line::before {
+    content: '';
+    grid-row: 1;
+    grid-column: 2;
+    border-bottom: 2px dotted var(--leader-line);
+    transform: translateY(-0.2rem);
+  }
+  .receipt .focus-line > strong {
+    grid-row: 1;
+    grid-column: 1;
+  }
+  .receipt .focus-line > .focus-metrics {
+    grid-row: 1;
+    grid-column: 3;
+  }
   @media (max-width: 639px) {
-    .province-map-card:not(.ledger) {
+    .province-map-card:not(.ledger):not(.receipt) {
       padding: 1.15rem;
     }
     .globe-stage {

@@ -311,9 +311,12 @@
   >
 {/snippet}
 
-<section class="activity-explorer section-hairline" aria-label="运动足迹">
+<section class="activity-explorer" aria-label="运动足迹">
   <div class="explorer-heading">
-    <h2>运动足迹</h2>
+    <div>
+      <p class="explorer-kicker">06 · ROUTE ARCHIVE</p>
+      <h2>运动足迹</h2>
+    </div>
     <div class="explorer-filters">
       <label
         >分类 <select aria-label="足迹分类" bind:value={filter} onchange={() => void loadPage()}
@@ -347,25 +350,29 @@
             class:inactive={detailLoading || listLoading || !!detailError || !!listError}>活动详情 ↗</a
           >{/if}
       </div>
-      <!-- The arrows float over the map like its own controls, so they keep the glass material. -->
-      <div class="explorer-workspace" data-glass-overlay>
-        <button
-          type="button"
-          class="button-secondary record-arrow record-previous"
-          aria-label="上一条运动记录"
-          title="上一条运动记录"
-          disabled={listLoading || selectedIndex <= 0}
-          onclick={() => void shiftRecord(-1)}>{@render arrowIcon('left')}</button
+      <!-- The arrows float over the map like its own controls, so they keep the glass material and stay clear of the receipt ledger rows. -->
+      <div class="explorer-workspace">
+        <div
+          class="explorer-route"
+          data-glass-overlay
+          aria-label={activity ? `${activity.title}的路线` : '运动路线'}
         >
-        <button
-          type="button"
-          class="button-secondary record-arrow record-next"
-          aria-label="下一条运动记录"
-          title="下一条运动记录"
-          disabled={listLoading || selectedIndex < 0 || selectedIndex >= items.length - 1}
-          onclick={() => void shiftRecord(1)}>{@render arrowIcon('right')}</button
-        >
-        <div class="explorer-route" aria-label={activity ? `${activity.title}的路线` : '运动路线'}>
+          <button
+            type="button"
+            class="button-secondary record-arrow record-previous"
+            aria-label="上一条运动记录"
+            title="上一条运动记录"
+            disabled={listLoading || selectedIndex <= 0}
+            onclick={() => void shiftRecord(-1)}>{@render arrowIcon('left')}</button
+          >
+          <button
+            type="button"
+            class="button-secondary record-arrow record-next"
+            aria-label="下一条运动记录"
+            title="下一条运动记录"
+            disabled={listLoading || selectedIndex < 0 || selectedIndex >= items.length - 1}
+            onclick={() => void shiftRecord(1)}>{@render arrowIcon('right')}</button
+          >
           {#if route}<RouteMap {route} embedded lazy />
           {:else}<div class="route-empty">
               {#if routeLoading || detailLoading || listLoading}<FeedbackState kind="loading" title="正在读取路线…" />
@@ -484,7 +491,16 @@
 
 <style>
   .activity-explorer {
-    --route-map-height: clamp(14rem, 36svh, 24rem);
+    --route-map-height: clamp(14rem, 34svh, 22rem);
+  }
+  .explorer-kicker {
+    margin: 0 0 var(--space-1);
+    color: var(--primary);
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    font-weight: var(--weight-bold);
+    letter-spacing: var(--tracking-caps);
+    line-height: var(--line-height-solid);
   }
   .explorer-heading,
   .selected-heading,
@@ -612,6 +628,7 @@
     max-width: 100%;
   }
   .explorer-route {
+    position: relative;
     min-height: calc(var(--route-map-height) + 2.125rem);
   }
   .route-empty {
@@ -619,17 +636,46 @@
     display: grid;
     align-content: center;
     border: 1px solid var(--border);
-    border-radius: var(--radius-sheet);
-    background: var(--recap-well);
+    border-radius: var(--radius-well);
+    background: var(--receipt-well);
   }
 
-  /* Two hairline columns of label + number; the column rule replaces the old tinted tiles. */
+  /* Receipt dotted-leader rows inside the route explorer metrics column. */
   .explorer-metrics :global(.metrics) {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: var(--space-4);
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-well);
+    background: var(--receipt-well);
+  }
+  .explorer-metrics :global(.metrics > div) {
+    display: grid;
+    grid-template-columns: auto minmax(0.75rem, 1fr) auto;
+    align-items: baseline;
+    gap: var(--space-2);
+    padding: 0.375rem 0;
+    border-top: 0;
+  }
+  .explorer-metrics :global(.metrics > div::before) {
+    content: '';
+    grid-row: 1;
+    grid-column: 2;
+    border-bottom: 2px dotted var(--leader-line);
+    transform: translateY(-0.2rem);
   }
   .explorer-metrics :global(.metrics dt) {
+    grid-row: 1;
+    grid-column: 1;
     font-size: var(--text-caption);
+  }
+  .explorer-metrics :global(.metrics dd) {
+    grid-row: 1;
+    grid-column: 3;
+    margin-top: 0;
+    font-size: var(--text-body);
+    line-height: var(--line-height-heading);
+    text-align: right;
   }
   .browse-controls {
     margin-top: var(--space-3);
@@ -679,7 +725,7 @@
     pointer-events: none;
     z-index: 1;
     opacity: 0;
-    background: linear-gradient(to left, var(--background), transparent);
+    background: linear-gradient(to left, var(--paper), transparent);
   }
   .strip-frame.can-scroll-next .strip-viewport::after {
     opacity: 1;
@@ -719,11 +765,12 @@
     justify-content: space-between;
     gap: var(--space-3);
     width: 100%;
-    min-height: 5.5rem;
-    padding: var(--space-2);
+    min-height: 5.25rem;
+    padding: var(--space-2) var(--space-3);
     text-align: left;
     border: 1px solid var(--border);
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-sheet);
+    background: var(--paper);
     transition:
       background-color 180ms ease,
       border-color 180ms ease,
@@ -731,7 +778,7 @@
   }
   .history-card.selected {
     border-color: var(--primary);
-    box-shadow: inset 0 0 0 1px var(--primary);
+    box-shadow: inset 3px 0 0 var(--primary);
     background: var(--primary-soft);
   }
   .history-card {
@@ -790,28 +837,23 @@
       pointer-events: none;
     }
     .explorer-metrics {
-      align-self: start;
+      align-self: stretch;
     }
     .explorer-metrics :global(.metrics) {
       height: calc(var(--route-map-height) + 2px);
-      grid-auto-rows: minmax(0, 1fr);
+      align-content: space-between;
     }
     .explorer-metrics :global(.metrics > div) {
-      display: flex;
-      flex-direction: column;
-      justify-content: center;
-      padding-block: var(--space-1);
-    }
-    .explorer-metrics :global(.metrics > div:last-child:nth-child(odd)) {
-      grid-column: 1 / -1;
+      padding-block: 0.25rem;
     }
   }
   @media (max-width: 1023px) {
     .explorer-workspace {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
     .explorer-metrics :global(.metrics) {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      column-gap: var(--space-6);
     }
   }
   @media (max-width: 639px) {
@@ -819,7 +861,7 @@
       --route-map-height: clamp(13rem, 32svh, 18rem);
     }
     .selected-heading {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
       gap: var(--space-2);
     }
     .selected-heading > a {
@@ -829,7 +871,7 @@
       top: 8rem;
     }
     .explorer-metrics :global(.metrics) {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-columns: minmax(0, 1fr);
     }
     .activity-strip li {
       flex-basis: 17rem;

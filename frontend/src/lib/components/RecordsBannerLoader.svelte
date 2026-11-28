@@ -7,6 +7,7 @@
   import { readRecords as scoped_readRecords, type Records } from '#lib/api/records.ts';
   import FeedbackState from './FeedbackState.svelte';
   import RecordsBanner from './RecordsBanner.svelte';
+  let { appearance = 'default' }: { appearance?: 'default' | 'receipt' } = $props();
   const view = useViewContext();
   const readRecords = view.bind(scoped_readRecords, 0);
   let records = $state<Records | null>(null), loading = $state(true), message = $state('');
@@ -28,20 +29,21 @@
 </script>
 
 {#if records}
-  <RecordsBanner bests={records.personal_bests} totals={records.totals} href={view.href('/records')} {year} />
+  <RecordsBanner bests={records.personal_bests} totals={records.totals} {appearance} href={view.href('/records')} {year} />
 {:else if message}
   <section aria-label="个人记录" data-testid="records-banner-slot">
     <FeedbackState kind="error" title="个人记录暂时读不到"><p>{message}</p><button type="button" class="button-secondary retry" onclick={() => { void load(); }} aria-label="重试读取个人记录">重试</button></FeedbackState>
   </section>
 {:else}
   <!-- Same frame and roughly the same height as the banner, so the page below does not jump. -->
-  <section class="records-slot" aria-label="个人记录" aria-busy={loading} data-testid="records-banner-slot">
+  <section class="records-slot" class:receipt={appearance === 'receipt'} aria-label="个人记录" aria-busy={loading} data-testid="records-banner-slot">
     <FeedbackState kind="loading" title="正在读取个人记录…" />
   </section>
 {/if}
 
 <style>
   .records-slot { display: grid; align-content: center; min-width: 0; min-height: 18rem; padding-top: var(--space-4); border-top: 1px solid var(--border); }
+  .records-slot.receipt { padding-top: 0; border-top: 0; }
   .retry { margin-top: var(--space-3); }
   @media (max-width: 639px) { .records-slot { min-height: 34rem; } }
 </style>

@@ -2,8 +2,9 @@
   import { onMount } from 'svelte';
   import { formatDuration } from '#lib/api/activities.ts';
   import { CATEGORY_NAMES, CATEGORY_RANGES, gainWords, kmNumber, progressSpan, recordMonth, recordSentence, type CategoryBest, type Totals } from '#lib/api/records.ts';
+  import Stamp from './Stamp.svelte';
   // Presentational only: every number comes from the server; `year` only decides whether dates repeat the year.
-  let { bests, totals, variant = 'compact', appearance = 'default', href, year }: { bests: CategoryBest[]; totals: Totals; variant?: 'compact' | 'hero'; appearance?: 'default' | 'ledger'; href?: string; year?: number } = $props();
+  let { bests, totals, variant = 'compact', appearance = 'default', href, year }: { bests: CategoryBest[]; totals: Totals; variant?: 'compact' | 'hero'; appearance?: 'default' | 'ledger' | 'receipt'; href?: string; year?: number } = $props();
 
   // Entrance: paces count down from the first run to the best, the total counts up and the progress
   // tracks draw when the banner first comes into view. Final values are the default state: they render
@@ -44,9 +45,9 @@
   });
 </script>
 
-<section bind:this={root} class="records-banner" class:hero={variant === 'hero'} class:ledger={appearance === 'ledger'} class:play={playing} aria-labelledby={`${uid}-title`} data-testid="records-banner">
+<section bind:this={root} class="records-banner" class:hero={variant === 'hero'} class:ledger={appearance === 'ledger'} class:receipt={appearance === 'receipt'} class:play={playing} aria-labelledby={`${uid}-title`} data-testid="records-banner">
   <div class="banner-head">
-    <div><p class="eyebrow">全部历史 · 整次活动</p><h2 id={`${uid}-title`}>{variant === 'hero' ? '最佳成绩' : '个人记录'}</h2></div>
+    <div><p class="eyebrow">{appearance === 'receipt' ? '05 · VERIFIED RECORDS · 全部历史' : '全部历史 · 整次活动'}</p><h2 id={`${uid}-title`}>{variant === 'hero' ? '最佳成绩' : '个人记录'}</h2></div>
     {#if href}<a class="button-text banner-link" {href} aria-label="查看全部个人记录">查看全部<span aria-hidden="true">→</span></a>{/if}
   </div>
   <div class="banner-body">
@@ -54,7 +55,7 @@
       {@const name = CATEGORY_NAMES[item.category]}
       {@const words = gainWords(item.pace_gain_seconds_per_km)}
       <article class="panel" data-kind={item.category} class:empty={!item.best} data-testid={`records-banner-${item.category}`} aria-label={`${name} 最佳成绩`}>
-        <p class="label"><span class="bib">{name}</span>{item.best ? '最佳配速' : '等你来跑'}</p>
+        <p class="label">{#if appearance === 'receipt'}<Stamp variant="badge" tone={item.best ? 'primary' : 'muted'} value={name} />{:else}<span class="bib">{name}</span>{/if}{item.best ? '最佳配速' : '等你来跑'}</p>
         {#if item.best}
           {@const best = formatDuration(item.best.avg_pace_seconds_per_km)}
           <p class="figure"><span class="sr-only">最佳配速 {best} /km</span><strong aria-hidden="true">{pace(item)}</strong><span aria-hidden="true">/km</span></p>
@@ -81,7 +82,7 @@
       </article>
     {/each}
     <article class="panel" data-kind="total" class:empty={totals.activity_count === 0} data-testid="records-banner-total" aria-label="跑步总览">
-      <p class="label"><span class="bib">累计</span>{totals.activity_count > 0 ? '全部里程' : '从第一步开始'}</p>
+      <p class="label">{#if appearance === 'receipt'}<Stamp variant="badge" tone={totals.activity_count > 0 ? 'mark' : 'muted'} value="累计" />{:else}<span class="bib">累计</span>{/if}{totals.activity_count > 0 ? '全部里程' : '从第一步开始'}</p>
       {#if totals.activity_count > 0}
         <p class="figure"><span class="sr-only">累计里程 {kmNumber(totals.distance_m)} km</span><strong aria-hidden="true">{totalKm}</strong><span aria-hidden="true">km</span></p>
         <!-- Wide: one fact per line. Full-width strip: one flowing line. Phone: two lines. -->
@@ -104,6 +105,11 @@
   .records-banner { --gap: var(--space-6); position: relative; container-type: inline-size; min-width: 0; padding: var(--space-4) 0 0; border-top: 1px solid var(--border); }
   .records-banner.hero { padding: var(--space-6); border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); }
   .records-banner.hero.ledger { padding: var(--space-4) 0 0; border: 0; border-top: 2px solid var(--rule); border-radius: 0; background: transparent; }
+  .records-banner.receipt { padding: 0; border-top: 0; }
+  .records-banner.receipt .eyebrow { color: var(--primary); font-weight: var(--weight-bold); letter-spacing: var(--tracking-caps); }
+  .records-banner.receipt .banner-body { padding-block: var(--space-3); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+  .records-banner.receipt .panel + .panel { border-left: 1px dashed var(--perforation-line); }
+  .records-banner.receipt .dot.first { background: var(--paper); }
   .banner-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-4); margin-bottom: var(--space-6); }
   .eyebrow { margin-bottom: .25rem; color: var(--muted-foreground); font-family: var(--font-mono); font-size: var(--text-caption); }
   h2 { font-size: var(--text-section); font-weight: var(--weight-semibold); letter-spacing: 0; }

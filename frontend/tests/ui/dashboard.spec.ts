@@ -27,11 +27,11 @@ const populated = {
   avg_pace_seconds_per_km: '351.3',
   quality_warning_count: 1,
 };
-// The trend chart starts when its card comes near the viewport, as when a reader scrolls down to it.
-async function trendCanvas(page: Page) {
+// Receipt-first trend chart renders native punch-card segmented columns (distance/count/duration) or inverted pace profile.
+async function trendVisual(page: Page) {
   const region = page.getByRole('region', { name: '运动趋势', exact: true });
   await region.scrollIntoViewIfNeeded();
-  return region.locator('canvas');
+  return region.getByTestId('punch-chart');
 }
 async function fixture(page: Page) {
   await installActivities(page);
@@ -205,15 +205,16 @@ test('populated dashboard: hierarchy, disclosure, calendar keyboard, date and ch
   await page.getByLabel('日历维度').selectOption('count');
   await expect(page).not.toHaveURL(/metric=/);
   await expect(day).toHaveAttribute('aria-pressed', 'true');
-  await expect(await trendCanvas(page)).toBeVisible();
+  await expect(await trendVisual(page)).toBeVisible();
+  await expect(page.getByTestId('punch-chart').locator('[data-testid="punch-column"][data-peak="true"]')).toHaveCount(1);
   const trendPeriod = page.getByRole('group', { name: '趋势周期' }),
     trendMetric = page.getByRole('group', { name: '趋势指标' });
   await trendPeriod.getByRole('button', { name: '周', exact: true }).click();
-  await expect(await trendCanvas(page)).toBeVisible();
+  await expect(await trendVisual(page)).toBeVisible();
   await expect(page).not.toHaveURL(/period=/);
   await trendMetric.getByRole('button', { name: '配速', exact: true }).click();
   await expect(trendMetric.getByRole('button', { name: '配速', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await expect(await trendCanvas(page)).toBeVisible();
+  await expect(page.getByTestId('punch-pace-stage')).toBeVisible();
   await trendPeriod.getByRole('button', { name: '月', exact: true }).click();
   await trendMetric.getByRole('button', { name: '距离', exact: true }).click();
   await expect(page.getByText('查看每月数据')).toBeVisible();
@@ -244,7 +245,7 @@ test('empty years, leap year, year controls, activity navigation and reload', as
   await loginRunner(page);
   await page.goto('/dashboard?year=2025');
   await expect(page.getByTestId('trend-empty')).toBeVisible();
-  await expect(page.getByRole('region', { name: '运动趋势', exact: true }).locator('canvas')).toHaveCount(0);
+  await expect(page.getByRole('region', { name: '运动趋势', exact: true }).getByTestId('punch-chart')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /导入/ })).toHaveCount(0);
   await capture(page, 'desktop-empty');
   await page.getByRole('button', { name: '上一年', exact: true }).click();
@@ -273,7 +274,7 @@ test('statistics and date errors have independent retries; session expiry redire
   await expect(page.getByRole('button', { name: '重试累计统计', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: '重新读取统计', exact: true }).click();
   await expect(page.getByTestId('annual-distance')).toHaveText('10.2 km');
-  await expect(await trendCanvas(page)).toBeVisible();
+  await expect(await trendVisual(page)).toBeVisible();
   state.dayFailures = 1;
   await page.getByRole('button', { name: /2026-10-13，/ }).click();
   await page.getByRole('button', { name: '重试当天活动' }).click();
@@ -289,7 +290,7 @@ test('statistics and date errors have independent retries; session expiry redire
   state.trendFailures = 1;
   await page.getByRole('group', { name: '趋势周期' }).getByRole('button', { name: '周', exact: true }).click();
   await page.getByRole('button', { name: '重新读取趋势' }).click();
-  await expect(await trendCanvas(page)).toBeVisible();
+  await expect(await trendVisual(page)).toBeVisible();
   state.expired = true;
   await page.getByRole('button', { name: '上一年', exact: true }).click();
   await expect(page).toHaveURL(/admin\?reason=expired/);
@@ -333,14 +334,13 @@ test('year input, boundaries, URL date restore and slow previous-year response',
   await expect(page.getByRole('button', { name: /2026-10-13，/ })).toHaveCount(1);
   await expect(page.getByRole('button', { name: /2025-10-13，/ })).toHaveCount(0);
 });
-test('the explorer map and the trend chart start only when a reader scrolls near them', async ({ page }) => {
+test('the explorer map starts only when a reader scrolls near it and punch chart renders without echarts', async ({ page }) => {
   await fixture(page);
   await loginRunner(page);
   const chartLibrary: string[] = [];
   page.on('request', (request) => {
     if (/\/echarts/.test(request.url())) chartLibrary.push(request.url());
   });
-  // The trend is a primary section right under the year's figures and goals, so a short window keeps it below the first screen.
   await page.setViewportSize({ width: 1440, height: 500 });
   await page.goto('/dashboard?year=2026');
   await expect(page.getByTestId('annual-distance')).toHaveText('10.2 km');
@@ -348,18 +348,17 @@ test('the explorer map and the trend chart start only when a reader scrolls near
   const trend = page.getByRole('region', { name: '运动趋势', exact: true });
   await expect(explorer.getByRole('button', { name: /选择运动/ }).first()).toBeAttached();
   await page.waitForTimeout(800);
-  // Both sit below the first screen: explorer has not mounted its map canvas and trend has not loaded echarts yet.
+  // Explorer sits below the first screen and has not mounted its map canvas yet; punch chart never loads echarts.
   expect(await explorer.evaluate((el) => el.getBoundingClientRect().top)).toBeGreaterThan(1000);
   expect(chartLibrary).toEqual([]);
   await expect(explorer.getByTestId('route-map-ready')).toHaveCount(0);
   await expect(explorer.locator('canvas')).toHaveCount(0);
-  await expect(trend.locator('canvas')).toHaveCount(0);
   await explorer.scrollIntoViewIfNeeded();
   await expect(explorer.getByTestId('route-map-ready')).toBeVisible();
   await expect(explorer.locator('canvas')).toBeVisible();
   await trend.scrollIntoViewIfNeeded();
-  await expect(trend.locator('canvas')).toBeVisible();
-  expect(chartLibrary.length).toBeGreaterThan(0);
+  await expect(trend.getByTestId('punch-chart')).toBeVisible();
+  expect(chartLibrary).toEqual([]);
 });
 test('the summary keeps its place while the totals and yearly metrics load', async ({ page }) => {
   await fixture(page);

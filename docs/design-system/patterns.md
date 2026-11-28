@@ -4,11 +4,21 @@
 
 ## 1. 仪表盘
 
-适用：个人跑步总览（Editorial Receipt 档案页，第 1 阶段已迁移）。参考 [dashboard](../../frontend/src/routes/dashboard/+page.svelte)。结构：`.editorial-page` → PageHeader（紧凑黄色色带；`meta` 写年份与“截至 MM.DD”，右侧连体年份步进器）→ `.milestone-section`：年度距离主数字（`--text-period-hero`）+ 三个竖发丝线分隔的辅助数字 + 累计一行，其下 GoalOverview 压成一条四栏 → 运动趋势（`.underline-tabs`、`TrendChart appearance="receipt"`）与 `ProvinceMap appearance="ledger"`（≥1024px 7:5 并排）→ 运动日历（<768px 隐藏）→ RecordsBanner → ActivityExplorer → 统计口径 details。主区块（里程碑、趋势、地理）用 2px 节线，其余 1px 发丝线；区块间 48px，不用卡片、彩色图标或阴影。手机上同一 DOM 顺序即使用顺序：年度数字 → 目标进度 → 趋势 → 地图 → 记录 → 浏览。
+适用：个人跑步总览（Receipt-first 数据汇总页，以年度回顾存根海报 `recap-render.ts` 为视觉母版重构）。参考 [dashboard](../../frontend/src/routes/dashboard/+page.svelte)。
 
-每区独立 loading/error/retry，保留已成功内容；年份只影响对应统计，不能重置累计省份。保留 URL 选中项与页面位置；年度数字与趋势区预留高度，数据到达时下方区块不跳动。
+结构：桌面底色（`--desk`，通过 `:has(.receipt-dashboard)` 局部生效）→ 单张连续纸面 `ReceiptSurface serrated punched`（顶部 `PageHeader` 充当黄/暖炭黑票头，`meta` 写 `ANNUAL RECEIPT · YYYY · 截至 MM.DD`，右侧连体年份步进器）→ 6 组按章节编号的票据区块，主区块间由带两侧桌面缺口的 `PerforatedDivider` 分隔：
 
-反例：一个接口失败隐藏整页；把全站新布局从另一个 UI 库的 dashboard 模板复制过来；筛选年份时丢失目标草稿；为了“丰富”给指标加彩色圆形图标或把一组指标拆成小卡片。
+1. **01 · TOTAL MILEAGE · 核销里程**：年度距离特大主数字（`--text-period-hero`）+ 副事实行（等效全马/单次均距）+ 右侧倾斜双环完成度印章 `Stamp variant="seal"` + 3 条点线引导 `LedgerRow`（运动次数/活动天数/可靠平均配速）+ 下凹 `ALL-TIME` 累计汇总条。
+2. **02 · TARGET LEDGER 运动目标**：`GoalOverview`，≥1024px 四栏等宽（`YTD/MTD/WTD/STRK` 等宽代号、`Stamp variant="badge"` 完成度章、4px 直条 + 应到位置竖线、虚线竖分栏）；<800px 切为周目标 → 连续记录（手机端 7 天打卡块）→ 月度目标 → 年度目标。
+3. **03A · PUNCH-CARD RHYTHM & 03B · FOOTPRINT ATLAS**：≥1024px 7:5 并排；左列 `PunchChart`（月/周打卡分格柱状图 + 配速倒置折线 + `<details>` 数据表），右列 `ProvinceMap appearance="receipt"`（下凹地图票井、保留 `[data-glass-overlay]` 地图控件、点线引导焦点行）。
+4. **04 · ACTIVITY CALENDAR**：`CalendarGrid` 置于 `ReceiptSurface variant="well"` 内（<768px 隐藏），选中日期展开点线引导活动抽屉。
+5. **05 · VERIFIED RECORDS · 全部历史**：`RecordsBannerLoader appearance="receipt"`（5K / 10K / 累计三栏，印章标签 + 虚线分栏）。
+6. **06 · ROUTE ARCHIVE**：`ActivityExplorer`（地图路线框内锚定 `[data-glass-overlay]` 上/下一条箭头 + 右侧点线引导 7 项指标 + 底部横滑迷你票根记录条）。
+7. **页尾落款与锯齿底边**：`<details>` 统计口径与数据质量 + 由真实月/日数据驱动的 36 条 `mileage-fingerprint` 里程条码 + 18×10px 锯齿撕裂底边。
+
+液态玻璃严格限定在桌面悬浮顶部条、手机底部标签栏、弹层菜单与地图浮层控件（`[data-glass-overlay]`）；票据纸面正文不使用液态玻璃。每区独立 loading/error/retry，保留已成功内容与预留高度（加载占位保持可见弱化形态，数据到达不跳动）；年份只影响对应统计，不重置累计省份；保留 URL 选中项、缓存离线态与 401 清理跳转。
+
+反例：把数据汇总做成圆角卡片网格仪表盘；把锯齿/缺口贴到每个小组件上；让玻璃与纸张在同一内容层级竞争；一个接口失败隐藏整页；筛选年份时丢失目标草稿；伪造无数据源的装饰指标。
 
 ## 2. 列表、筛选与浏览
 

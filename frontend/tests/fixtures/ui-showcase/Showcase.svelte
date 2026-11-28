@@ -13,6 +13,13 @@
   import AnchoredPanel from '../../../src/lib/components/AnchoredPanel.svelte';
   import GoalRing from '../../../src/lib/components/GoalRing.svelte';
   import RecordsBanner from '../../../src/lib/components/RecordsBanner.svelte';
+  import ReceiptSurface from '../../../src/lib/components/ReceiptSurface.svelte';
+  import PerforatedDivider from '../../../src/lib/components/PerforatedDivider.svelte';
+  import ReceiptSection from '../../../src/lib/components/ReceiptSection.svelte';
+  import Stamp from '../../../src/lib/components/Stamp.svelte';
+  import LedgerRow from '../../../src/lib/components/LedgerRow.svelte';
+  import PunchChart from '../../../src/lib/components/PunchChart.svelte';
+  import type { Trends } from '../../../src/lib/api/statistics.ts';
   import type { CategoryBest, Totals } from '../../../src/lib/api/records.ts';
   import { liquidGlass } from '../../../src/lib/styles/liquid-glass.ts';
 
@@ -37,6 +44,29 @@
     { label: '计时用时', value: '01:08:30', icon: 'duration' as const },
     { label: '平均配速', value: '—', icon: 'pace' as const }
   ];
+  const sampleTrends: Trends = {
+    period: 'month',
+    date_from: '2026-01-01',
+    date_to: '2027-01-01',
+    week_start: 'monday',
+    date_assignment: 'activity_local_date',
+    buckets: [28, 31, 42, 36, 45, 33, 0, 30, 38, 57.4, 42.6, 0].map((kmVal, i) => ({
+      bucket_start: `2026-${String(i + 1).padStart(2, '0')}-01`,
+      bucket_end: i === 11 ? '2027-01-01' : `2026-${String(i + 2).padStart(2, '0')}-01`,
+      is_partial: i === 10,
+      activity_count: kmVal > 0 ? Math.max(1, Math.round(kmVal / 6)) : 0,
+      distance_m: String(Math.round(kmVal * 1000)),
+      duration_sum_seconds: kmVal > 0 ? Math.round(kmVal * 340) : null,
+      known_duration_count: kmVal > 0 ? Math.max(1, Math.round(kmVal / 6)) : 0,
+      missing_duration_count: 0,
+      activity_days: kmVal > 0 ? Math.max(1, Math.round(kmVal / 6)) : 0,
+      pace_eligible_count: kmVal > 0 ? Math.max(1, Math.round(kmVal / 6)) : 0,
+      pace_eligible_distance_m: String(Math.round(kmVal * 1000)),
+      avg_pace_seconds_per_km: kmVal > 0 ? String(350 - (i % 5) * 6) : null,
+      quality_warning_count: 0,
+      date_assignment: 'activity_local_date',
+    })),
+  };
 </script>
 
 <div class="sport-theme" use:liquidGlass>
@@ -168,6 +198,29 @@
       </div>
       <div data-testid="surface-mapping" class="bg-surface border border-border rounded-xl p-6">语义表面：bg-surface 与 bg-card 使用同一来源。</div>
     </section>
+
+    <section id="receipt-primitives" class="example-stack receipt-desk-preview" aria-labelledby="receipt-primitives-title">
+      <h2 id="receipt-primitives-title">Receipt Primitives（数据汇总票据原语）</h2>
+      <p class="description">ReceiptSurface、PerforatedDivider、ReceiptSection、Stamp、LedgerRow 与 PunchChart 构成票据纸面、打孔撕裂线、章节眉题、印章、点线账目与打孔节律图。</p>
+      <ReceiptSurface variant="sheet" serrated>
+        <ReceiptSection chapter="01" code="VERIFIED LEDGER" title="年度摘要与印章" meta="2026 · 截至 11.27">
+          {#snippet actions()}
+            <div class="control-row" style="margin-top:0">
+              <Stamp variant="badge" tone="primary" value="VERIFIED" />
+              <Stamp variant="badge" tone="mark" value="PEAK" />
+              <Stamp variant="seal" tone="primary" top="IN PROGRESS" value="10/11" bottom="ACTIVE MOS" ariaLabel="进行中，11 个月中活跃 10 个月" />
+            </div>
+          {/snippet}
+          <LedgerRow label="运动次数" value="68" unit="次" emphasis />
+          <LedgerRow label="可靠平均配速" value="5:40" unit="/km" emphasis />
+          <LedgerRow label="缺失指标示例" value="—" />
+        </ReceiptSection>
+        <PerforatedDivider />
+        <ReceiptSection chapter="02" code="PUNCH-CARD RHYTHM" title="月度打孔节律">
+          <PunchChart trends={sampleTrends} metric="distance" today="2026-11-27" year={2026} />
+        </ReceiptSection>
+      </ReceiptSurface>
+    </section>
     <footer class="description">内部独立展示 · 无业务路由、API、数据库或供应商调用。材质参数请使用现有 LiquidGlassTuner。</footer>
   </main>
 </div>
@@ -191,6 +244,7 @@
   .inline-sample { margin-top: var(--space-4); border: 1px dashed var(--border); border-radius: var(--radius-control); }
   .ring-sample { display: grid; justify-items: center; gap: var(--space-1); margin: 0; }
   .ring-face, .control-row :global(.anchored-trigger) { color: var(--primary); }
+  .receipt-desk-preview { padding: var(--space-4); border-radius: var(--radius-control); background: var(--desk); }
   fieldset { display: flex; flex-wrap: wrap; gap: var(--space-4); }
   @media (max-width: 639px) { .reference-states, .pattern-grid, .field-grid { grid-template-columns: 1fr; } }
 </style>
