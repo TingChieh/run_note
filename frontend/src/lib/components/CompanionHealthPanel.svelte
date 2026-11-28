@@ -4,7 +4,16 @@
   import MetricSummary from '#lib/components/MetricSummary.svelte';
   import { formatDistance } from '#lib/api/activities.ts';
   import {
+    HealthSyncError,
+    deleteAllHealthDailySummaries,
+    readHealthSyncSettings,
+    updateHealthSyncSettings,
+    uploadHealthDailySummaries,
+    type HealthSyncSettings,
+  } from '#lib/api/health-sync.ts';
+  import {
     createHealthClient,
+    formatSleepClock,
     formatSleepMinutes,
     HEALTH_METRIC_LABELS,
     HEALTH_METRICS,
@@ -21,10 +30,16 @@
 
   let {
     accountKey = 'default',
+    timezone = 'Asia/Shanghai',
+    fetcher = fetch,
     clientFactory,
+    onauthrequired,
   }: {
     accountKey?: string;
+    timezone?: string;
+    fetcher?: typeof fetch;
     clientFactory?: () => HealthProviderAdapter;
+    onauthrequired?: () => void;
   } = $props();
 
   let loading = $state(true);
@@ -35,13 +50,33 @@
   let errorMessage = $state('');
   let actionNotice = $state('');
 
+  // Opt-in daily aggregate upload state (strictly default off, foreground-only).
+  let syncLoading = $state(true);
+  let syncBusy = $state(false);
+  let syncSettings = $state<HealthSyncSettings | null>(null);
+  let syncError = $state('');
+  let syncNotice = $state('');
+  let deleteDialog = $state<HTMLDialogElement>(null!);
+  let deleteBusy = $state(false);
+  let deleteError = $state('');
+
   let disposed = false;
   let requestToken = 0;
+  let syncToken = 0;
   let backgroundEpoch = 0;
   let lifecycle: ForegroundRefreshController | null = null;
 
   function resolveClient(): HealthProviderAdapter {
     return clientFactory ? clientFactory() : createHealthClient({ accountKey });
+  }
+
+  function handleSyncAuth(cause: unknown): boolean {
+    if (cause instanceof HealthSyncError && cause.status === 401) {
+      if (onauthrequired) onauthrequired();
+      else if (typeof window !== 'undefined') window.location.replace('/admin?reason=expired');
+      return true;
+    }
+    return false;
   }
 
   const metricItems = $derived.by(() => {
@@ -105,6 +140,73 @@
     return items;
   });
 
+  const recoveryMetricItems = $derived.by(() => {
+    if (!summary || summary.status !== 'ok' || !permissions || permissions.granted.length === 0) return [];
+    const granted = new Set<HealthMetricId>(permissions.granted);
+    const m = summary.metrics;
+    const items: { label: string; value: string; testId?: string }[] = [];
+    if (granted.has('heart_rate_variability') && m.hrvRmssdMs !== null) {
+      items.push({ label: '心率变异性 (HRV)', value: `${m.hrvRmssdMs} ms`, testId: 'health-hrv' });
+    }
+    if (granted.has('oxygen_saturation') && m.oxygenSaturationPct !== null) {
+      items.push({ label: '血氧饱和度', value: `${m.oxygenSaturationPct} %`, testId: 'health-spo2' });
+    }
+    if (granted.has('vo2_max') && m.vo2MaxMlKgMin !== null) {
+      items.push({ label: '最大摄氧量', value: `${m.vo2MaxMlKgMin} mL/kg/min`, testId: 'health-vo2max' });
+    }
+    if (granted.has('weight') && m.weightKg !== null) {
+      items.push({ label: '体重', value: `${m.weightKg} kg`, testId: 'health-weight' });
+    }
+    if (granted.has('body_fat') && m.bodyFatPct !== null) {
+      items.push({ label: '体脂率', value: `${m.bodyFatPct} %`, testId: 'health-body-fat' });
+    }
+    if (granted.has('exercise_sessions') && m.exerciseSessionsCount !== null) {
+      items.push({
+        label: '近 7 天运动记录',
+        value: `${m.exerciseSessionsCount} 次`,
+        testId: 'health-exercise-sessions',
+      });
+    }
+    return items;
+  });
+
+  const sleepGranted = $derived(!!permissions?.granted.includes('sleep'));
+  const sleepDetail = $derived(sleepGranted && summary?.status === 'ok' ? summary.metrics.sleepDetail : null);
+
+  const sleepStageRows = $derived.by(() => {
+    if (!sleepDetail || !sleepDetail.hasStages) return [];
+    const s = sleepDetail.stages;
+    const denom = Math.max(
+      1,
+      s.deepMinutes + s.lightMinutes + s.remMinutes + s.awakeInBedMinutes + s.awakeMinutes,
+    );
+    return [
+      { key: 'deep', label: '深睡', minutes: s.deepMinutes, pct: Math.round((s.deepMinutes / denom) * 100) },
+      { key: 'light', label: '浅睡', minutes: s.lightMinutes, pct: Math.round((s.lightMinutes / denom) * 100) },
+      { key: 'rem', label: '快速眼动 (REM)', minutes: s.remMinutes, pct: Math.round((s.remMinutes / denom) * 100) },
+      {
+        key: 'awake_in_bed',
+        label: '卧床清醒',
+        minutes: s.awakeInBedMinutes,
+        pct: Math.round((s.awakeInBedMinutes / denom) * 100),
+      },
+      { key: 'awake', label: '清醒', minutes: s.awakeMinutes, pct: Math.round((s.awakeMinutes / denom) * 100) },
+    ];
+  });
+
+  const sleepStageAriaLabel = $derived.by(() => {
+    if (!sleepDetail) return '暂无睡眠分期明细';
+    const bed = formatSleepClock(sleepDetail.bedtime, timezone);
+    const wake = formatSleepClock(sleepDetail.wakeTime, timezone);
+    const dur = formatSleepMinutes(sleepDetail.totalSleepMinutes);
+    if (!sleepDetail.hasStages) {
+      return `最近一次睡眠 ${bed} 至 ${wake}，总时长 ${dur}，设备未提供分期明细`;
+    }
+    const eff = sleepDetail.efficiencyPct !== null ? `睡眠效率 ${sleepDetail.efficiencyPct}%` : '睡眠效率缺失';
+    const breakdown = sleepStageRows.map((row) => `${row.label} ${row.minutes} 分钟`).join('，');
+    return `最近一次睡眠 ${bed} 至 ${wake}，总时长 ${dur}，${eff}；${breakdown}`;
+  });
+
   const statusBadge = $derived.by(() => {
     if (loading) return { label: '检测中…', on: false };
     if (!availability) return { label: '不可用', on: false };
@@ -125,6 +227,119 @@
         ? 'Android Health Connect'
         : 'Health Connect / HealthKit',
   );
+
+  const canUploadDaily = $derived(
+    !!syncSettings?.enabled &&
+      !!availability?.available &&
+      !!permissions &&
+      permissions.granted.some((m) => m !== 'exercise_sessions'),
+  );
+
+  async function loadSyncSettings() {
+    const token = ++syncToken;
+    syncLoading = true;
+    syncError = '';
+    try {
+      const next = await readHealthSyncSettings(fetcher);
+      if (disposed || token !== syncToken) return;
+      syncSettings = next;
+    } catch (cause) {
+      if (disposed || token !== syncToken || handleSyncAuth(cause)) return;
+      syncError = cause instanceof Error ? cause.message : '无法读取每日汇总上传设置';
+    } finally {
+      if (!disposed && token === syncToken) syncLoading = false;
+    }
+  }
+
+  async function toggleDailyUpload() {
+    if (syncBusy || syncLoading || !syncSettings) return;
+    const targetEnabled = !syncSettings.enabled;
+    const token = ++syncToken;
+    syncBusy = true;
+    syncError = '';
+    syncNotice = '';
+    try {
+      const updated = await updateHealthSyncSettings(targetEnabled, fetcher);
+      if (disposed || token !== syncToken) return;
+      syncSettings = updated;
+      syncNotice = updated.enabled
+        ? '已开启每日健康汇总上传（仅在前台手动上传，不上传原始样本或 GPS）。'
+        : '已关闭每日健康汇总上传，后续不再向服务端发送数据。';
+    } catch (cause) {
+      if (disposed || token !== syncToken || handleSyncAuth(cause)) return;
+      syncError = cause instanceof Error ? cause.message : '更新上传开关失败，请重试';
+    } finally {
+      if (!disposed && token === syncToken) syncBusy = false;
+    }
+  }
+
+  async function uploadDailyNow() {
+    if (syncBusy || !canUploadDaily || !permissions) return;
+    const token = ++syncToken;
+    syncBusy = true;
+    syncError = '';
+    syncNotice = '';
+    try {
+      const client = resolveClient();
+      const metricsToRead = permissions.granted.filter((m) => m !== 'exercise_sessions');
+      const daily = await client.readDailyAggregates({ timezone, metrics: metricsToRead });
+      if (disposed || token !== syncToken) return;
+      if (daily.status === 'revoked' || daily.status === 'denied') {
+        syncError = daily.message ?? '健康数据权限不足，已停止上传。';
+        return;
+      }
+      if (daily.status === 'error' || daily.status === 'unsupported') {
+        syncError = daily.message ?? '无法读取设备每日健康汇总。';
+        return;
+      }
+      if (daily.status === 'empty' || daily.days.length === 0) {
+        syncNotice = '近 7 天暂无可上传的每日健康汇总。';
+        return;
+      }
+      const result = await uploadHealthDailySummaries(daily.days, fetcher);
+      if (disposed || token !== syncToken) return;
+      const refreshed = await readHealthSyncSettings(fetcher);
+      if (disposed || token !== syncToken) return;
+      syncSettings = refreshed;
+      syncNotice = `已同步 ${result.synced_count} 天每日健康汇总（新增 ${result.created_count} 天，更新 ${result.updated_count} 天）。`;
+    } catch (cause) {
+      if (disposed || token !== syncToken || handleSyncAuth(cause)) return;
+      syncError = cause instanceof Error ? cause.message : '上传每日健康汇总失败，请稍后重试';
+    } finally {
+      if (!disposed && token === syncToken) syncBusy = false;
+    }
+  }
+
+  function openDeleteDialog() {
+    if (syncBusy || deleteBusy) return;
+    deleteError = '';
+    deleteDialog?.showModal();
+  }
+
+  async function confirmDeleteCloud(disableAfter: boolean) {
+    if (deleteBusy) return;
+    const token = ++syncToken;
+    deleteBusy = true;
+    deleteError = '';
+    syncError = '';
+    syncNotice = '';
+    try {
+      const deletedCount = await deleteAllHealthDailySummaries({ disable: disableAfter }, fetcher);
+      if (disposed || token !== syncToken) return;
+      const refreshed = await readHealthSyncSettings(fetcher);
+      if (disposed || token !== syncToken) return;
+      syncSettings = refreshed;
+      deleteDialog?.close();
+      syncNotice = disableAfter
+        ? `已删除云端 ${deletedCount} 天健康汇总，并关闭后续上传。`
+        : `已删除云端 ${deletedCount} 天健康汇总。`;
+    } catch (cause) {
+      if (disposed || token !== syncToken || handleSyncAuth(cause)) return;
+      deleteError = cause instanceof Error ? cause.message : '删除云端健康汇总失败，请重试';
+    } finally {
+      if (!disposed && token === syncToken) deleteBusy = false;
+    }
+  }
 
   async function refreshAll() {
     const token = ++requestToken;
@@ -200,7 +415,7 @@
           actionNotice =
             nextPerms.status === 'partial'
               ? `已授权 ${nextPerms.granted.length} / ${HEALTH_METRICS.length} 项只读指标。`
-              : '只读健康数据已授权。';
+              : `已授权全部 ${HEALTH_METRICS.length} 项只读健康指标。`;
         }
       } else {
         summary = null;
@@ -274,6 +489,7 @@
 
   onMount(() => {
     void refreshAll();
+    void loadSyncSettings();
     const controller = installForegroundRefresh({
       onForeground: () => {
         if (availability?.status === 'web_unavailable') return;
@@ -293,6 +509,7 @@
     return () => {
       disposed = true;
       requestToken++;
+      syncToken++;
       lifecycle = null;
       controller.destroy();
     };
@@ -307,7 +524,9 @@
 >
   <div class="settings-editorial-lead">
     <h2 id="device-health-title">设备健康数据（只读）</h2>
-    <p class="block-hint">通过 {platformLabel} 仅以只读方式读取最近 7 天基础运动与恢复摘要，不写入设备数据。</p>
+    <p class="block-hint">
+      通过 {platformLabel} 仅以只读方式读取最近 7 天运动与恢复摘要（共 {HEALTH_METRICS.length} 项权限），不写入设备数据。
+    </p>
     <span class="settings-status-label health-status" class:on={statusBadge.on} data-testid="health-status-badge">
       {statusBadge.label}
     </span>
@@ -375,9 +594,9 @@
       {:else if permissions?.status === 'not_requested'}
         <div class="health-intro" data-testid="health-not-requested">
           <p class="block-hint">
-            最小权限范围：{HEALTH_METRICS.map((id) => HEALTH_METRIC_LABELS[id]).join(
+            只读范围（{HEALTH_METRICS.length} 项）：{HEALTH_METRICS.map((id) => HEALTH_METRIC_LABELS[id]).join(
               '、',
-            )}（仅只读，不申请写入或后台读取）。
+            )}（零写入、零后台读取、不读轨迹/血压/体温）。
           </p>
           <div class="health-actions">
             <button type="button" class="button-primary" disabled={busy} onclick={() => void authorize()}>
@@ -388,22 +607,101 @@
       {:else}
         {#if permissions?.status === 'partial'}
           <p class="block-hint" data-testid="health-partial-note">
-            当前已授权：{permissions.granted.map((id) => HEALTH_METRIC_LABELS[id]).join('、')}；未授权项已跳过。
+            当前已授权 {permissions.granted.length} / {HEALTH_METRICS.length} 项：{permissions.granted
+              .map((id) => HEALTH_METRIC_LABELS[id])
+              .join('、')}；未授权项已跳过。
           </p>
         {/if}
-        {#if summary?.status === 'ok' && metricItems.length > 0}
-          <div data-testid="health-summary-metrics">
-            <MetricSummary items={metricItems} appearance="receipt" />
-          </div>
+        {#if summary?.status === 'ok' && (metricItems.length > 0 || recoveryMetricItems.length > 0)}
+          {#if metricItems.length > 0}
+            <div data-testid="health-summary-metrics">
+              <MetricSummary items={metricItems} appearance="receipt" />
+            </div>
+          {/if}
+          {#if recoveryMetricItems.length > 0}
+            <div class="health-subsection" data-testid="health-recovery-metrics">
+              <h3>恢复与身体指标</h3>
+              <MetricSummary items={recoveryMetricItems} appearance="receipt" />
+            </div>
+          {/if}
         {:else if summary?.status === 'empty'}
           <div data-testid="health-empty">
             <FeedbackState kind="empty" title="最近 7 天暂无可读健康数据">
-              <p>已获得只读权限，但设备健康库在当前时间窗口内没有相应记录。</p>
+              <p>已获得只读权限，但设备健康库在当前时间窗口内没有相应记录。如依赖第三方同步工具，请检查其同步状态。</p>
             </FeedbackState>
           </div>
         {:else if summary?.status === 'error'}
           <FeedbackState kind="error" title={summary.message ?? '读取健康数据失败'} />
         {/if}
+
+        {#if sleepGranted && (summary?.status === 'ok' || summary?.status === 'empty')}
+          <div class="health-subsection" data-testid="health-sleep-detail">
+            <div class="block-title-row">
+              <h3>睡眠分期</h3>
+              {#if sleepDetail}
+                <span class="sleep-meta" data-testid="health-sleep-range">
+                  {formatSleepClock(sleepDetail.bedtime, timezone)} – {formatSleepClock(sleepDetail.wakeTime, timezone)}
+                  · {formatSleepMinutes(sleepDetail.totalSleepMinutes)}
+                  {#if sleepDetail.efficiencyPct !== null}
+                    · 效率 {sleepDetail.efficiencyPct}%
+                  {/if}
+                </span>
+              {/if}
+            </div>
+
+            {#if sleepDetail && sleepDetail.hasStages}
+              <div class="sleep-bar" role="img" aria-label={sleepStageAriaLabel} data-testid="health-sleep-bar">
+                {#each sleepStageRows as row (row.key)}
+                  {#if row.minutes > 0}
+                    <span class={`sleep-seg seg-${row.key}`} style:flex-grow={row.minutes}></span>
+                  {/if}
+                {/each}
+              </div>
+              <dl class="sleep-legend" data-testid="health-sleep-stages">
+                {#each sleepStageRows as row (row.key)}
+                  <div class="sleep-legend-row">
+                    <dt>
+                      <span class={`sleep-dot seg-${row.key}`} aria-hidden="true"></span>
+                      {row.label}
+                    </dt>
+                    <dd>{row.minutes} <span class="figure-unit">min</span> ({row.pct}%)</dd>
+                  </div>
+                {/each}
+              </dl>
+              <details class="block-details">
+                <summary>睡眠分期数据表</summary>
+                <table class="sleep-table">
+                  <caption>最近一次睡眠分期明细</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">阶段</th>
+                      <th scope="col">时长（分钟）</th>
+                      <th scope="col">占比</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {#each sleepStageRows as row (row.key)}
+                      <tr>
+                        <th scope="row">{row.label}</th>
+                        <td>{row.minutes}</td>
+                        <td>{row.pct}%</td>
+                      </tr>
+                    {/each}
+                  </tbody>
+                </table>
+              </details>
+            {:else if sleepDetail}
+              <p class="block-hint" data-testid="health-sleep-partial">
+                当前睡眠记录不含分期明细，仅展示总睡眠时长（睡眠效率：—<span class="sr-only">缺失</span>）。
+              </p>
+            {:else}
+              <p class="block-hint" data-testid="health-sleep-empty">
+                最近 7 天暂无睡眠记录；如使用第三方健康同步工具，请确认近期同步正常。
+              </p>
+            {/if}
+          </div>
+        {/if}
+
         <div class="health-actions">
           <button type="button" class="button-secondary" disabled={busy} onclick={() => void readLatest()}>
             {busy ? '刷新中…' : '刷新健康数据'}
@@ -424,13 +722,80 @@
       <p class="block-hint" role="status" data-testid="health-action-notice">{actionNotice}</p>
     {/if}
 
+    <div class="health-subsection" data-testid="health-cloud-sync">
+      <div class="block-title-row">
+        <div class="min-w-0">
+          <h3 id="health-sync-label">每日健康汇总上传（可选）</h3>
+          <p class="block-hint">
+            默认关闭。开启后仅在前台操作时上传每日汇总数值，绝不上传原始采样点、GPS 轨迹或运动会话明细。
+          </p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          class="rn-switch"
+          aria-checked={syncSettings?.enabled ?? false}
+          aria-labelledby="health-sync-label"
+          disabled={syncLoading || syncBusy || !syncSettings}
+          onclick={() => void toggleDailyUpload()}
+          data-testid="health-sync-toggle"
+        >
+          <span class="rn-switch-track" aria-hidden="true"><span class="rn-switch-static"></span></span>
+        </button>
+      </div>
+
+      {#if syncLoading}
+        <p class="block-hint">正在读取云端汇总状态…</p>
+      {:else if syncSettings}
+        <p class="settings-status-label" class:on={syncSettings.enabled} data-testid="health-sync-status">
+          {syncSettings.enabled ? '已开启' : '已关闭'} · 云端已保存 {syncSettings.stored_days} 天汇总{#if syncSettings.latest_date}（最新
+            {syncSettings.latest_date}）{/if}
+        </p>
+        <div class="health-actions">
+          {#if canUploadDaily}
+            <button
+              type="button"
+              class="button-secondary"
+              disabled={syncBusy}
+              onclick={() => void uploadDailyNow()}
+              data-testid="health-sync-upload-btn"
+            >
+              {syncBusy ? '上传中…' : '立即上传近 7 天汇总'}
+            </button>
+          {/if}
+          {#if syncSettings.stored_days > 0}
+            <button
+              type="button"
+              class="button-secondary"
+              disabled={syncBusy || deleteBusy}
+              onclick={openDeleteDialog}
+              data-testid="health-sync-delete-btn"
+            >
+              删除云端健康汇总
+            </button>
+          {/if}
+        </div>
+      {/if}
+
+      {#if syncNotice}
+        <p class="block-hint" role="status" data-testid="health-sync-notice">{syncNotice}</p>
+      {/if}
+      {#if syncError}
+        <FeedbackState kind="error" title={syncError} />
+      {/if}
+    </div>
+
     <details class="block-details">
       <summary>隐私与数据最小化说明</summary>
       <p>
-        RunNote 仅读取上述 6 项基础指标的汇总结果用于本机展示，绝不向 Health Connect / HealthKit 写入数据，也不读取 GPS
-        运动轨迹、营养饮食或血糖等无关记录。
+        RunNote 仅读取上述 {HEALTH_METRICS.length} 项只读健康指标用于本机展示，以及在你预览确认后补全单次跑步记录的缺失字段（永不覆盖已有
+        GPS 距离或其他既有数值）。绝不向 Health Connect / HealthKit 写入数据，也不读取后台健康数据、运动 GPS
+        轨迹、血压或体温。
       </p>
-      <p>健康数据原文不会发送给任何第三方，也不会写入日志。你可以在系统健康设置中随时撤销权限。</p>
+      <p>
+        每日健康汇总上传默认关闭；即使开启，服务端也仅保存按日聚合数值，不包含原始采样点或路线，不会公开展示，也不会发送给
+        AI 助手或任何第三方。你可以在系统健康设置中随时撤销权限，或在上方随时关闭上传并删除全部云端汇总。
+      </p>
     </details>
     <p class="block-hint health-privacy-links" data-testid="health-privacy-links">
       <a class="text-primary underline" href="/privacy">隐私政策</a>
@@ -441,6 +806,49 @@
     </p>
   </div>
 </section>
+
+<dialog
+  bind:this={deleteDialog}
+  data-glass-overlay
+  aria-labelledby="delete-health-sync-title"
+  aria-describedby="delete-health-sync-desc"
+  data-testid="health-sync-delete-dialog"
+  oncancel={(event) => {
+    if (deleteBusy) event.preventDefault();
+  }}
+>
+  <h2 id="delete-health-sync-title">删除云端每日健康汇总？</h2>
+  <p id="delete-health-sync-desc" class="block-hint mt-2">
+    将从 RunNote 服务器永久删除你已上传的 {syncSettings?.stored_days ?? 0} 天每日健康汇总记录。不会影响你设备本机的
+    Health Connect 数据或跑步记录。
+  </p>
+  {#if deleteError}
+    <div class="mt-3"><FeedbackState kind="error" title={deleteError} /></div>
+  {/if}
+  <div class="dialog-buttons">
+    <button type="button" class="button-secondary" disabled={deleteBusy} onclick={() => deleteDialog?.close()}>
+      取消
+    </button>
+    <button
+      type="button"
+      class="button-secondary"
+      disabled={deleteBusy}
+      onclick={() => void confirmDeleteCloud(false)}
+      data-testid="health-sync-confirm-delete-only"
+    >
+      {deleteBusy ? '删除中…' : '仅删除数据'}
+    </button>
+    <button
+      type="button"
+      class="delete-confirm"
+      disabled={deleteBusy}
+      onclick={() => void confirmDeleteCloud(true)}
+      data-testid="health-sync-confirm-delete-disable"
+    >
+      {deleteBusy ? '处理中…' : '删除并关闭上传'}
+    </button>
+  </div>
+</dialog>
 
 <style>
   .health-status {
@@ -456,10 +864,140 @@
     gap: var(--space-3);
     align-items: center;
   }
+  .health-subsection {
+    display: grid;
+    gap: var(--space-3);
+    padding-top: var(--space-4);
+    border-top: 1px solid var(--border);
+    min-width: 0;
+  }
+  .health-subsection h3 {
+    margin: 0;
+    font-size: var(--text-body);
+    font-weight: var(--weight-semibold);
+    line-height: var(--line-height-heading);
+  }
+  .sleep-meta {
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    font-variant-numeric: tabular-nums;
+    color: var(--muted-foreground);
+  }
+  .sleep-bar {
+    display: flex;
+    gap: 2px;
+    height: 0.75rem;
+    border-radius: var(--radius-sheet);
+    overflow: hidden;
+    background: var(--muted);
+  }
+  .sleep-seg {
+    min-width: 2px;
+  }
+  .seg-deep {
+    background: var(--well-sleep-quality);
+  }
+  .seg-light {
+    background: var(--well-sleep);
+  }
+  .seg-rem {
+    background: var(--well-mood);
+  }
+  .seg-awake_in_bed {
+    background: var(--well-energy);
+  }
+  .seg-awake {
+    background: var(--well-anxiety);
+  }
+  .sleep-legend {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+    gap: var(--space-2) var(--space-4);
+    margin: 0;
+  }
+  .sleep-legend-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-2);
+    font-size: var(--text-small);
+    font-variant-numeric: tabular-nums;
+  }
+  .sleep-legend-row dt {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--muted-foreground);
+  }
+  .sleep-legend-row dd {
+    margin: 0;
+    font-weight: var(--weight-semibold);
+  }
+  .sleep-dot {
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: var(--radius-pill);
+    flex-shrink: 0;
+  }
+  .sleep-table {
+    width: 100%;
+    margin-top: var(--space-2);
+    border-collapse: collapse;
+    font-size: var(--text-small);
+    font-variant-numeric: tabular-nums;
+    text-align: left;
+  }
+  .sleep-table caption {
+    text-align: left;
+    color: var(--muted-foreground);
+    font-size: var(--text-caption);
+    margin-bottom: var(--space-1);
+  }
+  .sleep-table th,
+  .sleep-table td {
+    padding: var(--space-2) var(--space-3) var(--space-2) 0;
+    border-top: 1px solid var(--border);
+  }
   .health-privacy-links {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
+  }
+  dialog {
+    margin: auto;
+    width: min(28rem, calc(100% - 2rem));
+    max-height: calc(100svh - 2rem);
+    overflow-y: auto;
+    padding: var(--space-6);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    background: var(--surface);
+    color: var(--foreground);
+  }
+  dialog::backdrop {
+    background: var(--surface-backdrop);
+  }
+  dialog h2 {
+    margin: 0;
+    font-size: var(--text-section);
+    font-weight: var(--weight-semibold);
+  }
+  .dialog-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-2);
+    margin-top: var(--space-6);
+  }
+  .delete-confirm {
+    min-height: 2.75rem;
+    padding: 0.625rem 1rem;
+    border-radius: var(--radius-control);
+    background: var(--error);
+    color: white;
+    font-size: var(--text-small);
+    font-weight: var(--weight-semibold);
   }
 </style>

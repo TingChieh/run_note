@@ -1,0 +1,194 @@
+from datetime import UTC, date, datetime
+from decimal import Decimal
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+from uuid import uuid4
+
+import pytest
+from pydantic import ValidationError
+
+from app.core.errors import ApiError
+from app.modules.activities.schema import ActivityMetricFill, ActivityUpdate
+from app.modules.activities.service import _apply_missing_metric_fill
+from app.modules.health_sync.schema import (
+    HealthDailyBatchUpsert,
+    HealthDailySummaryInput,
+    HealthSyncSettingsUpdate,
+)
+from app.modules.health_sync.service import upsert_days
+
+
+def test_health_daily_input_rejects_raw_samples_gps_routes_and_unknown_fields():
+    base = {
+        "summary_date": "2026-11-23",
+        "timezone": "Asia/Shanghai",
+        "steps": 9500,
+    }
+    valid = HealthDailySummaryInput.model_validate(base)
+    assert valid.steps == 9500
+    assert valid.summary_date == date(2026, 11, 23)
+
+    for forbidden_key, forbidden_val in (
+        ("raw_samples", [{"bpm": 140}]),
+        ("gps", [[121.4, 31.2]]),
+        ("route", {"type": "LineString"}),
+        ("exercise_sessions", [{"title": "Run"}]),
+        ("blood_pressure", 120),
+        ("body_temperature", 36.5),
+    ):
+        with pytest.raises(ValidationError):
+            HealthDailySummaryInput.model_validate({**base, forbidden_key: forbidden_val})
+
+
+def test_health_daily_input_validates_timezone_ranges_hr_order_and_non_empty():
+    with pytest.raises(ValidationError):
+        HealthDailySummaryInput.model_validate(
+            {"summary_date": "2026-11-23", "timezone": "Not/A_Zone", "steps": 100}
+        )
+
+    with pytest.raises(ValidationError):
+        HealthDailySummaryInput.model_validate(
+            {"summary_date": "2026-11-23", "timezone": "Asia/Shanghai"}
+        )
+
+    with pytest.raises(ValidationError):
+        HealthDailySummaryInput.model_validate(
+            {
+                "summary_date": "2026-11-23",
+                "timezone": "Asia/Shanghai",
+                "min_heart_rate_bpm": 160,
+                "avg_heart_rate_bpm": 140,
+            }
+        )
+
+    with pytest.raises(ValidationError):
+        HealthDailySummaryInput.model_validate(
+            {
+                "summary_date": "2026-11-23",
+                "timezone": "Asia/Shanghai",
+                "oxygen_saturation_pct": 45.0,
+            }
+        )
+
+    with pytest.raises(ValidationError):
+        HealthDailySummaryInput.model_validate(
+            {
+                "summary_date": "2026-11-23",
+                "timezone": "Asia/Shanghai",
+                "distance_m": True,
+            }
+        )
+
+    with pytest.raises(ValidationError):
+        HealthDailyBatchUpsert.model_validate(
+            {
+                "items": [
+                    {"summary_date": "2026-11-23", "timezone": "Asia/Shanghai", "steps": 5000},
+                    {"summary_date": "2026-11-23", "timezone": "Asia/Shanghai", "steps": 6000},
+                ]
+            }
+        )
+
+
+def test_health_sync_settings_update_strict_bool():
+    ok = HealthSyncSettingsUpdate.model_validate({"enabled": True})
+    assert ok.enabled is True
+    with pytest.raises(ValidationError):
+        HealthSyncSettingsUpdate.model_validate({"enabled": "true"})
+    with pytest.raises(ValidationError):
+        HealthSyncSettingsUpdate.model_validate({"enabled": False, "extra": 1})
+
+
+def test_upsert_days_rejects_when_disabled():
+    db = MagicMock()
+    db.get.return_value = None
+    payload = HealthDailyBatchUpsert.model_validate(
+        {"items": [{"summary_date": "2026-11-23", "timezone": "Asia/Shanghai", "steps": 5000}]}
+    )
+    with pytest.raises(ApiError) as exc_info:
+        upsert_days(db, uuid4(), payload, datetime(2026, 11, 23, 12, 0, tzinfo=UTC))
+    assert exc_info.value.status_code == 409
+    assert exc_info.value.code == "HEALTH_SYNC_DISABLED"
+
+
+def test_activity_metric_fill_schema_and_missing_only_protection():
+    with pytest.raises(ValidationError):
+        ActivityMetricFill.model_validate({})
+
+    with pytest.raises(ValidationError):
+        ActivityMetricFill.model_validate({"avg_heart_rate_bpm": 170, "max_heart_rate_bpm": 160})
+
+    with pytest.raises(ValidationError):
+        ActivityMetricFill.model_validate({"sleep_minutes": 420})
+
+    patch = ActivityUpdate.model_validate(
+        {
+            "fill_missing_metrics": {
+                "distance_m": 5120.5,
+                "calories_kcal": 340,
+                "steps": 4800,
+                "avg_heart_rate_bpm": 152,
+                "max_heart_rate_bpm": 176,
+            }
+        }
+    )
+    assert patch.fill_missing_metrics is not None
+
+    # Activity with GPS route and existing distance + calories must NOT overwrite them.
+    db_with_route = MagicMock()
+    db_with_route.scalar.return_value = uuid4()  # has_route = True
+    routed_activity = SimpleNamespace(
+        id=uuid4(),
+        distance_m=Decimal("5000.000"),
+        elapsed_seconds=Decimal("1500.000"),
+        timer_seconds=None,
+        avg_pace_seconds_per_km=Decimal("300.000"),
+        calories_kcal=310,
+        steps=None,
+        avg_heart_rate_bpm=None,
+        max_heart_rate_bpm=None,
+        min_heart_rate_bpm=115,
+    )
+    _apply_missing_metric_fill(db_with_route, routed_activity, patch.fill_missing_metrics)
+    assert routed_activity.distance_m == Decimal("5000.000")
+    assert routed_activity.calories_kcal == 310
+    assert routed_activity.steps == 4800
+    assert routed_activity.avg_heart_rate_bpm == 152
+    assert routed_activity.max_heart_rate_bpm == 176
+
+    # Activity without route and 0 distance fills distance and computes pace.
+    db_no_route = MagicMock()
+    db_no_route.scalar.return_value = None
+    unrouted_activity = SimpleNamespace(
+        id=uuid4(),
+        distance_m=Decimal("0.000"),
+        elapsed_seconds=Decimal("1500.000"),
+        timer_seconds=None,
+        avg_pace_seconds_per_km=None,
+        calories_kcal=None,
+        steps=None,
+        avg_heart_rate_bpm=None,
+        max_heart_rate_bpm=None,
+        min_heart_rate_bpm=None,
+    )
+    _apply_missing_metric_fill(db_no_route, unrouted_activity, patch.fill_missing_metrics)
+    assert unrouted_activity.distance_m == Decimal("5120.500")
+    assert unrouted_activity.avg_pace_seconds_per_km == Decimal("292.940")
+    assert unrouted_activity.calories_kcal == 340
+
+    # Conflicting heart rate against existing min_heart_rate_bpm raises 422.
+    bad_hr_activity = SimpleNamespace(
+        id=uuid4(),
+        distance_m=Decimal("5000.000"),
+        elapsed_seconds=Decimal("1500.000"),
+        timer_seconds=None,
+        avg_pace_seconds_per_km=Decimal("300.000"),
+        calories_kcal=None,
+        steps=None,
+        avg_heart_rate_bpm=None,
+        max_heart_rate_bpm=None,
+        min_heart_rate_bpm=165,
+    )
+    with pytest.raises(ApiError) as hr_exc:
+        _apply_missing_metric_fill(db_with_route, bad_hr_activity, patch.fill_missing_metrics)
+    assert hr_exc.value.status_code == 422

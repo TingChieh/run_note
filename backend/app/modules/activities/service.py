@@ -2,6 +2,7 @@ import base64
 import json
 from calendar import monthrange
 from datetime import date, datetime
+from decimal import Decimal
 from itertools import groupby
 from uuid import UUID
 
@@ -81,11 +82,67 @@ def lock_owner(db, owner):
     )
 
 
+def _apply_missing_metric_fill(db, activity: Activity, fill) -> None:
+    if fill is None:
+        return
+    has_route = (
+        db.scalar(
+            select(ActivitySegment.id).where(ActivitySegment.activity_id == activity.id).limit(1)
+        )
+        is not None
+    )
+    if fill.distance_m is not None and not has_route and activity.distance_m <= 0:
+        activity.distance_m = Decimal(f"{float(fill.distance_m):.3f}")
+        duration = activity.timer_seconds or activity.elapsed_seconds
+        if (
+            activity.avg_pace_seconds_per_km is None
+            and duration is not None
+            and duration > 0
+            and activity.distance_m > 0
+        ):
+            pace = duration / (activity.distance_m / Decimal("1000"))
+            if pace < Decimal("1000000000"):
+                activity.avg_pace_seconds_per_km = pace.quantize(Decimal("0.001"))
+
+    if fill.calories_kcal is not None and activity.calories_kcal is None:
+        activity.calories_kcal = fill.calories_kcal
+    if fill.steps is not None and activity.steps is None:
+        activity.steps = fill.steps
+
+    next_avg = (
+        fill.avg_heart_rate_bpm
+        if fill.avg_heart_rate_bpm is not None and activity.avg_heart_rate_bpm is None
+        else activity.avg_heart_rate_bpm
+    )
+    next_max = (
+        fill.max_heart_rate_bpm
+        if fill.max_heart_rate_bpm is not None and activity.max_heart_rate_bpm is None
+        else activity.max_heart_rate_bpm
+    )
+    existing_min = activity.min_heart_rate_bpm
+    if (
+        (existing_min is not None and next_avg is not None and existing_min > next_avg)
+        or (next_avg is not None and next_max is not None and next_avg > next_max)
+        or (existing_min is not None and next_max is not None and existing_min > next_max)
+    ):
+        raise ApiError(422, "VALIDATION_ERROR", "补全的心率指标与已有记录不一致")
+
+    activity.avg_heart_rate_bpm = next_avg
+    activity.max_heart_rate_bpm = next_max
+
+
 def update_activity(db, owner, identifier, payload, now):
     user = lock_owner(db, owner)
     activity = owned_activity(db, owner, identifier)
-    for name, value in payload.model_dump(exclude_unset=True).items():
+    updates = payload.model_dump(exclude_unset=True)
+    updates.pop("fill_missing_metrics", None)
+    for name, value in updates.items():
         setattr(activity, name, value)
+    if (
+        "fill_missing_metrics" in payload.model_fields_set
+        and payload.fill_missing_metrics is not None
+    ):
+        _apply_missing_metric_fill(db, activity, payload.fill_missing_metrics)
     if "visibility" in payload.model_fields_set:
         # Sharing remains summary-only; private transitions revoke old links atomically.
         activity.allow_shared_route = False

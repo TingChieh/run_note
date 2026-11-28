@@ -34,6 +34,11 @@ import type { Calendar, Summary, Trends } from '#lib/api/statistics.ts';
 import type { FeedPage } from '#lib/api/together.ts';
 import type { ClientCapabilities } from '#lib/api/transport.ts';
 import type { VersionInfo } from '#lib/api/version.ts';
+import type {
+  HealthDailySummaryList,
+  HealthDailySyncResult,
+  HealthSyncSettings,
+} from '#lib/api/health-sync.ts';
 
 type Narrowed<T, K extends keyof T> = Omit<T, K> & { [P in K]: unknown };
 /** Request direction: what the frontend sends must not carry keys the strict backend rejects. */
@@ -85,6 +90,10 @@ export const responses = {
   togetherFeed: (v: ResponseData<'/api/v1/together/feed', 'get'>): FeedPage => v,
   version: (v: ResponseData<'/api/v1/admin/version', 'get'>): VersionInfo => v,
   clientCapabilities: (v: ResponseData<'/api/v1/client/capabilities', 'get'>): ClientCapabilities => v,
+  healthSyncSettings: (v: ResponseData<'/api/v1/me/health-sync/settings', 'get'>): HealthSyncSettings => v,
+  healthSyncSettingsUpdated: (v: ResponseData<'/api/v1/me/health-sync/settings', 'patch'>): HealthSyncSettings => v,
+  healthSyncDays: (v: ResponseData<'/api/v1/me/health-sync/days', 'get'>): HealthDailySummaryList => v,
+  healthSyncUpsert: (v: ResponseData<'/api/v1/me/health-sync/days', 'put'>): HealthDailySyncResult => v,
 };
 
 export const requests = {

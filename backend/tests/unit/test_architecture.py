@@ -138,6 +138,9 @@ CROSS_USER_TESTS = {
     "/api/v1/me/wellbeing/symptom-names/{identifier}": (
         "test_wellbeing_privacy.py::test_other_user_cannot_change_medication_stock_or_symptom_names"
     ),
+    "/api/v1/me/health-sync/days/{day}": (
+        "test_health_sync.py::test_other_user_cannot_read_or_delete_health_sync_days"
+    ),
 }
 # Path parameters that pick from the caller's own data instead of naming a resource.
 OWN_SCOPE_PARAMS = {"period"}  # /me/running-goals/{period}
@@ -395,6 +398,28 @@ def test_private_wellbeing_module_is_not_imported_elsewhere():
 
 def test_wellbeing_writes_do_not_lock_the_owner():
     assert not mentions(MODULES / "wellbeing", "lock_owner")
+
+
+def test_private_health_sync_module_is_not_imported_elsewhere():
+    allowed = {"app/main.py", "app/models/__init__.py"}
+    found = []
+    for path in python_files(APP):
+        if rel(path).startswith("app/modules/health_sync/") or rel(path) in allowed:
+            continue
+        for node in ast.walk(parse(path)):
+            names = (
+                [node.module or ""]
+                if isinstance(node, ast.ImportFrom)
+                else [a.name for a in node.names]
+                if isinstance(node, ast.Import)
+                else []
+            )
+            found += [f"{rel(path)}:{node.lineno}" for n in names if "health_sync" in n]
+    assert not found, f"health_sync data must stay private and isolated: {found}"
+
+
+def test_health_sync_writes_do_not_lock_the_owner():
+    assert not mentions(MODULES / "health_sync", "lock_owner")
 
 
 def comments(path: Path):

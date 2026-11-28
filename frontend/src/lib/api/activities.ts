@@ -117,8 +117,32 @@ async function mutateActivity(id: string, method: 'PATCH' | 'DELETE', body: unkn
     ...(body === undefined ? {} : { body: JSON.stringify(body) })
   }, fetcher);
 }
-export async function updateActivity(id: string, changes: { title: string; notes: string; category?: string; tags?: string[] }, fetcher: typeof fetch = fetch): Promise<Activity> {
-  const value = parseActivity(await mutateActivity(id, 'PATCH', { title: changes.title, notes: changes.notes, ...(changes.category === undefined ? {} : { category: changes.category }), ...(changes.tags === undefined ? {} : { tags: changes.tags }) }, fetcher));
+export interface ActivityMetricFill {
+  distance_m?: number | null;
+  calories_kcal?: number | null;
+  steps?: number | null;
+  avg_heart_rate_bpm?: number | null;
+  max_heart_rate_bpm?: number | null;
+}
+
+export async function updateActivity(
+  id: string,
+  changes: {
+    title?: string;
+    notes?: string;
+    category?: string;
+    tags?: string[];
+    fill_missing_metrics?: ActivityMetricFill;
+  },
+  fetcher: typeof fetch = fetch,
+): Promise<Activity> {
+  const body: Record<string, unknown> = {};
+  if (changes.title !== undefined) body.title = changes.title;
+  if (changes.notes !== undefined) body.notes = changes.notes;
+  if (changes.category !== undefined) body.category = changes.category;
+  if (changes.tags !== undefined) body.tags = changes.tags;
+  if (changes.fill_missing_metrics !== undefined) body.fill_missing_metrics = changes.fill_missing_metrics;
+  const value = parseActivity(await mutateActivity(id, 'PATCH', body, fetcher));
   if (value.id !== id || typeof value.notes !== 'string') invalid();
   return value;
 }

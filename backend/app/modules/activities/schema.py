@@ -1,3 +1,4 @@
+import math
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal
@@ -70,6 +71,47 @@ class ActivitySyncView(BaseModel):
     full_resync_required: bool = False
 
 
+class ActivityMetricFill(StrictInput):
+    """Missing-only activity metric fill payload; existing values are never overwritten."""
+
+    distance_m: float | None = Field(default=None, gt=0, lt=1000000000)
+    calories_kcal: int | None = Field(default=None, ge=0, lt=1000000000)
+    steps: int | None = Field(default=None, ge=0, lt=1000000000)
+    avg_heart_rate_bpm: int | None = Field(default=None, ge=1, le=300)
+    max_heart_rate_bpm: int | None = Field(default=None, ge=1, le=300)
+
+    @field_validator("distance_m", mode="before")
+    @classmethod
+    def check_distance_finite(cls, value):
+        if value is None:
+            return None
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+        ):
+            raise ValueError("距离必须为有限数值")
+        return float(value)
+
+    @model_validator(mode="after")
+    def validate_fill(self):
+        if (
+            self.distance_m is None
+            and self.calories_kcal is None
+            and self.steps is None
+            and self.avg_heart_rate_bpm is None
+            and self.max_heart_rate_bpm is None
+        ):
+            raise ValueError("至少需要提供一项待补全指标")
+        if (
+            self.avg_heart_rate_bpm is not None
+            and self.max_heart_rate_bpm is not None
+            and self.avg_heart_rate_bpm > self.max_heart_rate_bpm
+        ):
+            raise ValueError("平均心率不能高于最高心率")
+        return self
+
+
 class ActivityUpdate(StrictInput):
     title: str = Field(default=None, min_length=1, max_length=120)
     notes: str = Field(default=None, max_length=5000)
@@ -78,6 +120,7 @@ class ActivityUpdate(StrictInput):
     tags: list[Annotated[str, Field(min_length=1, max_length=30)]] = Field(
         default=None, max_length=10
     )
+    fill_missing_metrics: ActivityMetricFill | None = None
 
     @field_validator("category", mode="before")
     @classmethod

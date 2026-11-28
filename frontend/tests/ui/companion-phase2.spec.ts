@@ -52,12 +52,14 @@ async function installMockHealthBridge(
     initialGranted?: string[];
     onRequestGranted?: string[];
     summaryStatus?: 'ok' | 'empty' | 'denied';
+    sleepMode?: 'staged' | 'partial' | 'empty';
     withAppPlugin?: boolean;
   },
 ) {
   await page.addInitScript((cfg) => {
     let granted = [...(cfg.initialGranted ?? [])];
     let summaryStatus = cfg.summaryStatus ?? 'ok';
+    let sleepMode = cfg.sleepMode ?? 'staged';
     let stepsValue = 42180;
     let deferCheckPermissions = false;
     let deferRequestPermissions = false;
@@ -70,16 +72,32 @@ async function installMockHealthBridge(
       checkPermissions: 0,
       requestPermissions: 0,
       readSummary: 0,
+      readActivityWindow: 0,
+      readDailyAggregates: 0,
       appAddListener: 0,
       appRemoveListener: 0,
     };
     const appListeners = new Set<(state: { isActive: boolean }) => void>();
-    const allMetrics = ['steps', 'distance', 'active_calories', 'heart_rate', 'resting_heart_rate', 'sleep'];
+    const allMetrics = [
+      'steps',
+      'distance',
+      'active_calories',
+      'heart_rate',
+      'resting_heart_rate',
+      'sleep',
+      'exercise_sessions',
+      'heart_rate_variability',
+      'oxygen_saturation',
+      'vo2_max',
+      'weight',
+      'body_fat',
+    ];
     const win = window as unknown as Record<string, unknown>;
     win.__healthBridgeStats = stats;
     win.__setMockHealthState = (next: {
       granted?: string[];
       summaryStatus?: 'ok' | 'empty' | 'denied';
+      sleepMode?: 'staged' | 'partial' | 'empty';
       steps?: number;
       deferCheckPermissions?: boolean;
       deferRequestPermissions?: boolean;
@@ -87,6 +105,7 @@ async function installMockHealthBridge(
     }) => {
       if (next.granted) granted = [...next.granted];
       if (next.summaryStatus) summaryStatus = next.summaryStatus;
+      if (next.sleepMode) sleepMode = next.sleepMode;
       if (typeof next.steps === 'number') stepsValue = next.steps;
       if (typeof next.deferCheckPermissions === 'boolean') deferCheckPermissions = next.deferCheckPermissions;
       if (typeof next.deferRequestPermissions === 'boolean') deferRequestPermissions = next.deferRequestPermissions;
@@ -197,8 +216,88 @@ async function installMockHealthBridge(
                 ? { avgBpm: 149, minBpm: 112, maxBpm: 176, sampleCount: 96 }
                 : null,
               restingHeartRateBpm: snapshotGranted.includes('resting_heart_rate') ? 53 : null,
-              sleepMinutes: snapshotGranted.includes('sleep') ? 460 : null,
+              sleepMinutes: snapshotGranted.includes('sleep') && sleepMode !== 'empty' ? 460 : null,
+              sleepDetail:
+                snapshotGranted.includes('sleep') && sleepMode !== 'empty'
+                  ? {
+                      bedtime: '2026-11-22T15:00:00Z',
+                      wakeTime: '2026-11-22T23:00:00Z',
+                      inBedMinutes: 480,
+                      totalSleepMinutes: sleepMode === 'staged' ? 450 : 480,
+                      efficiencyPct: sleepMode === 'staged' ? 93.8 : null,
+                      hasStages: sleepMode === 'staged',
+                      stages:
+                        sleepMode === 'staged'
+                          ? {
+                              awakeMinutes: 15,
+                              awakeInBedMinutes: 15,
+                              lightMinutes: 215,
+                              deepMinutes: 130,
+                              remMinutes: 105,
+                            }
+                          : {
+                              awakeMinutes: 0,
+                              awakeInBedMinutes: 0,
+                              lightMinutes: 0,
+                              deepMinutes: 0,
+                              remMinutes: 0,
+                            },
+                    }
+                  : null,
+              hrvRmssdMs: snapshotGranted.includes('heart_rate_variability') ? 54.2 : null,
+              oxygenSaturationPct: snapshotGranted.includes('oxygen_saturation') ? 98.3 : null,
+              vo2MaxMlKgMin: snapshotGranted.includes('vo2_max') ? 51.4 : null,
+              weightKg: snapshotGranted.includes('weight') ? 67.6 : null,
+              bodyFatPct: snapshotGranted.includes('body_fat') ? 14.8 : null,
+              exerciseSessionsCount: snapshotGranted.includes('exercise_sessions') ? 3 : null,
             },
+          };
+        },
+        readActivityWindow: async () => {
+          stats.readActivityWindow += 1;
+          return {
+            status: 'ok',
+            grantedMetrics: ['exercise_sessions', 'distance', 'active_calories', 'steps', 'heart_rate'],
+            readOnly: true,
+            exerciseSessions: [
+              {
+                startTime: '2026-11-21T23:02:00Z',
+                endTime: '2026-11-21T23:30:00Z',
+                exerciseType: 'running',
+                title: '晨跑 5K',
+                distanceMeters: 5350,
+                activeCaloriesKcal: 342,
+                steps: 5120,
+                avgHeartRateBpm: 151,
+                maxHeartRateBpm: 175,
+              },
+            ],
+          };
+        },
+        readDailyAggregates: async () => {
+          stats.readDailyAggregates += 1;
+          if (granted.length === 0) {
+            return { status: 'denied', timezone: 'Asia/Shanghai', grantedMetrics: [], days: [], readOnly: true };
+          }
+          return {
+            status: 'ok',
+            timezone: 'Asia/Shanghai',
+            grantedMetrics: granted.filter((m) => m !== 'exercise_sessions'),
+            readOnly: true,
+            days: [
+              {
+                summary_date: '2026-11-22',
+                timezone: 'Asia/Shanghai',
+                steps: 10420,
+                distance_m: 8120.5,
+                active_calories_kcal: 520,
+                avg_heart_rate_bpm: 148,
+                resting_heart_rate_bpm: 53,
+                sleep_minutes: 450,
+                sleep_deep_minutes: 130,
+                hrv_rmssd_ms: 54.2,
+              },
+            ],
           };
         },
         openSettings: async () => ({ opened: true }),
@@ -265,11 +364,24 @@ test('health panel handles Android Health Connect authorize, empty, denied, revo
   await page.getByRole('button', { name: '授权只读健康数据' }).click();
   await expect(page.getByTestId('health-denied')).toBeVisible();
 
-  // Now allow granting all 6 read-only metrics
+  // Now allow granting all 12 read-only metrics
   await installMockHealthBridge(page, {
     availabilityStatus: 'available',
     initialGranted: [],
-    onRequestGranted: ['steps', 'distance', 'active_calories', 'heart_rate', 'resting_heart_rate', 'sleep'],
+    onRequestGranted: [
+      'steps',
+      'distance',
+      'active_calories',
+      'heart_rate',
+      'resting_heart_rate',
+      'sleep',
+      'exercise_sessions',
+      'heart_rate_variability',
+      'oxygen_saturation',
+      'vo2_max',
+      'weight',
+      'body_fat',
+    ],
     summaryStatus: 'ok',
   });
   await page.goto('/settings/preferences');
@@ -278,6 +390,13 @@ test('health panel handles Android Health Connect authorize, empty, denied, revo
   await expect(page.getByTestId('health-steps')).toContainText('42,180');
   await expect(page.getByTestId('health-heart-rate')).toContainText('149 bpm');
   await expect(page.getByTestId('health-sleep')).toContainText('7.7 小时');
+  await expect(page.getByTestId('health-hrv')).toContainText('54.2');
+  await expect(page.getByTestId('health-spo2')).toContainText('98.3');
+  await expect(page.getByTestId('health-vo2max')).toContainText('51.4');
+  await expect(page.getByTestId('health-weight')).toContainText('67.6');
+  await expect(page.getByTestId('health-body-fat')).toContainText('14.8');
+  await expect(page.getByTestId('health-sleep-bar')).toBeVisible();
+  await expect(page.getByTestId('health-sleep-range')).toContainText('效率 93.8%');
 
   // Empty data state after refresh
   await page.evaluate(() => {
@@ -306,7 +425,20 @@ test('health panel refreshes on visibilitychange and Capacitor appStateChange, h
   await loginRunner(page);
   await installMockHealthBridge(page, {
     availabilityStatus: 'available',
-    initialGranted: ['steps', 'distance', 'active_calories', 'heart_rate', 'resting_heart_rate', 'sleep'],
+    initialGranted: [
+      'steps',
+      'distance',
+      'active_calories',
+      'heart_rate',
+      'resting_heart_rate',
+      'sleep',
+      'exercise_sessions',
+      'heart_rate_variability',
+      'oxygen_saturation',
+      'vo2_max',
+      'weight',
+      'body_fat',
+    ],
     summaryStatus: 'ok',
     withAppPlugin: true,
   });
@@ -446,8 +578,34 @@ test('health panel clears summary on background while busy, discards stale respo
   await loginRunner(page);
   await installMockHealthBridge(page, {
     availabilityStatus: 'available',
-    initialGranted: ['steps', 'distance', 'active_calories', 'heart_rate', 'resting_heart_rate', 'sleep'],
-    onRequestGranted: ['steps', 'distance', 'active_calories', 'heart_rate', 'resting_heart_rate', 'sleep'],
+    initialGranted: [
+      'steps',
+      'distance',
+      'active_calories',
+      'heart_rate',
+      'resting_heart_rate',
+      'sleep',
+      'exercise_sessions',
+      'heart_rate_variability',
+      'oxygen_saturation',
+      'vo2_max',
+      'weight',
+      'body_fat',
+    ],
+    onRequestGranted: [
+      'steps',
+      'distance',
+      'active_calories',
+      'heart_rate',
+      'resting_heart_rate',
+      'sleep',
+      'exercise_sessions',
+      'heart_rate_variability',
+      'oxygen_saturation',
+      'vo2_max',
+      'weight',
+      'body_fat',
+    ],
     summaryStatus: 'ok',
     withAppPlugin: true,
   });
@@ -715,7 +873,20 @@ test('visual QA: preferences health & offline panels have no overflow at 1440x90
   await loginRunner(page);
   await installMockHealthBridge(page, {
     availabilityStatus: 'available',
-    initialGranted: ['steps', 'distance', 'active_calories', 'heart_rate', 'resting_heart_rate', 'sleep'],
+    initialGranted: [
+      'steps',
+      'distance',
+      'active_calories',
+      'heart_rate',
+      'resting_heart_rate',
+      'sleep',
+      'exercise_sessions',
+      'heart_rate_variability',
+      'oxygen_saturation',
+      'vo2_max',
+      'weight',
+      'body_fat',
+    ],
     summaryStatus: 'ok',
   });
   await page.route('**/api/v1/activities/sync**', async (route) => {
@@ -779,4 +950,148 @@ test('visual QA: preferences health & offline panels have no overflow at 1440x90
     }
   }
   expect(errors).toEqual([]);
+});
+
+test('health sleep detail partial/empty states and opt-in daily upload enable, upload, disable, and delete', async ({
+  page,
+}) => {
+  await loginRunner(page);
+  await installMockHealthBridge(page, {
+    availabilityStatus: 'available',
+    initialGranted: [
+      'steps',
+      'distance',
+      'active_calories',
+      'heart_rate',
+      'resting_heart_rate',
+      'sleep',
+      'heart_rate_variability',
+    ],
+    sleepMode: 'partial',
+    summaryStatus: 'ok',
+  });
+
+  await page.goto('/settings/preferences');
+  await expect(page.getByTestId('health-status-badge')).toHaveText('部分授权');
+  await expect(page.getByTestId('health-sleep-detail')).toBeVisible();
+  await expect(page.getByTestId('health-sleep-partial')).toBeVisible();
+
+  // Switch to empty sleep state
+  await page.evaluate(() => {
+    (window as unknown as { __setMockHealthState: (s: unknown) => void }).__setMockHealthState({
+      sleepMode: 'empty',
+    });
+  });
+  await page.getByRole('button', { name: '刷新健康数据' }).click();
+  await expect(page.getByTestId('health-sleep-empty')).toBeVisible();
+
+  // Daily aggregate upload setting defaults strictly to OFF
+  const toggle = page.getByTestId('health-sync-toggle');
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await expect(page.getByTestId('health-sync-status')).toContainText('已关闭');
+  await expect(page.getByTestId('health-sync-upload-btn')).toHaveCount(0);
+
+  // Enable opt-in upload -> foreground upload button appears -> upload stores 1 day
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByTestId('health-sync-upload-btn')).toBeVisible();
+  await page.getByTestId('health-sync-upload-btn').click();
+  await expect(page.getByTestId('health-sync-status')).toContainText('云端已保存 1 天汇总');
+  await expect(page.getByTestId('health-sync-delete-btn')).toBeVisible();
+
+  // Delete cloud rows and disable upload atomically
+  await page.getByTestId('health-sync-delete-btn').click();
+  await expect(page.getByTestId('health-sync-delete-dialog')).toBeVisible();
+  await page.getByTestId('health-sync-confirm-delete-disable').click();
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await expect(page.getByTestId('health-sync-status')).toContainText('已关闭 · 云端已保存 0 天汇总');
+  await expect(page.getByTestId('health-sync-upload-btn')).toHaveCount(0);
+  await expect(page.getByTestId('health-sync-delete-btn')).toHaveCount(0);
+});
+
+test('activity edit Health Connect preview requires explicit confirmation, protects GPS distance, and supports reject/accept', async ({
+  page,
+}) => {
+  await loginRunner(page);
+  await installMockHealthBridge(page, {
+    availabilityStatus: 'available',
+    initialGranted: ['exercise_sessions', 'distance', 'active_calories', 'steps', 'heart_rate'],
+    summaryStatus: 'ok',
+  });
+
+  const activityWithMissing = {
+    ...SYNTH_ACTIVITY_1,
+    calories_kcal: null,
+    steps: null,
+    avg_heart_rate_bpm: null,
+    max_heart_rate_bpm: null,
+    min_heart_rate_bpm: null,
+  };
+  let patchPayloads: Record<string, unknown>[] = [];
+
+  await page.route(`**/api/v1/activities/${SYNTH_ACTIVITY_1.id}`, async (route) => {
+    if (route.request().method() === 'GET') {
+      await route.fulfill({
+        status: 200,
+        json: { data: activityWithMissing, error: null, meta: { request_id: 'hc-act-get' } },
+      });
+      return;
+    }
+    if (route.request().method() === 'PATCH') {
+      const body = route.request().postDataJSON() as Record<string, unknown>;
+      patchPayloads.push(body);
+      const fill = (body.fill_missing_metrics ?? {}) as Record<string, number>;
+      await route.fulfill({
+        status: 200,
+        json: {
+          data: {
+            ...activityWithMissing,
+            title: typeof body.title === 'string' ? body.title : activityWithMissing.title,
+            calories_kcal: fill.calories_kcal ?? activityWithMissing.calories_kcal,
+            steps: fill.steps ?? activityWithMissing.steps,
+            avg_heart_rate_bpm: fill.avg_heart_rate_bpm ?? activityWithMissing.avg_heart_rate_bpm,
+            max_heart_rate_bpm: fill.max_heart_rate_bpm ?? activityWithMissing.max_heart_rate_bpm,
+          },
+          error: null,
+          meta: { request_id: 'hc-act-patch' },
+        },
+      });
+      return;
+    }
+    await route.continue();
+  });
+
+  await page.goto(`/activities/${SYNTH_ACTIVITY_1.id}`);
+  await page.getByRole('button', { name: '编辑记录' }).click();
+  await expect(page.getByTestId('health-fill-section')).toBeVisible();
+
+  // Trigger match -> preview opens without mutating anything yet
+  await page.getByTestId('health-fill-match-btn').click();
+  await expect(page.getByTestId('health-fill-preview')).toBeVisible();
+  await expect(page.getByTestId('health-fill-row-calories_kcal')).toContainText('342 kcal');
+  await expect(page.getByTestId('health-fill-row-steps')).toContainText('5,120 步');
+  await expect(page.getByTestId('health-fill-row-avg_heart_rate_bpm')).toContainText('151 bpm');
+  await expect(page.getByTestId('health-fill-row-max_heart_rate_bpm')).toContainText('175 bpm');
+  await expect(page.getByTestId('health-fill-protected')).toContainText('已有 GPS 轨迹距离，不会覆盖');
+  expect(patchPayloads).toHaveLength(0);
+
+  // Reject preview -> clears preview and sends nothing
+  await page.getByTestId('health-fill-reject').click();
+  await expect(page.getByTestId('health-fill-preview')).toHaveCount(0);
+  await expect(page.getByTestId('health-fill-accepted')).toHaveCount(0);
+  expect(patchPayloads).toHaveLength(0);
+
+  // Match again -> accept preview -> save -> PATCH carries missing-only fill without distance_m
+  await page.getByTestId('health-fill-match-btn').click();
+  await page.getByTestId('health-fill-accept').click();
+  await expect(page.getByTestId('health-fill-accepted')).toBeVisible();
+  await page.getByRole('button', { name: '保存修改' }).click();
+
+  await expect.poll(() => patchPayloads.length).toBe(1);
+  expect(patchPayloads[0].fill_missing_metrics).toEqual({
+    calories_kcal: 342,
+    steps: 5120,
+    avg_heart_rate_bpm: 151,
+    max_heart_rate_bpm: 175,
+  });
 });

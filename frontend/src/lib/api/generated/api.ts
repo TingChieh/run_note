@@ -21,6 +21,14 @@ export interface ActivityList {
   offset: number;
 }
 
+export interface ActivityMetricFill {
+  distance_m?: number | null;
+  calories_kcal?: number | null;
+  steps?: number | null;
+  avg_heart_rate_bpm?: number | null;
+  max_heart_rate_bpm?: number | null;
+}
+
 export interface ActivityOwner {
   user_id: string;
 }
@@ -78,6 +86,7 @@ export interface ActivityUpdate {
   visibility?: 'private' | 'unlisted' | 'public';
   category?: string;
   tags?: string[];
+  fill_missing_metrics?: ActivityMetricFill | null;
 }
 
 export interface ActivityView {
@@ -657,6 +666,91 @@ export interface GoalsView {
   week: number | null;
   month: number | null;
   year: number | null;
+}
+
+export interface HealthDailyBatchUpsert {
+  items: HealthDailySummaryInput[];
+}
+
+export interface HealthDailySummaryInput {
+  summary_date: string;
+  timezone: string;
+  steps?: number | null;
+  distance_m?: number | null;
+  active_calories_kcal?: number | null;
+  avg_heart_rate_bpm?: number | null;
+  min_heart_rate_bpm?: number | null;
+  max_heart_rate_bpm?: number | null;
+  resting_heart_rate_bpm?: number | null;
+  sleep_minutes?: number | null;
+  sleep_awake_minutes?: number | null;
+  sleep_awake_in_bed_minutes?: number | null;
+  sleep_light_minutes?: number | null;
+  sleep_deep_minutes?: number | null;
+  sleep_rem_minutes?: number | null;
+  hrv_rmssd_ms?: number | null;
+  oxygen_saturation_pct?: number | null;
+  vo2_max_ml_kg_min?: number | null;
+  weight_kg?: number | null;
+  body_fat_pct?: number | null;
+}
+
+export interface HealthDailySummaryList {
+  items: HealthDailySummaryView[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface HealthDailySummaryView {
+  summary_date: string;
+  timezone: string;
+  steps: number | null;
+  distance_m: string | null;
+  active_calories_kcal: number | null;
+  avg_heart_rate_bpm: number | null;
+  min_heart_rate_bpm: number | null;
+  max_heart_rate_bpm: number | null;
+  resting_heart_rate_bpm: number | null;
+  sleep_minutes: number | null;
+  sleep_awake_minutes: number | null;
+  sleep_awake_in_bed_minutes: number | null;
+  sleep_light_minutes: number | null;
+  sleep_deep_minutes: number | null;
+  sleep_rem_minutes: number | null;
+  hrv_rmssd_ms: string | null;
+  oxygen_saturation_pct: string | null;
+  vo2_max_ml_kg_min: string | null;
+  weight_kg: string | null;
+  body_fat_pct: string | null;
+  updated_at: string;
+}
+
+export interface HealthDailySyncResult {
+  synced_count: number;
+  created_count: number;
+  updated_count: number;
+  items: HealthDailySummaryView[];
+}
+
+export interface HealthSyncBatchDeleted {
+  deleted: true;
+  deleted_count: number;
+}
+
+export interface HealthSyncDeleted {
+  deleted: true;
+}
+
+export interface HealthSyncSettingsUpdate {
+  enabled: boolean;
+}
+
+export interface HealthSyncSettingsView {
+  enabled: boolean;
+  stored_days: number;
+  latest_date: string | null;
+  last_synced_at: string | null;
 }
 
 export interface ImportView {
@@ -1870,6 +1964,18 @@ export interface ApiOperations {
   '/api/v1/me/footprints/exploration/{scope}/{code}/cells': {
     get: { body: never; response: ExplorationCells };
   };
+  '/api/v1/me/health-sync/days': {
+    get: { body: never; response: HealthDailySummaryList };
+    put: { body: HealthDailyBatchUpsert; response: HealthDailySyncResult };
+    delete: { body: never; response: HealthSyncBatchDeleted };
+  };
+  '/api/v1/me/health-sync/days/{day}': {
+    delete: { body: never; response: HealthSyncDeleted };
+  };
+  '/api/v1/me/health-sync/settings': {
+    get: { body: never; response: HealthSyncSettingsView };
+    patch: { body: HealthSyncSettingsUpdate; response: HealthSyncSettingsView };
+  };
   '/api/v1/me/password': {
     patch: { body: PasswordUpdate; response: PasswordChanged };
   };
@@ -2310,6 +2416,18 @@ export const API_OPERATIONS = {
   },
   '/api/v1/me/footprints/exploration/{scope}/{code}/cells': {
     get: ['all_years', 'bbox', 'layer', 'year', 'zoom'],
+  },
+  '/api/v1/me/health-sync/days': {
+    get: ['from', 'limit', 'offset', 'to'],
+    put: [],
+    delete: ['disable'],
+  },
+  '/api/v1/me/health-sync/days/{day}': {
+    delete: [],
+  },
+  '/api/v1/me/health-sync/settings': {
+    get: [],
+    patch: [],
   },
   '/api/v1/me/password': {
     patch: [],

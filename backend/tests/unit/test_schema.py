@@ -4,7 +4,7 @@ import pytest
 def test_release_head_follows_complete_chain():
     from app.db.schema import get_expected_revision
 
-    assert get_expected_revision() == "0035_mobile_sessions"
+    assert get_expected_revision() == "0036_health_daily_summaries"
 
 
 @pytest.mark.parametrize("revisions", [[], [("a", None), ("b", None)]])
@@ -40,6 +40,8 @@ def test_model_registry_and_autogenerate_preserve_unmanaged_tables():
         "activity_diaries",
         "activity_diary_photos",
         "gpx_imports",
+        "health_daily_summaries",
+        "health_sync_preferences",
         "tcx_imports",
         "mifitness_imports",
         "activity_segments",

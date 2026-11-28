@@ -125,6 +125,8 @@ def test_upgrade_paths_preserve_baseline_and_are_idempotent(variable):
                 "auth_rate_buckets",
                 "activities",
                 "gpx_imports",
+                "health_daily_summaries",
+                "health_sync_preferences",
                 "tcx_imports",
                 "mifitness_imports",
                 "activity_segments",

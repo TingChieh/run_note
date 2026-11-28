@@ -6,6 +6,7 @@
   import { formatReceiptDate, formatReceiptTimeRange, splitFigure } from '#lib/api/activity-splits.ts';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import FeedbackState from '#lib/components/FeedbackState.svelte';
+  import ActivityHealthFillPreview from '#lib/components/ActivityHealthFillPreview.svelte';
   import { brandInitial } from '#lib/site.ts';
   import { useViewContext } from '#lib/view-context.ts';
   import {
@@ -77,7 +78,14 @@
     flushRecordingUploadQueue,
     isAccountChangeAuthBroadcast,
   } from '#lib/recording-uploader.ts';
-  import { formatDistance, formatDuration, formatPace } from '#lib/api/activities.ts';
+  import {
+    ActivityError,
+    formatDistance,
+    formatDuration,
+    formatPace,
+    updateActivity,
+    type ActivityMetricFill,
+  } from '#lib/api/activities.ts';
 
   const view = useViewContext();
   const accountId = $derived(page.data.user?.id ?? '');
@@ -133,6 +141,9 @@
     splits: RecordedKmSplit[];
   }
   let completedReceipt = $state<CompletedReceipt | null>(null);
+  let receiptFillBusy = $state(false);
+  let receiptFillDone = $state(false);
+  let receiptFillError = $state('');
   let isMobileViewport = $state(false);
   let screenLocked = $state(false);
   let finishDialog = $state<HTMLDialogElement>(null!);
@@ -2039,6 +2050,8 @@
       resetLocalSessionState();
       runTitle = '';
       completedReceipt = savedReceipt;
+      receiptFillDone = false;
+      receiptFillError = '';
       await refreshUploadQueue();
       await tick();
       if (!disposed && typeof window !== 'undefined') {
@@ -2934,6 +2947,70 @@
               <p class="status-strip" role="status" data-testid="recording-done-sync-status">
                 已保存在本机。联网后自动上传一次，距离与配速以上传后服务端计算为准。
               </p>
+            {/if}
+            {#if receiptQueueItem?.status === 'uploaded' && receiptQueueItem.uploadedActivityId}
+              <div class="done-health-fill">
+                {#if receiptFillDone}
+                  <p class="status-strip" data-tone="success" role="status" data-testid="recording-health-fill-done">
+                    已按你的确认补全本次跑步的缺失健康指标（GPS 距离保持不变）。
+                  </p>
+                {:else}
+                  <ActivityHealthFillPreview
+                    activity={{
+                      id: receiptQueueItem.uploadedActivityId,
+                      activity_date: new Intl.DateTimeFormat('sv-SE', {
+                        timeZone: timezone,
+                        year: 'numeric',
+                        month: '2-digit',
+                        day: '2-digit',
+                      }).format(new Date(completedReceipt.startedAtMs)),
+                      timezone,
+                      started_at: new Date(completedReceipt.startedAtMs).toISOString(),
+                      ended_at: new Date(completedReceipt.endedAtMs).toISOString(),
+                      distance_m: receiptQueueItem.serverDistanceM ?? completedReceipt.previewDistanceM,
+                      has_route: true,
+                      calories_kcal: null,
+                      steps: null,
+                      avg_heart_rate_bpm: null,
+                      max_heart_rate_bpm: null,
+                      min_heart_rate_bpm: null,
+                      elapsed_seconds: Math.round(completedReceipt.activeDurationMs / 1000),
+                      timer_seconds: null,
+                    }}
+                    accountKey={accountId || 'default'}
+                    busy={receiptFillBusy}
+                    onaccept={async (fill: ActivityMetricFill) => {
+                      if (!receiptQueueItem?.uploadedActivityId || receiptFillBusy) return;
+                      receiptFillBusy = true;
+                      receiptFillError = '';
+                      try {
+                        await updateActivity(
+                          receiptQueueItem.uploadedActivityId,
+                          { fill_missing_metrics: fill },
+                          view.fetch,
+                        );
+                        if (!disposed) {
+                          receiptFillDone = true;
+                          window.dispatchEvent(new CustomEvent('runnote-activities-changed'));
+                        }
+                      } catch (cause) {
+                        if (!disposed) {
+                          if (cause instanceof ActivityError && cause.status === 401) {
+                            window.location.replace('/admin?reason=expired');
+                            return;
+                          }
+                          receiptFillError = cause instanceof Error ? cause.message : '补全指标失败，请稍后重试';
+                        }
+                      } finally {
+                        if (!disposed) receiptFillBusy = false;
+                      }
+                    }}
+                  />
+                  {#if receiptFillError}
+                    <FeedbackState kind="error" title={receiptFillError} />
+                  {/if}
+                {/if}
+              </div>
             {/if}
           </article>
 

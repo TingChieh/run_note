@@ -2,9 +2,12 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   clearHealthGrantHistory,
   createHealthClient,
+  formatSleepClock,
   formatSleepMinutes,
   HEALTH_METRICS,
   normalizeMetrics,
+  parseDailyAggregateItem,
+  parseSleepSession,
   sanitizeHealthLog,
   type GrantHistoryStore,
   type HealthMetricId,
@@ -38,7 +41,25 @@ function makeNativeWindow(
   } as unknown as Window & { Capacitor?: CapacitorWindowRuntime };
 }
 
-describe('capacitor-health unified read-only interface', () => {
+describe('capacitor-health unified read-only interface (12 metrics)', () => {
+  it('exposes the exact 12 approved read-only health metric ids', () => {
+    expect(HEALTH_METRICS).toEqual([
+      'steps',
+      'distance',
+      'active_calories',
+      'heart_rate',
+      'resting_heart_rate',
+      'sleep',
+      'exercise_sessions',
+      'heart_rate_variability',
+      'oxygen_saturation',
+      'vo2_max',
+      'weight',
+      'body_fat',
+    ]);
+    expect(HEALTH_METRICS).toHaveLength(12);
+  });
+
   it('degrades cleanly to web_unavailable outside native Capacitor', async () => {
     const client = createHealthClient({ windowRef: {} as Window, grantStore: memoryGrantStore() });
     expect(client.platform).toBe('web');
@@ -48,6 +69,8 @@ describe('capacitor-health unified read-only interface', () => {
     expect(availability.readOnly).toBe(true);
     const summary = await client.readSummary();
     expect(summary.status).toBe('unsupported');
+    const daily = await client.readDailyAggregates();
+    expect(daily.status).toBe('unsupported');
   });
 
   it('handles provider_update_required and unsupported device states on Android', async () => {
@@ -83,7 +106,7 @@ describe('capacitor-health unified read-only interface', () => {
     expect((await unsupportedClient.getAvailability()).status).toBe('unsupported');
   });
 
-  it('tracks not_requested, granted, partial, denied, and revoked permission states', async () => {
+  it('tracks not_requested, granted, partial, denied, and revoked permission states across all 12 metrics', async () => {
     const grantStore = memoryGrantStore();
     let currentGranted: HealthMetricId[] = [];
     const plugin: CapacitorHealthDataPlugin = {
@@ -110,6 +133,27 @@ describe('capacitor-health unified read-only interface', () => {
           heartRate: { avgBpm: 148, minBpm: 112, maxBpm: 174, sampleCount: 42 },
           restingHeartRateBpm: 54,
           sleepMinutes: 455,
+          sleepDetail: {
+            bedtime: '2026-11-22T15:00:00Z',
+            wakeTime: '2026-11-22T23:00:00Z',
+            inBedMinutes: 480,
+            totalSleepMinutes: 455,
+            efficiencyPct: 94.8,
+            hasStages: true,
+            stages: {
+              awakeMinutes: 15,
+              awakeInBedMinutes: 10,
+              lightMinutes: 220,
+              deepMinutes: 130,
+              remMinutes: 105,
+            },
+          },
+          hrvRmssdMs: 52.4,
+          oxygenSaturationPct: 98.2,
+          vo2MaxMlKgMin: 51.3,
+          weightKg: 67.8,
+          bodyFatPct: 14.9,
+          exerciseSessionsCount: 4,
         },
       }),
     };
@@ -120,21 +164,17 @@ describe('capacitor-health unified read-only interface', () => {
       grantStore,
     });
 
-    // Initial state before any request is not_requested (not denied).
     expect((await client.checkPermissions()).status).toBe('not_requested');
 
-    // User denies the permission prompt.
     const denied = await client.requestPermissions();
     expect(denied.status).toBe('denied');
     expect(denied.granted).toEqual([]);
 
-    // User grants partial metrics.
-    currentGranted = ['steps', 'heart_rate'];
+    currentGranted = ['steps', 'heart_rate', 'heart_rate_variability'];
     const partial = await client.requestPermissions();
     expect(partial.status).toBe('partial');
-    expect(partial.granted).toEqual(['steps', 'heart_rate']);
+    expect(partial.granted).toEqual(['steps', 'heart_rate', 'heart_rate_variability']);
 
-    // User grants all metrics and reads summary.
     currentGranted = [...HEALTH_METRICS];
     const granted = await client.requestPermissions();
     expect(granted.status).toBe('granted');
@@ -143,8 +183,15 @@ describe('capacitor-health unified read-only interface', () => {
     expect(summary.metrics.steps).toBe(18420);
     expect(summary.metrics.heartRate?.avgBpm).toBe(148);
     expect(summary.metrics.sleepMinutes).toBe(455);
+    expect(summary.metrics.sleepDetail?.efficiencyPct).toBe(94.8);
+    expect(summary.metrics.sleepDetail?.stages.deepMinutes).toBe(130);
+    expect(summary.metrics.hrvRmssdMs).toBe(52.4);
+    expect(summary.metrics.oxygenSaturationPct).toBe(98.2);
+    expect(summary.metrics.vo2MaxMlKgMin).toBe(51.3);
+    expect(summary.metrics.weightKg).toBe(67.8);
+    expect(summary.metrics.bodyFatPct).toBe(14.9);
+    expect(summary.metrics.exerciseSessionsCount).toBe(4);
 
-    // User revokes permissions in system settings -> surfaces explicit `revoked` state!
     currentGranted = [];
     const revoked = await client.checkPermissions();
     expect(revoked.status).toBe('revoked');
@@ -152,9 +199,73 @@ describe('capacitor-health unified read-only interface', () => {
     const readAfterRevoke = await client.readSummary();
     expect(readAfterRevoke.status).toBe('revoked');
 
-    // Clearing grant history on logout resets state for next account.
     clearHealthGrantHistory('user-a', grantStore);
     expect((await client.checkPermissions()).status).toBe('not_requested');
+  });
+
+  it('parses sleep stages truthfully and keeps efficiency null when stages are absent', () => {
+    const partialSleep = parseSleepSession({
+      bedtime: '2026-11-22T15:00:00Z',
+      wakeTime: '2026-11-22T22:30:00Z',
+      inBedMinutes: 450,
+      totalSleepMinutes: 450,
+      efficiencyPct: 99, // Must be ignored when hasStages is false
+      hasStages: false,
+      stages: {},
+    });
+    expect(partialSleep).not.toBeNull();
+    expect(partialSleep?.hasStages).toBe(false);
+    expect(partialSleep?.efficiencyPct).toBeNull();
+    expect(formatSleepClock('2026-11-22T15:00:00Z', 'Asia/Shanghai')).toBe('23:00');
+  });
+
+  it('whitelists daily aggregate items and strips raw samples, GPS, routes, and exercise payloads', async () => {
+    const clean = parseDailyAggregateItem({
+      summary_date: '2026-11-22',
+      timezone: 'Asia/Shanghai',
+      steps: 10200,
+      sleep_deep_minutes: 115,
+      hrv_rmssd_ms: 53.25,
+      raw_samples: [140, 150],
+      gps_route: [[121.4, 31.2]],
+      exercise_sessions: [{ title: 'Run' }],
+    });
+    expect(clean).toEqual({
+      summary_date: '2026-11-22',
+      timezone: 'Asia/Shanghai',
+      steps: 10200,
+      sleep_deep_minutes: 115,
+      hrv_rmssd_ms: 53.25,
+    });
+    expect(parseDailyAggregateItem({ summary_date: '2026-11-22', timezone: 'Asia/Shanghai' })).toBeNull();
+
+    const plugin: CapacitorHealthDataPlugin = {
+      readDailyAggregates: async () => ({
+        status: 'ok',
+        timezone: 'Asia/Shanghai',
+        grantedMetrics: ['steps', 'sleep'],
+        days: [
+          {
+            summary_date: '2026-11-22',
+            timezone: 'Asia/Shanghai',
+            steps: 9800,
+            sleep_minutes: 420,
+            raw_samples: [120],
+          },
+        ],
+      }),
+    };
+    const client = createHealthClient({ windowRef: makeNativeWindow(plugin), grantStore: memoryGrantStore() });
+    const result = await client.readDailyAggregates({ timezone: 'Asia/Shanghai' });
+    expect(result.status).toBe('ok');
+    expect(result.days).toEqual([
+      {
+        summary_date: '2026-11-22',
+        timezone: 'Asia/Shanghai',
+        steps: 9800,
+        sleep_minutes: 420,
+      },
+    ]);
   });
 
   it('distinguishes empty health data from denied or error and supports future iOS platform', async () => {
@@ -180,7 +291,7 @@ describe('capacitor-health unified read-only interface', () => {
   });
 
   it('normalizes metrics, formats sleep, and sanitizes diagnostic logs without raw values', () => {
-    expect(normalizeMetrics(['steps', 'unknown', 'steps', 'sleep'])).toEqual(['steps', 'sleep']);
+    expect(normalizeMetrics(['steps', 'unknown', 'steps', 'vo2_max'])).toEqual(['steps', 'vo2_max']);
     expect(formatSleepMinutes(455)).toBe('7.6 小时');
     expect(formatSleepMinutes(420)).toBe('7 小时');
     expect(formatSleepMinutes(45)).toBe('45 分钟');
@@ -189,10 +300,10 @@ describe('capacitor-health unified read-only interface', () => {
       action: 'readSummary',
       platform: 'android',
       status: 'ok',
-      grantedCount: 6,
+      grantedCount: 12,
       deniedCount: 0,
     });
-    expect(line).toBe('health:android:readSummary:ok(g=6,d=0)');
+    expect(line).toBe('health:android:readSummary:ok(g=12,d=0)');
     expect(vi).toBeDefined();
   });
 });

@@ -11,6 +11,18 @@ export interface CapacitorHealthDataPlugin {
   checkPermissions?: (options?: { metrics?: string[] }) => Promise<unknown>;
   requestPermissions?: (options?: { metrics?: string[] }) => Promise<unknown>;
   readSummary?: (options?: { startDate?: string; endDate?: string; metrics?: string[] }) => Promise<unknown>;
+  readActivityWindow?: (options: {
+    startDate: string;
+    endDate: string;
+    activityStart?: string;
+    activityEnd?: string;
+  }) => Promise<unknown>;
+  readDailyAggregates?: (options?: {
+    startDate?: string;
+    endDate?: string;
+    timezone?: string;
+    metrics?: string[];
+  }) => Promise<unknown>;
   openSettings?: () => Promise<unknown>;
 }
 
