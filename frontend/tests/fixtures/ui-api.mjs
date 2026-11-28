@@ -532,7 +532,11 @@ createServer(async (req, res) => {
       return send(settingsView());
     }
     if (url.pathname === '/api/v1/me/health-sync/days' && req.method === 'GET') {
-      const items = [...healthSync.days.values()].sort((a, b) => b.summary_date.localeCompare(a.summary_date));
+      const from = url.searchParams.get('from');
+      const to = url.searchParams.get('to');
+      const items = [...healthSync.days.values()]
+        .filter((row) => (!from || row.summary_date >= from) && (!to || row.summary_date <= to))
+        .sort((a, b) => b.summary_date.localeCompare(a.summary_date));
       const limit = Number(url.searchParams.get('limit') ?? 30);
       const offset = Number(url.searchParams.get('offset') ?? 0);
       return send({ items: items.slice(offset, offset + limit), total: items.length, limit, offset });
@@ -542,6 +546,17 @@ createServer(async (req, res) => {
       if (!healthSync.enabled) return send(null, 409, '每日健康汇总上传未开启，请先在设置中开启后再上传', 'HEALTH_SYNC_DISABLED');
       let body = ''; for await (const chunk of req) body += chunk;
       const payload = JSON.parse(body);
+      for (const item of payload.items ?? []) {
+        const existing = healthSync.days.get(item.summary_date);
+        if (existing && existing.timezone !== item.timezone) {
+          return send(
+            null,
+            409,
+            '该日期已按其他时区保存每日汇总，无法跨时区合并；请先删除该日记录后再以新时区重新上传',
+            'HEALTH_SYNC_TIMEZONE_CONFLICT',
+          );
+        }
+      }
       const nowIso = new Date().toISOString();
       let created = 0; let updated = 0;
       const saved = [];

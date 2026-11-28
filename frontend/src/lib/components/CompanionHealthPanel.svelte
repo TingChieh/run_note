@@ -6,6 +6,8 @@
   import {
     HealthSyncError,
     deleteAllHealthDailySummaries,
+    deleteHealthDailySummary,
+    readHealthDailySummaries,
     readHealthSyncSettings,
     updateHealthSyncSettings,
     uploadHealthDailySummaries,
@@ -50,19 +52,32 @@
   let errorMessage = $state('');
   let actionNotice = $state('');
 
+  interface TimezoneConflictDay {
+    summary_date: string;
+    stored_timezone: string;
+    incoming_timezone: string;
+  }
+
   // Opt-in daily aggregate upload state (strictly default off, foreground-only).
   let syncLoading = $state(true);
-  let syncBusy = $state(false);
+  let toggleBusy = $state(false);
+  let uploadBusy = $state(false);
   let syncSettings = $state<HealthSyncSettings | null>(null);
   let syncError = $state('');
   let syncNotice = $state('');
+  let timezoneConflicts = $state<TimezoneConflictDay[]>([]);
+  let deletingDay = $state<string | null>(null);
   let deleteDialog = $state<HTMLDialogElement>(null!);
   let deleteBusy = $state(false);
   let deleteError = $state('');
 
   let disposed = false;
   let requestToken = 0;
-  let syncToken = 0;
+  let settingsToken = 0;
+  let toggleToken = 0;
+  let uploadToken = 0;
+  let deleteToken = 0;
+  let deleteDayToken = 0;
   let backgroundEpoch = 0;
   let lifecycle: ForegroundRefreshController | null = null;
   let uploadAbortController: AbortController | null = null;
@@ -73,7 +88,7 @@
   }
 
   function isUploadAllowed(token: number, epoch: number): boolean {
-    return !disposed && token === syncToken && epoch === backgroundEpoch && isForegroundNow();
+    return !disposed && token === uploadToken && epoch === backgroundEpoch && isForegroundNow();
   }
 
   function resolveClient(): HealthProviderAdapter {
@@ -246,53 +261,88 @@
   );
 
   async function loadSyncSettings() {
-    const token = ++syncToken;
+    const token = ++settingsToken;
     syncLoading = true;
     syncError = '';
     try {
       const next = await readHealthSyncSettings(fetcher);
-      if (disposed || token !== syncToken) return;
+      if (disposed || token !== settingsToken) return;
       syncSettings = next;
     } catch (cause) {
-      if (disposed || token !== syncToken || handleSyncAuth(cause)) return;
+      if (disposed || token !== settingsToken || handleSyncAuth(cause)) return;
       syncError = cause instanceof Error ? cause.message : '无法读取每日汇总上传设置';
     } finally {
-      if (!disposed && token === syncToken) syncLoading = false;
+      if (!disposed && token === settingsToken) syncLoading = false;
     }
   }
 
   async function toggleDailyUpload() {
-    if (syncBusy || syncLoading || !syncSettings) return;
+    if (toggleBusy || uploadBusy || deleteBusy || syncLoading || !syncSettings) return;
     const targetEnabled = !syncSettings.enabled;
-    const token = ++syncToken;
-    syncBusy = true;
+    const token = ++toggleToken;
+    toggleBusy = true;
     syncError = '';
     syncNotice = '';
     try {
       const updated = await updateHealthSyncSettings(targetEnabled, fetcher);
-      if (disposed || token !== syncToken) return;
+      if (disposed || token !== toggleToken) return;
       syncSettings = updated;
+      if (!updated.enabled) timezoneConflicts = [];
       syncNotice = updated.enabled
         ? '已开启每日健康汇总上传（仅在前台手动上传，不上传原始样本或 GPS）。'
         : '已关闭每日健康汇总上传，后续不再向服务端发送数据。';
     } catch (cause) {
-      if (disposed || token !== syncToken || handleSyncAuth(cause)) return;
+      if (disposed || token !== toggleToken || handleSyncAuth(cause)) return;
       syncError = cause instanceof Error ? cause.message : '更新上传开关失败，请重试';
     } finally {
-      if (!disposed && token === syncToken) syncBusy = false;
+      if (!disposed && token === toggleToken) toggleBusy = false;
+    }
+  }
+
+  async function resolveTimezoneConflicts(
+    attemptedDays: Array<{ summary_date: string; timezone: string }>,
+    token: number,
+    epoch: number,
+  ) {
+    if (attemptedDays.length === 0) return;
+    const dates = attemptedDays.map((item) => item.summary_date).sort();
+    const incomingByDate = new Map(attemptedDays.map((item) => [item.summary_date, item.timezone]));
+    try {
+      const stored = await readHealthDailySummaries(
+        { from: dates[0], to: dates[dates.length - 1], limit: 31 },
+        fetcher,
+      );
+      if (!isUploadAllowed(token, epoch)) return;
+      timezoneConflicts = stored.items
+        .filter((row) => {
+          const incomingTz = incomingByDate.get(row.summary_date);
+          return incomingTz !== undefined && row.timezone !== incomingTz;
+        })
+        .map((row) => ({
+          summary_date: row.summary_date,
+          stored_timezone: row.timezone,
+          incoming_timezone: incomingByDate.get(row.summary_date) ?? timezone,
+        }))
+        .sort((a, b) => b.summary_date.localeCompare(a.summary_date));
+    } catch {
+      // Keep the server's 409 message visible even if listing stored days fails.
     }
   }
 
   async function uploadDailyNow() {
-    if (syncBusy || !canUploadDaily || !permissions || !isForegroundNow()) return;
-    const token = ++syncToken;
+    if (uploadBusy || toggleBusy || deleteBusy || deletingDay !== null || !canUploadDaily || !permissions || !isForegroundNow()) {
+      return;
+    }
+    const token = ++uploadToken;
     const epoch = backgroundEpoch;
     uploadAbortController?.abort();
     const abortController = new AbortController();
     uploadAbortController = abortController;
-    syncBusy = true;
+    uploadBusy = true;
     syncError = '';
     syncNotice = '';
+    timezoneConflicts = [];
+    let attemptedDays: Array<{ summary_date: string; timezone: string }> = [];
     try {
       const client = resolveClient();
       const metricsToRead = permissions.granted.filter((m) => m !== 'exercise_sessions');
@@ -310,6 +360,7 @@
         syncNotice = '近 7 天暂无可上传的每日健康汇总。';
         return;
       }
+      attemptedDays = daily.days.map((day) => ({ summary_date: day.summary_date, timezone: day.timezone }));
       const result = await uploadHealthDailySummaries(daily.days, fetcher, {
         signal: abortController.signal,
         shouldContinue: () => isUploadAllowed(token, epoch),
@@ -318,6 +369,7 @@
       const refreshed = await readHealthSyncSettings(fetcher);
       if (!isUploadAllowed(token, epoch)) return;
       syncSettings = refreshed;
+      timezoneConflicts = [];
       syncNotice = `已同步 ${result.synced_count} 天每日健康汇总（新增 ${result.created_count} 天，更新 ${result.updated_count} 天）。`;
     } catch (cause) {
       if (
@@ -328,40 +380,68 @@
         return;
       }
       syncError = cause instanceof Error ? cause.message : '上传每日健康汇总失败，请稍后重试';
+      if (cause instanceof HealthSyncError && cause.code === 'HEALTH_SYNC_TIMEZONE_CONFLICT') {
+        await resolveTimezoneConflicts(attemptedDays, token, epoch);
+      }
     } finally {
       if (uploadAbortController === abortController) uploadAbortController = null;
-      if (!disposed && token === syncToken) syncBusy = false;
+      if (!disposed && token === uploadToken) uploadBusy = false;
+    }
+  }
+
+  async function deleteConflictDay(day: string) {
+    if (deletingDay !== null || deleteBusy || uploadBusy) return;
+    const token = ++deleteDayToken;
+    deletingDay = day;
+    syncNotice = '';
+    try {
+      await deleteHealthDailySummary(day, fetcher);
+      if (disposed || token !== deleteDayToken) return;
+      timezoneConflicts = timezoneConflicts.filter((item) => item.summary_date !== day);
+      if (timezoneConflicts.length === 0) {
+        syncError = '';
+      }
+      const refreshed = await readHealthSyncSettings(fetcher);
+      if (disposed || token !== deleteDayToken) return;
+      syncSettings = refreshed;
+      syncNotice = `已删除 ${day} 的旧时区汇总，可点击上方按钮重新上传。`;
+    } catch (cause) {
+      if (disposed || token !== deleteDayToken || handleSyncAuth(cause)) return;
+      syncError = cause instanceof Error ? cause.message : `删除 ${day} 汇总失败，请稍后重试`;
+    } finally {
+      if (!disposed && token === deleteDayToken) deletingDay = null;
     }
   }
 
   function openDeleteDialog() {
-    if (syncBusy || deleteBusy) return;
+    if (uploadBusy || toggleBusy || deleteBusy || deletingDay !== null) return;
     deleteError = '';
     deleteDialog?.showModal();
   }
 
   async function confirmDeleteCloud(disableAfter: boolean) {
     if (deleteBusy) return;
-    const token = ++syncToken;
+    const token = ++deleteToken;
     deleteBusy = true;
     deleteError = '';
     syncError = '';
     syncNotice = '';
     try {
       const deletedCount = await deleteAllHealthDailySummaries({ disable: disableAfter }, fetcher);
-      if (disposed || token !== syncToken) return;
+      if (disposed || token !== deleteToken) return;
       const refreshed = await readHealthSyncSettings(fetcher);
-      if (disposed || token !== syncToken) return;
+      if (disposed || token !== deleteToken) return;
       syncSettings = refreshed;
+      timezoneConflicts = [];
       deleteDialog?.close();
       syncNotice = disableAfter
         ? `已删除云端 ${deletedCount} 天健康汇总，并关闭后续上传。`
         : `已删除云端 ${deletedCount} 天健康汇总。`;
     } catch (cause) {
-      if (disposed || token !== syncToken || handleSyncAuth(cause)) return;
+      if (disposed || token !== deleteToken || handleSyncAuth(cause)) return;
       deleteError = cause instanceof Error ? cause.message : '删除云端健康汇总失败，请重试';
     } finally {
-      if (!disposed && token === syncToken) deleteBusy = false;
+      if (!disposed && token === deleteToken) deleteBusy = false;
     }
   }
 
@@ -516,15 +596,20 @@
     void loadSyncSettings();
     const controller = installForegroundRefresh({
       onForeground: () => {
+        if (!toggleBusy && !deleteBusy && deletingDay === null && !syncLoading) {
+          void loadSyncSettings();
+        }
         if (availability?.status === 'web_unavailable') return;
         return refreshAll();
       },
       onBackground: () => {
         backgroundEpoch++;
-        syncToken++;
+        // Only cancel foreground daily-aggregate uploads on background; keep settings/toggle/delete
+        // tokens intact so in-flight loads or deletions settle and clear their busy flags cleanly.
+        uploadToken++;
         uploadAbortController?.abort();
         uploadAbortController = null;
-        if (syncBusy) syncBusy = false;
+        if (uploadBusy) uploadBusy = false;
         summary = null;
         if (loading) {
           requestToken++;
@@ -537,7 +622,11 @@
     return () => {
       disposed = true;
       requestToken++;
-      syncToken++;
+      settingsToken++;
+      toggleToken++;
+      uploadToken++;
+      deleteToken++;
+      deleteDayToken++;
       uploadAbortController?.abort();
       uploadAbortController = null;
       lifecycle = null;
@@ -766,7 +855,7 @@
           class="rn-switch"
           aria-checked={syncSettings?.enabled ?? false}
           aria-labelledby="health-sync-label"
-          disabled={syncLoading || syncBusy || !syncSettings}
+          disabled={syncLoading || toggleBusy || uploadBusy || deleteBusy || !syncSettings}
           onclick={() => void toggleDailyUpload()}
           data-testid="health-sync-toggle"
         >
@@ -775,7 +864,7 @@
       </div>
 
       {#if syncLoading}
-        <p class="block-hint">正在读取云端汇总状态…</p>
+        <p class="block-hint" data-testid="health-sync-loading">正在读取云端汇总状态…</p>
       {:else if syncSettings}
         <p class="settings-status-label" class:on={syncSettings.enabled} data-testid="health-sync-status">
           {syncSettings.enabled ? '已开启' : '已关闭'} · 云端已保存 {syncSettings.stored_days} 天汇总{#if syncSettings.latest_date}（最新
@@ -786,18 +875,18 @@
             <button
               type="button"
               class="button-secondary"
-              disabled={syncBusy}
+              disabled={uploadBusy || toggleBusy || deleteBusy || deletingDay !== null}
               onclick={() => void uploadDailyNow()}
               data-testid="health-sync-upload-btn"
             >
-              {syncBusy ? '上传中…' : '立即上传近 7 天汇总'}
+              {uploadBusy ? '上传中…' : '立即上传近 7 天汇总'}
             </button>
           {/if}
           {#if syncSettings.stored_days > 0}
             <button
               type="button"
               class="button-secondary"
-              disabled={syncBusy || deleteBusy}
+              disabled={uploadBusy || toggleBusy || deleteBusy || deletingDay !== null}
               onclick={openDeleteDialog}
               data-testid="health-sync-delete-btn"
             >
@@ -812,6 +901,29 @@
       {/if}
       {#if syncError}
         <FeedbackState kind="error" title={syncError} />
+      {/if}
+      {#if timezoneConflicts.length > 0}
+        <div class="tz-conflict-panel" data-testid="health-sync-tz-conflicts">
+          <p class="tz-conflict-title">以下日期存在跨时区冲突，删除对应单日后可重新上传（其他日期不受影响）：</p>
+          <ul class="tz-conflict-list">
+            {#each timezoneConflicts as item (item.summary_date)}
+              <li class="tz-conflict-item" data-testid={`health-sync-conflict-${item.summary_date}`}>
+                <span>
+                  {item.summary_date}（云端：{item.stored_timezone} → 当前：{item.incoming_timezone}）
+                </span>
+                <button
+                  type="button"
+                  class="button-secondary"
+                  disabled={deletingDay !== null || deleteBusy || uploadBusy}
+                  onclick={() => void deleteConflictDay(item.summary_date)}
+                  data-testid={`health-sync-delete-day-${item.summary_date}`}
+                >
+                  {deletingDay === item.summary_date ? '删除中…' : '删除该日'}
+                </button>
+              </li>
+            {/each}
+          </ul>
+        </div>
       {/if}
     </div>
 
@@ -993,6 +1105,37 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
+  }
+  .tz-conflict-panel {
+    display: grid;
+    gap: var(--space-2);
+    padding: var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sheet);
+    background: var(--surface);
+  }
+  .tz-conflict-title {
+    margin: 0;
+    font-size: var(--text-small);
+    color: var(--foreground);
+  }
+  .tz-conflict-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: var(--space-2);
+  }
+  .tz-conflict-item {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--border);
+    font-size: var(--text-small);
+    font-variant-numeric: tabular-nums;
   }
   dialog {
     margin: auto;

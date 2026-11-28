@@ -65,6 +65,7 @@ async function installMockHealthBridge(
       avgHeartRateBpm: number;
       maxHeartRateBpm: number;
     }>;
+    dailyDays?: Array<Record<string, unknown>>;
   },
 ) {
   await page.addInitScript((cfg) => {
@@ -309,7 +310,7 @@ async function installMockHealthBridge(
             timezone: 'Asia/Shanghai',
             grantedMetrics: granted.filter((m) => m !== 'exercise_sessions'),
             readOnly: true,
-            days: [
+            days: cfg.dailyDays ?? [
               {
                 summary_date: '2026-11-22',
                 timezone: 'Asia/Shanghai',
@@ -1289,4 +1290,181 @@ test('ambiguous Health Connect match disables confirm until user explicitly sele
     avg_heart_rate_bpm: 158,
     max_heart_rate_bpm: 182,
   });
+});
+
+test('timezone conflict surfaces conflicting day, supports single-day delete and retry while preserving other days', async ({
+  page,
+}) => {
+  await loginRunner(page);
+  await installMockHealthBridge(page, {
+    availabilityStatus: 'available',
+    initialGranted: ['steps', 'distance', 'active_calories', 'heart_rate', 'sleep'],
+    summaryStatus: 'ok',
+    dailyDays: [
+      {
+        summary_date: '2026-11-21',
+        timezone: 'Asia/Shanghai',
+        steps: 8200,
+      },
+      {
+        summary_date: '2026-11-22',
+        timezone: 'Asia/Shanghai',
+        steps: 10420,
+      },
+    ],
+  });
+
+  // Seed enabled=true plus one unrelated stored day (2026-11-20 in Asia/Shanghai) and one conflicting day (2026-11-22 in UTC).
+  await page.goto('/settings/preferences');
+  await page.evaluate(async () => {
+    const csrfRes = await fetch('/api/v1/auth/csrf', { credentials: 'same-origin' });
+    const csrf = (await csrfRes.json()).data.csrf_token as string;
+    const postHeaders = { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf };
+    await fetch('/api/v1/me/health-sync/settings', {
+      method: 'PATCH',
+      credentials: 'same-origin',
+      headers: postHeaders,
+      body: JSON.stringify({ enabled: true }),
+    });
+    await fetch('/api/v1/me/health-sync/days', {
+      method: 'PUT',
+      credentials: 'same-origin',
+      headers: postHeaders,
+      body: JSON.stringify({
+        items: [
+          { summary_date: '2026-11-20', timezone: 'Asia/Shanghai', steps: 7777 },
+          { summary_date: '2026-11-22', timezone: 'UTC', steps: 123 },
+        ],
+      }),
+    });
+  });
+
+  await page.reload();
+  await expect(page.getByTestId('health-sync-status')).toContainText('云端已保存 2 天汇总');
+
+  // Attempt upload -> server returns 409 HEALTH_SYNC_TIMEZONE_CONFLICT; UI lists exact conflicting day from server.
+  await page.getByTestId('health-sync-upload-btn').click();
+  await expect(page.getByTestId('health-sync-tz-conflicts')).toBeVisible();
+  await expect(page.getByTestId('health-sync-conflict-2026-11-22')).toContainText('2026-11-22');
+  await expect(page.getByTestId('health-sync-conflict-2026-11-22')).toContainText('UTC');
+  await expect(page.getByTestId('health-sync-conflict-2026-11-22')).toContainText('Asia/Shanghai');
+  await expect(page.getByTestId('health-sync-conflict-2026-11-20')).toHaveCount(0);
+  await expect(page.getByTestId('health-sync-conflict-2026-11-21')).toHaveCount(0);
+
+  // Delete ONLY the conflicting day 2026-11-22 -> 2026-11-20 remains intact.
+  await page.getByTestId('health-sync-delete-day-2026-11-22').click();
+  await expect(page.getByTestId('health-sync-tz-conflicts')).toHaveCount(0);
+  await expect(page.getByTestId('health-sync-status')).toContainText('云端已保存 1 天汇总');
+
+  // Retry upload -> succeeds cleanly for 2026-11-21 & 2026-11-22, and 2026-11-20 is preserved.
+  await page.getByTestId('health-sync-upload-btn').click();
+  await expect(page.getByTestId('health-sync-status')).toContainText('云端已保存 3 天汇总');
+
+  const stored = await page.evaluate(async () => {
+    const res = await fetch('/api/v1/me/health-sync/days?limit=10', { credentials: 'same-origin' });
+    return (await res.json()).data.items as Array<{ summary_date: string; timezone: string; steps: number | null }>;
+  });
+  const byDate = new Map(stored.map((row) => [row.summary_date, row]));
+  expect(byDate.get('2026-11-20')).toMatchObject({ timezone: 'Asia/Shanghai', steps: 7777 });
+  expect(byDate.get('2026-11-21')).toMatchObject({ timezone: 'Asia/Shanghai', steps: 8200 });
+  expect(byDate.get('2026-11-22')).toMatchObject({ timezone: 'Asia/Shanghai', steps: 10420 });
+});
+
+test('backgrounding during settings load or cloud delete does not freeze UI busy state', async ({ page }) => {
+  await loginRunner(page);
+  await installMockHealthBridge(page, {
+    availabilityStatus: 'available',
+    initialGranted: ['steps', 'distance', 'active_calories', 'heart_rate', 'sleep'],
+    summaryStatus: 'ok',
+    withAppPlugin: true,
+  });
+
+  // Part 1: Hold initial GET /settings, move app to background, release response while backgrounded, then resume.
+  let holdFirstSettings = true;
+  let releaseSettings!: () => void;
+  const settingsGate = new Promise<void>((resolve) => {
+    releaseSettings = resolve;
+  });
+  let settingsIntercepted = false;
+
+  await page.route('**/api/v1/me/health-sync/settings', async (route) => {
+    if (route.request().method() === 'GET' && holdFirstSettings) {
+      holdFirstSettings = false;
+      settingsIntercepted = true;
+      await settingsGate;
+    }
+    await route.continue();
+  });
+
+  await page.goto('/settings/preferences');
+  await expect.poll(() => settingsIntercepted).toBe(true);
+  await expect(page.getByTestId('health-sync-loading')).toBeVisible();
+
+  await page.evaluate(() => {
+    const win = window as unknown as { __emitAppStateChange: (isActive: boolean) => void };
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    win.__emitAppStateChange(false);
+  });
+  releaseSettings();
+  await page.waitForTimeout(150);
+
+  await page.evaluate(() => {
+    const win = window as unknown as { __emitAppStateChange: (isActive: boolean) => void };
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    win.__emitAppStateChange(true);
+  });
+
+  const toggle = page.getByTestId('health-sync-toggle');
+  await expect(page.getByTestId('health-sync-loading')).toHaveCount(0);
+  await expect(toggle).toBeEnabled();
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+
+  // Part 2: Enable & upload 1 day, then hold DELETE ?disable=true while moving to background and resuming.
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  await page.getByTestId('health-sync-upload-btn').click();
+  await expect(page.getByTestId('health-sync-status')).toContainText('云端已保存 1 天汇总');
+
+  let releaseDelete!: () => void;
+  const deleteGate = new Promise<void>((resolve) => {
+    releaseDelete = resolve;
+  });
+  let deleteIntercepted = false;
+
+  await page.route('**/api/v1/me/health-sync/days?disable=true', async (route) => {
+    if (route.request().method() === 'DELETE' && !deleteIntercepted) {
+      deleteIntercepted = true;
+      await deleteGate;
+    }
+    await route.continue();
+  });
+
+  await page.getByTestId('health-sync-delete-btn').click();
+  await expect(page.getByTestId('health-sync-delete-dialog')).toBeVisible();
+  await page.getByTestId('health-sync-confirm-delete-disable').click();
+  await expect.poll(() => deleteIntercepted).toBe(true);
+  await expect(page.getByTestId('health-sync-confirm-delete-disable')).toBeDisabled();
+
+  await page.evaluate(() => {
+    const win = window as unknown as { __emitAppStateChange: (isActive: boolean) => void };
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    win.__emitAppStateChange(false);
+  });
+  releaseDelete();
+  await page.waitForTimeout(150);
+
+  await page.evaluate(() => {
+    const win = window as unknown as { __emitAppStateChange: (isActive: boolean) => void };
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    win.__emitAppStateChange(true);
+  });
+
+  await expect(page.getByTestId('health-sync-delete-dialog')).not.toBeVisible();
+  await expect(toggle).toBeEnabled();
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await expect(page.getByTestId('health-sync-status')).toContainText('已关闭 · 云端已保存 0 天汇总');
 });
