@@ -80,7 +80,7 @@
     </div>
 
     {#if metric === 'pace' && model.pace}
-      <div class="pace-stage" role="img" aria-label={model.ariaLabel} data-testid="punch-pace-stage">
+      <div class="pace-stage" role="group" aria-label={model.ariaLabel} data-testid="punch-pace-stage">
         {#if model.pace.validCount > 0}
           <div class="pace-frame">
             <div class="pace-axis-y" aria-hidden="true">
@@ -156,7 +156,7 @@
       <div
         class="punch-stage"
         class:is-weekly={trends.period === 'week'}
-        role="img"
+        role="group"
         aria-label={model.ariaLabel}
         style:--cols={model.columns.length}
       >

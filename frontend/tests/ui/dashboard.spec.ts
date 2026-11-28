@@ -392,3 +392,57 @@ test('the summary keeps its place while the totals and yearly metrics load', asy
     await page.unroute('**/api/v1/showcase/statistics/summary**', hold);
   }
 });
+test('punch chart exposes interactive period buttons and readings in the accessibility tree for bar and pace views', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date('2026-11-28T06:00:00Z'));
+  await fixture(page);
+  await loginRunner(page);
+  await page.goto('/dashboard?year=2026');
+  const chart = await trendVisual(page);
+  await expect(chart).toBeVisible();
+  // Never wrap interactive period buttons inside role="img" (presentational children hide buttons from assistive tech).
+  await expect(chart.getByRole('img')).toHaveCount(0);
+
+  // 1. Segmented punch bar view (distance)
+  const barGroup = chart.getByRole('group', { name: /每月距离打孔节律图/ });
+  await expect(barGroup).toBeVisible();
+  await expect(barGroup.getByRole('button')).toHaveCount(12);
+  const barTree = await barGroup.ariaSnapshot();
+  expect(barTree).toContain('- button "10月，距离 10.2 km，2 次活动，里程 10.2 km（年度峰值）"');
+  expect(barTree).toContain('- button "1月，距离 无记录，0 次活动，里程 0 km"');
+
+  const octBar = barGroup.getByRole('button', { name: '10月，距离 10.2 km，2 次活动，里程 10.2 km（年度峰值）', exact: true });
+  await octBar.focus();
+  await expect(octBar).toBeFocused();
+  const readout = chart.locator('.punch-readout');
+  await expect(readout).toContainText('10月');
+  await expect(readout).toContainText('10.2 km');
+  await expect(readout).toContainText('2 次 · 10.2 km');
+  await page.keyboard.press('Tab');
+  const novBar = barGroup.getByRole('button', { name: '11月，距离 无记录，0 次活动，里程 0 km（进行中）', exact: true });
+  await expect(novBar).toBeFocused();
+  await expect(readout).toContainText('11月 · 进行中');
+  await expect(readout).toContainText('无记录');
+
+  // 2. Inverted pace profile view
+  await page.getByRole('group', { name: '趋势指标' }).getByRole('button', { name: '配速', exact: true }).click();
+  await expect(chart.getByRole('img')).toHaveCount(0);
+  const paceGroup = chart.getByRole('group', { name: /每月可靠配速打孔节律图/ });
+  await expect(paceGroup).toBeVisible();
+  await expect(paceGroup).toHaveAttribute('data-testid', 'punch-pace-stage');
+  await expect(paceGroup.getByRole('button')).toHaveCount(12);
+  const paceTree = await paceGroup.ariaSnapshot();
+  expect(paceTree).toContain('- button "10月，可靠配速 5:51 /km，2 次活动，里程 10.2 km（最快均配）"');
+  expect(paceTree).toContain('- button "1月，可靠配速 无记录，0 次活动，里程 0 km"');
+
+  const octPace = paceGroup.getByRole('button', {
+    name: '10月，可靠配速 5:51 /km，2 次活动，里程 10.2 km（最快均配）',
+    exact: true,
+  });
+  await octPace.focus();
+  await expect(octPace).toBeFocused();
+  await expect(readout).toContainText('10月');
+  await expect(readout).toContainText('5:51 /km');
+  await expect(readout).toContainText('2 次 · 10.2 km');
+});
