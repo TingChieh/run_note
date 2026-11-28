@@ -93,7 +93,11 @@ def _apply_missing_metric_fill(db, activity: Activity, fill) -> None:
     )
     if fill.distance_m is not None and not has_route and activity.distance_m <= 0:
         activity.distance_m = Decimal(f"{float(fill.distance_m):.3f}")
-        duration = activity.timer_seconds or activity.elapsed_seconds
+        duration = (
+            activity.timer_seconds
+            if activity.timer_seconds is not None
+            else activity.elapsed_seconds
+        )
         if (
             activity.avg_pace_seconds_per_km is None
             and duration is not None

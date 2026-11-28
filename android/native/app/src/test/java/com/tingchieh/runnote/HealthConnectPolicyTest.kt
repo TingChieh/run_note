@@ -359,6 +359,94 @@ class HealthConnectPolicyTest {
     }
 
     @Test
+    fun deduplicatesOverlappingSleepSessionsWhilePreservingDisjointNaps() {
+        val shanghai = ZoneId.of("Asia/Shanghai")
+        val day = LocalDate.of(2026, 11, 23)
+        // Source A: staged 8h night (23:00+08 -> 07:00+08, asleep 435m)
+        val stagedNight = HealthConnectPolicy.SleepSessionInput(
+            startTime = Instant.parse("2026-11-22T15:00:00Z"),
+            endTime = Instant.parse("2026-11-22T23:00:00Z"),
+            stages = listOf(
+                HealthConnectPolicy.SleepStageInput(
+                    Instant.parse("2026-11-22T15:00:00Z"),
+                    Instant.parse("2026-11-22T19:00:00Z"),
+                    SleepSessionRecord.STAGE_TYPE_LIGHT
+                ),
+                HealthConnectPolicy.SleepStageInput(
+                    Instant.parse("2026-11-22T19:00:00Z"),
+                    Instant.parse("2026-11-22T21:00:00Z"),
+                    SleepSessionRecord.STAGE_TYPE_DEEP
+                ),
+                HealthConnectPolicy.SleepStageInput(
+                    Instant.parse("2026-11-22T21:00:00Z"),
+                    Instant.parse("2026-11-22T22:15:00Z"),
+                    SleepSessionRecord.STAGE_TYPE_REM
+                ),
+                HealthConnectPolicy.SleepStageInput(
+                    Instant.parse("2026-11-22T22:15:00Z"),
+                    Instant.parse("2026-11-22T23:00:00Z"),
+                    SleepSessionRecord.STAGE_TYPE_AWAKE
+                )
+            )
+        )
+        // Source B: overlapping stageless copy of the same night (even slightly longer span)
+        val duplicateUnstagedNight = HealthConnectPolicy.SleepSessionInput(
+            startTime = Instant.parse("2026-11-22T14:55:00Z"),
+            endTime = Instant.parse("2026-11-22T23:05:00Z"),
+            stages = emptyList()
+        )
+        // Separate non-overlapping afternoon nap (13:00+08 -> 13:30+08, 30m)
+        val afternoonNap = HealthConnectPolicy.SleepSessionInput(
+            startTime = Instant.parse("2026-11-23T05:00:00Z"),
+            endTime = Instant.parse("2026-11-23T05:30:00Z"),
+            stages = emptyList()
+        )
+
+        val daily = HealthConnectPolicy.buildDailyAggregates(
+            dates = listOf(day),
+            zoneId = shanghai,
+            baseTotalsByDate = emptyMap(),
+            restingHrRecords = emptyList(),
+            sleepSessions = listOf(duplicateUnstagedNight, stagedNight, afternoonNap),
+            hrvRecords = emptyList(),
+            spo2Records = emptyList(),
+            vo2MaxRecords = emptyList(),
+            weightRecords = emptyList(),
+            bodyFatRecords = emptyList()
+        )
+        assertEquals(1, daily.size)
+        // 435m from staged night + 30m from disjoint nap = 465m (duplicate 490m copy ignored)
+        assertEquals(465, daily[0].sleepMinutes)
+        assertEquals(45, daily[0].sleepAwakeMinutes)
+        assertEquals(240, daily[0].sleepLightMinutes)
+        assertEquals(120, daily[0].sleepDeepMinutes)
+        assertEquals(75, daily[0].sleepRemMinutes)
+
+        // Two overlapping stageless 8h copies -> single 480m session (not 960m)
+        val copy1 = HealthConnectPolicy.SleepSessionInput(
+            startTime = Instant.parse("2026-11-22T15:00:00Z"),
+            endTime = Instant.parse("2026-11-22T23:00:00Z"),
+            stages = emptyList()
+        )
+        val copy2 = HealthConnectPolicy.SleepSessionInput(
+            startTime = Instant.parse("2026-11-22T15:02:00Z"),
+            endTime = Instant.parse("2026-11-22T22:58:00Z"),
+            stages = emptyList()
+        )
+        val summary = HealthConnectPolicy.aggregateSummary(
+            steps = null,
+            distanceMeters = null,
+            activeCaloriesKcal = null,
+            heartRateSamplesBpm = null,
+            restingHeartRateSamplesBpm = null,
+            sleepDurationsSeconds = null,
+            sleepSessionInputs = listOf(copy1, copy2)
+        )
+        assertEquals(480, summary.sleepMinutes)
+        assertEquals(1, summary.sleepSessions.size)
+    }
+
+    @Test
     fun classifiesExerciseTypesForRunningAlignment() {
         assertEquals("running", HealthConnectPolicy.classifyExerciseType(ExerciseSessionRecord.EXERCISE_TYPE_RUNNING))
         assertEquals(

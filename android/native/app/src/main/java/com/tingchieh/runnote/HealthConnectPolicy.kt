@@ -471,6 +471,53 @@ object HealthConnectPolicy {
         )
     }
 
+    /**
+     * Resolves overlapping sleep sessions (e.g., the same night synced from two Health Connect
+     * data sources) into a deterministic set of non-overlapping sessions so daily sleep and stage
+     * totals are never double-counted.
+     *
+     * Priority order when two sessions overlap:
+     * 1. Sessions carrying detailed stage records over coarse stageless copies.
+     * 2. Longer total session span.
+     * 3. Later wake time, then earlier start time for deterministic tie-breaking.
+     *
+     * Non-overlapping sessions (such as an overnight sleep plus a separate daytime nap) are all kept.
+     */
+    @JvmStatic
+    fun deduplicateSleepSessions(sessions: List<SleepSessionInput>): List<SleepSessionInput> {
+        data class Candidate(
+            val input: SleepSessionInput,
+            val summary: SleepSessionSummary,
+            val spanSeconds: Long
+        )
+
+        val candidates = sessions
+            .mapNotNull { input ->
+                val spanSeconds = Duration.between(input.startTime, input.endTime).seconds
+                if (spanSeconds <= 0L) return@mapNotNull null
+                val summary = summarizeSleepSession(input) ?: return@mapNotNull null
+                Candidate(input, summary, spanSeconds)
+            }
+            .sortedWith(
+                compareByDescending<Candidate> { it.summary.hasStages }
+                    .thenByDescending { it.spanSeconds }
+                    .thenByDescending { it.input.endTime }
+                    .thenBy { it.input.startTime }
+            )
+
+        val kept = mutableListOf<SleepSessionInput>()
+        for (candidate in candidates) {
+            val overlapsExisting = kept.any { existing ->
+                candidate.input.startTime.isBefore(existing.endTime) &&
+                    existing.startTime.isBefore(candidate.input.endTime)
+            }
+            if (!overlapsExisting) {
+                kept.add(candidate.input)
+            }
+        }
+        return kept.sortedByDescending { it.endTime }
+    }
+
     private fun round1(value: Double): Double = (value * 10.0).roundToLong() / 10.0
 
     private fun round2(value: Double): Double = (value * 100.0).roundToLong() / 100.0
@@ -529,8 +576,7 @@ object HealthConnectPolicy {
         val validResting = restingHeartRateSamplesBpm?.filter { it in 20L..220L } ?: emptyList()
         val restingAvg = if (validResting.isNotEmpty()) validResting.average().roundToInt() else null
 
-        val parsedSessions = (sleepSessionInputs ?: emptyList())
-            .sortedByDescending { it.endTime }
+        val parsedSessions = deduplicateSleepSessions(sleepSessionInputs ?: emptyList())
             .mapNotNull { summarizeSleepSession(it) }
         val sleepDetail = parsedSessions.firstOrNull()
 
@@ -604,8 +650,8 @@ object HealthConnectPolicy {
         val restingByDate = restingHrRecords
             .filter { it.value.isFinite() && it.value in 20.0..220.0 }
             .groupBy { it.time.atZone(zoneId).toLocalDate() }
-        // Overnight sleep sessions are attributed to the wake-up calendar date in the user's timezone.
-        val sleepByDate = sleepSessions
+        // Deduplicate overlapping multi-source sleep sessions before bucketing to wake-up calendar date.
+        val sleepByDate = deduplicateSleepSessions(sleepSessions)
             .groupBy { it.endTime.atZone(zoneId).toLocalDate() }
         val hrvByDate = hrvRecords
             .filter { it.value.isFinite() && it.value in 1.0..500.0 }

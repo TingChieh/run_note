@@ -1,7 +1,10 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
+from decimal import Decimal
+from uuid import UUID
 
 import pytest
 
+from app.modules.activities.model import Activity
 from tests.conftest import headers, register, upload
 
 pytestmark = pytest.mark.integration
@@ -269,3 +272,71 @@ def test_activity_missing_only_fill_never_overwrites_gps_distance_or_existing_me
     assert after_second["steps"] == 6200
     assert after_second["avg_heart_rate_bpm"] == 150
     assert after_second["max_heart_rate_bpm"] == 175
+
+
+def test_activity_missing_only_fill_preserves_explicit_zero_timer_without_pace_error(clients):
+    client, _, _, app = clients
+    owner_id = UUID(register(client))
+
+    with app.state.session_factory() as db:
+        zero_timer = Activity(
+            user_id=owner_id,
+            source="mifitness",
+            title="Zero timer run",
+            activity_date=date(2026, 11, 22),
+            date_source="timestamp",
+            timezone="Asia/Shanghai",
+            started_at=datetime(2026, 11, 22, 0, 0, tzinfo=UTC),
+            ended_at=datetime(2026, 11, 22, 0, 30, tzinfo=UTC),
+            distance_m=Decimal("0.000"),
+            elapsed_seconds=Decimal("1800.000"),
+            timer_seconds=Decimal("0.000"),
+            avg_pace_seconds_per_km=None,
+            temporal_quality="complete",
+            quality_summary={},
+            metrics_version="v1",
+        )
+        null_timer = Activity(
+            user_id=owner_id,
+            source="mifitness",
+            title="Null timer run",
+            activity_date=date(2026, 11, 22),
+            date_source="timestamp",
+            timezone="Asia/Shanghai",
+            started_at=datetime(2026, 11, 22, 1, 0, tzinfo=UTC),
+            ended_at=datetime(2026, 11, 22, 1, 30, tzinfo=UTC),
+            distance_m=Decimal("0.000"),
+            elapsed_seconds=Decimal("1800.000"),
+            timer_seconds=None,
+            avg_pace_seconds_per_km=None,
+            temporal_quality="complete",
+            quality_summary={},
+            metrics_version="v1",
+        )
+        db.add_all([zero_timer, null_timer])
+        db.commit()
+        zero_timer_id = str(zero_timer.id)
+        null_timer_id = str(null_timer.id)
+
+    # Explicit timer_seconds=0 must NOT fall back to elapsed_seconds or fail pace_inputs CHECK.
+    zero_resp = client.patch(
+        f"/api/v1/activities/{zero_timer_id}",
+        headers=headers(client),
+        json={"fill_missing_metrics": {"distance_m": 5000.0, "steps": 4800}},
+    )
+    assert zero_resp.status_code == 200, zero_resp.text
+    zero_data = zero_resp.json()["data"]
+    assert Decimal(zero_data["distance_m"]) == Decimal("5000.000")
+    assert zero_data["avg_pace_seconds_per_km"] is None
+    assert zero_data["steps"] == 4800
+
+    # When timer_seconds is None, elapsed_seconds IS used to derive pace cleanly.
+    null_resp = client.patch(
+        f"/api/v1/activities/{null_timer_id}",
+        headers=headers(client),
+        json={"fill_missing_metrics": {"distance_m": 5000.0}},
+    )
+    assert null_resp.status_code == 200, null_resp.text
+    null_data = null_resp.json()["data"]
+    assert Decimal(null_data["distance_m"]) == Decimal("5000.000")
+    assert Decimal(null_data["avg_pace_seconds_per_km"]) == Decimal("360.000")
