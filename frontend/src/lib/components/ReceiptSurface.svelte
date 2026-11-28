@@ -76,14 +76,15 @@
   .receipt-paper {
     position: relative;
     min-width: 0;
-    border: 1px solid var(--receipt-edge);
+    border: 0;
     border-radius: var(--radius-receipt-sheet);
     background: var(--paper);
-    box-shadow: var(--shadow-sheet);
+    box-shadow:
+      0 0 0 1px var(--receipt-edge),
+      var(--shadow-sheet);
     overflow-x: clip;
   }
   .receipt-document.is-serrated .receipt-paper {
-    border-bottom: 0;
     border-radius: var(--radius-receipt-sheet) var(--radius-receipt-sheet) 0 0;
   }
   .receipt-cap-slot {
@@ -98,6 +99,8 @@
     min-width: 0;
   }
   .serrated-edge {
+    position: relative;
+    z-index: 1;
     display: block;
     width: 100%;
     height: var(--receipt-tooth-h);
@@ -160,7 +163,10 @@
     }
   }
   @media (forced-colors: active) {
-    .receipt-paper,
+    .receipt-paper {
+      border: 1px solid CanvasText;
+      box-shadow: none;
+    }
     .receipt-well-surface {
       border-color: CanvasText;
       box-shadow: none;
