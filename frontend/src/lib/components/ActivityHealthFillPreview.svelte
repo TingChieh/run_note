@@ -57,7 +57,7 @@
   let requestToken = 0;
 
   const hasMissing = $derived(activityHasMissingHealthFields(activity));
-  const selectedCandidate = $derived(candidates.find((item) => item.id === selectedId) ?? candidates[0] ?? null);
+  const selectedCandidate = $derived(selectedId ? (candidates.find((item) => item.id === selectedId) ?? null) : null);
   const plan = $derived(computeMissingActivityFill(activity, selectedCandidate));
 
   function resolveClient(): HealthProviderAdapter {
@@ -103,7 +103,7 @@
         return;
       }
       candidates = aligned.candidates;
-      selectedId = aligned.selected?.id ?? aligned.candidates[0].id;
+      selectedId = aligned.ambiguous ? null : (aligned.selected?.id ?? null);
       ambiguous = aligned.ambiguous;
       previewOpen = true;
     } catch {
@@ -116,7 +116,7 @@
   }
 
   function acceptPreview() {
-    if (!plan.hasFillable) return;
+    if (!selectedCandidate || !plan.hasFillable) return;
     previewOpen = false;
     onaccept({ ...plan.fill });
   }
@@ -177,22 +177,24 @@
       </div>
     {/if}
 
-    {#if previewOpen && selectedCandidate}
+    {#if previewOpen && candidates.length > 0}
       <div class="fill-preview" data-testid="health-fill-preview">
-        <p class="fill-match-reason" data-testid="health-fill-reason">
-          {selectedCandidate.label} · {selectedCandidate.reason}
-        </p>
+        {#if selectedCandidate}
+          <p class="fill-match-reason" data-testid="health-fill-reason">
+            {selectedCandidate.label} · {selectedCandidate.reason}
+          </p>
+        {/if}
 
         {#if ambiguous && candidates.length > 1}
           <fieldset class="fill-candidates" data-testid="health-fill-candidates">
-            <legend>检测到多条候选运动记录，请手动核对选择：</legend>
+            <legend>检测到多条候选运动记录，请先手动选择一条后再确认填入：</legend>
             {#each candidates as item (item.id)}
               <label class="candidate-option">
                 <input
                   type="radio"
                   name={`hc-match-${activity.id}`}
                   value={item.id}
-                  checked={selectedCandidate.id === item.id}
+                  checked={selectedId === item.id}
                   onchange={() => (selectedId = item.id)}
                 />
                 <span>{item.label}（{item.reason}）</span>
@@ -201,7 +203,11 @@
           </fieldset>
         {/if}
 
-        {#if plan.hasFillable}
+        {#if !selectedCandidate}
+          <p class="fill-hint" role="status" data-testid="health-fill-select-prompt">
+            存在多条接近的候选记录，请先选择对应的一条以预览并确认补全字段。
+          </p>
+        {:else if plan.hasFillable}
           <dl class="fill-table" data-testid="health-fill-rows">
             {#each plan.previewRows as row (row.field)}
               <div class="fill-row" data-testid={`health-fill-row-${row.field}`}>
@@ -216,7 +222,7 @@
           </p>
         {/if}
 
-        {#if plan.protectedRows.length > 0}
+        {#if selectedCandidate && plan.protectedRows.length > 0}
           <div class="fill-protected" data-testid="health-fill-protected">
             <p class="fill-protected-title">以下已有字段受保护，不会被覆盖：</p>
             <ul>
@@ -227,18 +233,18 @@
           </div>
         {/if}
 
-        {#if plan.skippedInconsistent.length > 0}
+        {#if selectedCandidate && plan.skippedInconsistent.length > 0}
           <ul class="fill-hint">
             {#each plan.skippedInconsistent as note}<li>{note}</li>{/each}
           </ul>
         {/if}
 
         <div class="fill-actions">
-          {#if plan.hasFillable}
+          {#if !selectedCandidate || plan.hasFillable}
             <button
               type="button"
               class="button-primary"
-              disabled={busy}
+              disabled={busy || !selectedCandidate || !plan.hasFillable}
               onclick={acceptPreview}
               data-testid="health-fill-accept"
             >

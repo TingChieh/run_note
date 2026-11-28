@@ -167,6 +167,79 @@ def upgrade() -> None:
         unique=False,
     )
 
+    op.create_table(
+        "activity_health_fills",
+        sa.Column("activity_id", sa.Uuid(), nullable=False),
+        sa.Column("user_id", sa.Uuid(), nullable=False),
+        sa.Column("distance_m", sa.Numeric(precision=12, scale=3), nullable=True),
+        sa.Column("avg_pace_seconds_per_km", sa.Numeric(precision=12, scale=3), nullable=True),
+        sa.Column("calories_kcal", sa.Integer(), nullable=True),
+        sa.Column("steps", sa.Integer(), nullable=True),
+        sa.Column("avg_heart_rate_bpm", sa.Integer(), nullable=True),
+        sa.Column("max_heart_rate_bpm", sa.Integer(), nullable=True),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.Column(
+            "updated_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.CheckConstraint(
+            "distance_m IS NULL OR (distance_m > 0 AND distance_m < 1000000000)",
+            name=op.f("ck_activity_health_fills_distance_range"),
+        ),
+        sa.CheckConstraint(
+            "avg_pace_seconds_per_km IS NULL OR "
+            "(avg_pace_seconds_per_km > 0 AND avg_pace_seconds_per_km < 1000000000)",
+            name=op.f("ck_activity_health_fills_pace_range"),
+        ),
+        sa.CheckConstraint(
+            "calories_kcal IS NULL OR (calories_kcal >= 0 AND calories_kcal < 1000000000)",
+            name=op.f("ck_activity_health_fills_calories_range"),
+        ),
+        sa.CheckConstraint(
+            "steps IS NULL OR (steps >= 0 AND steps < 1000000000)",
+            name=op.f("ck_activity_health_fills_steps_range"),
+        ),
+        sa.CheckConstraint(
+            "avg_heart_rate_bpm IS NULL OR avg_heart_rate_bpm BETWEEN 1 AND 300",
+            name=op.f("ck_activity_health_fills_avg_hr_range"),
+        ),
+        sa.CheckConstraint(
+            "max_heart_rate_bpm IS NULL OR max_heart_rate_bpm BETWEEN 1 AND 300",
+            name=op.f("ck_activity_health_fills_max_hr_range"),
+        ),
+        sa.CheckConstraint(
+            "avg_heart_rate_bpm IS NULL OR max_heart_rate_bpm IS NULL OR "
+            "avg_heart_rate_bpm <= max_heart_rate_bpm",
+            name=op.f("ck_activity_health_fills_hr_order"),
+        ),
+        sa.ForeignKeyConstraint(
+            ["activity_id", "user_id"],
+            ["activities.id", "activities.user_id"],
+            name="fk_activity_health_fills_activity_user",
+            ondelete="CASCADE",
+        ),
+        sa.ForeignKeyConstraint(
+            ["user_id"],
+            ["users.id"],
+            name=op.f("fk_activity_health_fills_user_id_users"),
+            ondelete="CASCADE",
+        ),
+        sa.PrimaryKeyConstraint("activity_id", name=op.f("pk_activity_health_fills")),
+    )
+    op.create_index(
+        "ix_activity_health_fills_user_id",
+        "activity_health_fills",
+        ["user_id"],
+        unique=False,
+    )
+
 
 def downgrade() -> None:
     connection = op.get_bind()
@@ -176,11 +249,17 @@ def downgrade() -> None:
     has_enabled = connection.execute(
         sa.text("SELECT EXISTS (SELECT 1 FROM health_sync_preferences WHERE enabled = true)")
     ).scalar()
-    if has_rows or has_enabled:
+    has_fills = connection.execute(
+        sa.text("SELECT EXISTS (SELECT 1 FROM activity_health_fills)")
+    ).scalar()
+    if has_rows or has_enabled or has_fills:
         raise RuntimeError(
-            "Refusing to downgrade 0036_health_daily_summaries while synced health summaries or "
-            "enabled sync preferences exist; restore from a pre-migration backup instead."
+            "Refusing to downgrade 0036_health_daily_summaries while synced health summaries, "
+            "activity health fills, or enabled sync preferences exist; restore from a "
+            "pre-migration backup instead."
         )
+    op.drop_index("ix_activity_health_fills_user_id", table_name="activity_health_fills")
+    op.drop_table("activity_health_fills")
     op.drop_index("ix_health_daily_summaries_user_date", table_name="health_daily_summaries")
     op.drop_table("health_daily_summaries")
     op.drop_table("health_sync_preferences")

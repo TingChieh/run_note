@@ -387,19 +387,22 @@ class HealthConnectPolicyTest {
                     Instant.parse("2026-11-22T23:00:00Z"),
                     SleepSessionRecord.STAGE_TYPE_AWAKE
                 )
-            )
+            ),
+            sourcePackage = "com.mi.health"
         )
         // Source B: overlapping stageless copy of the same night (even slightly longer span)
         val duplicateUnstagedNight = HealthConnectPolicy.SleepSessionInput(
             startTime = Instant.parse("2026-11-22T14:55:00Z"),
             endTime = Instant.parse("2026-11-22T23:05:00Z"),
-            stages = emptyList()
+            stages = emptyList(),
+            sourcePackage = "com.google.android.apps.fitness"
         )
         // Separate non-overlapping afternoon nap (13:00+08 -> 13:30+08, 30m)
         val afternoonNap = HealthConnectPolicy.SleepSessionInput(
             startTime = Instant.parse("2026-11-23T05:00:00Z"),
             endTime = Instant.parse("2026-11-23T05:30:00Z"),
-            stages = emptyList()
+            stages = emptyList(),
+            sourcePackage = "com.mi.health"
         )
 
         val daily = HealthConnectPolicy.buildDailyAggregates(
@@ -444,6 +447,102 @@ class HealthConnectPolicyTest {
         )
         assertEquals(480, summary.sleepMinutes)
         assertEquals(1, summary.sleepSessions.size)
+    }
+
+    @Test
+    fun preservesUniqueTailSegmentOnMinorSleepOverlapAndRespectsCrossMidnightAttribution() {
+        val shanghai = ZoneId.of("Asia/Shanghai")
+        val dayPrev = LocalDate.of(2026, 11, 22)
+        val dayWake = LocalDate.of(2026, 11, 23)
+
+        // 1) Both stageless: 8h overnight sleep + 61m follow-up overlapping by 1 minute.
+        //    8h stays intact [15:00Z, 23:00Z], 61m trims to unique 60m tail [23:00Z, 00:00Z].
+        val mainSleep = HealthConnectPolicy.SleepSessionInput(
+            startTime = Instant.parse("2026-11-22T15:00:00Z"),
+            endTime = Instant.parse("2026-11-22T23:00:00Z"),
+            stages = emptyList(),
+            sourcePackage = "com.mi.health"
+        )
+        val minorOverlapUnstaged = HealthConnectPolicy.SleepSessionInput(
+            startTime = Instant.parse("2026-11-22T22:59:00Z"),
+            endTime = Instant.parse("2026-11-23T00:00:00Z"),
+            stages = emptyList(),
+            sourcePackage = "com.mi.health"
+        )
+
+        val dedupedUnstaged = HealthConnectPolicy.deduplicateSleepSessions(
+            listOf(mainSleep, minorOverlapUnstaged)
+        )
+        assertEquals(2, dedupedUnstaged.size)
+        val trimmedTail = dedupedUnstaged.first { it.endTime == Instant.parse("2026-11-23T00:00:00Z") }
+        assertEquals(Instant.parse("2026-11-22T23:00:00Z"), trimmedTail.startTime)
+
+        val dailyUnstaged = HealthConnectPolicy.buildDailyAggregates(
+            dates = listOf(dayPrev, dayWake),
+            zoneId = shanghai,
+            baseTotalsByDate = emptyMap(),
+            restingHrRecords = emptyList(),
+            sleepSessions = listOf(mainSleep, minorOverlapUnstaged),
+            hrvRecords = emptyList(),
+            spo2Records = emptyList(),
+            vo2MaxRecords = emptyList(),
+            weightRecords = emptyList(),
+            bodyFatRecords = emptyList()
+        )
+        // Both sessions wake on 2026-11-23 in Asia/Shanghai; total = 480 + 60 = 540m (not 480, not 541)
+        assertEquals(1, dailyUnstaged.size)
+        assertEquals("2026-11-23", dailyUnstaged[0].date)
+        assertEquals(540, dailyUnstaged[0].sleepMinutes)
+
+        // 2) Staged 8h overnight + staged 61m tail overlapping by 1m -> tail stages clamped to [23:00Z, 00:00Z].
+        val stagedMain = HealthConnectPolicy.SleepSessionInput(
+            startTime = Instant.parse("2026-11-22T15:00:00Z"),
+            endTime = Instant.parse("2026-11-22T23:00:00Z"),
+            stages = listOf(
+                HealthConnectPolicy.SleepStageInput(
+                    Instant.parse("2026-11-22T15:00:00Z"),
+                    Instant.parse("2026-11-22T23:00:00Z"),
+                    SleepSessionRecord.STAGE_TYPE_DEEP
+                )
+            ),
+            sourcePackage = "com.mi.health"
+        )
+        val minorOverlapStaged = HealthConnectPolicy.SleepSessionInput(
+            startTime = Instant.parse("2026-11-22T22:59:00Z"),
+            endTime = Instant.parse("2026-11-23T00:00:00Z"),
+            stages = listOf(
+                HealthConnectPolicy.SleepStageInput(
+                    Instant.parse("2026-11-22T22:59:00Z"),
+                    Instant.parse("2026-11-23T00:00:00Z"),
+                    SleepSessionRecord.STAGE_TYPE_LIGHT
+                )
+            ),
+            sourcePackage = "com.mi.health"
+        )
+        val dedupedStaged = HealthConnectPolicy.deduplicateSleepSessions(
+            listOf(stagedMain, minorOverlapStaged)
+        )
+        assertEquals(2, dedupedStaged.size)
+        val stagedTail = dedupedStaged.first { it.endTime == Instant.parse("2026-11-23T00:00:00Z") }
+        assertEquals(Instant.parse("2026-11-22T23:00:00Z"), stagedTail.startTime)
+        assertEquals(Instant.parse("2026-11-22T23:00:00Z"), stagedTail.stages[0].startTime)
+
+        val dailyStaged = HealthConnectPolicy.buildDailyAggregates(
+            dates = listOf(dayPrev, dayWake),
+            zoneId = shanghai,
+            baseTotalsByDate = emptyMap(),
+            restingHrRecords = emptyList(),
+            sleepSessions = listOf(stagedMain, minorOverlapStaged),
+            hrvRecords = emptyList(),
+            spo2Records = emptyList(),
+            vo2MaxRecords = emptyList(),
+            weightRecords = emptyList(),
+            bodyFatRecords = emptyList()
+        )
+        assertEquals(1, dailyStaged.size)
+        assertEquals(540, dailyStaged[0].sleepMinutes)
+        assertEquals(480, dailyStaged[0].sleepDeepMinutes)
+        assertEquals(60, dailyStaged[0].sleepLightMinutes)
     }
 
     @Test

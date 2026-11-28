@@ -1,9 +1,10 @@
+import hashlib
 from datetime import date, datetime, timedelta
-from decimal import Decimal
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, text
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.core.errors import ApiError
 from app.modules.health_sync.model import HealthDailySummary, HealthSyncPreference
@@ -15,7 +16,41 @@ from app.modules.health_sync.schema import (
     HealthDailySummaryView,
     HealthDailySyncResult,
     HealthSyncSettingsView,
+    quantize_decimal_metric,
 )
+
+
+def _health_sync_lock_key(owner: UUID) -> int:
+    digest = hashlib.blake2b(f"runnote:health_sync:{owner}".encode(), digest_size=8).digest()
+    return int.from_bytes(digest, byteorder="big", signed=True)
+
+
+def _lock_health_sync_owner(db, owner: UUID) -> None:
+    """Serialize all health_sync writes for one user within the current transaction."""
+    db.execute(
+        text("SELECT pg_advisory_xact_lock(:key)"),
+        {"key": _health_sync_lock_key(owner)},
+    )
+
+
+def _load_preference(db, owner: UUID) -> HealthSyncPreference | None:
+    return db.scalar(
+        select(HealthSyncPreference)
+        .where(HealthSyncPreference.user_id == owner)
+        .execution_options(populate_existing=True)
+    )
+
+
+def _upsert_preference(db, owner: UUID, enabled: bool, now: datetime) -> None:
+    stmt = (
+        pg_insert(HealthSyncPreference)
+        .values(user_id=owner, enabled=enabled, updated_at=now)
+        .on_conflict_do_update(
+            index_elements=[HealthSyncPreference.user_id],
+            set_={"enabled": enabled, "updated_at": now},
+        )
+    )
+    db.execute(stmt)
 
 
 def _to_view(row: HealthDailySummary) -> HealthDailySummaryView:
@@ -27,9 +62,8 @@ def _to_view(row: HealthDailySummary) -> HealthDailySummaryView:
 def _quantize(field: str, value):
     if value is None:
         return None
-    places = DECIMAL_FIELDS.get(field)
-    if places is not None:
-        return Decimal(f"{float(value):.{places}f}")
+    if field in DECIMAL_FIELDS:
+        return quantize_decimal_metric(field, value)
     return value
 
 
@@ -43,7 +77,7 @@ def _validate_hr_order(min_hr: int | None, avg_hr: int | None, max_hr: int | Non
 
 
 def get_settings(db, owner: UUID) -> HealthSyncSettingsView:
-    pref = db.get(HealthSyncPreference, owner)
+    pref = _load_preference(db, owner)
     row = db.execute(
         select(
             func.count(HealthDailySummary.id),
@@ -60,13 +94,8 @@ def get_settings(db, owner: UUID) -> HealthSyncSettingsView:
 
 
 def update_settings(db, owner: UUID, enabled: bool, now: datetime) -> HealthSyncSettingsView:
-    pref = db.get(HealthSyncPreference, owner)
-    if pref is None:
-        pref = HealthSyncPreference(user_id=owner, enabled=enabled, updated_at=now)
-        db.add(pref)
-    else:
-        pref.enabled = enabled
-        pref.updated_at = now
+    _lock_health_sync_owner(db, owner)
+    _upsert_preference(db, owner, enabled, now)
     db.flush()
     return get_settings(db, owner)
 
@@ -110,7 +139,8 @@ def upsert_days(
     payload: HealthDailyBatchUpsert,
     now: datetime,
 ) -> HealthDailySyncResult:
-    pref = db.get(HealthSyncPreference, owner)
+    _lock_health_sync_owner(db, owner)
+    pref = _load_preference(db, owner)
     if pref is None or not pref.enabled:
         raise ApiError(
             409,
@@ -128,6 +158,7 @@ def upsert_days(
                 HealthDailySummary.summary_date.in_(dates),
             )
             .with_for_update()
+            .execution_options(populate_existing=True)
         ).all()
     }
 
@@ -160,6 +191,16 @@ def upsert_days(
             saved_rows.append(row)
             created += 1
         else:
+            # Explicit cross-timezone guard: two different IANA day windows for the same calendar
+            # date are not equivalent, so refuse partial merging across timezones instead of
+            # silently relabeling prior metrics under a different timezone.
+            if existing.timezone != item.timezone:
+                raise ApiError(
+                    409,
+                    "HEALTH_SYNC_TIMEZONE_CONFLICT",
+                    "该日期已按其他时区保存每日汇总，无法跨时区合并；请先删除该日记录后再以新时区重新上传",
+                )
+
             merged_min = (
                 changes["min_heart_rate_bpm"]
                 if "min_heart_rate_bpm" in changes and changes["min_heart_rate_bpm"] is not None
@@ -178,9 +219,6 @@ def upsert_days(
             _validate_hr_order(merged_min, merged_avg, merged_max)
 
             changed = False
-            if existing.timezone != item.timezone:
-                existing.timezone = item.timezone
-                changed = True
             for field in METRIC_FIELDS:
                 if field not in changes:
                     continue
@@ -208,11 +246,14 @@ def upsert_days(
 
 
 def delete_day(db, owner: UUID, day: date) -> None:
+    _lock_health_sync_owner(db, owner)
     row = db.scalar(
-        select(HealthDailySummary).where(
+        select(HealthDailySummary)
+        .where(
             HealthDailySummary.user_id == owner,
             HealthDailySummary.summary_date == day,
         )
+        .execution_options(populate_existing=True)
     )
     if row is None:
         raise ApiError(404, "RESOURCE_NOT_FOUND", "健康汇总记录不存在")
@@ -221,14 +262,10 @@ def delete_day(db, owner: UUID, day: date) -> None:
 
 
 def delete_all_days(db, owner: UUID, disable: bool, now: datetime) -> int:
+    _lock_health_sync_owner(db, owner)
     result = db.execute(delete(HealthDailySummary).where(HealthDailySummary.user_id == owner))
     deleted_count = int(result.rowcount or 0)
     if disable:
-        pref = db.get(HealthSyncPreference, owner)
-        if pref is None:
-            db.add(HealthSyncPreference(user_id=owner, enabled=False, updated_at=now))
-        else:
-            pref.enabled = False
-            pref.updated_at = now
+        _upsert_preference(db, owner, False, now)
     db.flush()
     return deleted_count

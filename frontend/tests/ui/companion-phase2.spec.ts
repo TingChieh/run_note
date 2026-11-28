@@ -54,6 +54,17 @@ async function installMockHealthBridge(
     summaryStatus?: 'ok' | 'empty' | 'denied';
     sleepMode?: 'staged' | 'partial' | 'empty';
     withAppPlugin?: boolean;
+    exerciseSessions?: Array<{
+      startTime: string;
+      endTime: string;
+      exerciseType: string;
+      title: string;
+      distanceMeters: number;
+      activeCaloriesKcal: number;
+      steps: number;
+      avgHeartRateBpm: number;
+      maxHeartRateBpm: number;
+    }>;
   },
 ) {
   await page.addInitScript((cfg) => {
@@ -64,9 +75,11 @@ async function installMockHealthBridge(
     let deferCheckPermissions = false;
     let deferRequestPermissions = false;
     let deferReadSummary = false;
+    let deferReadDailyAggregates = false;
     let pendingCheckResolvers: Array<() => void> = [];
     let pendingRequestResolvers: Array<() => void> = [];
     let pendingReadSummaryResolvers: Array<() => void> = [];
+    let pendingReadDailyResolvers: Array<() => void> = [];
     const stats = {
       getAvailability: 0,
       checkPermissions: 0,
@@ -102,6 +115,7 @@ async function installMockHealthBridge(
       deferCheckPermissions?: boolean;
       deferRequestPermissions?: boolean;
       deferReadSummary?: boolean;
+      deferReadDailyAggregates?: boolean;
     }) => {
       if (next.granted) granted = [...next.granted];
       if (next.summaryStatus) summaryStatus = next.summaryStatus;
@@ -110,6 +124,7 @@ async function installMockHealthBridge(
       if (typeof next.deferCheckPermissions === 'boolean') deferCheckPermissions = next.deferCheckPermissions;
       if (typeof next.deferRequestPermissions === 'boolean') deferRequestPermissions = next.deferRequestPermissions;
       if (typeof next.deferReadSummary === 'boolean') deferReadSummary = next.deferReadSummary;
+      if (typeof next.deferReadDailyAggregates === 'boolean') deferReadDailyAggregates = next.deferReadDailyAggregates;
     };
     win.__resolvePendingCheckPermissions = () => {
       const resolvers = pendingCheckResolvers;
@@ -124,6 +139,11 @@ async function installMockHealthBridge(
     win.__resolvePendingReadSummary = () => {
       const resolvers = pendingReadSummaryResolvers;
       pendingReadSummaryResolvers = [];
+      for (const resolve of resolvers) resolve();
+    };
+    win.__resolvePendingReadDailyAggregates = () => {
+      const resolvers = pendingReadDailyResolvers;
+      pendingReadDailyResolvers = [];
       for (const resolve of resolvers) resolve();
     };
     win.__emitAppStateChange = (isActive: boolean) => {
@@ -259,7 +279,7 @@ async function installMockHealthBridge(
             status: 'ok',
             grantedMetrics: ['exercise_sessions', 'distance', 'active_calories', 'steps', 'heart_rate'],
             readOnly: true,
-            exerciseSessions: [
+            exerciseSessions: cfg.exerciseSessions ?? [
               {
                 startTime: '2026-11-21T23:02:00Z',
                 endTime: '2026-11-21T23:30:00Z',
@@ -276,6 +296,11 @@ async function installMockHealthBridge(
         },
         readDailyAggregates: async () => {
           stats.readDailyAggregates += 1;
+          if (deferReadDailyAggregates) {
+            await new Promise<void>((resolve) => {
+              pendingReadDailyResolvers.push(resolve);
+            });
+          }
           if (granted.length === 0) {
             return { status: 'denied', timezone: 'Asia/Shanghai', grantedMetrics: [], days: [], readOnly: true };
           }
@@ -1093,5 +1118,175 @@ test('activity edit Health Connect preview requires explicit confirmation, prote
     steps: 5120,
     avg_heart_rate_bpm: 151,
     max_heart_rate_bpm: 175,
+  });
+});
+
+test('backgrounding during daily aggregate read cancels upload with zero PUT and allows manual retry on foreground', async ({
+  page,
+}) => {
+  await loginRunner(page);
+  await installMockHealthBridge(page, {
+    availabilityStatus: 'available',
+    initialGranted: ['steps', 'distance', 'active_calories', 'heart_rate', 'sleep'],
+    summaryStatus: 'ok',
+    withAppPlugin: true,
+  });
+
+  let putCount = 0;
+  page.on('request', (req) => {
+    if (req.method() === 'PUT' && req.url().includes('/api/v1/me/health-sync/days')) {
+      putCount += 1;
+    }
+  });
+
+  await page.goto('/settings/preferences');
+  const toggle = page.getByTestId('health-sync-toggle');
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+
+  // Hold readDailyAggregates open while clicking upload, then move app to background before releasing it.
+  await page.evaluate(() => {
+    (window as unknown as { __setMockHealthState: (s: unknown) => void }).__setMockHealthState({
+      deferReadDailyAggregates: true,
+    });
+  });
+
+  await page.getByTestId('health-sync-upload-btn').click();
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          () => (window as unknown as { __healthBridgeStats: Record<string, number> }).__healthBridgeStats.readDailyAggregates,
+        ),
+    )
+    .toBe(1);
+
+  await page.evaluate(() => {
+    const win = window as unknown as {
+      __emitAppStateChange: (isActive: boolean) => void;
+      __resolvePendingReadDailyAggregates: () => void;
+    };
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    win.__emitAppStateChange(false);
+    win.__resolvePendingReadDailyAggregates();
+  });
+
+  await page.waitForTimeout(300);
+  expect(putCount).toBe(0);
+  await expect(page.getByTestId('health-sync-status')).toContainText('云端已保存 0 天汇总');
+
+  // Return to foreground: manual upload button is enabled again and succeeds.
+  await page.evaluate(() => {
+    const win = window as unknown as {
+      __setMockHealthState: (s: unknown) => void;
+      __emitAppStateChange: (isActive: boolean) => void;
+    };
+    win.__setMockHealthState({ deferReadDailyAggregates: false });
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    win.__emitAppStateChange(true);
+  });
+
+  await expect(page.getByTestId('health-sync-upload-btn')).toBeEnabled();
+  await page.getByTestId('health-sync-upload-btn').click();
+  await expect.poll(() => putCount).toBe(1);
+  await expect(page.getByTestId('health-sync-status')).toContainText('云端已保存 1 天汇总');
+});
+
+test('ambiguous Health Connect match disables confirm until user explicitly selects a candidate', async ({ page }) => {
+  await loginRunner(page);
+  await installMockHealthBridge(page, {
+    availabilityStatus: 'available',
+    initialGranted: ['exercise_sessions', 'distance', 'active_calories', 'steps', 'heart_rate'],
+    summaryStatus: 'ok',
+    exerciseSessions: [
+      {
+        startTime: '2026-11-21T23:00:00Z',
+        endTime: '2026-11-21T23:30:00Z',
+        exerciseType: 'running',
+        title: '晨跑候选一',
+        distanceMeters: 5000,
+        activeCaloriesKcal: 310,
+        steps: 4700,
+        avgHeartRateBpm: 145,
+        maxHeartRateBpm: 168,
+      },
+      {
+        startTime: '2026-11-22T10:30:00Z',
+        endTime: '2026-11-22T11:00:00Z',
+        exerciseType: 'running',
+        title: '夜跑候选二',
+        distanceMeters: 6200,
+        activeCaloriesKcal: 425,
+        steps: 6150,
+        avgHeartRateBpm: 158,
+        maxHeartRateBpm: 182,
+      },
+    ],
+  });
+
+  // Date-only activity (started_at/ended_at null) triggers ambiguous multi-candidate matching.
+  const dateOnlyActivity = {
+    ...SYNTH_ACTIVITY_1,
+    started_at: null,
+    ended_at: null,
+    calories_kcal: null,
+    steps: null,
+    avg_heart_rate_bpm: null,
+    max_heart_rate_bpm: null,
+    min_heart_rate_bpm: null,
+  };
+  let patchPayloads: Record<string, unknown>[] = [];
+
+  await page.route(`**/api/v1/activities/${SYNTH_ACTIVITY_1.id}`, async (route) => {
+    if (route.request().method() === 'GET') {
+      await route.fulfill({
+        status: 200,
+        json: { data: dateOnlyActivity, error: null, meta: { request_id: 'hc-ambig-get' } },
+      });
+      return;
+    }
+    if (route.request().method() === 'PATCH') {
+      const body = route.request().postDataJSON() as Record<string, unknown>;
+      patchPayloads.push(body);
+      await route.fulfill({
+        status: 200,
+        json: { data: dateOnlyActivity, error: null, meta: { request_id: 'hc-ambig-patch' } },
+      });
+      return;
+    }
+    await route.continue();
+  });
+
+  await page.goto(`/activities/${SYNTH_ACTIVITY_1.id}`);
+  await page.getByRole('button', { name: '编辑记录' }).click();
+  await page.getByTestId('health-fill-match-btn').click();
+
+  await expect(page.getByTestId('health-fill-candidates')).toBeVisible();
+  await expect(page.getByTestId('health-fill-select-prompt')).toBeVisible();
+  const radios = page.getByTestId('health-fill-candidates').locator('input[type="radio"]');
+  await expect(radios).toHaveCount(2);
+  await expect(radios.nth(0)).not.toBeChecked();
+  await expect(radios.nth(1)).not.toBeChecked();
+
+  const acceptBtn = page.getByTestId('health-fill-accept');
+  await expect(acceptBtn).toBeDisabled();
+
+  // Select candidate #2 explicitly -> preview updates and confirm becomes enabled.
+  await radios.nth(1).check();
+  await expect(acceptBtn).toBeEnabled();
+  await expect(page.getByTestId('health-fill-row-calories_kcal')).toContainText('425 kcal');
+  await expect(page.getByTestId('health-fill-row-steps')).toContainText('6,150 步');
+
+  await acceptBtn.click();
+  await page.getByRole('button', { name: '保存修改' }).click();
+  await expect.poll(() => patchPayloads.length).toBe(1);
+  expect(patchPayloads[0].fill_missing_metrics).toEqual({
+    calories_kcal: 425,
+    steps: 6150,
+    avg_heart_rate_bpm: 158,
+    max_heart_rate_bpm: 182,
   });
 });

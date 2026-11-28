@@ -1,9 +1,9 @@
 import math
 from datetime import date, datetime
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
 
 from app.core.responses import ExactView
 from app.modules.users.schema import StrictInput, valid_timezone
@@ -31,24 +31,40 @@ METRIC_FIELDS = (
     "body_fat_pct",
 )
 
-DECIMAL_FIELDS = {
-    "distance_m": 3,
-    "hrv_rmssd_ms": 2,
-    "oxygen_saturation_pct": 2,
-    "vo2_max_ml_kg_min": 2,
-    "weight_kg": 2,
-    "body_fat_pct": 2,
+DECIMAL_SPECS: dict[str, tuple[int, Decimal, Decimal]] = {
+    "distance_m": (3, Decimal("0.000"), Decimal("999999999.999")),
+    "hrv_rmssd_ms": (2, Decimal("0.01"), Decimal("1000.00")),
+    "oxygen_saturation_pct": (2, Decimal("50.00"), Decimal("100.00")),
+    "vo2_max_ml_kg_min": (2, Decimal("0.01"), Decimal("150.00")),
+    "weight_kg": (2, Decimal("0.01"), Decimal("500.00")),
+    "body_fat_pct": (2, Decimal("0.01"), Decimal("100.00")),
 }
 
+DECIMAL_FIELDS = {field: spec[0] for field, spec in DECIMAL_SPECS.items()}
 
-def _finite_number(value):
+
+def quantize_decimal_metric(field: str, value) -> Decimal | None:
     if value is None:
         return None
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if isinstance(value, bool) or not isinstance(value, (int, float, Decimal)):
         raise ValueError("必须为有限数值")
-    if not math.isfinite(value):
+    if isinstance(value, float) and not math.isfinite(value):
         raise ValueError("必须为有限数值")
-    return float(value)
+    places, min_val, max_val = DECIMAL_SPECS[field]
+    step = Decimal(10) ** -places
+    try:
+        dec = value if isinstance(value, Decimal) else Decimal(str(value))
+        quantized = dec.quantize(step, rounding=ROUND_HALF_UP)
+    except InvalidOperation:
+        raise ValueError("必须为有限数值") from None
+    if not quantized.is_finite() or quantized < min_val or quantized > max_val:
+        raise ValueError(f"{field} 舍入后超出允许存储范围（{min_val}–{max_val}）")
+    return quantized
+
+
+def _normalize_decimal_field(field: str, value) -> float | None:
+    quantized = quantize_decimal_metric(field, value)
+    return None if quantized is None else float(quantized)
 
 
 class HealthSyncSettingsView(BaseModel):
@@ -108,8 +124,8 @@ class HealthDailySummaryInput(StrictInput):
         mode="before",
     )
     @classmethod
-    def check_finite(cls, value):
-        return _finite_number(value)
+    def check_finite_and_precision(cls, value, info: ValidationInfo):
+        return _normalize_decimal_field(info.field_name, value)
 
     @model_validator(mode="after")
     def check_metrics_and_hr_order(self):

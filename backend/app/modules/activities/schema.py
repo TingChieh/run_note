@@ -1,6 +1,6 @@
 import math
 from datetime import date, datetime
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -71,6 +71,20 @@ class ActivitySyncView(BaseModel):
     full_resync_required: bool = False
 
 
+MAX_STORED_DISTANCE_M = Decimal("999999999.999")
+MIN_POSITIVE_DISTANCE_M = Decimal("0.001")
+
+
+def quantize_activity_distance(value: float | int) -> Decimal:
+    try:
+        quantized = Decimal(str(value)).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
+    except InvalidOperation:
+        raise ValueError("距离必须为有限数值") from None
+    if quantized < MIN_POSITIVE_DISTANCE_M or quantized > MAX_STORED_DISTANCE_M:
+        raise ValueError("距离超出允许存储范围（0.001–999999999.999 米）")
+    return quantized
+
+
 class ActivityMetricFill(StrictInput):
     """Missing-only activity metric fill payload; existing values are never overwritten."""
 
@@ -91,7 +105,8 @@ class ActivityMetricFill(StrictInput):
             or not math.isfinite(value)
         ):
             raise ValueError("距离必须为有限数值")
-        return float(value)
+        quantized = quantize_activity_distance(value)
+        return float(quantized)
 
     @model_validator(mode="after")
     def validate_fill(self):

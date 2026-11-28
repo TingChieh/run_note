@@ -3,6 +3,7 @@ import {
   deleteAllHealthDailySummaries,
   deleteHealthDailySummary,
   HealthSyncError,
+  parseHealthDailySummaryRow,
   readHealthDailySummaries,
   readHealthSyncSettings,
   updateHealthSyncSettings,
@@ -135,5 +136,55 @@ describe('health-sync API client (opt-in daily aggregate upload)', () => {
 
     const unauth = vi.fn(async () => jsonResponse({ data: null, error: { code: 'AUTH_REQUIRED' } }, 401));
     await expect(readHealthSyncSettings(unauth as unknown as typeof fetch)).rejects.toBeInstanceOf(HealthSyncError);
+  });
+
+  it('aligns distance_m response parsing with Numeric(12,3) bounds and aborts PUT when backgrounded after CSRF', async () => {
+    const baseRow = {
+      summary_date: '2026-11-22',
+      timezone: 'Asia/Shanghai',
+      steps: null,
+      distance_m: '999999999.999',
+      active_calories_kcal: null,
+      avg_heart_rate_bpm: null,
+      min_heart_rate_bpm: null,
+      max_heart_rate_bpm: null,
+      resting_heart_rate_bpm: null,
+      sleep_minutes: null,
+      sleep_awake_minutes: null,
+      sleep_awake_in_bed_minutes: null,
+      sleep_light_minutes: null,
+      sleep_deep_minutes: null,
+      sleep_rem_minutes: null,
+      hrv_rmssd_ms: '0.01',
+      oxygen_saturation_pct: null,
+      vo2_max_ml_kg_min: null,
+      weight_kg: null,
+      body_fat_pct: null,
+      updated_at: '2026-11-23T01:00:00Z',
+    };
+    expect(parseHealthDailySummaryRow(baseRow).distance_m).toBe('999999999.999');
+    expect(() => parseHealthDailySummaryRow({ ...baseRow, distance_m: '1000000000.000' })).toThrow(HealthSyncError);
+
+    // If backgrounded between CSRF and PUT, no PUT request may be sent.
+    let inForeground = true;
+    const methods: string[] = [];
+    const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const method = init?.method ?? 'GET';
+      methods.push(`${method} ${String(input)}`);
+      if (String(input) === '/api/v1/auth/csrf') {
+        inForeground = false; // App moved to background during CSRF round-trip
+        return jsonResponse({ data: { csrf_token: 'tok-bg' }, error: null });
+      }
+      return jsonResponse({ data: null }, 500);
+    });
+
+    await expect(
+      uploadHealthDailySummaries(
+        [{ summary_date: '2026-11-22', timezone: 'Asia/Shanghai', steps: 5000 }],
+        fetcher as unknown as typeof fetch,
+        { shouldContinue: () => inForeground },
+      ),
+    ).rejects.toMatchObject({ code: 'ABORTED' });
+    expect(methods).toEqual(['GET /api/v1/auth/csrf']);
   });
 });

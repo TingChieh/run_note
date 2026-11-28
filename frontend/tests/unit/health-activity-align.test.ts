@@ -166,6 +166,7 @@ describe('health-activity-align: matching, disambiguation, and missing-only fill
     });
     expect(aligned.candidates).toHaveLength(2);
     expect(aligned.ambiguous).toBe(true);
+    expect(aligned.selected).toBeNull();
   });
 
   it('falls back to exact activity window samples only when no exercise session matched and timestamps exist', () => {

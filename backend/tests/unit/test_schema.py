@@ -37,6 +37,7 @@ def test_model_registry_and_autogenerate_preserve_unmanaged_tables():
         "mobile_sessions",
         "auth_rate_buckets",
         "activities",
+        "activity_health_fills",
         "activity_diaries",
         "activity_diary_photos",
         "gpx_imports",

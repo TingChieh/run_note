@@ -31,25 +31,29 @@
 
 - **匹配规则与容差**：
   1. **运动会话优先**：当活动包含 `started_at` 时，要求候选 `ExerciseSessionRecord` 满足开始时间差 `<= 30 分钟`，或区间重叠比例 `>= 50%` 且开始时间差 `<= 45 分钟`；若双方均有有效用时，要求时长差 `<= 35%` 或 `<= 10 分钟`。优先选择 `running` / `running_treadmill` 类型，排除游泳、力量等无关运动类型。
-  2. **歧义显式消解**：当多条候选记录得分差 `< 0.15`，或活动仅有 `activity_date`（无精确时间戳）且同日存在多条运动记录时，标记 `ambiguous = true`，在预览区列出单选候选项由用户手动核对选择，不静默自动挑选。
+  2. **歧义显式消解**：当多条候选记录得分差 `< 0.15`，或活动仅有 `activity_date`（无精确时间戳）且同日存在多条运动记录时，标记 `ambiguous = true` 且 `selected = null`；预览区默认不选中任何候选且禁用「确认填入预览值」按钮，直至用户主动单选其中一条候选记录。
   3. **重叠样本兜底**：仅在无匹配运动会话且活动同时具备有效 `started_at` / `ended_at`（跨度 `<= 12 小时`）时，才按活动精确起止时段聚合步数、热量、心率与距离。
-- **缺失项补全边界（前后端双重强制）**：
-  - 仅允许补全 `distance_m`（仅当 `has_route == false` 且 `distance_m <= 0`）、`calories_kcal`、`steps`、`avg_heart_rate_bpm`、`max_heart_rate_bpm`；
+- **缺失项补全边界与隐私隔离（前后端双重强制）**：
+  - 仅允许补全 `distance_m`（仅当 `has_route == false` 且 `distance_m <= 0`，按 `Numeric(12, 3)` 舍入校验合法范围 `0.001–999999999.999` 米）、`calories_kcal`、`steps`、`avg_heart_rate_bpm`、`max_heart_rate_bpm`；
+  - **严格来源隔离（`activity_health_fills` 私有表）**：Health Connect 补填值保存在独立的 `activity_health_fills` 表中，不写入 `activities` 公开/派生列；仅认证本人读取 `GET /api/v1/activities*`、`PATCH /api/v1/activities/{id}` 与 `/api/v1/activities/sync` 时叠加展示；匿名 `showcase`、公开分享（`/api/v1/public/*`、`/api/v1/shared/{token}`）、`together` 广场以及 `ai_assistant` 工具上下文与设备统计绝不读取或暴露任何 Health Connect 来源值（无论每日汇总上传开启或关闭）；
   - 永不覆盖已有字段（尤其是 RunNote GPS 轨迹距离），并在预览面板中明确列出受保护字段；
   - 永不依据 Health Connect 创建重复跑步记录（仅通过 `PATCH /api/v1/activities/{id}` 的 `fill_missing_metrics` 字段写入已存在活动）；
   - 必须经用户点击「确认填入预览值」才会进入待保存/提交状态；点击「放弃预览」不发生任何写入；
   - 睡眠、静息心率、HRV、血氧、VO2max、体重、体脂率严格作为恢复/参考指标展示，不进入活动字段。
+- **多源睡眠去重与局部重叠保留**：`HealthConnectPolicy.deduplicateSleepSessions` 结合来源包名（`metadata.dataOrigin.packageName`，仅内存去重、不落盘不上传）与实质性重叠阈值（被已保留会话覆盖 `>= 50%`，或跨来源重叠达较短会话 `>= 50%` 且长度比 `<= 1.25x`）去重同一次睡眠；对于轻微边界相交（如 8 小时夜睡与 61 分钟后续睡眠仅重叠 1 分钟），扣除重叠区间并保留 `>= 60 秒` 的独有非重叠区间及其裁剪后的睡眠分期，同时保留独立午睡与按醒来本地日期跨午夜归日规则。
 
 ## 3. 可选每日健康汇总上传（默认关闭）
 
-- **数据库迁移**：`0036_health_daily_summaries`（新增 `health_sync_preferences` 与 `health_daily_summaries` 表，含数值范围与心率顺序 `CHECK` 约束、`UNIQUE(user_id, summary_date)` 与防御性 `downgrade()`）。
+- **数据库迁移**：`0036_health_daily_summaries`（新增 `health_sync_preferences`、`health_daily_summaries` 与 `activity_health_fills` 三张私有隔离表，含数值范围与心率顺序 `CHECK` 约束、`UNIQUE(user_id, summary_date)` 与防御性 `downgrade()`）。
 - **私有接口**（`/api/v1/me/health-sync/*`，纯账号本人鉴权 + CSRF 防护，与 `showcase` / `sharing` / `together` / `ai_assistant` 完全隔离，由 `test_architecture.py` 强制守护）：
   - `GET /api/v1/me/health-sync/settings`：读取开关状态（默认 `enabled: false`）与云端已存天数；
   - `PATCH /api/v1/me/health-sync/settings`：开启或关闭上传（关闭后任何上传请求返回 `409 HEALTH_SYNC_DISABLED`）；
   - `GET /api/v1/me/health-sync/days`：按日期区间与 `limit/offset` 查询本人每日汇总；
-  - `PUT /api/v1/me/health-sync/days`：仅接受严格白名单每日聚合字段（`StrictInput` 拒绝原始采样点、GPS、路线与未知键），按 `(user_id, summary_date)` 幂等 upsert，部分授权上传保留既有非空字段；按条目 IANA `timezone` 校验本地日期边界；
+  - `PUT /api/v1/me/health-sync/days`：仅接受严格白名单每日聚合字段（`StrictInput` 拒绝原始采样点、GPS、路线与未知键），按数据库列精度执行 `Decimal` 舍入并校验舍入后上下界（越界或舍入归零返回 `422` 而非 `500`）；按 `(user_id, summary_date)` 幂等 upsert，同日同时区部分授权上传保留既有非空字段；
+  - **跨时区合并策略（显式拒绝）**：每个 `(user_id, summary_date)` 行绑定其 IANA `timezone` 所定义的本地日窗口（含夏令时 23h/25h 日）。若某日已以时区 A 保存，后续以不同时区 B 提交同日汇总将返回 `409 HEALTH_SYNC_TIMEZONE_CONFLICT` 并拒绝混拼两个不等价的日窗口；旅行或修改时区后如需按新时区重算历史日，先删除对应旧日记录再重新上传；
+  - **并发串行化**：设置变更、上传 upsert、按日/全量删除共用按用户事务级建议锁（`pg_advisory_xact_lock`）+ 偏好冲突安全 upsert，彻底消除并发首次建行/首次建偏好的 `23505` 错误以及「删除并关闭」与在途上传之间的竞态；
   - `DELETE /api/v1/me/health-sync/days/{day}` 与 `DELETE /api/v1/me/health-sync/days?disable=true`：支持按日删除或一键删除全部云端健康汇总（可选同时关闭开关）。
-- **前台执行**：仅在用户手动开启开关、拥有对应只读授权且于前台点击上传时触发，无后台读取。
+- **前台执行与切后台取消**：仅在用户手动开启开关、拥有对应只读授权且于前台点击上传时触发，无后台读取；进入后台时立即递增同步令牌并中止 `AbortController`，在原生读取与 CSRF / `PUT` 之间再次检查前台状态，确保切后台后绝不发出 `PUT`，回到前台后可重新手动上传。
 
 ## 4. 验证记录
 

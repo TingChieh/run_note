@@ -106,7 +106,7 @@ export function parseHealthDailySummaryRow(value: unknown): HealthDailySummaryRo
     summary_date: value.summary_date,
     timezone: value.timezone,
     steps: nullableInt(value.steps, 0, 999999999),
-    distance_m: nullableMetric(value.distance_m, 0, 999999999),
+    distance_m: nullableMetric(value.distance_m, 0, 999999999.999),
     active_calories_kcal: nullableInt(value.active_calories_kcal, 0, 999999999),
     avg_heart_rate_bpm: nullableInt(value.avg_heart_rate_bpm, 1, 300),
     min_heart_rate_bpm: nullableInt(value.min_heart_rate_bpm, 1, 300),
@@ -127,16 +127,45 @@ export function parseHealthDailySummaryRow(value: unknown): HealthDailySummaryRo
   };
 }
 
-async function request(path: string, init: RequestInit, fetcher: typeof fetch): Promise<unknown> {
+export interface HealthSyncRequestOptions {
+  signal?: AbortSignal;
+  shouldContinue?: () => boolean;
+}
+
+function assertNotAborted(options?: HealthSyncRequestOptions): void {
+  if (options?.signal?.aborted || (options?.shouldContinue && !options.shouldContinue())) {
+    throw new HealthSyncError('应用已切换至后台，已取消本次上传', 0, 'ABORTED');
+  }
+}
+
+function combinedSignal(signal?: AbortSignal): AbortSignal {
+  const timeout = AbortSignal.timeout(10000);
+  if (!signal) return timeout;
+  if (typeof AbortSignal.any === 'function') {
+    return AbortSignal.any([signal, timeout]);
+  }
+  return signal;
+}
+
+async function request(
+  path: string,
+  init: RequestInit,
+  fetcher: typeof fetch,
+  options?: HealthSyncRequestOptions,
+): Promise<unknown> {
+  assertNotAborted(options);
   let response: Response;
   try {
     response = await fetcher(path, {
       ...init,
       credentials: 'same-origin',
       cache: 'no-store',
-      signal: AbortSignal.timeout(10000),
+      signal: combinedSignal(options?.signal),
     });
   } catch {
+    if (options?.signal?.aborted || (options?.shouldContinue && !options.shouldContinue())) {
+      throw new HealthSyncError('应用已切换至后台，已取消本次上传', 0, 'ABORTED');
+    }
     throw new HealthSyncError('无法连接健康汇总服务，请稍后重试', 503, 'NETWORK_ERROR');
   }
   if (response.status === 401) throw new HealthSyncError('登录已过期，请重新登录', 401, 'AUTH_REQUIRED');
@@ -157,9 +186,17 @@ async function request(path: string, init: RequestInit, fetcher: typeof fetch): 
   return body.data;
 }
 
-async function write(path: string, method: 'PATCH' | 'PUT' | 'DELETE', payload: unknown, fetcher: typeof fetch) {
-  const csrf = await request('/api/v1/auth/csrf', {}, fetcher);
+async function write(
+  path: string,
+  method: 'PATCH' | 'PUT' | 'DELETE',
+  payload: unknown,
+  fetcher: typeof fetch,
+  options?: HealthSyncRequestOptions,
+) {
+  assertNotAborted(options);
+  const csrf = await request('/api/v1/auth/csrf', {}, fetcher, options);
   if (!isObject(csrf) || typeof csrf.csrf_token !== 'string' || !csrf.csrf_token) invalid();
+  assertNotAborted(options);
   return request(
     path,
     {
@@ -171,6 +208,7 @@ async function write(path: string, method: 'PATCH' | 'PUT' | 'DELETE', payload: 
       ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
     },
     fetcher,
+    options,
   );
 }
 
@@ -216,7 +254,9 @@ export async function readHealthDailySummaries(
 export async function uploadHealthDailySummaries(
   items: HealthDailyAggregateItem[],
   fetcher: typeof fetch = fetch,
+  options?: HealthSyncRequestOptions,
 ): Promise<HealthDailySyncResult> {
+  assertNotAborted(options);
   // Enforce client-side allowlist reconstruction so zero raw samples or unexpected keys ever leave the device.
   const sanitized = items
     .map(parseDailyAggregateItem)
@@ -225,7 +265,7 @@ export async function uploadHealthDailySummaries(
   if (sanitized.length === 0) {
     throw new HealthSyncError('当前没有可上传的每日健康汇总数据', 422, 'EMPTY_SYNC_PAYLOAD');
   }
-  const data = await write('/api/v1/me/health-sync/days', 'PUT', { items: sanitized }, fetcher);
+  const data = await write('/api/v1/me/health-sync/days', 'PUT', { items: sanitized }, fetcher, options);
   if (
     !isObject(data) ||
     typeof data.synced_count !== 'number' ||

@@ -312,7 +312,7 @@ export function matchHealthCandidates(
       (scored[0].kind === 'date_session' || scored[0].score - scored[1].score < AMBIGUITY_SCORE_MARGIN);
     return {
       candidates: scored,
-      selected: scored[0],
+      selected: ambiguous ? null : scored[0],
       ambiguous,
     };
   }

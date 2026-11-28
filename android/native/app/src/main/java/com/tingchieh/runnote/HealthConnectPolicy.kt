@@ -105,10 +105,11 @@ object HealthConnectPolicy {
         @JvmField val stage: Int
     )
 
-    data class SleepSessionInput(
+    data class SleepSessionInput @JvmOverloads constructor(
         @JvmField val startTime: Instant,
         @JvmField val endTime: Instant,
-        @JvmField val stages: List<SleepStageInput>
+        @JvmField val stages: List<SleepStageInput>,
+        @JvmField val sourcePackage: String? = null
     )
 
     data class SleepStageBreakdown(
@@ -471,17 +472,71 @@ object HealthConnectPolicy {
         )
     }
 
+    const val SUBSTANTIAL_SLEEP_OVERLAP_RATIO = 0.5
+    const val MIN_REMAINDER_SLEEP_SECONDS = 60L
+
+    private fun subtractIntervals(
+        start: Instant,
+        end: Instant,
+        blocked: List<Pair<Instant, Instant>>
+    ): List<Pair<Instant, Instant>> {
+        var segments = listOf(start to end)
+        for ((bStart, bEnd) in blocked) {
+            val next = mutableListOf<Pair<Instant, Instant>>()
+            for ((sStart, sEnd) in segments) {
+                if (!sStart.isBefore(bEnd) || !bStart.isBefore(sEnd)) {
+                    next.add(sStart to sEnd)
+                } else {
+                    if (sStart.isBefore(bStart)) next.add(sStart to bStart)
+                    if (bEnd.isBefore(sEnd)) next.add(bEnd to sEnd)
+                }
+            }
+            segments = next
+            if (segments.isEmpty()) break
+        }
+        return segments
+    }
+
+    private fun trimSessionToInterval(
+        input: SleepSessionInput,
+        segStart: Instant,
+        segEnd: Instant
+    ): SleepSessionInput {
+        val clampedStages = input.stages.mapNotNull { st ->
+            val stStart = if (st.startTime.isBefore(segStart)) segStart else st.startTime
+            val stEnd = if (st.endTime.isAfter(segEnd)) segEnd else st.endTime
+            if (stEnd.isAfter(stStart)) {
+                SleepStageInput(stStart, stEnd, st.stage)
+            } else {
+                null
+            }
+        }
+        return SleepSessionInput(
+            startTime = segStart,
+            endTime = segEnd,
+            stages = clampedStages,
+            sourcePackage = input.sourcePackage
+        )
+    }
+
     /**
      * Resolves overlapping sleep sessions (e.g., the same night synced from two Health Connect
      * data sources) into a deterministic set of non-overlapping sessions so daily sleep and stage
-     * totals are never double-counted.
+     * totals are never double-counted, while preserving unique non-overlapping tail/nap intervals
+     * on minor boundary overlaps.
      *
-     * Priority order when two sessions overlap:
-     * 1. Sessions carrying detailed stage records over coarse stageless copies.
-     * 2. Longer total session span.
-     * 3. Later wake time, then earlier start time for deterministic tie-breaking.
-     *
-     * Non-overlapping sessions (such as an overnight sleep plus a separate daytime nap) are all kept.
+     * Rules:
+     * 1. Priority order: sessions with detailed stage records > longer span > later wake time >
+     *    earlier start time > source package.
+     * 2. Substantial duplicate check: a candidate is dropped as a duplicate of the same sleep
+     *    episode when >= 50% of its span is already covered by kept sessions, OR when it comes
+     *    from a different source package and overlaps a kept session by >= 50% of the shorter
+     *    span while not substantially longer than that kept session (<= 1.25x).
+     * 3. Minor/partial overlap: when a candidate overlaps kept sessions below the duplicate
+     *    threshold (e.g., 1 minute boundary overlap between an 8h night and a 61m follow-up sleep),
+     *    kept intervals are subtracted and any unique remainder >= 60s is preserved with its stages
+     *    clamped to the unique interval.
+     * 4. Disjoint sessions (such as an overnight sleep plus an afternoon nap) are kept intact.
      */
     @JvmStatic
     fun deduplicateSleepSessions(sessions: List<SleepSessionInput>): List<SleepSessionInput> {
@@ -503,16 +558,49 @@ object HealthConnectPolicy {
                     .thenByDescending { it.spanSeconds }
                     .thenByDescending { it.input.endTime }
                     .thenBy { it.input.startTime }
+                    .thenBy { it.input.sourcePackage ?: "" }
             )
 
         val kept = mutableListOf<SleepSessionInput>()
         for (candidate in candidates) {
-            val overlapsExisting = kept.any { existing ->
-                candidate.input.startTime.isBefore(existing.endTime) &&
-                    existing.startTime.isBefore(candidate.input.endTime)
+            val cStart = candidate.input.startTime
+            val cEnd = candidate.input.endTime
+            val overlapping = kept.filter { existing ->
+                cStart.isBefore(existing.endTime) && existing.startTime.isBefore(cEnd)
             }
-            if (!overlapsExisting) {
+            if (overlapping.isEmpty()) {
                 kept.add(candidate.input)
+                continue
+            }
+
+            val remainders = subtractIntervals(cStart, cEnd, overlapping.map { it.startTime to it.endTime })
+            val remainingSec = remainders.sumOf { (s, e) -> Duration.between(s, e).seconds }
+            val coveredSec = (candidate.spanSeconds - remainingSec).coerceAtLeast(0L)
+            val coveredRatio = coveredSec.toDouble() / candidate.spanSeconds.toDouble()
+
+            val isCrossSourceDuplicate = overlapping.any { existing ->
+                val differentSource = candidate.input.sourcePackage != null &&
+                    existing.sourcePackage != null &&
+                    candidate.input.sourcePackage != existing.sourcePackage
+                if (!differentSource) return@any false
+                val overlapStart = if (cStart.isAfter(existing.startTime)) cStart else existing.startTime
+                val overlapEnd = if (cEnd.isBefore(existing.endTime)) cEnd else existing.endTime
+                val overlapSec = Duration.between(overlapStart, overlapEnd).seconds.coerceAtLeast(0L)
+                val existingSpan = Duration.between(existing.startTime, existing.endTime).seconds.coerceAtLeast(1L)
+                val shorterSpan = minOf(candidate.spanSeconds, existingSpan)
+                val shorterRatio = overlapSec.toDouble() / shorterSpan.toDouble()
+                shorterRatio >= SUBSTANTIAL_SLEEP_OVERLAP_RATIO &&
+                    candidate.spanSeconds.toDouble() <= existingSpan.toDouble() * 1.25
+            }
+
+            if (coveredRatio >= SUBSTANTIAL_SLEEP_OVERLAP_RATIO || isCrossSourceDuplicate) {
+                continue
+            }
+
+            for ((segStart, segEnd) in remainders) {
+                if (Duration.between(segStart, segEnd).seconds >= MIN_REMAINDER_SLEEP_SECONDS) {
+                    kept.add(trimSessionToInterval(candidate.input, segStart, segEnd))
+                }
             }
         }
         return kept.sortedByDescending { it.endTime }

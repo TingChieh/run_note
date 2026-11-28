@@ -65,6 +65,16 @@
   let syncToken = 0;
   let backgroundEpoch = 0;
   let lifecycle: ForegroundRefreshController | null = null;
+  let uploadAbortController: AbortController | null = null;
+
+  function isForegroundNow(): boolean {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return false;
+    return lifecycle ? lifecycle.isForeground() : true;
+  }
+
+  function isUploadAllowed(token: number, epoch: number): boolean {
+    return !disposed && token === syncToken && epoch === backgroundEpoch && isForegroundNow();
+  }
 
   function resolveClient(): HealthProviderAdapter {
     return clientFactory ? clientFactory() : createHealthClient({ accountKey });
@@ -274,8 +284,12 @@
   }
 
   async function uploadDailyNow() {
-    if (syncBusy || !canUploadDaily || !permissions) return;
+    if (syncBusy || !canUploadDaily || !permissions || !isForegroundNow()) return;
     const token = ++syncToken;
+    const epoch = backgroundEpoch;
+    uploadAbortController?.abort();
+    const abortController = new AbortController();
+    uploadAbortController = abortController;
     syncBusy = true;
     syncError = '';
     syncNotice = '';
@@ -283,7 +297,7 @@
       const client = resolveClient();
       const metricsToRead = permissions.granted.filter((m) => m !== 'exercise_sessions');
       const daily = await client.readDailyAggregates({ timezone, metrics: metricsToRead });
-      if (disposed || token !== syncToken) return;
+      if (!isUploadAllowed(token, epoch)) return;
       if (daily.status === 'revoked' || daily.status === 'denied') {
         syncError = daily.message ?? '健康数据权限不足，已停止上传。';
         return;
@@ -296,16 +310,26 @@
         syncNotice = '近 7 天暂无可上传的每日健康汇总。';
         return;
       }
-      const result = await uploadHealthDailySummaries(daily.days, fetcher);
-      if (disposed || token !== syncToken) return;
+      const result = await uploadHealthDailySummaries(daily.days, fetcher, {
+        signal: abortController.signal,
+        shouldContinue: () => isUploadAllowed(token, epoch),
+      });
+      if (!isUploadAllowed(token, epoch)) return;
       const refreshed = await readHealthSyncSettings(fetcher);
-      if (disposed || token !== syncToken) return;
+      if (!isUploadAllowed(token, epoch)) return;
       syncSettings = refreshed;
       syncNotice = `已同步 ${result.synced_count} 天每日健康汇总（新增 ${result.created_count} 天，更新 ${result.updated_count} 天）。`;
     } catch (cause) {
-      if (disposed || token !== syncToken || handleSyncAuth(cause)) return;
+      if (
+        !isUploadAllowed(token, epoch) ||
+        (cause instanceof HealthSyncError && cause.code === 'ABORTED') ||
+        handleSyncAuth(cause)
+      ) {
+        return;
+      }
       syncError = cause instanceof Error ? cause.message : '上传每日健康汇总失败，请稍后重试';
     } finally {
+      if (uploadAbortController === abortController) uploadAbortController = null;
       if (!disposed && token === syncToken) syncBusy = false;
     }
   }
@@ -497,6 +521,10 @@
       },
       onBackground: () => {
         backgroundEpoch++;
+        syncToken++;
+        uploadAbortController?.abort();
+        uploadAbortController = null;
+        if (syncBusy) syncBusy = false;
         summary = null;
         if (loading) {
           requestToken++;
@@ -510,6 +538,8 @@
       disposed = true;
       requestToken++;
       syncToken++;
+      uploadAbortController?.abort();
+      uploadAbortController = null;
       lifecycle = null;
       controller.destroy();
     };

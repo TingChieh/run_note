@@ -615,3 +615,16 @@ def test_destructive_downgrades_refuse_to_drop_data():
         "a downgrade that drops tables/columns must raise RuntimeError while data exists: "
         f"{sorted(unguarded - LEGACY_DESTRUCTIVE_DOWNGRADES)}"
     )
+
+
+def test_activity_health_fills_never_referenced_in_public_or_ai_modules():
+    forbidden = ("showcase", "sharing", "together", "ai_assistant", "statistics")
+    leaks = []
+    for mod in forbidden:
+        for path in (MODULES / mod).rglob("*.py"):
+            source = path.read_text()
+            if "ActivityHealthFill" in source or "activity_health_fills" in source:
+                leaks.append(str(path.relative_to(BACKEND)))
+            if "include_health_fills=True" in source:
+                leaks.append(f"{path.relative_to(BACKEND)} (include_health_fills=True)")
+    assert not leaks, f"Health Connect activity fills must stay owner-private: {leaks}"

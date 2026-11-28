@@ -1,10 +1,25 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from threading import Event
 from uuid import UUID
 
 import pytest
+from sqlalchemy import func, select
 
+from app.core.errors import ApiError
 from app.modules.activities.model import Activity
+from app.modules.ai_assistant.schema import ActivityDetailInput, SearchActivitiesInput
+from app.modules.ai_assistant.tools import (
+    ToolContext,
+    _run_get_activity_detail,
+    _run_search_activities,
+)
+from app.modules.health_sync import service as health_sync_service
+from app.modules.health_sync.model import HealthDailySummary, HealthSyncPreference
+from app.modules.health_sync.schema import HealthDailyBatchUpsert
+from app.modules.statistics.device_metrics import device_summary_for_range
+from app.modules.users.model import User
 from tests.conftest import headers, register, upload
 
 pytestmark = pytest.mark.integration
@@ -340,3 +355,504 @@ def test_activity_missing_only_fill_preserves_explicit_zero_timer_without_pace_e
     null_data = null_resp.json()["data"]
     assert Decimal(null_data["distance_m"]) == Decimal("5000.000")
     assert Decimal(null_data["avg_pace_seconds_per_km"]) == Decimal("360.000")
+
+
+@pytest.mark.parametrize("daily_sync_enabled", [False, True])
+def test_hc_activity_fill_never_leaks_to_showcase_sharing_together_or_ai(
+    clients, daily_sync_enabled
+):
+    client, anon_client, _, app = clients
+    app.state.clock = lambda: datetime(2026, 11, 23, 12, 0, tzinfo=UTC)
+    owner_id = UUID(register(client))
+
+    # Make user the site owner on both app instances, with public profile, showcase, and together.
+    with app.state.session_factory() as db:
+        user = db.get(User, owner_id)
+        app.state.settings.site_owner_email = user.email_normalized
+        anon_client.app.state.settings.site_owner_email = user.email_normalized
+        user.profile_is_public = True
+        user.showcase_enabled = True
+        user.together_allowed = True
+        user.together_enabled = True
+        db.commit()
+
+    if daily_sync_enabled:
+        enable_resp = client.patch(
+            f"{BASE}/settings", headers=headers(client), json={"enabled": True}
+        )
+        assert enable_resp.status_code == 200
+
+    # 1. Routed public GPX activity (missing calories, steps, avg/max HR)
+    routed_id = upload(client).json()["data"]["activity"]["id"]
+    vis_resp = client.patch(
+        f"/api/v1/activities/{routed_id}",
+        headers=headers(client),
+        json={"visibility": "public"},
+    )
+    assert vis_resp.status_code == 200
+    link_resp = client.post(
+        f"/api/v1/activities/{routed_id}/shares",
+        headers=headers(client),
+        json={},
+    )
+    assert link_resp.status_code == 201
+    share_token = link_resp.json()["data"]["share_url"].rsplit("/", 1)[-1]
+
+    # 2. Route-less public 0-distance activity (missing distance, pace, calories, steps, HR)
+    with app.state.session_factory() as db:
+        routeless = Activity(
+            user_id=owner_id,
+            source="manual",
+            title="Public routeless run",
+            activity_date=date(2026, 11, 22),
+            date_source="timestamp",
+            timezone="Asia/Shanghai",
+            started_at=datetime(2026, 11, 22, 0, 0, tzinfo=UTC),
+            ended_at=datetime(2026, 11, 22, 0, 30, tzinfo=UTC),
+            distance_m=Decimal("0.000"),
+            elapsed_seconds=Decimal("1800.000"),
+            timer_seconds=None,
+            avg_pace_seconds_per_km=None,
+            temporal_quality="complete",
+            quality_summary={},
+            metrics_version="v1",
+            visibility="public",
+        )
+        db.add(routeless)
+        db.commit()
+        routeless_id = str(routeless.id)
+
+    link2_resp = client.post(
+        f"/api/v1/activities/{routeless_id}/shares",
+        headers=headers(client),
+        json={},
+    )
+    assert link2_resp.status_code == 201
+    share_token_routeless = link2_resp.json()["data"]["share_url"].rsplit("/", 1)[-1]
+
+    # Apply Health Connect missing-only fills to both activities.
+    fill_routed = client.patch(
+        f"/api/v1/activities/{routed_id}",
+        headers=headers(client),
+        json={
+            "fill_missing_metrics": {
+                "calories_kcal": 388,
+                "steps": 5432,
+                "avg_heart_rate_bpm": 153,
+                "max_heart_rate_bpm": 179,
+            }
+        },
+    )
+    assert fill_routed.status_code == 200, fill_routed.text
+
+    fill_routeless = client.patch(
+        f"/api/v1/activities/{routeless_id}",
+        headers=headers(client),
+        json={
+            "fill_missing_metrics": {
+                "distance_m": 6000.0,
+                "calories_kcal": 412,
+                "steps": 6123,
+                "avg_heart_rate_bpm": 149,
+                "max_heart_rate_bpm": 172,
+            }
+        },
+    )
+    assert fill_routeless.status_code == 200, fill_routeless.text
+
+    # Authenticated owner MUST still see HC-filled values in detail, list, and sync.
+    owner_routed = client.get(f"/api/v1/activities/{routed_id}").json()["data"]
+    assert owner_routed["calories_kcal"] == 388
+    assert owner_routed["steps"] == 5432
+    assert owner_routed["avg_heart_rate_bpm"] == 153
+    assert owner_routed["max_heart_rate_bpm"] == 179
+
+    owner_routeless = client.get(f"/api/v1/activities/{routeless_id}").json()["data"]
+    assert Decimal(owner_routeless["distance_m"]) == Decimal("6000.000")
+    assert Decimal(owner_routeless["avg_pace_seconds_per_km"]) == Decimal("300.000")
+    assert owner_routeless["steps"] == 6123
+
+    sync_items = {
+        item["id"]: item for item in client.get("/api/v1/activities/sync").json()["data"]["items"]
+    }
+    assert sync_items[routed_id]["steps"] == 5432
+    assert Decimal(sync_items[routeless_id]["distance_m"]) == Decimal("6000.000")
+
+    # Anonymous showcase detail & listing MUST exclude all HC-filled values.
+    sc_routed = anon_client.get(f"/api/v1/showcase/activities/{routed_id}").json()["data"]
+    assert sc_routed["calories_kcal"] is None
+    assert sc_routed["steps"] is None
+    assert sc_routed["avg_heart_rate_bpm"] is None
+    assert sc_routed["max_heart_rate_bpm"] is None
+
+    sc_routeless = anon_client.get(f"/api/v1/showcase/activities/{routeless_id}").json()["data"]
+    assert Decimal(sc_routeless["distance_m"]) == Decimal("0.000")
+    assert sc_routeless["avg_pace_seconds_per_km"] is None
+    assert sc_routeless["calories_kcal"] is None
+    assert sc_routeless["steps"] is None
+    assert sc_routeless["avg_heart_rate_bpm"] is None
+    assert sc_routeless["max_heart_rate_bpm"] is None
+
+    sc_list = {
+        item["id"]: item
+        for item in anon_client.get("/api/v1/showcase/activities").json()["data"]["items"]
+    }
+    assert sc_list[routed_id]["steps"] is None
+    assert sc_list[routed_id]["avg_heart_rate_bpm"] is None
+    assert Decimal(sc_list[routeless_id]["distance_m"]) == Decimal("0.000")
+
+    # Public activity endpoint & share links MUST exclude HC-filled distance/pace.
+    pub_routeless = anon_client.get(f"/api/v1/public/activities/{routeless_id}").json()["data"]
+    assert Decimal(pub_routeless["distance_m"]) == Decimal("0.000")
+    assert pub_routeless["avg_pace_seconds_per_km"] is None
+
+    shared_routeless = anon_client.get(f"/api/v1/shared/{share_token_routeless}").json()["data"]
+    assert Decimal(shared_routeless["distance_m"]) == Decimal("0.000")
+    assert shared_routeless["avg_pace_seconds_per_km"] is None
+    assert anon_client.get(f"/api/v1/shared/{share_token}").status_code == 200
+
+    # Together feed MUST exclude HC-filled heart rate and distance.
+    together_items = {
+        item["id"]: item
+        for item in anon_client.get("/api/v1/together/feed").json()["data"]["items"]
+    }
+    assert together_items[routed_id]["avg_heart_rate_bpm"] is None
+    assert Decimal(together_items[routeless_id]["distance_m"]) == Decimal("0.000")
+    assert together_items[routeless_id]["avg_heart_rate_bpm"] is None
+
+    # AI assistant tools MUST exclude all HC-filled metrics.
+    ctx = ToolContext(owner_id=owner_id, timezone="Asia/Shanghai", today=date(2026, 11, 23))
+    with app.state.session_factory() as db:
+        ai_routed = _run_get_activity_detail(
+            db, ctx, ActivityDetailInput(activity_id=UUID(routed_id))
+        )
+        assert ai_routed["calories_kcal"] is None
+        assert ai_routed["steps"] is None
+        assert ai_routed["avg_heart_rate_bpm"] is None
+        assert ai_routed["max_heart_rate_bpm"] is None
+
+        ai_routeless = _run_get_activity_detail(
+            db, ctx, ActivityDetailInput(activity_id=UUID(routeless_id))
+        )
+        assert Decimal(ai_routeless["distance_m"]) == Decimal("0.000")
+        assert ai_routeless["avg_pace_seconds_per_km"] is None
+        assert ai_routeless["steps"] is None
+        assert ai_routeless["avg_heart_rate_bpm"] is None
+
+        ai_search = {
+            item["activity_id"]: item
+            for item in _run_search_activities(db, ctx, SearchActivitiesInput())["items"]
+        }
+        assert ai_search[routed_id]["avg_heart_rate_bpm"] is None
+        assert Decimal(ai_search[routeless_id]["distance_m"]) == Decimal("0.000")
+
+        dev_summary = device_summary_for_range(db, owner_id)
+        assert dev_summary["avg_heart_rate_bpm"] is None
+        assert dev_summary["calories_kcal"] is None
+        assert dev_summary["steps"] is None
+
+
+def test_delete_disable_and_inflight_upload_serialize_in_both_orders(clients):
+    client, _, _, app = clients
+    now = datetime(2026, 11, 23, 12, 0, tzinfo=UTC)
+    owner_id = UUID(register(client))
+    assert (
+        client.patch(
+            f"{BASE}/settings", headers=headers(client), json={"enabled": True}
+        ).status_code
+        == 200
+    )
+
+    payload_1 = HealthDailyBatchUpsert.model_validate(
+        {"items": [{"summary_date": "2026-11-22", "timezone": "Asia/Shanghai", "steps": 9001}]}
+    )
+
+    # Order 1: Upload A acquires lock and flushes before committing; Delete+Disable B waits on
+    # the same per-user transaction lock until A commits, then deletes A's row and disables sync.
+    a_flushed = Event()
+    b_started = Event()
+
+    def run_delete_disable():
+        with app.state.session_factory() as db_b:
+            b_started.set()
+            deleted = health_sync_service.delete_all_days(db_b, owner_id, True, now)
+            db_b.commit()
+            return deleted
+
+    with app.state.session_factory() as db_a, ThreadPoolExecutor(max_workers=1) as pool:
+        health_sync_service.upsert_days(db_a, owner_id, payload_1, now)
+        a_flushed.set()
+        future_b = pool.submit(run_delete_disable)
+        assert b_started.wait(timeout=5)
+        # B is blocked waiting on the user's advisory xact lock until A commits.
+        assert not future_b.done()
+        db_a.commit()
+        deleted_count = future_b.result(timeout=5)
+
+    assert deleted_count == 1
+    with app.state.session_factory() as check_db:
+        pref = check_db.get(HealthSyncPreference, owner_id)
+        assert pref is not None and pref.enabled is False
+        remaining = check_db.scalar(
+            select(func.count())
+            .select_from(HealthDailySummary)
+            .where(HealthDailySummary.user_id == owner_id)
+        )
+        assert remaining == 0
+
+    # Order 2: Re-enable, seed a row, then Delete+Disable B holds lock first; Upload A blocks
+    # until B commits and MUST then be rejected with 409 HEALTH_SYNC_DISABLED leaving 0 rows.
+    with app.state.session_factory() as setup_db:
+        health_sync_service.update_settings(setup_db, owner_id, True, now)
+        health_sync_service.upsert_days(setup_db, owner_id, payload_1, now)
+        setup_db.commit()
+
+    a_started = Event()
+
+    def run_upload_after_disable():
+        with app.state.session_factory() as db_a:
+            a_started.set()
+            try:
+                health_sync_service.upsert_days(db_a, owner_id, payload_1, now)
+                db_a.commit()
+                return None
+            except ApiError as exc:
+                db_a.rollback()
+                return exc
+
+    with app.state.session_factory() as db_b, ThreadPoolExecutor(max_workers=1) as pool:
+        deleted_2 = health_sync_service.delete_all_days(db_b, owner_id, True, now)
+        future_a = pool.submit(run_upload_after_disable)
+        assert a_started.wait(timeout=5)
+        assert not future_a.done()
+        db_b.commit()
+        upload_err = future_a.result(timeout=5)
+
+    assert deleted_2 == 1
+    assert isinstance(upload_err, ApiError)
+    assert upload_err.status_code == 409
+    assert upload_err.code == "HEALTH_SYNC_DISABLED"
+    with app.state.session_factory() as check_db:
+        pref = check_db.get(HealthSyncPreference, owner_id)
+        assert pref is not None and pref.enabled is False
+        remaining = check_db.scalar(
+            select(func.count())
+            .select_from(HealthDailySummary)
+            .where(HealthDailySummary.user_id == owner_id)
+        )
+        assert remaining == 0
+
+
+def test_concurrent_first_time_uploads_and_preference_creation_have_no_23505(clients):
+    client, _, _, app = clients
+    now = datetime(2026, 11, 23, 12, 0, tzinfo=UTC)
+    owner_id = UUID(register(client))
+
+    # 1. Concurrent first-time preference creation from two independent sessions.
+    def enable_once():
+        with app.state.session_factory() as db:
+            res = health_sync_service.update_settings(db, owner_id, True, now)
+            db.commit()
+            return res.enabled
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: enable_once(), range(2)))
+    assert results == [True, True]
+
+    # 2. Concurrent first-time upload of the same day with identical payload.
+    same_payload = HealthDailyBatchUpsert.model_validate(
+        {"items": [{"summary_date": "2026-11-21", "timezone": "Asia/Shanghai", "steps": 8888}]}
+    )
+
+    def upload_payload(payload):
+        with app.state.session_factory() as db:
+            res = health_sync_service.upsert_days(db, owner_id, payload, now)
+            db.commit()
+            return res
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f1 = pool.submit(upload_payload, same_payload)
+        f2 = pool.submit(upload_payload, same_payload)
+        r1, r2 = f1.result(timeout=5), f2.result(timeout=5)
+    assert r1.synced_count == 1 and r2.synced_count == 1
+
+    # 3. Concurrent first-time upload of the same day with disjoint fields merges cleanly.
+    p_steps = HealthDailyBatchUpsert.model_validate(
+        {"items": [{"summary_date": "2026-11-22", "timezone": "Asia/Shanghai", "steps": 12345}]}
+    )
+    p_weight = HealthDailyBatchUpsert.model_validate(
+        {"items": [{"summary_date": "2026-11-22", "timezone": "Asia/Shanghai", "weight_kg": 68.5}]}
+    )
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        fa = pool.submit(upload_payload, p_steps)
+        fb = pool.submit(upload_payload, p_weight)
+        fa.result(timeout=5)
+        fb.result(timeout=5)
+
+    with app.state.session_factory() as db:
+        rows = db.scalars(
+            select(HealthDailySummary)
+            .where(HealthDailySummary.user_id == owner_id)
+            .order_by(HealthDailySummary.summary_date.asc())
+        ).all()
+        assert len(rows) == 2
+        assert rows[0].summary_date == date(2026, 11, 21)
+        assert rows[0].steps == 8888
+        assert rows[1].summary_date == date(2026, 11, 22)
+        assert rows[1].steps == 12345
+        assert rows[1].weight_kg == Decimal("68.50")
+
+
+def test_cross_timezone_partial_merge_rejected_and_dst_same_timezone_reupload_works(clients):
+    client, _, _, app = clients
+    app.state.clock = lambda: datetime(2026, 11, 2, 12, 0, tzinfo=UTC)
+    register(client)
+    assert (
+        client.patch(
+            f"{BASE}/settings", headers=headers(client), json={"enabled": True}
+        ).status_code
+        == 200
+    )
+
+    # Save 2026-03-08 (US spring-forward DST date) in UTC with 123 steps.
+    first = client.put(
+        f"{BASE}/days",
+        headers=headers(client),
+        json={"items": [{"summary_date": "2026-03-08", "timezone": "UTC", "steps": 123}]},
+    )
+    assert first.status_code == 200, first.text
+
+    # Partial upload for same calendar date in America/New_York MUST be rejected (409) instead
+    # of relabeling UTC's 123 steps under America/New_York.
+    conflict = client.put(
+        f"{BASE}/days",
+        headers=headers(client),
+        json={
+            "items": [
+                {"summary_date": "2026-03-08", "timezone": "America/New_York", "weight_kg": 70.0}
+            ]
+        },
+    )
+    assert conflict.status_code == 409
+    assert conflict.json()["error"]["code"] == "HEALTH_SYNC_TIMEZONE_CONFLICT"
+
+    stored = client.get(f"{BASE}/days?from=2026-03-08&to=2026-03-08").json()["data"]["items"][0]
+    assert stored["timezone"] == "UTC"
+    assert stored["steps"] == 123
+    assert stored["weight_kg"] is None
+
+    # After explicitly deleting the old UTC day, uploading under America/New_York across both
+    # spring-forward (2026-03-08) and fall-back (2026-11-01) DST dates + partial re-upload works.
+    assert client.delete(f"{BASE}/days/2026-03-08", headers=headers(client)).status_code == 200
+    dst_initial = client.put(
+        f"{BASE}/days",
+        headers=headers(client),
+        json={
+            "items": [
+                {"summary_date": "2026-03-08", "timezone": "America/New_York", "steps": 8100},
+                {"summary_date": "2026-11-01", "timezone": "America/New_York", "steps": 9400},
+            ]
+        },
+    )
+    assert dst_initial.status_code == 200, dst_initial.text
+
+    dst_partial = client.put(
+        f"{BASE}/days",
+        headers=headers(client),
+        json={
+            "items": [
+                {"summary_date": "2026-03-08", "timezone": "America/New_York", "weight_kg": 70.0},
+                {
+                    "summary_date": "2026-11-01",
+                    "timezone": "America/New_York",
+                    "sleep_minutes": 460,
+                },
+            ]
+        },
+    )
+    assert dst_partial.status_code == 200, dst_partial.text
+    by_day = {
+        row["summary_date"]: row for row in client.get(f"{BASE}/days").json()["data"]["items"]
+    }
+    assert by_day["2026-03-08"]["timezone"] == "America/New_York"
+    assert by_day["2026-03-08"]["steps"] == 8100
+    assert Decimal(by_day["2026-03-08"]["weight_kg"]) == Decimal("70.00")
+    assert by_day["2026-11-01"]["steps"] == 9400
+    assert by_day["2026-11-01"]["sleep_minutes"] == 460
+
+
+def test_decimal_rounding_boundaries_return_422_never_500(clients):
+    client, _, _, app = clients
+    app.state.clock = lambda: datetime(2026, 11, 23, 12, 0, tzinfo=UTC)
+    owner_id = UUID(register(client))
+    assert (
+        client.patch(
+            f"{BASE}/settings", headers=headers(client), json={"enabled": True}
+        ).status_code
+        == 200
+    )
+
+    # Rounding to zero or overflowing Numeric(12, 3) returns 422, never 500.
+    for bad_item in (
+        {"summary_date": "2026-11-22", "timezone": "Asia/Shanghai", "hrv_rmssd_ms": 0.001},
+        {"summary_date": "2026-11-22", "timezone": "Asia/Shanghai", "distance_m": 999999999.9999},
+    ):
+        resp = client.put(f"{BASE}/days", headers=headers(client), json={"items": [bad_item]})
+        assert resp.status_code == 422, resp.text
+
+    # Exact min positive (0.01) and exact max storable (999999999.999) succeed with 200.
+    ok_resp = client.put(
+        f"{BASE}/days",
+        headers=headers(client),
+        json={
+            "items": [
+                {
+                    "summary_date": "2026-11-22",
+                    "timezone": "Asia/Shanghai",
+                    "hrv_rmssd_ms": 0.01,
+                    "distance_m": 999999999.999,
+                }
+            ]
+        },
+    )
+    assert ok_resp.status_code == 200, ok_resp.text
+    saved = ok_resp.json()["data"]["items"][0]
+    assert Decimal(saved["hrv_rmssd_ms"]) == Decimal("0.01")
+    assert Decimal(saved["distance_m"]) == Decimal("999999999.999")
+
+    # Same rounding guard on route-less activity distance fill.
+    with app.state.session_factory() as db:
+        act = Activity(
+            user_id=owner_id,
+            source="manual",
+            title="Boundary run",
+            activity_date=date(2026, 11, 22),
+            date_source="timestamp",
+            timezone="Asia/Shanghai",
+            distance_m=Decimal("0.000"),
+            elapsed_seconds=Decimal("1800.000"),
+            timer_seconds=None,
+            avg_pace_seconds_per_km=None,
+            temporal_quality="complete",
+            quality_summary={},
+            metrics_version="v1",
+        )
+        db.add(act)
+        db.commit()
+        act_id = str(act.id)
+
+    for bad_dist in (0.0001, 999999999.9999):
+        bad_act = client.patch(
+            f"/api/v1/activities/{act_id}",
+            headers=headers(client),
+            json={"fill_missing_metrics": {"distance_m": bad_dist}},
+        )
+        assert bad_act.status_code == 422, bad_act.text
+
+    ok_act = client.patch(
+        f"/api/v1/activities/{act_id}",
+        headers=headers(client),
+        json={"fill_missing_metrics": {"distance_m": 999999999.999}},
+    )
+    assert ok_act.status_code == 200, ok_act.text
+    assert Decimal(ok_act.json()["data"]["distance_m"]) == Decimal("999999999.999")

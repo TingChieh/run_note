@@ -101,7 +101,7 @@ def test_health_sync_settings_update_strict_bool():
 
 def test_upsert_days_rejects_when_disabled():
     db = MagicMock()
-    db.get.return_value = None
+    db.scalar.return_value = None
     payload = HealthDailyBatchUpsert.model_validate(
         {"items": [{"summary_date": "2026-11-23", "timezone": "Asia/Shanghai", "steps": 5000}]}
     )
@@ -109,6 +109,65 @@ def test_upsert_days_rejects_when_disabled():
         upsert_days(db, uuid4(), payload, datetime(2026, 11, 23, 12, 0, tzinfo=UTC))
     assert exc_info.value.status_code == 409
     assert exc_info.value.code == "HEALTH_SYNC_DISABLED"
+
+
+def test_decimal_rounding_boundaries_reject_underflow_and_overflow():
+    base = {"summary_date": "2026-11-23", "timezone": "Asia/Shanghai"}
+
+    # Minimum positive and maximum storable values pass.
+    valid_min = HealthDailySummaryInput.model_validate(
+        {
+            **base,
+            "distance_m": 0.0,
+            "hrv_rmssd_ms": 0.01,
+            "oxygen_saturation_pct": 50.0,
+            "vo2_max_ml_kg_min": 0.01,
+            "weight_kg": 0.01,
+            "body_fat_pct": 0.01,
+        }
+    )
+    assert valid_min.hrv_rmssd_ms == 0.01
+
+    valid_max = HealthDailySummaryInput.model_validate(
+        {
+            **base,
+            "distance_m": 999999999.999,
+            "hrv_rmssd_ms": 1000.0,
+            "oxygen_saturation_pct": 100.0,
+            "vo2_max_ml_kg_min": 150.0,
+            "weight_kg": 500.0,
+            "body_fat_pct": 100.0,
+        }
+    )
+    assert valid_max.distance_m == 999999999.999
+
+    # Rounding to zero or overflowing column precision/CHECK must fail validation (422), never 500.
+    for bad_payload in (
+        {**base, "hrv_rmssd_ms": 0.001},
+        {**base, "hrv_rmssd_ms": 0.004},
+        {**base, "hrv_rmssd_ms": 1000.006},
+        {**base, "distance_m": 999999999.9995},
+        {**base, "distance_m": 999999999.9999},
+        {**base, "vo2_max_ml_kg_min": 0.004},
+        {**base, "vo2_max_ml_kg_min": 150.006},
+        {**base, "weight_kg": 0.004},
+        {**base, "weight_kg": 500.006},
+        {**base, "body_fat_pct": 0.004},
+        {**base, "body_fat_pct": 100.006},
+        {**base, "oxygen_saturation_pct": 49.994},
+        {**base, "oxygen_saturation_pct": 100.006},
+    ):
+        with pytest.raises(ValidationError):
+            HealthDailySummaryInput.model_validate(bad_payload)
+
+    # ActivityMetricFill distance_m boundaries (Numeric(12, 3), > 0 and < 1_000_000_000)
+    assert ActivityMetricFill.model_validate({"distance_m": 0.001}).distance_m == 0.001
+    assert (
+        ActivityMetricFill.model_validate({"distance_m": 999999999.999}).distance_m == 999999999.999
+    )
+    for bad_dist in (0.0001, 0.0004, 999999999.9995, 999999999.9999):
+        with pytest.raises(ValidationError):
+            ActivityMetricFill.model_validate({"distance_m": bad_dist})
 
 
 def test_activity_metric_fill_schema_and_missing_only_protection():
@@ -133,10 +192,13 @@ def test_activity_metric_fill_schema_and_missing_only_protection():
         }
     )
     assert patch.fill_missing_metrics is not None
+    owner_id = uuid4()
+    now = datetime(2026, 11, 23, 12, 0, tzinfo=UTC)
 
-    # Activity with GPS route and existing distance + calories must NOT overwrite them.
+    # Activity with GPS route and existing distance + calories must NOT overwrite them,
+    # and HC fills are stored in ActivityHealthFill without mutating Activity columns.
     db_with_route = MagicMock()
-    db_with_route.scalar.return_value = uuid4()  # has_route = True
+    db_with_route.scalar.side_effect = [uuid4(), None]  # has_route = True, existing_fill = None
     routed_activity = SimpleNamespace(
         id=uuid4(),
         distance_m=Decimal("5000.000"),
@@ -149,16 +211,23 @@ def test_activity_metric_fill_schema_and_missing_only_protection():
         max_heart_rate_bpm=None,
         min_heart_rate_bpm=115,
     )
-    _apply_missing_metric_fill(db_with_route, routed_activity, patch.fill_missing_metrics)
+    _apply_missing_metric_fill(
+        db_with_route, owner_id, routed_activity, patch.fill_missing_metrics, now
+    )
     assert routed_activity.distance_m == Decimal("5000.000")
     assert routed_activity.calories_kcal == 310
-    assert routed_activity.steps == 4800
-    assert routed_activity.avg_heart_rate_bpm == 152
-    assert routed_activity.max_heart_rate_bpm == 176
+    assert routed_activity.steps is None
+    assert routed_activity.avg_heart_rate_bpm is None
+    saved_routed_fill = db_with_route.add.call_args[0][0]
+    assert saved_routed_fill.distance_m is None
+    assert saved_routed_fill.calories_kcal is None
+    assert saved_routed_fill.steps == 4800
+    assert saved_routed_fill.avg_heart_rate_bpm == 152
+    assert saved_routed_fill.max_heart_rate_bpm == 176
 
-    # Activity without route and 0 distance fills distance and computes pace.
+    # Activity without route and 0 distance fills distance and computes pace in ActivityHealthFill.
     db_no_route = MagicMock()
-    db_no_route.scalar.return_value = None
+    db_no_route.scalar.side_effect = [None, None]  # has_route = False, existing_fill = None
     unrouted_activity = SimpleNamespace(
         id=uuid4(),
         distance_m=Decimal("0.000"),
@@ -171,12 +240,19 @@ def test_activity_metric_fill_schema_and_missing_only_protection():
         max_heart_rate_bpm=None,
         min_heart_rate_bpm=None,
     )
-    _apply_missing_metric_fill(db_no_route, unrouted_activity, patch.fill_missing_metrics)
-    assert unrouted_activity.distance_m == Decimal("5120.500")
-    assert unrouted_activity.avg_pace_seconds_per_km == Decimal("292.940")
-    assert unrouted_activity.calories_kcal == 340
+    _apply_missing_metric_fill(
+        db_no_route, owner_id, unrouted_activity, patch.fill_missing_metrics, now
+    )
+    assert unrouted_activity.distance_m == Decimal("0.000")
+    assert unrouted_activity.avg_pace_seconds_per_km is None
+    saved_unrouted_fill = db_no_route.add.call_args[0][0]
+    assert saved_unrouted_fill.distance_m == Decimal("5120.500")
+    assert saved_unrouted_fill.avg_pace_seconds_per_km == Decimal("292.940")
+    assert saved_unrouted_fill.calories_kcal == 340
 
     # Conflicting heart rate against existing min_heart_rate_bpm raises 422.
+    db_bad_hr = MagicMock()
+    db_bad_hr.scalar.side_effect = [uuid4(), None]
     bad_hr_activity = SimpleNamespace(
         id=uuid4(),
         distance_m=Decimal("5000.000"),
@@ -190,5 +266,7 @@ def test_activity_metric_fill_schema_and_missing_only_protection():
         min_heart_rate_bpm=165,
     )
     with pytest.raises(ApiError) as hr_exc:
-        _apply_missing_metric_fill(db_with_route, bad_hr_activity, patch.fill_missing_metrics)
+        _apply_missing_metric_fill(
+            db_bad_hr, owner_id, bad_hr_activity, patch.fill_missing_metrics, now
+        )
     assert hr_exc.value.status_code == 422

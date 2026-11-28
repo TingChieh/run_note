@@ -33,6 +33,8 @@ export interface ForegroundRefreshOptions {
 }
 
 export interface ForegroundRefreshController {
+  /** Returns true while the page and native app are currently in the foreground. */
+  isForeground(): boolean;
   /** Returns true when a foreground event arrived while busy and is queued to run once idle. */
   hasPending(): boolean;
   /** Flushes a queued foreground refresh if the app/page is still in the foreground and no longer busy. */
@@ -53,6 +55,7 @@ export function installForegroundRefresh(options: ForegroundRefreshOptions): For
   const doc = options.documentRef ?? (typeof document !== 'undefined' ? document : undefined);
   if (!doc) {
     return {
+      isForeground: () => true,
       hasPending: () => false,
       notifyIdle: () => {},
       destroy: () => {},
@@ -161,6 +164,7 @@ export function installForegroundRefresh(options: ForegroundRefreshOptions): For
   }
 
   return {
+    isForeground: () => !disposed && inForeground && doc.visibilityState !== 'hidden',
     hasPending: () => !disposed && pendingForeground,
     notifyIdle: () => {
       if (disposed || !pendingForeground || !inForeground) return;

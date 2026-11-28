@@ -124,6 +124,7 @@ def test_upgrade_paths_preserve_baseline_and_are_idempotent(variable):
                 "mobile_sessions",
                 "auth_rate_buckets",
                 "activities",
+                "activity_health_fills",
                 "gpx_imports",
                 "health_daily_summaries",
                 "health_sync_preferences",

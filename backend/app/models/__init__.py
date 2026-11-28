@@ -1,7 +1,7 @@
 """Import all phase-two entities into the single shared migration metadata."""
 
 from app.db.base import Base
-from app.modules.activities.model import Activity
+from app.modules.activities.model import Activity, ActivityHealthFill
 from app.modules.ai_assistant.model import AIConversation, AIMessage, AIUserConsent
 from app.modules.auth.model import AuthRateBucket, AuthSession, MobileSession
 from app.modules.footprints.model import (
@@ -46,6 +46,7 @@ __all__ = [
     "MobileSession",
     "AuthRateBucket",
     "Activity",
+    "ActivityHealthFill",
     "ActivityDiary",
     "ActivityDiaryPhoto",
     "Shoe",

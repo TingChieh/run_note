@@ -277,7 +277,8 @@ class HealthDataPlugin : Plugin() {
                                     endTime = stage.endTime,
                                     stage = stage.stage
                                 )
-                            }
+                            },
+                            sourcePackage = rec.metadata.dataOrigin.packageName
                         )
                     }
                 } else {
@@ -700,7 +701,8 @@ class HealthDataPlugin : Plugin() {
                             endTime = rec.endTime,
                             stages = rec.stages.map { st ->
                                 HealthConnectPolicy.SleepStageInput(st.startTime, st.endTime, st.stage)
-                            }
+                            },
+                            sourcePackage = rec.metadata.dataOrigin.packageName
                         )
                     }
                 } else emptyList()

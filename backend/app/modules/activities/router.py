@@ -43,7 +43,14 @@ def listing(
     ] = None,
 ):
     data = service.listing(
-        db, identity[1].id, limit, offset, activity_date, category, activity_month
+        db,
+        identity[1].id,
+        limit,
+        offset,
+        activity_date,
+        category,
+        activity_month,
+        include_health_fills=True,
     )
     db.commit()
     return envelope(request, data)
@@ -106,7 +113,7 @@ def detail(
     identity: Annotated[tuple, Depends(get_identity)],
     db: Annotated[Session, Depends(get_session)],
 ):
-    data = service.detail(db, identity[1].id, identifier)
+    data = service.detail(db, identity[1].id, identifier, include_health_fills=True)
     db.commit()
     return envelope(request, data)
 

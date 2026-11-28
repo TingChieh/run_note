@@ -415,7 +415,7 @@ export function parseDailyAggregateItem(value: unknown): HealthDailyAggregateIte
   };
 
   setInt('steps', value.steps, 0, 999999999);
-  setNum('distance_m', value.distance_m, 0, 999999999, 3);
+  setNum('distance_m', value.distance_m, 0, 999999999.999, 3);
   setInt('active_calories_kcal', value.active_calories_kcal, 0, 999999999);
   setInt('avg_heart_rate_bpm', value.avg_heart_rate_bpm, 1, 300);
   setInt('min_heart_rate_bpm', value.min_heart_rate_bpm, 1, 300);
