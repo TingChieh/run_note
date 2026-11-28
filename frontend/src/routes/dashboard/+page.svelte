@@ -15,7 +15,6 @@
   import ReceiptSurface from '#lib/components/ReceiptSurface.svelte';
   import PerforatedDivider from '#lib/components/PerforatedDivider.svelte';
   import ReceiptSection from '#lib/components/ReceiptSection.svelte';
-  import Stamp from '#lib/components/Stamp.svelte';
   import LedgerRow from '#lib/components/LedgerRow.svelte';
   import PunchChart from '#lib/components/PunchChart.svelte';
   import { onMount } from 'svelte';
@@ -324,48 +323,6 @@
     return parts.join(' · ');
   });
 
-  // Circular completion stamp driven by real annual/trend data.
-  const completionSeal = $derived.by(() => {
-    if (showingCachedData) {
-      return {
-        top: 'OFFLINE',
-        value: 'CACHED',
-        bottom: String(year),
-        tone: 'warning' as const,
-        ariaLabel: `${year} 年离线缓存数据`,
-      };
-    }
-    if (!annual) return null;
-    if (annual.activity_count === 0) {
-      return {
-        top: isFutureYear ? 'UPCOMING' : 'OPEN',
-        value: '0 RUNS',
-        bottom: String(year),
-        tone: 'muted' as const,
-        ariaLabel: `${year} 年暂无运动记录`,
-      };
-    }
-    if (trends && trends.period === 'month' && trends.buckets.length > 0) {
-      const observed = trends.buckets.filter((b) => !today || b.bucket_start <= today);
-      const active = observed.filter((b) => b.activity_count > 0 || Number(b.distance_m) > 0);
-      const denom = observed.length || trends.buckets.length;
-      return {
-        top: isCurrentYear ? 'IN PROGRESS' : 'SEALED',
-        value: `${active.length}/${denom}`,
-        bottom: 'ACTIVE MOS',
-        tone: 'primary' as const,
-        ariaLabel: `${year} 年${isCurrentYear ? '进行中' : '已封存'}，${denom} 个月中活跃 ${active.length} 个月`,
-      };
-    }
-    return {
-      top: isCurrentYear ? 'IN PROGRESS' : 'SEALED',
-      value: `${annual.activity_days} D`,
-      bottom: `${annual.activity_count} RUNS`,
-      tone: 'primary' as const,
-      ariaLabel: `${year} 年${isCurrentYear ? '进行中' : '已封存'}，活动 ${annual.activity_days} 天，共 ${annual.activity_count} 次`,
-    };
-  });
-
   // Decorative mileage-proportion fingerprint bars driven by real trends buckets (zero personal metadata).
   const fingerprintBars = $derived.by(() => {
     const count = 36;
@@ -492,7 +449,7 @@
           ></FeedbackState
         >{/if}
 
-      <!-- Stub 01: Primary Annual Mileage + Completion Stamp + Dotted-Leader Summary, then Target Ledger. -->
+      <!-- Stub 01: Primary Annual Mileage paired with Itemized Dotted-Leader Summary, then Target Ledger. -->
       <div class="milestone-section">
         <div class="hero">
           {#if annual}
@@ -512,24 +469,11 @@
                   {annualSubfacts || '本年度尚未产生有效里程'}
                 </p>
               </div>
-              {#if completionSeal}
-                <div class="hero-seal">
-                  <Stamp
-                    variant="seal"
-                    tone={completionSeal.tone}
-                    top={completionSeal.top}
-                    value={completionSeal.value}
-                    bottom={completionSeal.bottom}
-                    ariaLabel={completionSeal.ariaLabel}
-                    testId="annual-completion-stamp"
-                  />
-                </div>
-              {/if}
-            </div>
-            <div class="annual-ledger content-reveal">
-              <LedgerRow label="运动次数" value={countVal.number} unit={countVal.unit} emphasis testId="annual-count" />
-              <LedgerRow label="活动天数" value={daysVal.number} unit={daysVal.unit} emphasis testId="annual-days" />
-              <LedgerRow label="可靠平均配速" value={paceVal.number} unit={paceVal.unit} emphasis testId="annual-pace" />
+              <div class="annual-ledger">
+                <LedgerRow label="运动次数" value={countVal.number} unit={countVal.unit} emphasis testId="annual-count" />
+                <LedgerRow label="活动天数" value={daysVal.number} unit={daysVal.unit} emphasis testId="annual-days" />
+                <LedgerRow label="可靠平均配速" value={paceVal.number} unit={paceVal.unit} emphasis testId="annual-pace" />
+              </div>
             </div>
           {:else if !message}
             <!-- Reserved placeholder preserving exact geometry so goals below never shift when summary arrives. -->
@@ -540,14 +484,11 @@
                 <p class="hero-figure">— <span class="figure-unit">km</span></p>
                 <p class="hero-subfacts">正在读取年度核销数据…</p>
               </div>
-              <div class="hero-seal">
-                <Stamp variant="seal" tone="muted" top="SYNCING" value="—" bottom={String(year)} />
+              <div class="annual-ledger">
+                <LedgerRow label="运动次数" value="—" emphasis />
+                <LedgerRow label="活动天数" value="—" emphasis />
+                <LedgerRow label="可靠平均配速" value="—" emphasis />
               </div>
-            </div>
-            <div class="annual-ledger loading-stub" aria-hidden="true">
-              <LedgerRow label="运动次数" value="—" emphasis />
-              <LedgerRow label="活动天数" value="—" emphasis />
-              <LedgerRow label="可靠平均配速" value="—" emphasis />
             </div>
           {/if}
 
@@ -894,7 +835,7 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* Stub 01: Primary mileage hero + completion seal + bill-style dotted ledger rows. */
+  /* Stub 01: Primary mileage hero paired with itemized dotted-leader summary column. */
   .milestone-section {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -909,9 +850,9 @@
   }
   .hero-masthead {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: var(--space-4) var(--space-6);
+    grid-template-columns: minmax(0, 1.15fr) minmax(16rem, 0.85fr);
+    align-items: end;
+    gap: var(--space-4) var(--space-8);
     min-width: 0;
   }
   .annual-primary {
@@ -954,24 +895,19 @@
   .hero-subfacts.is-empty {
     opacity: 0.72;
   }
-  .hero-seal {
-    display: flex;
-    justify-content: flex-end;
-    padding-right: var(--space-2);
-  }
   .annual-ledger {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--space-1) var(--space-8);
-    padding-top: var(--space-3);
-    border-top: 1px solid var(--border);
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+    padding-left: var(--space-8);
+    border-left: 1px dashed var(--perforation-line);
     min-width: 0;
   }
   .cumulative {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    gap: 0.25rem 0.625rem;
+    gap: 0.25rem 0.75rem;
     padding: var(--space-2) var(--space-3);
     border: 1px solid var(--border);
     border-radius: var(--radius-sheet);
@@ -981,6 +917,7 @@
     font-variant-numeric: tabular-nums;
   }
   .cumulative-counts {
+    margin-left: auto;
     overflow-wrap: anywhere;
   }
   .cumulative-code {
@@ -1009,9 +946,11 @@
       grid-template-columns: minmax(0, 1fr);
       gap: var(--space-8);
     }
+    .hero-masthead {
+      gap: var(--space-4) var(--space-6);
+    }
     .annual-ledger {
-      grid-template-columns: minmax(0, 1fr);
-      gap: 0;
+      padding-left: var(--space-6);
     }
   }
   .trend-controls {
@@ -1166,24 +1105,23 @@
     .dashboard-page :global(.page-actions) {
       width: auto;
     }
-    .hero-masthead {
-      grid-template-columns: minmax(0, 1fr) auto;
-      align-items: center;
-      gap: var(--space-3);
-    }
-    .hero-seal {
-      padding-right: 0;
-    }
-  }
-  @media (max-width: 359px) {
-    .hero-masthead {
-      grid-template-columns: minmax(0, 1fr);
-    }
-    .hero-seal {
-      justify-content: flex-start;
+    .cumulative-counts {
+      margin-left: 0;
     }
   }
   @media (max-width: 767px) {
+    .hero-masthead {
+      grid-template-columns: minmax(0, 1fr);
+      align-items: start;
+      gap: var(--space-3);
+    }
+    .annual-ledger {
+      padding-left: 0;
+      border-left: 0;
+      padding-top: var(--space-3);
+      border-top: 1px solid var(--border);
+      gap: 0;
+    }
     .trend-body {
       min-height: 16rem;
     }

@@ -188,6 +188,11 @@ test('populated dashboard: hierarchy, disclosure, calendar keyboard, date and ch
   await page.goto('/dashboard?year=2026');
   await expect(page.getByTestId('annual-distance')).toHaveText('10.2 km');
   await expect(page.getByTestId('annual-count')).toHaveText('2 次');
+  await expect(page.getByTestId('annual-days')).toHaveText('2 天');
+  await expect(page.getByTestId('annual-pace')).toHaveText('5:51 /km');
+  // Section 01 deliberately omits the circular seal; badge stamps remain in 02/03A/05.
+  await expect(page.getByTestId('annual-completion-stamp')).toHaveCount(0);
+  await expect(page.locator('.hero .seal')).toHaveCount(0);
   await expect(page.getByText('已知耗时合计')).toBeHidden();
   await page.getByText('统计口径与数据质量', { exact: true }).click();
   // Formatted markup may wrap the text between the number and its unit; it still renders as one space.

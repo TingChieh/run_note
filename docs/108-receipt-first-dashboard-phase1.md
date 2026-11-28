@@ -10,7 +10,7 @@
 
 ## 2. 视觉母版对照与隐藏 Logo 验证
 
-即使隐藏顶部导航中的 RunNote Logo 与品牌文字，页面仍凭借灰绿桌面 / 暖白纸面层级、高饱和品牌黄票头（深色为暖炭黑票头）、等宽章节眉题、双环完成度印章、带桌面半圆缺口的虚线撕裂线、打卡分格柱状图、点线引导账目行、里程条码与锯齿底边，清晰读出与年度回顾海报同源的产品家族。
+即使隐藏顶部导航中的 RunNote Logo 与品牌文字，页面仍凭借灰绿桌面 / 暖白纸面层级、高饱和品牌黄票头（深色为暖炭黑票头）、等宽章节眉题、带桌面半圆缺口的虚线撕裂线、打卡分格柱状图、点线引导账目行、方框状态印章、里程条码与锯齿底边，清晰读出与年度回顾海报同源的产品家族。
 
 | 浅色母版对照（含隐藏 Logo 校验） | 深色母版对照（含隐藏 Logo 校验） |
 | --- | --- |
@@ -26,7 +26,7 @@
   - 桌面宽屏（≥1280px）左侧留白印制 5 枚浅装订孔；文档最底端以 SVG `<pattern>` 绘制 18×10px 锯齿撕裂底边（仅在整页边界使用，不贴在每个小模块上）。
   - 主章节间用 `PerforatedDivider` 绘制贯穿纸面的虚线撕裂线，并在左右外沿切出露出桌面的半圆缺口。
 - **纸面章节编排**：
-  1. `01 · TOTAL MILEAGE · 核销里程`：特大年度里程主数字（`--text-period-hero`）+ 等效全马/单次均距 + 倾斜双环完成度印章 `Stamp variant="seal"`（进行中/完结/无记录/离线缓存均由真实统计状态驱动）+ 3 条点线引导 `LedgerRow` + 下凹 `ALL-TIME` 累计条。
+  1. `01 · TOTAL MILEAGE · 核销里程`：按负责人审阅意见移除右侧大圆章后重新平衡——≥768px 左右两栏（左栏特大年度里程主数字 `--text-period-hero` + 等效全马/单次均距，右栏虚线竖隔开的 3 条点线引导 `LedgerRow` 账目并底线对齐，消除右侧空洞），下方通栏下凹 `ALL-TIME` 累计条（左总里程、右计数）；<768px 手机自然纵排（390px 下 01 眉题可单行舒展显示）。
   2. `02 · TARGET LEDGER`：`GoalOverview`（`YTD/MTD/WTD/STRK` 等宽代号、`Stamp variant="badge"` 完成度/达标印章、虚线竖分栏，保留桌面四列等宽与 `<800px` 周目标优先的 DOM/键盘顺序）。
   3. `03A · PUNCH-CARD RHYTHM` + `03B · FOOTPRINT ATLAS`（≥1024px 7:5 并排）：
      - `PunchChart` 取代 `/dashboard` 原有 ECharts 通用柱状图，由服务端 `Trends.buckets` 驱动：月视图每列最多 10 格、周视图 8 格；峰值列高亮品牌黄（浅色加 1px 墨边保对比度）；进行中周期斜纹封顶；空周期虚线基线槽；`配速` 维度切换为倒置 Y 轴折线；顶部悬停/聚焦实时读数条与年度状态印章，底部保留 `<details>` 完整数据表兜底。
@@ -80,9 +80,9 @@
   - 390 浅/深色：[after-dashboard-390-light-full.png](assets/2026-11-28-receipt-first-dashboard/after-dashboard-390-light-full.png) · [after-dashboard-390-dark-full.png](assets/2026-11-28-receipt-first-dashboard/after-dashboard-390-dark-full.png)
 - 关键状态（1440×900 浅色）：
   - 加载态（保留可见弱化票据骨架、避免下方跳动）：[state-loading-1440-light.png](assets/2026-11-28-receipt-first-dashboard/state-loading-1440-light.png)
-  - 空年份态（2025 `OPEN 0 RUNS` 印章）：[state-empty-1440-light.png](assets/2026-11-28-receipt-first-dashboard/state-empty-1440-light.png)
+  - 空年份态（2025 无记录态）：[state-empty-1440-light.png](assets/2026-11-28-receipt-first-dashboard/state-empty-1440-light.png)
   - 局部错误态（独立重试不阻塞整页）：[state-error-1440-light.png](assets/2026-11-28-receipt-first-dashboard/state-error-1440-light.png)
-  - 离线缓存态（`OFFLINE CACHED` 印章 + 同步提示）：[state-cached-1440-light.png](assets/2026-11-28-receipt-first-dashboard/state-cached-1440-light.png)
+  - 离线缓存态（顶部离线缓存元信息 + 同步提示）：[state-cached-1440-light.png](assets/2026-11-28-receipt-first-dashboard/state-cached-1440-light.png)
 
 ## 6. 验证记录
 
@@ -102,7 +102,6 @@
 
 ## 7. 已知风险、边界与后续建议
 
-1. **视觉方向需负责人审阅确认**：本次为阶段 1（仅 `/dashboard` 与 `/`），未迁移 `/records`、`/activities`、`/footprints`、`/settings` 等其他路由，避免在视觉母版获批前扩散改动面。
-2. **双语英文编号密度**：章节眉题（如 `01 · TOTAL MILEAGE · 核销里程`）与 `YTD/MTD/WTD/STRK` 直接承接存根海报语法，且所有辅助代码均设 `aria-hidden="true"` 保持中文读屏语义；若负责人偏好在 Web 日常视图里进一步收敛英文副标，可在审阅后微调。
-3. **390px 窄屏的 01 章节眉题折行**：在 390px 窄屏上 `01 · TOTAL MILEAGE · 核销里程` 会折成两行（`里程` 换至第二行），未裁切也未遮挡，若希望单行紧凑显示可将窄屏眉题微调为 `01 · TOTAL MILEAGE`。
-4. **后续阶段**：待负责人确认本页视觉方向后，可复用这 6 个票据原语推进记录详情、个人记录与分享预览等场景的统一收口，同时继续保持表单/设置/管理等操作型页面以可用性为先。
+1. **视觉方向已按负责人意见收口**：已按审阅意见移除 `01` 章节右侧大圆章并完成左右账目列再平衡；仍仅改动数据汇总页，未迁移其他路由。
+2. **双语英文编号密度**：章节眉题（如 `01 · TOTAL MILEAGE · 核销里程`）与 `YTD/MTD/WTD/STRK` 直接承接存根海报语法，且所有辅助代码均设 `aria-hidden="true"` 保持中文读屏语义；若后续希望进一步收敛英文副标可随时微调。
+3. **后续阶段**：待负责人复核本轮微调及 CI 全绿后，可复用这 6 个票据原语推进记录详情、个人记录与分享预览等场景的统一收口，同时继续保持表单/设置/管理等操作型页面以可用性为先。

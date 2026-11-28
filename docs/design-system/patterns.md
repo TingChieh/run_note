@@ -8,7 +8,7 @@
 
 结构：桌面底色（`--desk`，通过 `:has(.receipt-dashboard)` 局部生效）→ 单张连续纸面 `ReceiptSurface serrated punched`（顶部 `PageHeader` 充当黄/暖炭黑票头，`meta` 写 `ANNUAL RECEIPT · YYYY · 截至 MM.DD`，右侧连体年份步进器）→ 6 组按章节编号的票据区块，主区块间由带两侧桌面缺口的 `PerforatedDivider` 分隔：
 
-1. **01 · TOTAL MILEAGE · 核销里程**：年度距离特大主数字（`--text-period-hero`）+ 副事实行（等效全马/单次均距）+ 右侧倾斜双环完成度印章 `Stamp variant="seal"` + 3 条点线引导 `LedgerRow`（运动次数/活动天数/可靠平均配速）+ 下凹 `ALL-TIME` 累计汇总条。
+1. **01 · TOTAL MILEAGE · 核销里程**：宽屏与平板（≥768px）左右两栏平衡排布——左栏年度距离特大主数字（`--text-period-hero`）+ 副事实行（等效全马/单次均距），右栏经虚线竖隔开并基线对齐的 3 条点线引导 `LedgerRow`（运动次数/活动天数/可靠平均配速），下方通栏下凹 `ALL-TIME` 累计汇总条（左总里程、右活动与天数计数）；手机（<768px）自然纵排。本章节不放圆形大印章，方框状态章保留在 02/03A/05。
 2. **02 · TARGET LEDGER 运动目标**：`GoalOverview`，≥1024px 四栏等宽（`YTD/MTD/WTD/STRK` 等宽代号、`Stamp variant="badge"` 完成度章、4px 直条 + 应到位置竖线、虚线竖分栏）；<800px 切为周目标 → 连续记录（手机端 7 天打卡块）→ 月度目标 → 年度目标。
 3. **03A · PUNCH-CARD RHYTHM & 03B · FOOTPRINT ATLAS**：≥1024px 7:5 并排；左列 `PunchChart`（月/周打卡分格柱状图 + 配速倒置折线 + `<details>` 数据表），右列 `ProvinceMap appearance="receipt"`（下凹地图票井、保留 `[data-glass-overlay]` 地图控件、点线引导焦点行）。
 4. **04 · ACTIVITY CALENDAR**：`CalendarGrid` 置于 `ReceiptSurface variant="well"` 内（<768px 隐藏），选中日期展开点线引导活动抽屉。
