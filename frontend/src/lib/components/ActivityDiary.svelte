@@ -166,9 +166,12 @@
   });
 </script>
 
-<section class="diary section-hairline mt-8" aria-labelledby={heading} aria-busy={busy}>
-  <header class="flex flex-wrap items-center justify-between gap-3">
-    <h2 id={heading}>跑步日记</h2>
+<section class="diary section-hairline" aria-labelledby={heading} aria-busy={busy}>
+  <header class="diary-head">
+    <div class="min-w-0">
+      <p class="diary-eyebrow" aria-hidden="true">RUNNING DIARY</p>
+      <h2 id={heading}>跑步日记</h2>
+    </div>
     {#if loaded && !editing && !confirming}
       <button
         bind:this={editButton}
@@ -317,9 +320,30 @@
 </section>
 
 <style>
+  .diary {
+    margin-top: var(--space-6);
+    padding-top: var(--space-6);
+  }
+  .diary-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-4);
+  }
+  .diary-eyebrow {
+    margin: 0 0 var(--space-1);
+    color: var(--primary);
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    font-weight: var(--weight-bold);
+    letter-spacing: var(--tracking-caps);
+    line-height: var(--line-height-solid);
+  }
   h2 {
     font-size: var(--text-section);
     font-weight: var(--weight-semibold);
+    line-height: var(--line-height-title);
   }
   dt,
   .photo-count {

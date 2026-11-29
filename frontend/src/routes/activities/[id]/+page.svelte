@@ -9,6 +9,9 @@
   import { onMount, untrack } from 'svelte';
   import { afterNextPaint, warmMapLibrary } from '#lib/library-warmup.ts';
   import FeedbackState from '#lib/components/FeedbackState.svelte';
+  import ReceiptSurface from '#lib/components/ReceiptSurface.svelte';
+  import PerforatedDivider from '#lib/components/PerforatedDivider.svelte';
+  import Stamp from '#lib/components/Stamp.svelte';
   import DeviceMetrics from '#lib/components/DeviceMetrics.svelte';
   import { page } from '$app/state';
   import { afterNavigate, goto } from '$app/navigation';
@@ -23,6 +26,7 @@
   import ActivityPaceChart from '#lib/components/ActivityPaceChart.svelte';
   import ActivityShoe from '#lib/components/shoes/ActivityShoe.svelte';
   import ActivityDiary from '#lib/components/ActivityDiary.svelte';
+  import { activityAchievement } from '#lib/api/activity-labels.ts';
   import { ShoeError } from '#lib/api/shoes.ts';
   import { readReplay, type ReplayData } from '#lib/api/replay.ts';
   import {
@@ -92,6 +96,7 @@
     return facts.filter(([, value]) => value !== '—');
   });
   const distance = $derived(activity ? splitFigure(formatDistance(activity.distance_m)) : { number: '—', unit: '' });
+  const achievement = $derived(activity ? activityAchievement(activity.distance_m) : null);
   const receiptDate = $derived(activity ? formatReceiptDate(activity.activity_date) : '—');
   const receiptTimeRange = $derived(
     activity ? formatReceiptTimeRange(activity.started_at, activity.ended_at, activity.timezone) : '',
@@ -376,315 +381,360 @@
 </script>
 
 <svelte:head><title>{pageTitle(activity?.title || '活动详情', page.data.site)}</title></svelte:head>
-<div class="editorial-page detail-page">
-  {#if message}
-    <div class="detail-toolbar">
-      <button type="button" class="back-crumb" onclick={goBack}>
+{#snippet backButton()}
+  <button type="button" class="back-crumb" onclick={goBack}>
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.8"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg
+    >返回
+  </button>
+{/snippet}
+
+{#snippet detailActionButtons()}
+  <div class="detail-actions">
+    {#if activity?.has_route}
+      <ActivityShareMenu
+        onposter={(from) => poster?.open(from)}
+        onvideo={(from) => replay?.openExport(from)}
+      />
+    {/if}
+    {#if view.manage}
+      <button
+        bind:this={editButton}
+        type="button"
+        class="button-secondary"
+        disabled={manageBusy || editing}
+        onclick={() => actions?.openEdit('title', editButton)}
+      >
         <svg
-          width="18"
-          height="18"
+          width="16"
+          height="16"
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"
           stroke-width="1.8"
           stroke-linecap="round"
           stroke-linejoin="round"
-          aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg
-        >返回
+          aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg
+        >编辑记录
       </button>
-    </div>
-    <div class="mt-6">
-      <FeedbackState kind="error" title={message}>
-        <button type="button" onclick={() => void loadActivity()} class="button-secondary mt-3">重新读取活动详情</button>
-      </FeedbackState>
-    </div>
-  {:else if activity}
-    {#if showingCachedDetail}
-      <div class="status-strip offline-strip" data-testid="activity-detail-offline-notice" role="status">
-        <span>当前显示离线缓存详情，恢复网络后可重新同步最新数据。</span>
-        <button type="button" class="button-text" onclick={() => void loadActivity(activity!.id)}>重新读取活动详情</button>
-      </div>
-    {/if}
-
-    {#snippet detailToolbar()}
-      <div class="detail-toolbar" data-testid="detail-toolbar">
-        <button type="button" class="back-crumb" onclick={goBack}>
+      <AnchoredPanel bind:this={moreMenu} label="更多" panelLabel="更多操作">
+        {#snippet trigger()}
           <svg
             width="18"
             height="18"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
-            stroke-width="1.8"
+            stroke-width="2"
             stroke-linecap="round"
             stroke-linejoin="round"
-            aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg
-          >返回
-        </button>
-        <div class="detail-actions">
-          {#if activity?.has_route}
-            <ActivityShareMenu
-              onposter={(from) => poster?.open(from)}
-              onvideo={(from) => replay?.openExport(from)}
-            />
-          {/if}
-          {#if view.manage}
-            <button
-              bind:this={editButton}
-              type="button"
-              class="button-secondary"
-              disabled={manageBusy || editing}
-              onclick={() => actions?.openEdit('title', editButton)}
-            >
-              <svg
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.8"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg
-              >编辑记录
-            </button>
-            <AnchoredPanel bind:this={moreMenu} label="更多" panelLabel="更多操作">
-              {#snippet trigger()}
-                <svg
-                  width="18"
-                  height="18"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></svg
-                >
-              {/snippet}
-              <div class="more-menu">
-                <button
-                  type="button"
-                  class="rn-menu-option danger-option"
-                  data-tone="danger"
-                  disabled={manageBusy}
-                  onclick={chooseDelete}
-                >
-                  删除记录
-                </button>
-              </div>
-            </AnchoredPanel>
-          {/if}
+            aria-hidden="true"><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></svg
+          >
+        {/snippet}
+        <div class="more-menu">
+          <button
+            type="button"
+            class="rn-menu-option danger-option"
+            data-tone="danger"
+            disabled={manageBusy}
+            onclick={chooseDelete}
+          >
+            删除记录
+          </button>
         </div>
+      </AnchoredPanel>
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet colophonFooter()}
+  {#if activity}
+    <div class="receipt-colophon" data-testid="detail-colophon">
+      <PerforatedDivider variant="plain" class="colophon-rule" />
+      <div class="colophon-meta">
+        <span>跑步档案</span>
+        <span>{[receiptDate, receiptTimeRange || activity.timezone].filter(Boolean).join(' · ')}</span>
       </div>
-    {/snippet}
+    </div>
+  {/if}
+{/snippet}
 
+<div class="editorial-page detail-page receipt-detail">
+  {#if message}
+    <ReceiptSurface variant="sheet" serrated punched testId="detail-receipt">
+      {#snippet header()}
+        <div class="receipt-header detail-cap">
+          <div class="detail-cap-left">
+            {@render backButton()}
+            <span class="detail-cap-sep" aria-hidden="true"></span>
+            <span class="detail-cap-meta">读取失败</span>
+          </div>
+        </div>
+      {/snippet}
+      <div class="mt-2">
+        <FeedbackState kind="error" title={message}>
+          <button type="button" onclick={() => void loadActivity()} class="button-secondary mt-3">重新读取活动详情</button>
+        </FeedbackState>
+      </div>
+    </ReceiptSurface>
+  {:else if activity}
     <div class="detail-stage" class:switching data-testid="sport-hero" aria-busy={switching}>
-      {#if !isMobileDetail}
-        {@render detailToolbar()}
-      {/if}
-
-      {#if view.manage}
-        <ActivityActions
-          bind:this={actions}
-          {activity}
-          onupdated={(value) => {
-            activity = value;
-          }}
-          onbusychange={(value) => (manageBusy = value)}
-          oneditingchange={(value) => (editing = value)}
-        />
-      {/if}
-
-      <div class="detail-workspace">
-        <section class="route-panel" aria-labelledby="route-title">
-          <h2 id="route-title" class="sr-only">路线</h2>
-          {#if mapRoute}
-            <div class="route-stage" class:stale={!route}>
-              <RouteMap route={mapRoute} appearance="sheet">
-                {#snippet controls()}
-                  {#if activity?.has_route}
-                    <button
-                      type="button"
-                      class="button-secondary replay-trigger"
-                      disabled={!mounted}
-                      onclick={(e) => replay?.open(e.currentTarget)}
-                    >
-                      <svg
-                        viewBox="0 0 24 24"
-                        width="16"
-                        height="16"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="1.8"
-                        aria-hidden="true"
-                        ><circle cx="12" cy="12" r="9" /><path
-                          d="M10 8.5v7l5.5-3.5z"
-                          fill="currentColor"
-                          stroke="none"
-                        /></svg
-                      >动态回放
-                    </button>
-                  {/if}
-                {/snippet}
-              </RouteMap>
-              {#if !route && routeLoading}
-                <p class="route-swap-status" role="status">正在读取路线…</p>
-              {/if}
-            </div>
-          {:else if routeLoading}
-            <div class="route-placeholder">
-              <FeedbackState kind="loading" title="正在读取路线…" />
-            </div>
-          {:else if routeError}
-            <div class="route-placeholder">
-              <FeedbackState kind="error" title={routeError}>
-                <button type="button" onclick={() => void loadRoute(activity!.id)} class="button-secondary mt-3">
-                  重新读取路线
-                </button>
-              </FeedbackState>
+      <ReceiptSurface variant="sheet" serrated punched testId="detail-receipt" footer={colophonFooter}>
+        {#snippet header()}
+          {#if !isMobileDetail}
+            <div class="receipt-header detail-cap" data-testid="detail-toolbar">
+              <div class="detail-cap-left">
+                {@render backButton()}
+                <span class="detail-cap-sep" aria-hidden="true"></span>
+                <span class="detail-cap-meta">
+                  <span>{receiptDate}</span>
+                  {#if receiptTimeRange}<span aria-hidden="true">·</span><span>{receiptTimeRange}</span>{/if}
+                </span>
+              </div>
+              {@render detailActionButtons()}
             </div>
           {:else}
-            <div class="route-placeholder">
-              <FeedbackState kind="empty" title="此活动没有路线。">
-                <p>运动指标仍可查看，路线仅在记录包含轨迹时显示。</p>
-              </FeedbackState>
+            <div class="receipt-header detail-cap is-compact">
+              <span>{receiptDate}</span>
+              {#if receiptTimeRange}<span>{receiptTimeRange}</span>{/if}
             </div>
           {/if}
-        </section>
+        {/snippet}
 
-        {#if isMobileDetail}
-          {@render detailToolbar()}
-        {/if}
-
-        <section class="receipt-sheet stub" aria-label="运动指标">
-          <div class="receipt-header">
-            <span>{receiptDate}</span>
-            {#if receiptTimeRange}<span>{receiptTimeRange}</span>{/if}
+        {#if showingCachedDetail}
+          <div class="status-strip offline-strip" data-testid="activity-detail-offline-notice" role="status">
+            <span>当前显示离线缓存详情，恢复网络后可重新同步最新数据。</span>
+            <button type="button" class="button-text" onclick={() => void loadActivity(activity!.id)}>重新读取活动详情</button>
           </div>
-          <h1 id="activity-title" class="stub-title">{activity.title || '未命名活动'}</h1>
-          <p class="stub-sub">
-            <span>{activity.timezone}</span>
-            {#if activity.category}<span class="stub-category">{activity.category}</span>{/if}
-            {#each activity.tags ?? [] as tag}<span>#{tag}</span>{/each}
-          </p>
-          <p class="stub-distance" data-testid="activity-distance">
-            <span class="stub-distance-num">{distance.number}</span>{#if distance.unit}{' '}<span class="figure-unit stub-distance-unit">{distance.unit}</span>{/if}{#if distance.number === '—'}<span class="sr-only">（缺失或无法可靠计算）</span>{/if}
-          </p>
-          <dl class="stub-leaders">
-            {#each leaderMetrics as item (item.label)}
-              <div class="leader-row">
-                <dt>{item.label}</dt>
-                <dd class:muted={item.missing}>
-                  {item.value}{#if item.unit}{' '}<span class="figure-unit">{item.unit}</span>{/if}{#if item.missing}<span class="sr-only">（缺失或无法可靠计算）</span>{/if}
-                </dd>
-              </div>
-            {/each}
-          </dl>
-          {#if activity.temporal_quality !== 'complete'}
-            <p class="stub-quality-note">
-              {qualityLabel(activity.temporal_quality)} · 缺失或无法可靠计算的指标以“—”显示，详情见数据质量说明。
-            </p>
-          {/if}
+        {/if}
 
-          {#if splits.length > 0}
-            <div class="receipt-perforation" aria-hidden="true"></div>
-            <p class="stub-kicker">每公里配速</p>
-            <ol class="splits-bars" aria-label="每公里配速" data-testid="activity-splits-bars">
-              {#each splits as row (row.index)}
-                <li class:fastest={row.fastest}>
-                  <span class="split-km">{row.label}</span>
-                  <span class="split-pace">
-                    {#if row.paceSecondsPerKm !== null}
-                      <strong>{formatDuration(row.paceSecondsPerKm)}</strong>{#if row.fastest}<span class="split-best">最快</span>{/if}
-                    {:else}
-                      <span class="muted">—<span class="sr-only">（缺失）</span></span>
+        {#if view.manage}
+          <ActivityActions
+            bind:this={actions}
+            {activity}
+            onupdated={(value) => {
+              activity = value;
+            }}
+            onbusychange={(value) => (manageBusy = value)}
+            oneditingchange={(value) => (editing = value)}
+          />
+        {/if}
+
+        <div class="detail-workspace">
+          <section class="route-panel" aria-labelledby="route-title">
+            <h2 id="route-title" class="sr-only">路线</h2>
+            {#if mapRoute}
+              <div class="route-stage" class:stale={!route}>
+                <RouteMap route={mapRoute} appearance="sheet">
+                  {#snippet controls()}
+                    {#if activity?.has_route}
+                      <button
+                        type="button"
+                        class="button-secondary replay-trigger"
+                        disabled={!mounted}
+                        onclick={(e) => replay?.open(e.currentTarget)}
+                      >
+                        <svg
+                          viewBox="0 0 24 24"
+                          width="16"
+                          height="16"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="1.8"
+                          aria-hidden="true"
+                          ><circle cx="12" cy="12" r="9" /><path
+                            d="M10 8.5v7l5.5-3.5z"
+                            fill="currentColor"
+                            stroke="none"
+                          /></svg
+                        >动态回放
+                      </button>
                     {/if}
-                  </span>
-                  <span class="split-bar-track" aria-hidden="true">
-                    {#if row.barRatio > 0}<i style:width={`${Math.round(row.barRatio * 100)}%`}></i>{/if}
-                  </span>
-                </li>
-              {/each}
-            </ol>
-          {/if}
+                  {/snippet}
+                </RouteMap>
+                {#if !route && routeLoading}
+                  <p class="route-swap-status" role="status">正在读取路线…</p>
+                {/if}
+              </div>
+            {:else if routeLoading}
+              <div class="route-placeholder">
+                <FeedbackState kind="loading" title="正在读取路线…" />
+              </div>
+            {:else if routeError}
+              <div class="route-placeholder">
+                <FeedbackState kind="error" title={routeError}>
+                  <button type="button" onclick={() => void loadRoute(activity!.id)} class="button-secondary mt-3">
+                    重新读取路线
+                  </button>
+                </FeedbackState>
+              </div>
+            {:else}
+              <div class="route-placeholder">
+                <FeedbackState kind="empty" title="此活动没有路线。">
+                  <p>运动指标仍可查看，路线仅在记录包含轨迹时显示。</p>
+                </FeedbackState>
+              </div>
+            {/if}
+          </section>
 
-          {#if view.manage}
-            <div class="receipt-perforation" aria-hidden="true"></div>
-            <div class="stub-notes">
-              <p class="stub-notes-label">私人备注</p>
-              {#if activity.notes}
-                <p class="stub-notes-body">{activity.notes}</p>
-              {:else}
-                <button
-                  bind:this={addNoteButton}
-                  type="button"
-                  class="button-text stub-note-link"
-                  disabled={manageBusy || editing}
-                  onclick={() => actions?.openEdit('notes', addNoteButton, editButton)}
-                >
-                  添加备注
-                </button>
-              {/if}
+          {#if isMobileDetail}
+            <div class="detail-toolbar" data-testid="detail-toolbar">
+              {@render backButton()}
+              {@render detailActionButtons()}
             </div>
           {/if}
-        </section>
 
-        <div class="detail-pace">
-          <ActivityPaceChart
-            replay={replayData}
-            loading={paceLoading}
-            error={replayError}
-            routeUnavailable={paceRouteUnavailable}
-            hasRoute={activity.has_route}
-            avgPaceSecondsPerKm={avgPaceNum}
-            onretry={() => void loadReplay(activity!.id, true)}
-          />
-        </div>
-      </div>
-    </div>
-
-    {#if view.manage && page.data.user}
-      {#key activity.id}
-        <ActivityShoe id={activity.id} onauthrequired={expired} />
-      {/key}
-    {/if}
-    <div class="device-metrics-wrap">
-      <DeviceMetrics metrics={activity} />
-    </div>
-    <details class="section-hairline quality-details">
-      <summary>数据质量与指标说明</summary>
-      <div class="mt-4">
-        <p>{qualityLabel(activity.temporal_quality)}</p>
-        <p class="mt-2 text-sm text-muted-foreground">“—”表示缺失或无法可靠计算。指标版本：{activity.metrics_version}</p>
-        {#if Object.keys(activity.quality_summary).length}
-          <dl class="mt-4 grid gap-3 sm:grid-cols-2">
-            {#each qualityEntries(activity.quality_summary) as [key, value]}
-              <div class="min-w-0">
-                <dt class="text-sm font-medium">{key}</dt>
-                <dd class="mt-1 break-all text-sm text-muted-foreground">{value}</dd>
+          <section class="stub section-rule" aria-label="运动指标">
+            <p class="stub-eyebrow" aria-hidden="true">RUN SUMMARY · 运动账目</p>
+            <h1 id="activity-title" class="stub-title">{activity.title || '未命名活动'}</h1>
+            <p class="stub-sub">
+              <span>{activity.timezone}</span>
+              {#if activity.category}<span class="stub-category">{activity.category}</span>{/if}
+              {#each activity.tags ?? [] as tag}<span>#{tag}</span>{/each}
+            </p>
+            {#if achievement || activity.temporal_quality !== 'complete'}
+              <div class="stub-stamps">
+                {#if achievement}<Stamp variant="badge" tone="primary" value={achievement} testId="activity-achievement-stamp" />{/if}
+                {#if activity.temporal_quality !== 'complete'}<Stamp
+                    variant="badge"
+                    tone="warning"
+                    value={qualityLabel(activity.temporal_quality)}
+                    testId="activity-quality-stamp"
+                  />{/if}
               </div>
-            {/each}
-          </dl>
-        {:else}
-          <p class="mt-3 text-sm text-muted-foreground">没有额外质量提示。</p>
+            {/if}
+            <p class="stub-distance" data-testid="activity-distance">
+              <span class="stub-distance-num">{distance.number}</span>{#if distance.unit}{' '}<span class="figure-unit stub-distance-unit">{distance.unit}</span>{/if}{#if distance.number === '—'}<span class="sr-only">（缺失或无法可靠计算）</span>{/if}
+            </p>
+            <dl class="stub-leaders">
+              {#each leaderMetrics as item (item.label)}
+                <div class="leader-row">
+                  <dt>{item.label}</dt>
+                  <dd class:muted={item.missing}>
+                    {item.value}{#if item.unit}{' '}<span class="figure-unit">{item.unit}</span>{/if}{#if item.missing}<span class="sr-only">（缺失或无法可靠计算）</span>{/if}
+                  </dd>
+                </div>
+              {/each}
+            </dl>
+            {#if activity.temporal_quality !== 'complete'}
+              <p class="stub-quality-note">
+                {qualityLabel(activity.temporal_quality)} · 缺失或无法可靠计算的指标以“—”显示，详情见数据质量说明。
+              </p>
+            {/if}
+
+            {#if splits.length > 0}
+              <PerforatedDivider variant="plain" class="stub-divider" />
+              <div class="stub-kicker-row">
+                <p class="stub-kicker">每公里配速</p>
+                <span class="stub-kicker-meta">{splits.length} 段</span>
+              </div>
+              <ol class="splits-bars" aria-label="每公里配速" data-testid="activity-splits-bars">
+                {#each splits as row (row.index)}
+                  <li class:fastest={row.fastest}>
+                    <span class="split-km">{row.label}</span>
+                    <span class="split-pace">
+                      {#if row.paceSecondsPerKm !== null}
+                        <strong>{formatDuration(row.paceSecondsPerKm)}</strong>{#if row.fastest}<span class="split-best">最快</span>{/if}
+                      {:else}
+                        <span class="muted">—<span class="sr-only">（缺失）</span></span>
+                      {/if}
+                    </span>
+                    <span class="split-bar-track" aria-hidden="true">
+                      {#if row.barRatio > 0}<i style:width={`${Math.round(row.barRatio * 100)}%`}></i>{/if}
+                    </span>
+                  </li>
+                {/each}
+              </ol>
+            {/if}
+
+            {#if view.manage}
+              <PerforatedDivider variant="plain" class="stub-divider" />
+              <div class="stub-notes">
+                <p class="stub-notes-label">私人备注</p>
+                {#if activity.notes}
+                  <p class="stub-notes-body">{activity.notes}</p>
+                {:else}
+                  <button
+                    bind:this={addNoteButton}
+                    type="button"
+                    class="button-text stub-note-link"
+                    disabled={manageBusy || editing}
+                    onclick={() => actions?.openEdit('notes', addNoteButton, editButton)}
+                  >
+                    添加备注
+                  </button>
+                {/if}
+              </div>
+            {/if}
+          </section>
+
+          <div class="detail-pace">
+            <ActivityPaceChart
+              replay={replayData}
+              loading={paceLoading}
+              error={replayError}
+              routeUnavailable={paceRouteUnavailable}
+              hasRoute={activity.has_route}
+              avgPaceSecondsPerKm={avgPaceNum}
+              onretry={() => void loadReplay(activity!.id, true)}
+            />
+          </div>
+        </div>
+
+        <PerforatedDivider variant="notched" />
+
+        <div class="detail-lower-ledger">
+          {#if view.manage && page.data.user}
+            <ActivityShoe id={activity.id} onauthrequired={expired} />
+          {/if}
+          <DeviceMetrics metrics={activity} appearance="ledger" />
+          <details class="section-hairline quality-details">
+            <summary>数据质量与指标说明</summary>
+            <ReceiptSurface variant="well" class="quality-well">
+              <p class="font-medium">{qualityLabel(activity.temporal_quality)}</p>
+              <p class="mt-2 text-sm text-muted-foreground">“—”表示缺失或无法可靠计算。指标版本：{activity.metrics_version}</p>
+              {#if Object.keys(activity.quality_summary).length}
+                <dl class="mt-4 grid gap-3 sm:grid-cols-2">
+                  {#each qualityEntries(activity.quality_summary) as [key, value]}
+                    <div class="min-w-0">
+                      <dt class="text-sm font-medium">{key}</dt>
+                      <dd class="mt-1 break-all text-sm text-muted-foreground">{value}</dd>
+                    </div>
+                  {/each}
+                </dl>
+              {:else}
+                <p class="mt-3 text-sm text-muted-foreground">没有额外质量提示。</p>
+              {/if}
+            </ReceiptSurface>
+          </details>
+        </div>
+
+        <PerforatedDivider variant="notched" />
+
+        <ActivityWallPreview
+          {activity}
+          {route}
+          {routeLoading}
+          {routeError}
+          onauthrequired={expired}
+          onswitch={switchActivity}
+        />
+        {#if view.manage && page.data.user}
+          {#key activity.id}
+            <ActivityDiary id={activity.id} onauthrequired={expired} />
+          {/key}
         {/if}
-      </div>
-    </details>
-    <ActivityWallPreview
-      {activity}
-      {route}
-      {routeLoading}
-      {routeError}
-      onauthrequired={expired}
-      onswitch={switchActivity}
-    />
-    {#if view.manage && page.data.user}
-      {#key activity.id}
-        <ActivityDiary id={activity.id} onauthrequired={expired} />
-      {/key}
-    {/if}
-    {#if view.manage}<SharePanel {activity} />{/if}
+        {#if view.manage}<SharePanel {activity} />{/if}
+      </ReceiptSurface>
+    </div>
 
     {#if activity.has_route}
       <ActivityPosterDialog bind:this={poster} activityId={activity.id} showTrigger={false} />
@@ -702,7 +752,18 @@
       />
     {/if}
   {:else if loading}
-    <div class="page-loading mt-6"><FeedbackState kind="loading" title="正在读取活动…" /></div>
+    <ReceiptSurface variant="sheet" serrated punched testId="detail-receipt">
+      {#snippet header()}
+        <div class="receipt-header detail-cap">
+          <div class="detail-cap-left">
+            {@render backButton()}
+            <span class="detail-cap-sep" aria-hidden="true"></span>
+            <span class="detail-cap-meta">正在读取…</span>
+          </div>
+        </div>
+      {/snippet}
+      <div class="page-loading mt-2"><FeedbackState kind="loading" title="正在读取活动…" /></div>
+    </ReceiptSurface>
   {/if}
 </div>
 
@@ -710,6 +771,44 @@
   .detail-page {
     min-width: 0;
     overflow-x: clip;
+  }
+  .detail-page :global(.receipt-body) {
+    padding-top: clamp(1.25rem, 2.4vw, 2rem);
+  }
+  .detail-cap {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-4);
+  }
+  .detail-cap.is-compact {
+    padding-block: var(--space-3);
+  }
+  .detail-cap-left {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+    min-width: 0;
+  }
+  .detail-cap-sep {
+    width: 1px;
+    height: 1.125rem;
+    background: color-mix(in srgb, var(--receipt-cap-ink) 28%, transparent);
+    flex: none;
+  }
+  .detail-cap-meta {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1);
+    color: var(--receipt-cap-muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    font-weight: var(--weight-bold);
+    letter-spacing: 0;
+    font-variant-numeric: tabular-nums;
   }
   .offline-strip {
     display: flex;
@@ -734,14 +833,28 @@
     min-height: 2.75rem;
     padding: 0 var(--space-2) 0 0;
     border: 0;
+    border-radius: var(--radius-control);
     background: none;
     color: var(--muted-foreground);
     font-size: var(--text-small);
     font-weight: var(--weight-medium);
   }
+  .detail-cap .back-crumb {
+    padding: 0 var(--space-2);
+    color: var(--receipt-cap-ink);
+    font-weight: var(--weight-semibold);
+  }
+  .detail-cap .back-crumb:focus-visible {
+    outline: 2px solid var(--receipt-cap-ink);
+    outline-offset: 2px;
+  }
   @media (hover: hover) {
     .back-crumb:hover {
       color: var(--foreground);
+    }
+    .detail-cap .back-crumb:hover {
+      background: color-mix(in srgb, var(--receipt-cap-ink) 12%, transparent);
+      color: var(--receipt-cap-ink);
     }
   }
   .detail-actions {
@@ -767,7 +880,7 @@
     grid-template-areas:
       'stub map'
       'stub pace';
-    gap: 0 var(--space-8);
+    gap: 0 var(--space-6);
     align-items: start;
     transition: opacity var(--motion-reveal);
   }
@@ -777,11 +890,26 @@
   }
   .stub {
     grid-area: stub;
-    --perforation-ground: var(--background);
+    min-width: 0;
+  }
+  @media (min-width: 1024px) {
+    .stub {
+      padding-right: var(--space-6);
+      border-right: 1px dashed var(--perforation-line);
+    }
   }
   .detail-pace {
     grid-area: pace;
     min-width: 0;
+  }
+  .stub-eyebrow {
+    margin: 0 0 var(--space-1);
+    color: var(--primary);
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    font-weight: var(--weight-bold);
+    letter-spacing: var(--tracking-caps);
+    line-height: var(--line-height-solid);
   }
   .stub-title {
     font-size: var(--text-stat);
@@ -807,6 +935,13 @@
   .stub-category {
     color: var(--primary);
     font-weight: var(--weight-medium);
+  }
+  .stub-stamps {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    margin-top: var(--space-2);
   }
   .stub-distance {
     display: flex;
@@ -834,6 +969,9 @@
   .stub-leaders .leader-row {
     padding: 0.45rem 0;
   }
+  .stub-leaders .leader-row::before {
+    border-bottom-color: var(--leader-line);
+  }
   .stub-leaders dt {
     color: var(--muted-foreground);
     font-size: var(--text-small);
@@ -859,12 +997,28 @@
     font-size: var(--text-caption);
     line-height: var(--line-height-body);
   }
-  .stub-kicker {
+  .stub :global(.stub-divider) {
+    margin-block: var(--space-5);
+  }
+  .stub-kicker-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-2);
     margin-bottom: var(--space-2);
+  }
+  .stub-kicker {
+    margin: 0;
     font-family: var(--font-mono);
     font-size: var(--text-caption);
     font-weight: var(--weight-bold);
     color: var(--primary);
+  }
+  .stub-kicker-meta {
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    color: var(--muted-foreground);
+    font-variant-numeric: tabular-nums;
   }
   .splits-bars {
     list-style: none;
@@ -938,6 +1092,12 @@
   .route-stage :global(.route-map) {
     transition: opacity var(--motion-reveal);
   }
+  .route-stage :global(.route-privacy-details summary) {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+    cursor: pointer;
+  }
   .route-stage.stale :global(.route-map) {
     opacity: 0.45;
   }
@@ -969,24 +1129,53 @@
     pointer-events: none;
   }
   .replay-trigger {
-    min-height: 2.5rem;
+    min-height: 2.75rem;
     padding: 0.375rem 0.75rem;
     font-size: var(--text-small);
     white-space: nowrap;
   }
-  .device-metrics-wrap :global(.device-metrics) {
-    margin-top: var(--space-8);
-    padding-top: var(--space-4);
-    border-top: 1px solid var(--border);
+  .detail-lower-ledger {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-6);
+    min-width: 0;
   }
   .quality-details {
-    margin-top: var(--space-8);
+    margin-top: 0;
   }
   .quality-details summary {
-    padding-block: 0.625rem;
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+    padding-block: 0.375rem;
     color: var(--foreground);
     font-size: var(--text-body);
     font-weight: var(--weight-semibold);
+    cursor: pointer;
+  }
+  .quality-details :global(.quality-well) {
+    margin-top: var(--space-3);
+  }
+  .receipt-colophon {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4);
+    min-width: 0;
+  }
+  .receipt-colophon :global(.colophon-rule) {
+    margin-block: 0;
+  }
+  .colophon-meta {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--space-1) var(--space-4);
+    color: var(--muted-foreground);
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    font-weight: var(--weight-bold);
+    letter-spacing: var(--tracking-caps);
+    font-variant-numeric: tabular-nums;
   }
   .muted {
     color: var(--muted-foreground);
@@ -1032,12 +1221,6 @@
     }
   }
   @media (max-width: 639px) {
-    .route-stage > :global(.sheet),
-    .route-placeholder {
-      margin-inline: calc(-1 * clamp(1rem, 3vw, 3rem));
-      border-inline: 0;
-      border-radius: 0;
-    }
     /* First 3 core metrics form a 3-column hairline summary trio above the remaining dotted leader rows. */
     .stub-leaders {
       grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1081,6 +1264,21 @@
     }
     .splits-bars li {
       grid-template-columns: 2rem 4.75rem minmax(0, 1fr);
+    }
+  }
+  @media (forced-colors: active) {
+    .detail-cap .back-crumb {
+      color: CanvasText;
+    }
+    .detail-cap-sep {
+      background: CanvasText;
+    }
+    .split-bar-track i {
+      background: CanvasText;
+      opacity: 1;
+    }
+    .splits-bars li.fastest .split-bar-track i {
+      background: Highlight;
     }
   }
 </style>

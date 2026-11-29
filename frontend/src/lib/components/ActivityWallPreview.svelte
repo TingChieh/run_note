@@ -226,10 +226,13 @@
   });
 </script>
 
-<section class="activity-wall-card section-hairline" aria-label="本次足迹卡片" bind:this={section}>
+<section class="activity-wall-card" aria-label="本次足迹卡片" bind:this={section}>
   <div class="preview-layout">
     <div class="preview-copy">
-      <h2>本次足迹卡片</h2>
+      <div class="preview-title-group">
+        <p class="deck-eyebrow" aria-hidden="true">FOOTPRINT DECK</p>
+        <h2>本次足迹卡片</h2>
+      </div>
       <a href={view.href("/activities")} class="button-text">查看全部记录 →</a>
     </div>
     <div class="preview-browser" aria-busy={pending} use:coverflowNavigation={{ onbrowse: stepBrowse }}>
@@ -257,11 +260,13 @@
 </section>
 
 <style>
-  .activity-wall-card{container-type:inline-size;margin-top:var(--space-8);}
+  .activity-wall-card{container-type:inline-size;margin-top:0;}
   /* Intro reads as a header so the fanned deck can use the full width. */
   .preview-layout{padding:0;display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-2);}
-  .preview-copy{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:var(--space-2) var(--space-4);}
-  .preview-copy h2{font-size: var(--text-section);font-weight: var(--weight-semibold);}
+  .preview-copy{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:var(--space-2) var(--space-4);}
+  .preview-title-group{min-width:0;}
+  .deck-eyebrow{margin:0 0 var(--space-1);color:var(--primary);font-family:var(--font-mono);font-size:var(--text-caption);font-weight:var(--weight-bold);letter-spacing:var(--tracking-caps);line-height:var(--line-height-solid);}
+  .preview-copy h2{font-size: var(--text-section);font-weight: var(--weight-semibold);line-height:var(--line-height-title);}
   .preview-browser{min-width:0;display:grid;grid-template-columns:2.75rem minmax(0,1fr) 2.75rem;align-items:center;gap:var(--space-2);}
   .deck-arrow{position:relative;z-index:4;width:2.75rem;height:2.75rem;padding:var(--space-2);}
   .stack-viewport{--deck-card-width:12rem;touch-action:pan-y;user-select:none;cursor:grab;min-width:0;overflow:clip;isolation:isolate;}

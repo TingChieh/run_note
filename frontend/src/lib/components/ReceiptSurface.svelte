@@ -134,6 +134,7 @@
       display: flex;
       flex-direction: column;
       justify-content: space-between;
+      overflow-anchor: none;
       pointer-events: none;
       z-index: 1;
     }

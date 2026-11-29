@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { listShoes, readBinding, saveBinding, ShoeError, type ShoeRef } from '#lib/api/shoes.ts';
   import { useViewContext } from '#lib/view-context.ts';
 
@@ -14,6 +14,7 @@
   let message = $state('');
   let disposed = false;
   let request = 0;
+  let loadedFor = '';
   const selectId = $props.id();
 
   function showError(error: unknown, fallback: string) {
@@ -25,21 +26,28 @@
       onauthrequired(error);
       return;
     }
+    if (loadedFor !== id) {
+      current = null;
+      choice = '';
+      ready = false;
+    }
     fault = error instanceof Error ? error.message : fallback;
   }
 
-  async function load() {
+  async function load(targetId = id) {
     const token = ++request;
     busy = true;
     fault = '';
+    if (loadedFor !== targetId) message = '';
     try {
-      const [binding, first] = await Promise.all([readBinding(id), listShoes('active', 0, 'name', 100)]);
+      const [binding, first] = await Promise.all([readBinding(targetId), listShoes('active', 0, 'name', 100)]);
       const available = first.items;
       for (let offset = first.limit; offset < first.total; offset += first.limit) {
         if (disposed || token !== request) return;
         available.push(...(await listShoes('active', offset, 'name', first.limit)).items);
       }
       if (disposed || token !== request) return;
+      loadedFor = targetId;
       current = binding.shoe;
       options = [...new Map(available.map((shoe) => [shoe.id, shoe])).values()];
       choice = current?.id ?? '';
@@ -73,22 +81,30 @@
   }
 
   onMount(() => {
-    void load();
     return () => {
       disposed = true;
       request++;
     };
   });
+  $effect(() => {
+    const targetId = id;
+    untrack(() => {
+      void load(targetId);
+    });
+  });
 </script>
 
-<section class="section-hairline mt-8" aria-label="活动的跑鞋">
+<section class="shoe-binding" aria-label="活动的跑鞋">
   {#if ready}
-    <div class="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+    <div class="shoe-head">
       <div class="min-w-0">
-        <span class="block text-base font-semibold">跑鞋</span>
-        <span class="block break-all text-sm text-muted-foreground">
-          {current?.name ?? '未绑定'}{current?.retired_on ? '（已退役）' : ''}
-        </span>
+        <p class="shoe-eyebrow" aria-hidden="true">SHOE BINDING</p>
+        <div class="shoe-title-row">
+          <span class="shoe-title">跑鞋</span>
+          <span class="shoe-current">
+            {current?.name ?? '未绑定'}{current?.retired_on ? '（已退役）' : ''}
+          </span>
+        </div>
       </div>
       <a
         class="button-text"
@@ -104,8 +120,7 @@
         <label class="sr-only" for={selectId}>选择活动穿着的跑鞋</label>
         <select
           id={selectId}
-          class="min-h-11 w-full rounded-lg border bg-surface px-3"
-          style:border-color="var(--control-border)"
+          class="shoe-select"
           bind:value={choice}
           disabled={busy}
         >
@@ -132,7 +147,55 @@
   {#if fault}
     <p role="alert" class="mt-2 text-sm" style:color="var(--error)">{fault}</p>
     {#if !ready}
-      <button class="button-secondary mt-2 min-h-11" type="button" onclick={load}>重试读取跑鞋</button>
+      <button class="button-secondary mt-2 min-h-11" type="button" onclick={() => void load(id)}>重试读取跑鞋</button>
     {/if}
   {/if}
 </section>
+
+<style>
+  .shoe-binding {
+    min-width: 0;
+  }
+  .shoe-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-4);
+    margin-bottom: var(--space-3);
+  }
+  .shoe-eyebrow {
+    margin: 0 0 var(--space-1);
+    color: var(--primary);
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    font-weight: var(--weight-bold);
+    letter-spacing: var(--tracking-caps);
+    line-height: var(--line-height-solid);
+  }
+  .shoe-title-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-2) var(--space-3);
+  }
+  .shoe-title {
+    font-size: var(--text-section);
+    font-weight: var(--weight-semibold);
+    line-height: var(--line-height-title);
+  }
+  .shoe-current {
+    font-size: var(--text-small);
+    color: var(--muted-foreground);
+    overflow-wrap: anywhere;
+  }
+  .shoe-select {
+    width: 100%;
+    min-height: 2.75rem;
+    padding: 0 var(--space-3);
+    border: 1px solid var(--control-border, var(--border));
+    border-radius: var(--radius-control);
+    background: var(--surface);
+    color: var(--foreground);
+  }
+</style>
