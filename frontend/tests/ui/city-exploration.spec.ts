@@ -447,3 +447,175 @@ for (const width of [320, 390, 768, 1440]) {
     });
   }
 }
+
+test('Receipt-first 档案布局、克制印章、玻璃边界与错误/高对比度适配', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+
+  await page.context().addCookies([ownerCookie]);
+  const state = await fixture(page);
+
+  for (const theme of ['light', 'dark'] as const) {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: theme, forcedColors: 'none' });
+    await page.goto(root);
+    await expect(page.getByTestId('exploration-map')).toHaveAttribute('data-drawn', 'true');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+
+    const receipt = page.getByTestId('exploration-receipt');
+    await expect(receipt).toBeVisible();
+    await expect(receipt.locator('.binder-holes')).toBeVisible();
+    await expect(receipt.locator('.serrated-edge')).toBeVisible();
+    await expect(receipt.locator('.perforated-divider.is-notched')).toBeVisible();
+    await expect(receipt.locator('.trend-well')).toBeVisible();
+    await expect(receipt.locator('.quality-ledger')).toBeVisible();
+    await expect(page.getByTestId('exploration-colophon')).toContainText('城市探索档案');
+
+    const eyebrows = await page.locator('.receipt-exploration .section-eyebrow').allTextContents();
+    expect(eyebrows.length).toBeGreaterThanOrEqual(4);
+    for (const label of eyebrows) {
+      expect(label.trim()).not.toMatch(/^\d{2}\s*·/);
+    }
+
+    // Restrained stamp policy: no stamps on global summary or individual catalog rows.
+    await expect(page.getByTestId('exploration-scope-stamp')).toHaveCount(0);
+    await expect(page.locator('.city-catalog .receipt-stamp')).toHaveCount(0);
+
+    const surfaces = await page.evaluate(() => {
+      const shell = document.querySelector('.sport-theme.app-shell');
+      const paper = document.querySelector('[data-testid="exploration-receipt"]');
+      const header = document.querySelector('.page-header');
+      return {
+        deskBg: shell ? getComputedStyle(shell).backgroundColor : '',
+        paperBg: paper ? getComputedStyle(paper).backgroundColor : '',
+        headerBlur: header ? getComputedStyle(header).backdropFilter : '',
+        nonMapGlassCount: document.querySelectorAll(
+          '.receipt-exploration :is(.page-header, .fp-sum, .city-catalog, .quality-ledger) :is(.rn-glass-control, .liquid-glass)',
+        ).length,
+      };
+    });
+    expect(surfaces.deskBg).not.toBe(surfaces.paperBg);
+    expect(surfaces.headerBlur).toBe('none');
+    expect(surfaces.nonMapGlassCount).toBe(0);
+    await expect(
+      page.locator('[data-testid="exploration-map"][data-glass-overlay] .basemap-picker > button'),
+    ).toHaveClass(/rn-glass-control/);
+
+    // Global all-years header & colophon share the same all-time authority summary.
+    await expect(page.locator('.page-header .page-meta')).toHaveText('全域全部年份 · 3 城 · 343.1 km');
+    await expect(page.getByTestId('exploration-colophon')).toContainText('全域全部年份 · 3 城 · 343.1 km');
+
+    // Summary disclosures preserve list-item native marker, >= 44px tap target, and keyboard toggling.
+    for (const sel of ['.trend details', 'details.method']) {
+      const details = page.locator(sel);
+      const summary = details.locator('> summary');
+      const metrics = await summary.evaluate((el) => ({
+        display: getComputedStyle(el).display,
+        height: el.getBoundingClientRect().height,
+      }));
+      expect(metrics.display).toBe('list-item');
+      expect(metrics.height).toBeGreaterThanOrEqual(44);
+      await expect(details).not.toHaveAttribute('open', '');
+      await summary.focus();
+      await page.keyboard.press('Enter');
+      await expect(details).toHaveAttribute('open', '');
+      await page.keyboard.press('Space');
+      await expect(details).not.toHaveAttribute('open', '');
+    }
+  }
+
+  // Multi-year & city summary consistency (no stale global catalog totals under filtered year/city).
+  await page.getByRole('combobox', { name: /年份/ }).selectOption('2026');
+  await expect(page.locator('.page-header .page-meta')).toContainText('全域 · 2026 年 · 新增');
+  await expect(page.locator('.page-header .page-meta')).not.toContainText('343.1 km');
+  await expect(page.getByTestId('exploration-colophon')).toContainText('全域 · 2026 年 · 新增');
+  await expect(page.getByTestId('exploration-colophon')).not.toContainText('343.1 km');
+
+  // City drill-down in 2026 keeps catalog stamp-free and shows accurate 2026 first-run stamp & city-scoped meta.
+  await page.getByRole('link', { name: /松溪市/ }).click();
+  await expect(page.getByRole('heading', { name: '松溪市' })).toBeVisible();
+  await expect(page.locator('.city-catalog .receipt-stamp')).toHaveCount(0);
+  await expect(page.getByTestId('exploration-scope-stamp')).toContainText('2026 首跑');
+  await expect(page.locator('.page-header .page-meta')).toContainText('松溪市 · 2026 年 · 新增');
+  await expect(page.getByTestId('exploration-colophon')).toContainText('松溪市 · 2026 年 · 新增');
+  await expect(page.getByTestId('exploration-colophon')).not.toContainText('3 城');
+
+  // Failed 2025 markers request must not leave stale 2026 is_new_in_year claiming "2025 首跑".
+  const delayed2025 = { resolve: () => {} };
+  let markersMode: 'normal' | 'fail2025' | 'delay2025' = 'fail2025';
+  await page.route('**/api/v1/me/footprints/exploration/markers?**', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.searchParams.get('year') === '2025') {
+      if (markersMode === 'fail2025') {
+        await route.fulfill({ status: 503, json: { error: { message: 'markers unavailable' } } });
+        return;
+      }
+      if (markersMode === 'delay2025') {
+        await new Promise<void>((resolve) => {
+          delayed2025.resolve = resolve;
+        });
+      }
+    }
+    await route.fallback();
+  });
+  await page.getByRole('combobox', { name: /年份/ }).selectOption('2025');
+  await expect(page.locator('.page-header .page-meta')).toContainText('松溪市 · 2025 年');
+  await expect(page.getByTestId('exploration-scope-stamp')).toHaveCount(0);
+  await expect(page.locator('.city-catalog .city-tag.is-new')).toHaveCount(0);
+
+  // Delayed 2025 markers transition from 2026 never flashes "2025 首跑" while pending or after resolving.
+  await page.getByRole('combobox', { name: /年份/ }).selectOption('2026');
+  await expect(page.getByTestId('exploration-scope-stamp')).toContainText('2026 首跑');
+  markersMode = 'delay2025';
+  await page.getByRole('combobox', { name: /年份/ }).selectOption('2025');
+  await expect(page.getByTestId('exploration-scope-stamp')).toHaveCount(0);
+  await expect(page.locator('.city-catalog .city-tag.is-new')).toHaveCount(0);
+  delayed2025.resolve();
+  await expect(page.getByTestId('exploration-scope-stamp')).toHaveCount(0);
+  await page.unroute('**/api/v1/me/footprints/exploration/markers?**');
+
+  // Stable all-years on 松溪市 uses city all-time km (96.2 km) and explicitly omits single-year first-run stamp.
+  await page.getByRole('combobox', { name: /年份/ }).selectOption('all');
+  await expect(page.locator('.page-header .page-meta')).toContainText('松溪市 · 全部年份 · 96.2 km · 累计');
+  await expect(page.getByTestId('exploration-colophon')).toContainText('松溪市 · 全部年份 · 96.2 km · 累计');
+  await expect(page.getByTestId('exploration-scope-stamp')).toHaveCount(0);
+
+  // Nearby city renders the muted nearby stamp in all-years.
+  await page.getByRole('link', { name: /杉港市/ }).click();
+  await expect(page.getByRole('heading', { name: '杉港市' })).toBeVisible();
+  await expect(page.getByTestId('exploration-scope-stamp')).toContainText('附近匹配');
+
+  // Workspace reuse route keeps Receipt-first structure intact.
+  await page.goto('/workspace/footprints/exploration');
+  await expect(page.getByTestId('exploration-receipt')).toBeVisible();
+  await expect(page.getByTestId('exploration-map')).toHaveAttribute('data-drawn', 'true');
+
+  // 503 error hides colophon footer while preserving receipt wrapper.
+  state.response = 'error';
+  await page.goto(root);
+  await expect(page.getByRole('button', { name: '重试', exact: true })).toBeVisible();
+  await expect(page.getByTestId('exploration-receipt')).toBeVisible();
+  await expect(page.getByTestId('exploration-colophon')).toHaveCount(0);
+
+  // Forced colors active keeps 4-tier legend labels & selected city row mark/outline distinguishable without overflow.
+  state.response = 'ok';
+  await page.emulateMedia({ colorScheme: 'light', forcedColors: 'active' });
+  await page.goto(root);
+  await expect(page.getByTestId('exploration-map')).toHaveAttribute('data-drawn', 'true');
+  await page.getByRole('link', { name: /松溪市/ }).click();
+  await expect(page.getByTestId('exploration-map')).toHaveAttribute('data-zoom-tier', 'city');
+  await expect(page.getByTestId('exploration-map')).toHaveAttribute('data-grid-drawn', 'true');
+  const heatSwatch = page.getByTestId('exploration-heat-swatch');
+  await expect(heatSwatch.locator('i')).toHaveCount(4);
+  for (const label of ['1', '2–4', '5–9', '10+']) {
+    await expect(heatSwatch.getByText(label, { exact: true })).toBeVisible();
+  }
+  const activeCity = page.locator('.city-link.active');
+  await expect(activeCity).toHaveAttribute('aria-current', 'page');
+  await expect(activeCity.getByTestId('city-active-mark')).toHaveText('当前');
+  const activeOutline = await activeCity.evaluate((el) => getComputedStyle(el).outlineStyle);
+  expect(activeOutline).not.toBe('none');
+  const noOverflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+  expect(noOverflow).toBe(true);
+  expect(errors).toEqual([]);
+});

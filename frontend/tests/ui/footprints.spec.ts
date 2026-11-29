@@ -1361,3 +1361,143 @@ test('overseas heatmap cells and failed city atlas lookup retain low-zoom fallba
   await expect(mapEl).toHaveAttribute('data-lowzoom-markers', '2');
   expect(errors).toEqual([]);
 });
+
+test('Receipt-first 结构、非玻璃控件隔离、错误态收尾与强制高对比度适配', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+
+  const state = await fixture(page);
+  for (const theme of ['light', 'dark'] as const) {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: theme, forcedColors: 'none' });
+    await page.goto('/footprints');
+    await ready(page);
+
+    const receipt = page.getByTestId('footprints-receipt');
+    await expect(receipt).toBeVisible();
+    await expect(receipt.locator('.binder-holes')).toBeVisible();
+    await expect(receipt.locator('.serrated-edge')).toBeVisible();
+    await expect(page.getByTestId('footprints-colophon')).toContainText('个人足迹档案');
+
+    const trackEyebrows = await page.locator('.receipt-footprints .section-eyebrow').allTextContents();
+    expect(trackEyebrows.length).toBeGreaterThanOrEqual(1);
+    for (const label of trackEyebrows) {
+      expect(label.trim()).not.toMatch(/^\d{2}\s*·/);
+    }
+
+    const trackSummary = page.locator('details.record-list > summary');
+    const trackMetrics = await trackSummary.evaluate((el) => ({
+      display: getComputedStyle(el).display,
+      height: el.getBoundingClientRect().height,
+    }));
+    expect(trackMetrics.display).toBe('list-item');
+    expect(trackMetrics.height).toBeGreaterThanOrEqual(44);
+
+    await page.getByRole('button', { name: '运动热力图', exact: true }).click();
+    await expect(page.getByText('HEATMAP GRID · 热力网格')).toBeVisible();
+    await expect(page.getByText('HEATMAP SCALE · 色阶说明')).toBeVisible();
+    const heatEyebrows = await page.locator('.receipt-footprints .section-eyebrow').allTextContents();
+    expect(heatEyebrows.length).toBeGreaterThanOrEqual(2);
+    for (const label of heatEyebrows) {
+      expect(label.trim()).not.toMatch(/^\d{2}\s*·/);
+    }
+
+    const surfaces = await page.evaluate(() => {
+      const shell = document.querySelector('.sport-theme.app-shell, .public-shell');
+      const paper = document.querySelector('[data-testid="footprints-receipt"]');
+      const header = document.querySelector('.page-header');
+      const tabs = document.querySelector('.footprints-tabs-bar');
+      return {
+        deskBg: shell ? getComputedStyle(shell).backgroundColor : '',
+        paperBg: paper ? getComputedStyle(paper).backgroundColor : '',
+        headerBlur: header ? getComputedStyle(header).backdropFilter : '',
+        tabsBlur: tabs ? getComputedStyle(tabs).backdropFilter : '',
+        nonMapGlassCount: document.querySelectorAll(
+          '.receipt-footprints :is(.page-header, .footprints-tabs-bar, .city-buttons, .record-list) :is(.rn-glass-control, .liquid-glass)',
+        ).length,
+      };
+    });
+    expect(surfaces.deskBg).not.toBe(surfaces.paperBg);
+    expect(surfaces.headerBlur).toBe('none');
+    expect(surfaces.tabsBlur).toBe('none');
+    expect(surfaces.nonMapGlassCount).toBe(0);
+    await expect(page.locator('.map-frame[data-glass-overlay] .basemap-picker > button')).toHaveClass(
+      /rn-glass-control/,
+    );
+
+    // Summary disclosures preserve list-item native arrow, >= 44px hit height, and keyboard toggling.
+    for (const sel of ['details.heat-data', 'details.map-notes']) {
+      const details = page.locator(sel).first();
+      const summary = details.locator('> summary');
+      const metrics = await summary.evaluate((el) => ({
+        display: getComputedStyle(el).display,
+        height: el.getBoundingClientRect().height,
+      }));
+      expect(metrics.display).toBe('list-item');
+      expect(metrics.height).toBeGreaterThanOrEqual(44);
+      await expect(details).not.toHaveAttribute('open', '');
+      await summary.focus();
+      await page.keyboard.press('Enter');
+      await expect(details).toHaveAttribute('open', '');
+      await page.keyboard.press('Space');
+      await expect(details).not.toHaveAttribute('open', '');
+    }
+  }
+
+  // Ready-empty (0 activities) renders empty feedback without colophon footer.
+  state.scenario = 'empty';
+  await page.goto('/footprints');
+  await expect(page.getByText('还没有可显示的足迹')).toBeVisible();
+  await expect(page.getByTestId('footprints-colophon')).toHaveCount(0);
+
+  // Ready no-track snapshot (activity_count > 0 but features empty) also hides colophon footer.
+  await page.route('**/api/v1/showcase/footprints/all?**', (route) =>
+    route.fulfill({
+      json: {
+        data: {
+          status: 'ready',
+          generated_at: '2026-10-15T00:00:00Z',
+          refreshing: false,
+          refresh_failed: false,
+          result: {
+            scope: 'all',
+            type: 'FeatureCollection',
+            features: [],
+            mode: 'tracks',
+            activity_count: 1,
+            visible_activity_count: 0,
+            unsupported_segment_count: 0,
+            grid_size_m: 100,
+            grid_crs: 'EPSG:3857',
+            count_basis: 'distinct_activity_per_cell',
+            max_count: 0,
+          },
+        },
+        error: null,
+      },
+    }),
+  );
+  await page.goto('/footprints');
+  await expect(page.getByText('还没有可显示的足迹')).toBeVisible();
+  await expect(page.getByTestId('footprints-colophon')).toHaveCount(0);
+  await page.unroute('**/api/v1/showcase/footprints/all?**');
+
+  // Error state renders inside the receipt sheet without the colophon footer.
+  const resetState = await fixture(page);
+  resetState.failures = 1;
+  await page.goto('/footprints');
+  await expect(page.getByRole('button', { name: '重新读取足迹' })).toBeVisible();
+  await expect(page.getByTestId('footprints-receipt')).toBeVisible();
+  await expect(page.getByTestId('footprints-colophon')).toHaveCount(0);
+
+  // Forced colors keeps receipt navigation/tabs legible without horizontal overflow.
+  resetState.failures = 0;
+  await page.emulateMedia({ colorScheme: 'light', forcedColors: 'active' });
+  await page.goto('/footprints');
+  await ready(page);
+  await expect(page.getByRole('button', { name: '轨迹叠加', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '运动热力图', exact: true })).toBeVisible();
+  const noOverflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+  expect(noOverflow).toBe(true);
+  expect(errors).toEqual([]);
+});
