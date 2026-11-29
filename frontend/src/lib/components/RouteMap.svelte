@@ -360,12 +360,6 @@
     border-radius: var(--radius-sheet);
     background: var(--recap-well);
   }
-  .route-privacy-details summary {
-    display: inline-flex;
-    align-items: center;
-    min-height: 2.75rem;
-    cursor: pointer;
-  }
   .sheet .route-map {
     height: var(--route-map-height, 35rem);
   }
