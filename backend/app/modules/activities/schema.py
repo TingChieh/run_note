@@ -1,9 +1,10 @@
+import math
 from datetime import date, datetime
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, field_validator, model_serializer, model_validator
 
 from app.core.responses import ExactView, LonLat
 from app.modules.users.schema import StrictInput
@@ -47,6 +48,20 @@ class ActivityView(BaseModel):
     created_at: datetime
 
 
+class ActivityUpdateView(ActivityView):
+    health_fill_skipped_reason: Literal["health_sync_disabled"] | None = Field(
+        default=None,
+        json_schema_extra={"x-omit-when-null": True},
+    )
+
+    @model_serializer(mode="wrap")
+    def _omit_null_health_fill_skipped_reason(self, handler):
+        data = handler(self)
+        if isinstance(data, dict) and data.get("health_fill_skipped_reason") is None:
+            data.pop("health_fill_skipped_reason", None)
+        return data
+
+
 class ActivityList(BaseModel):
     items: list[ActivityView]
     total: int
@@ -70,6 +85,62 @@ class ActivitySyncView(BaseModel):
     full_resync_required: bool = False
 
 
+MAX_STORED_DISTANCE_M = Decimal("999999999.999")
+MIN_POSITIVE_DISTANCE_M = Decimal("0.001")
+
+
+def quantize_activity_distance(value: float | int) -> Decimal:
+    try:
+        quantized = Decimal(str(value)).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
+    except InvalidOperation:
+        raise ValueError("距离必须为有限数值") from None
+    if quantized < MIN_POSITIVE_DISTANCE_M or quantized > MAX_STORED_DISTANCE_M:
+        raise ValueError("距离超出允许存储范围（0.001–999999999.999 米）")
+    return quantized
+
+
+class ActivityMetricFill(StrictInput):
+    """Missing-only activity metric fill payload; existing values are never overwritten."""
+
+    distance_m: float | None = Field(default=None, gt=0, lt=1000000000)
+    calories_kcal: int | None = Field(default=None, ge=0, lt=1000000000)
+    steps: int | None = Field(default=None, ge=0, lt=1000000000)
+    avg_heart_rate_bpm: int | None = Field(default=None, ge=1, le=300)
+    max_heart_rate_bpm: int | None = Field(default=None, ge=1, le=300)
+
+    @field_validator("distance_m", mode="before")
+    @classmethod
+    def check_distance_finite(cls, value):
+        if value is None:
+            return None
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+        ):
+            raise ValueError("距离必须为有限数值")
+        quantized = quantize_activity_distance(value)
+        return float(quantized)
+
+    @model_validator(mode="after")
+    def validate_fill(self):
+        if (
+            self.distance_m is None
+            and self.calories_kcal is None
+            and self.steps is None
+            and self.avg_heart_rate_bpm is None
+            and self.max_heart_rate_bpm is None
+        ):
+            raise ValueError("至少需要提供一项待补全指标")
+        if (
+            self.avg_heart_rate_bpm is not None
+            and self.max_heart_rate_bpm is not None
+            and self.avg_heart_rate_bpm > self.max_heart_rate_bpm
+        ):
+            raise ValueError("平均心率不能高于最高心率")
+        return self
+
+
 class ActivityUpdate(StrictInput):
     title: str = Field(default=None, min_length=1, max_length=120)
     notes: str = Field(default=None, max_length=5000)
@@ -78,6 +149,7 @@ class ActivityUpdate(StrictInput):
     tags: list[Annotated[str, Field(min_length=1, max_length=30)]] = Field(
         default=None, max_length=10
     )
+    fill_missing_metrics: ActivityMetricFill | None = None
 
     @field_validator("category", mode="before")
     @classmethod

@@ -27,6 +27,7 @@
   let saving = $state(false);
   let deleting = $state(false);
   let deleteError = $state('');
+  let healthFillSkippedNotice = $state('');
   let dialog: HTMLDialogElement;
   let editReturnFocus: HTMLElement | null = null;
   let editFallbackFocus: HTMLElement | null = null;
@@ -46,6 +47,7 @@
     if (currentActivityId && id !== currentActivityId) {
       editing = false;
       deleteError = '';
+      healthFillSkippedNotice = '';
       if (dialog?.open) dialog.close();
     }
     currentActivityId = id;
@@ -69,6 +71,7 @@
     focusField = field;
     editReturnFocus = from;
     editFallbackFocus = fallback;
+    healthFillSkippedNotice = '';
     editing = true;
   }
   export function openDelete(from: HTMLElement | null = null) {
@@ -87,8 +90,11 @@
     await tick();
     restoreEditFocus();
   }
-  async function updated(value: Activity) {
+  async function updated(value: Activity, meta?: { healthFillSkipped?: boolean }) {
     window.dispatchEvent(new CustomEvent('runnote-activities-changed'));
+    healthFillSkippedNotice = meta?.healthFillSkipped
+      ? '活动修改已保存；由于云端健康数据上传已关闭，待补全的健康缺失指标未保存。'
+      : '';
     onupdated(value);
     editing = false;
     await tick();
@@ -111,6 +117,12 @@
   }
 </script>
 
+{#if healthFillSkippedNotice && !editing}
+  <p class="fill-skipped-notice" role="status" data-testid="activity-health-fill-skipped-notice">
+    {healthFillSkippedNotice}
+  </p>
+{/if}
+
 {#if editing}
   <section class="section-rule edit-panel" aria-label="管理跑步记录" aria-busy={busy}>
     <div class="section-head">
@@ -119,7 +131,7 @@
     <ActivityEditor
       {activity}
       initialFocus={focusField}
-      onupdated={(value) => void updated(value)}
+      onupdated={(value, meta) => void updated(value, meta)}
       oncancel={() => void cancel()}
       onbusychange={(value) => (saving = value)}
     />
@@ -158,6 +170,15 @@
     padding-bottom: var(--space-6);
     border-bottom: 1px solid var(--border);
     min-width: 0;
+  }
+  .fill-skipped-notice {
+    margin: 0 0 var(--space-4);
+    padding: var(--space-3) var(--space-4);
+    border-left: 3px solid var(--border-strong, var(--border));
+    background: var(--surface-muted);
+    color: var(--foreground);
+    font-size: var(--text-small);
+    line-height: var(--line-height-body);
   }
   h2 {
     font-size: var(--text-section);

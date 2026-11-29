@@ -26,6 +26,12 @@ ALLOWED_PERMISSIONS = {
     "android.permission.health.READ_HEART_RATE",
     "android.permission.health.READ_RESTING_HEART_RATE",
     "android.permission.health.READ_SLEEP",
+    "android.permission.health.READ_EXERCISE",
+    "android.permission.health.READ_HEART_RATE_VARIABILITY",
+    "android.permission.health.READ_OXYGEN_SATURATION",
+    "android.permission.health.READ_VO2_MAX",
+    "android.permission.health.READ_WEIGHT",
+    "android.permission.health.READ_BODY_FAT",
     "android.permission.ACCESS_FINE_LOCATION",
     "android.permission.ACCESS_COARSE_LOCATION",
     "android.permission.FOREGROUND_SERVICE",
@@ -42,6 +48,13 @@ FORBIDDEN_EXACT = {
     "android.permission.READ_EXTERNAL_STORAGE",
     "android.permission.WRITE_EXTERNAL_STORAGE",
     "android.permission.MANAGE_EXTERNAL_STORAGE",
+    "android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND",
+    "android.permission.health.READ_EXERCISE_ROUTE",
+    "android.permission.health.READ_EXERCISE_ROUTES",
+    "android.permission.health.READ_BLOOD_PRESSURE",
+    "android.permission.health.READ_BODY_TEMPERATURE",
+    "android.permission.health.READ_BASAL_BODY_TEMPERATURE",
+    "android.permission.health.READ_SKIN_TEMPERATURE",
 }
 
 

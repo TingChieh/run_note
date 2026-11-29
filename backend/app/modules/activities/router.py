@@ -15,6 +15,7 @@ from app.modules.activities.schema import (
     ActivityList,
     ActivitySyncView,
     ActivityUpdate,
+    ActivityUpdateView,
     ActivityView,
     ReplayView,
     RouteView,
@@ -43,7 +44,14 @@ def listing(
     ] = None,
 ):
     data = service.listing(
-        db, identity[1].id, limit, offset, activity_date, category, activity_month
+        db,
+        identity[1].id,
+        limit,
+        offset,
+        activity_date,
+        category,
+        activity_month,
+        include_health_fills=True,
     )
     db.commit()
     return envelope(request, data)
@@ -106,12 +114,12 @@ def detail(
     identity: Annotated[tuple, Depends(get_identity)],
     db: Annotated[Session, Depends(get_session)],
 ):
-    data = service.detail(db, identity[1].id, identifier)
+    data = service.detail(db, identity[1].id, identifier, include_health_fills=True)
     db.commit()
     return envelope(request, data)
 
 
-@router.patch("/{identifier}", response_model=ApiResponse[ActivityView])
+@router.patch("/{identifier}", response_model=ApiResponse[ActivityUpdateView])
 def update_activity(
     identifier: UUID,
     payload: ActivityUpdate,

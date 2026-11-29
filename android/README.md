@@ -67,7 +67,7 @@ sha256sum android/native/app/build/outputs/apk/release/app-release.apk
 - **断网与连接错误覆盖层（`view_connection_error.xml`）**：主文档断网、超时或 TLS 校验失败（绝不忽略证书错误）时展示原生中文提示与「重新加载」/「返回上一页」入口，不覆盖服务端 403/404/500 页面。
 - **返回键与边缘手势（`BackNavigationHelper` + `frontend/src/lib/capacitor-back.ts`）**：依次处理连接错误层、`<dialog>`、Popover、移动抽屉、单步历史回退与根页退出。
 - **Health Connect 只读桥接（`HealthDataPlugin` + `HealthConnectPolicy` + `HealthPermissionsRationaleActivity`）**：
-  - 仅声明 6 项最小化只读权限（`READ_STEPS`、`READ_DISTANCE`、`READ_ACTIVE_CALORIES_BURNED`、`READ_HEART_RATE`、`READ_RESTING_HEART_RATE`、`READ_SLEEP`），**零 `WRITE_*` 权限、零轨迹/后台读取权限**；
+  - 仅声明 12 项最小化只读权限（`READ_STEPS`、`READ_DISTANCE`、`READ_ACTIVE_CALORIES_BURNED`、`READ_HEART_RATE`、`READ_RESTING_HEART_RATE`、`READ_SLEEP`、`READ_EXERCISE`、`READ_HEART_RATE_VARIABILITY`、`READ_OXYGEN_SATURATION`、`READ_VO2_MAX`、`READ_WEIGHT`、`READ_BODY_FAT`），**零 `WRITE_*` 权限、零轨迹/后台读取/血压/体温权限**；
   - 前端统一通过 `frontend/src/lib/capacitor-health.ts` 访问平台无关的 `HealthData` 插件接口，后续 iOS 可无痛接入 Apple HealthKit；
   - 提供中文权限说明页（支持 Android 10–13 `ACTION_SHOW_PERMISSIONS_RATIONALE` 与 Android 14+ `VIEW_PERMISSION_USAGE`）。
 - **离线缓存与增量同步（`frontend/src/lib/offline-cache.ts` + `companion-sync.ts`）**：

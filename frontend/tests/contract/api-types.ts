@@ -6,7 +6,7 @@
 // of in the browser. `Narrowed<T, K>` marks a field the frontend parser deliberately accepts in a
 // narrower form than the backend sends; each one says why.
 import type { RequestBody, ResponseData } from '#lib/api/generated/api.ts';
-import type { Activity, ActivityList, Route } from '#lib/api/activities.ts';
+import type { Activity, ActivityList, ActivityUpdateResult, Route } from '#lib/api/activities.ts';
 import type { Footprints } from '#lib/api/footprints.ts';
 import type { AdminUserList } from '#lib/api/admin-users.ts';
 import type {
@@ -34,15 +34,30 @@ import type { Calendar, Summary, Trends } from '#lib/api/statistics.ts';
 import type { FeedPage } from '#lib/api/together.ts';
 import type { ClientCapabilities } from '#lib/api/transport.ts';
 import type { VersionInfo } from '#lib/api/version.ts';
+import type {
+  HealthDailySummaryList,
+  HealthDailySyncResult,
+  HealthSyncSettings,
+} from '#lib/api/health-sync.ts';
 
 type Narrowed<T, K extends keyof T> = Omit<T, K> & { [P in K]: unknown };
 /** Request direction: what the frontend sends must not carry keys the strict backend rejects. */
 type NoExtraKeys<Sent, Accepted> = Exclude<keyof Sent, keyof Accepted> extends never ? Sent : never;
+type Assert<T extends true> = T;
+type PatchActivityResponse = ResponseData<'/api/v1/activities/{identifier}', 'patch'>;
+
+export const activityUpdateOmittedFieldContract: [
+  Assert<undefined extends PatchActivityResponse['health_fill_skipped_reason'] ? true : false>,
+  Assert<null extends PatchActivityResponse['health_fill_skipped_reason'] ? false : true>,
+  Assert<'health_sync_disabled' extends PatchActivityResponse['health_fill_skipped_reason'] ? true : false>,
+  (base: ResponseData<'/api/v1/activities/{identifier}', 'get'>) => PatchActivityResponse,
+] = [true, true, true, (base) => base];
 
 type RouteShape = Narrowed<Route, 'start' | 'end'>;
 
 export const responses = {
   activityDetail: (v: ResponseData<'/api/v1/activities/{identifier}', 'get'>): Activity => v,
+  activityUpdated: (v: ResponseData<'/api/v1/activities/{identifier}', 'patch'>): ActivityUpdateResult => v,
   activityList: (v: ResponseData<'/api/v1/activities', 'get'>): ActivityList => v,
   publicActivity: (v: ResponseData<'/api/v1/public/activities/{identifier}', 'get'>): PublicActivity => v,
   sharedActivity: (v: ResponseData<'/api/v1/shared/{token}', 'get'>): PublicActivity => v,
@@ -85,6 +100,10 @@ export const responses = {
   togetherFeed: (v: ResponseData<'/api/v1/together/feed', 'get'>): FeedPage => v,
   version: (v: ResponseData<'/api/v1/admin/version', 'get'>): VersionInfo => v,
   clientCapabilities: (v: ResponseData<'/api/v1/client/capabilities', 'get'>): ClientCapabilities => v,
+  healthSyncSettings: (v: ResponseData<'/api/v1/me/health-sync/settings', 'get'>): HealthSyncSettings => v,
+  healthSyncSettingsUpdated: (v: ResponseData<'/api/v1/me/health-sync/settings', 'patch'>): HealthSyncSettings => v,
+  healthSyncDays: (v: ResponseData<'/api/v1/me/health-sync/days', 'get'>): HealthDailySummaryList => v,
+  healthSyncUpsert: (v: ResponseData<'/api/v1/me/health-sync/days', 'put'>): HealthDailySyncResult => v,
 };
 
 export const requests = {

@@ -41,6 +41,7 @@ ANNOTATIONS = {
     "maxItems",
     "examples",
     "deprecated",
+    "x-omit-when-null",
 }
 STRUCTURE = {
     "$ref",
@@ -145,6 +146,22 @@ class Emitter:
             raise ValueError(f"{where}: unsupported type {kind!r}")
         return TYPES[kind]
 
+    @staticmethod
+    def _without_null(schema: dict) -> dict:
+        if "anyOf" in schema:
+            non_null = [part for part in schema["anyOf"] if part.get("type") != "null"]
+            if non_null:
+                return {**schema, "anyOf": non_null}
+        kind = schema.get("type")
+        if isinstance(kind, list):
+            non_null_kinds = [item for item in kind if item != "null"]
+            if non_null_kinds:
+                return {
+                    **schema,
+                    "type": non_null_kinds[0] if len(non_null_kinds) == 1 else non_null_kinds,
+                }
+        return schema
+
     def object(self, schema: dict, output: bool, where: str) -> str:
         properties = schema.get("properties")
         extra = schema.get("additionalProperties", not properties)
@@ -158,8 +175,15 @@ class Emitter:
         required = set(schema.get("required", []))
         fields = []
         for name, value in properties.items():
-            optional = "" if output or name in required else "?"
-            fields.append(f"{key(name)}{optional}: {self.ts(value, output, f'{where}.{name}')}")
+            omit_when_null = False
+            if isinstance(value, dict) and "x-omit-when-null" in value:
+                if not isinstance(value["x-omit-when-null"], bool):
+                    raise ValueError(f"{where}.{name}: x-omit-when-null must be a boolean")
+                omit_when_null = output and value["x-omit-when-null"]
+            optional = "?" if omit_when_null or (not output and name not in required) else ""
+            prop_schema = self._without_null(value) if omit_when_null else value
+            field_type = self.ts(prop_schema, output, f"{where}.{name}")
+            fields.append(f"{key(name)}{optional}: {field_type}")
         return "{ " + "; ".join(fields) + " }"
 
     def declaration(self, name: str) -> str:

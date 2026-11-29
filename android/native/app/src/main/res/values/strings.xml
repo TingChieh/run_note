@@ -27,7 +27,7 @@
     <string name="connection_error_action_back">返回上一页</string>
 
     <string name="health_rationale_title">健康数据权限说明</string>
-    <string name="health_rationale_body">RunNote 仅通过 Health Connect 以只读方式读取你主动授权的运动与恢复指标（步数、距离、活动热量、心率、静息心率、睡眠时长），用于在应用内展示摘要参考。\n\n• 绝不向 Health Connect 写入或修改任何数据。\n• 绝不将健康数据、轨迹或账号凭据发送给第三方。\n• 你可以随时在系统 Health Connect 设置中撤销全部或部分权限。</string>
+    <string name="health_rationale_body">RunNote 仅通过 Health Connect 以严格只读方式读取你主动授权的 12 项运动与恢复指标（步数、距离、活动热量、心率、静息心率、睡眠时长与分期、运动记录、心率变异性 HRV、血氧饱和度、最大摄氧量 VO2max、体重、体脂率），用于本机展示恢复摘要与在你预览确认后补全跑步记录的缺失指标。\n\n• 绝不向 Health Connect 写入或修改任何数据，不申请后台读取、运动 GPS 轨迹、血压或体温权限。\n• 默认仅在设备本地读取；仅当你手动开启「每日健康汇总上传」（默认关闭）后，才会在前台将每日汇总数值上传至你的 RunNote 账号，绝不上传原始采样点或路线轨迹，你可随时关闭并删除云端汇总。\n• 绝不将健康数据、轨迹或账号凭据发送给第三方，你可以随时在系统 Health Connect 设置中撤销全部或部分权限。</string>
     <string name="health_rationale_close">关闭</string>
 
     <string name="recording_channel_name">跑步轨迹记录</string>

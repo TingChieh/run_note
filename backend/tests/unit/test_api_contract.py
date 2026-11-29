@@ -77,3 +77,69 @@ def test_fixed_length_arrays_become_tuples():
     }
     text = typescript.render(spec(schemas, data=ref("Out")))
     assert "  at: [number, number];\n  path: ([number, number])[];" in text
+
+
+def test_response_fields_omitted_when_null_are_optional_without_null():
+    schemas = {
+        "Out": {
+            "type": "object",
+            "properties": {
+                "always": {"type": "string"},
+                "nullable": {"anyOf": [{"type": "string"}, {"type": "null"}], "default": None},
+                "omitted_anyof": {
+                    "anyOf": [{"type": "string", "const": "reason_a"}, {"type": "null"}],
+                    "x-omit-when-null": True,
+                },
+                "omitted_type_list": {
+                    "type": ["string", "null"],
+                    "x-omit-when-null": True,
+                },
+            },
+            "required": ["always"],
+        }
+    }
+    text = typescript.render(spec(schemas, data=ref("Out")))
+    assert (
+        "export interface Out {\n"
+        "  always: string;\n"
+        "  nullable: string | null;\n"
+        "  omitted_anyof?: 'reason_a';\n"
+        "  omitted_type_list?: string;\n"
+        "}"
+    ) in text
+
+
+def test_activity_update_view_contract_matches_runtime_omission():
+    from datetime import date, datetime
+    from decimal import Decimal
+    from uuid import uuid4
+
+    from app.modules.activities.schema import ActivityUpdateView
+
+    base = dict(
+        id=uuid4(),
+        title="Morning Run",
+        activity_date=date(2026, 11, 22),
+        timezone="Asia/Shanghai",
+        started_at=datetime.fromisoformat("2026-11-21T23:00:00+00:00"),
+        ended_at=datetime.fromisoformat("2026-11-21T23:30:00+00:00"),
+        distance_m=Decimal("5000.000"),
+        elapsed_seconds=Decimal("1800.000"),
+        avg_pace_seconds_per_km=Decimal("360.000"),
+        temporal_quality="complete",
+        quality_summary={},
+        metrics_version="gpx-v1",
+        visibility="private",
+        allow_shared_route=False,
+        has_route=True,
+        created_at=datetime.fromisoformat("2026-11-22T00:00:00+00:00"),
+    )
+    assert "health_fill_skipped_reason" not in ActivityUpdateView(**base).model_dump()
+    assert (
+        ActivityUpdateView(**base, health_fill_skipped_reason="health_sync_disabled").model_dump()[
+            "health_fill_skipped_reason"
+        ]
+        == "health_sync_disabled"
+    )
+    generated = typescript.OUTPUT.read_text()
+    assert "  health_fill_skipped_reason?: 'health_sync_disabled';" in generated

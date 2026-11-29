@@ -24,6 +24,7 @@ from app.modules.footprints.worker import FootprintWorker
 from app.modules.gpx.body_limit import GpxBodyLimit
 from app.modules.gpx.router import router as gpx_router
 from app.modules.health.router import router
+from app.modules.health_sync.router import router as health_sync_router
 from app.modules.mifitness.router import router as mifitness_router
 from app.modules.mobile_auth.router import client_router as client_capabilities_router
 from app.modules.mobile_auth.router import router as mobile_auth_router
@@ -98,6 +99,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(admin_activities_router)
     app.include_router(site_router)
     app.include_router(wellbeing_router)
+    app.include_router(health_sync_router)
     app.include_router(together_router)
     app.include_router(version_router)
     return app

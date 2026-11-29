@@ -26,9 +26,10 @@ describe('activity mutation protocol', () => {
 
   it('rejects mismatched or malformed mutation responses without pretending success', async () => {
     const fetcher = (result: unknown): typeof fetch => async input => input === '/api/v1/auth/csrf' ? envelope({ csrf_token: 'token' }) : envelope(result);
-    for (const result of [{ ...sampleActivity, id: '22222222-2222-4222-8222-222222222222', notes: '' }, { ...sampleActivity, notes: null }]) {
+    for (const result of [{ ...sampleActivity, id: '22222222-2222-4222-8222-222222222222', notes: '' }, { ...sampleActivity, notes: null }, { ...sampleActivity, notes: '', health_fill_skipped_reason: 'unknown' }]) {
       await expect(updateActivity(sampleActivity.id, { title: '新标题', notes: '' }, fetcher(result))).rejects.toThrow('无效响应');
     }
+    await expect(updateActivity(sampleActivity.id, { title: '新标题', notes: '' }, fetcher({ ...sampleActivity, title: '新标题', notes: '', health_fill_skipped_reason: 'health_sync_disabled' }))).resolves.toMatchObject({ title: '新标题', health_fill_skipped_reason: 'health_sync_disabled' });
     for (const result of [{}, { deleted: false }, null]) await expect(deleteActivity(sampleActivity.id, fetcher(result))).rejects.toThrow('无效响应');
     await expect(deleteActivity(sampleActivity.id, async () => new Response('expired', { status: 401 }))).rejects.toMatchObject({ status: 401 });
     await expect(deleteActivity(sampleActivity.id, async () => envelope({ csrf_token: '' }))).rejects.toThrow();

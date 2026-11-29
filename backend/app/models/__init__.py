@@ -1,7 +1,7 @@
 """Import all phase-two entities into the single shared migration metadata."""
 
 from app.db.base import Base
-from app.modules.activities.model import Activity
+from app.modules.activities.model import Activity, ActivityHealthFill
 from app.modules.ai_assistant.model import AIConversation, AIMessage, AIUserConsent
 from app.modules.auth.model import AuthRateBucket, AuthSession, MobileSession
 from app.modules.footprints.model import (
@@ -11,6 +11,7 @@ from app.modules.footprints.model import (
     FootprintSnapshot,
 )
 from app.modules.gpx.model import ActivityPoint, ActivitySegment, GpxImport
+from app.modules.health_sync.model import HealthDailySummary, HealthSyncPreference
 from app.modules.mifitness.model import MifitnessImport
 from app.modules.place_titles.model import ActivityPlaceName, PlaceFeature
 from app.modules.route_groups.model import RouteFingerprint, RouteGroup, RouteGroupMember
@@ -45,10 +46,13 @@ __all__ = [
     "MobileSession",
     "AuthRateBucket",
     "Activity",
+    "ActivityHealthFill",
     "ActivityDiary",
     "ActivityDiaryPhoto",
     "Shoe",
     "GpxImport",
+    "HealthDailySummary",
+    "HealthSyncPreference",
     "TcxImport",
     "MifitnessImport",
     "ActivitySegment",

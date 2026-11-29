@@ -387,7 +387,14 @@
       </div>
     </form>
 
-    <CompanionHealthPanel accountKey={page.data.user.id} />
+    <CompanionHealthPanel
+      accountKey={page.data.user.id}
+      timezone={page.data.user.timezone}
+      fetcher={fetch}
+      onauthrequired={() => {
+        window.location.replace('/admin?reason=expired');
+      }}
+    />
 
     <CompanionCachePanel
       userId={page.data.user.id}

@@ -3,9 +3,11 @@
   import { beforeNavigate, goto } from '$app/navigation';
   import { page } from '$app/state';
   import { readSession } from '#lib/api/auth.ts';
+  import { HealthSyncError, readHealthSyncSettings } from '#lib/api/health-sync.ts';
   import { formatReceiptDate, formatReceiptTimeRange, splitFigure } from '#lib/api/activity-splits.ts';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import FeedbackState from '#lib/components/FeedbackState.svelte';
+  import ActivityHealthFillPreview from '#lib/components/ActivityHealthFillPreview.svelte';
   import { brandInitial } from '#lib/site.ts';
   import { useViewContext } from '#lib/view-context.ts';
   import {
@@ -77,7 +79,14 @@
     flushRecordingUploadQueue,
     isAccountChangeAuthBroadcast,
   } from '#lib/recording-uploader.ts';
-  import { formatDistance, formatDuration, formatPace } from '#lib/api/activities.ts';
+  import {
+    ActivityError,
+    formatDistance,
+    formatDuration,
+    formatPace,
+    updateActivity,
+    type ActivityMetricFill,
+  } from '#lib/api/activities.ts';
 
   const view = useViewContext();
   const accountId = $derived(page.data.user?.id ?? '');
@@ -133,6 +142,12 @@
     splits: RecordedKmSplit[];
   }
   let completedReceipt = $state<CompletedReceipt | null>(null);
+  let receiptFillPreview = $state<ReturnType<typeof ActivityHealthFillPreview>>();
+  let receiptFillBusy = $state(false);
+  let receiptFillDone = $state(false);
+  let receiptFillError = $state('');
+  let receiptFillToken = 0;
+  let receiptFillAbortController: AbortController | null = null;
   let isMobileViewport = $state(false);
   let screenLocked = $state(false);
   let finishDialog = $state<HTMLDialogElement>(null!);
@@ -522,8 +537,18 @@
     document.getElementById('upload-queue-heading')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
-  function dismissCompletedReceipt() {
+  function clearCompletedReceiptState() {
+    receiptFillToken++;
+    receiptFillAbortController?.abort();
+    receiptFillAbortController = null;
+    receiptFillBusy = false;
+    receiptFillDone = false;
+    receiptFillError = '';
     completedReceipt = null;
+  }
+
+  function dismissCompletedReceipt() {
+    clearCompletedReceiptState();
   }
 
   function applyNativeState(event: RecorderStateEvent) {
@@ -561,7 +586,7 @@
     interruptedReason = s.interruptedReason;
     if (s.status !== 'recording') screenLocked = false;
     if (s.status === 'recording' || s.status === 'paused') {
-      completedReceipt = null;
+      clearCompletedReceiptState();
       void syncNativeLivePoints(s);
     }
   }
@@ -1577,7 +1602,7 @@
     actionBusy = true;
     errorMessage = '';
     statusNotice = '';
-    completedReceipt = null;
+    clearCompletedReceiptState();
     screenLocked = false;
     try {
       if (capabilities.native) {
@@ -2039,6 +2064,8 @@
       resetLocalSessionState();
       runTitle = '';
       completedReceipt = savedReceipt;
+      receiptFillDone = false;
+      receiptFillError = '';
       await refreshUploadQueue();
       await tick();
       if (!disposed && typeof window !== 'undefined') {
@@ -2343,6 +2370,9 @@
 
     return () => {
       disposed = true;
+      receiptFillToken++;
+      receiptFillAbortController?.abort();
+      receiptFillAbortController = null;
       cancelFinishHold();
       clearFinishHoldTriggered();
       mobileQuery.removeEventListener('change', syncMobileViewport);
@@ -2934,6 +2964,104 @@
               <p class="status-strip" role="status" data-testid="recording-done-sync-status">
                 已保存在本机。联网后自动上传一次，距离与配速以上传后服务端计算为准。
               </p>
+            {/if}
+            {#if receiptQueueItem?.status === 'uploaded' && receiptQueueItem.uploadedActivityId}
+              <div class="done-health-fill">
+                {#if receiptFillDone}
+                  <p class="status-strip" data-tone="success" role="status" data-testid="recording-health-fill-done">
+                    已按你的确认补全本次跑步的缺失健康指标（GPS 距离保持不变）。
+                  </p>
+                {:else}
+                  <ActivityHealthFillPreview
+                    bind:this={receiptFillPreview}
+                    activity={{
+                      id: receiptQueueItem.uploadedActivityId,
+                      activity_date: new Intl.DateTimeFormat('sv-SE', {
+                        timeZone: timezone,
+                        year: 'numeric',
+                        month: '2-digit',
+                        day: '2-digit',
+                      }).format(new Date(completedReceipt.startedAtMs)),
+                      timezone,
+                      started_at: new Date(completedReceipt.startedAtMs).toISOString(),
+                      ended_at: new Date(completedReceipt.endedAtMs).toISOString(),
+                      distance_m: receiptQueueItem.serverDistanceM ?? completedReceipt.previewDistanceM,
+                      has_route: true,
+                      calories_kcal: null,
+                      steps: null,
+                      avg_heart_rate_bpm: null,
+                      max_heart_rate_bpm: null,
+                      min_heart_rate_bpm: null,
+                      elapsed_seconds: Math.round(completedReceipt.activeDurationMs / 1000),
+                      timer_seconds: null,
+                    }}
+                    accountKey={accountId || 'default'}
+                    fetcher={view.fetch}
+                    busy={receiptFillBusy}
+                    onaccept={async (fill: ActivityMetricFill) => {
+                      if (!receiptQueueItem?.uploadedActivityId || receiptFillBusy || !completedReceipt) return;
+                      const token = ++receiptFillToken;
+                      receiptFillAbortController?.abort();
+                      const controller = new AbortController();
+                      receiptFillAbortController = controller;
+                      receiptFillBusy = true;
+                      receiptFillError = '';
+                      try {
+                        const settings = await readHealthSyncSettings(view.fetch, { signal: controller.signal });
+                        if (disposed || token !== receiptFillToken || controller.signal.aborted) return;
+                        if (!settings.enabled) {
+                          void receiptFillPreview?.refreshSyncStatus(false);
+                          receiptFillError = '云端健康数据上传已关闭，本次健康缺失指标未保存；跑步记录已正常保存。';
+                          return;
+                        }
+                        const updated = await updateActivity(
+                          receiptQueueItem.uploadedActivityId,
+                          { fill_missing_metrics: fill },
+                          view.fetch,
+                          { signal: controller.signal },
+                        );
+                        if (disposed || token !== receiptFillToken || controller.signal.aborted) return;
+                        if (updated.health_fill_skipped_reason === 'health_sync_disabled') {
+                          void receiptFillPreview?.refreshSyncStatus(false);
+                          receiptFillError = '云端健康数据上传已关闭，本次健康缺失指标未保存；跑步记录已正常保存。';
+                          return;
+                        }
+                        receiptFillDone = true;
+                        window.dispatchEvent(new CustomEvent('runnote-activities-changed'));
+                      } catch (cause) {
+                        if (
+                          disposed ||
+                          token !== receiptFillToken ||
+                          controller.signal.aborted ||
+                          (cause instanceof ActivityError && cause.code === 'ABORTED') ||
+                          (cause instanceof HealthSyncError && cause.code === 'ABORTED')
+                        ) {
+                          return;
+                        }
+                        if (
+                          (cause instanceof ActivityError || cause instanceof HealthSyncError) &&
+                          cause.status === 401
+                        ) {
+                          window.location.replace('/admin?reason=expired');
+                          return;
+                        }
+                        if (cause instanceof ActivityError && cause.code === 'HEALTH_SYNC_DISABLED') {
+                          void receiptFillPreview?.refreshSyncStatus(false);
+                          receiptFillError = '云端健康数据上传已关闭，本次健康缺失指标未保存；跑步记录已正常保存。';
+                          return;
+                        }
+                        receiptFillError = cause instanceof Error ? cause.message : '补全指标失败，请稍后重试';
+                      } finally {
+                        if (receiptFillAbortController === controller) receiptFillAbortController = null;
+                        if (!disposed && token === receiptFillToken) receiptFillBusy = false;
+                      }
+                    }}
+                  />
+                  {#if receiptFillError}
+                    <FeedbackState kind="error" title={receiptFillError} />
+                  {/if}
+                {/if}
+              </div>
             {/if}
           </article>
 

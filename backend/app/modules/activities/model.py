@@ -164,3 +164,63 @@ Index(
     Activity.id.desc(),
     postgresql_where=Activity.visibility == "public",
 )
+
+
+class ActivityHealthFill(Base):
+    """Owner-only Health Connect filled metrics kept strictly separate from public/AI columns."""
+
+    __tablename__ = "activity_health_fills"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["activity_id", "user_id"],
+            ["activities.id", "activities.user_id"],
+            ondelete="CASCADE",
+            name="fk_activity_health_fills_activity_user",
+        ),
+        CheckConstraint(
+            "distance_m IS NULL OR (distance_m > 0 AND distance_m < 1000000000)",
+            name="distance_range",
+        ),
+        CheckConstraint(
+            "avg_pace_seconds_per_km IS NULL OR "
+            "(avg_pace_seconds_per_km > 0 AND avg_pace_seconds_per_km < 1000000000)",
+            name="pace_range",
+        ),
+        CheckConstraint(
+            "calories_kcal IS NULL OR (calories_kcal >= 0 AND calories_kcal < 1000000000)",
+            name="calories_range",
+        ),
+        CheckConstraint(
+            "steps IS NULL OR (steps >= 0 AND steps < 1000000000)",
+            name="steps_range",
+        ),
+        CheckConstraint(
+            "avg_heart_rate_bpm IS NULL OR avg_heart_rate_bpm BETWEEN 1 AND 300",
+            name="avg_hr_range",
+        ),
+        CheckConstraint(
+            "max_heart_rate_bpm IS NULL OR max_heart_rate_bpm BETWEEN 1 AND 300",
+            name="max_hr_range",
+        ),
+        CheckConstraint(
+            "avg_heart_rate_bpm IS NULL OR max_heart_rate_bpm IS NULL OR "
+            "avg_heart_rate_bpm <= max_heart_rate_bpm",
+            name="hr_order",
+        ),
+    )
+
+    activity_id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    distance_m: Mapped[Decimal | None] = mapped_column(Numeric(12, 3))
+    avg_pace_seconds_per_km: Mapped[Decimal | None] = mapped_column(Numeric(12, 3))
+    calories_kcal: Mapped[int | None] = mapped_column(Integer)
+    steps: Mapped[int | None] = mapped_column(Integer)
+    avg_heart_rate_bpm: Mapped[int | None] = mapped_column(Integer)
+    max_heart_rate_bpm: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+Index("ix_activity_health_fills_user_id", ActivityHealthFill.user_id)

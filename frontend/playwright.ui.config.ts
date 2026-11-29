@@ -39,6 +39,7 @@ export default defineConfig({
     'shoes.spec.ts',
     'settings-hub.spec.ts',
     'running-diary.spec.ts',
+    'companion-phase2.spec.ts',
     'companion-phase3.spec.ts',
     'mobile-editorial-receipt.spec.ts',
   ],

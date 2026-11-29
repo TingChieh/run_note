@@ -138,6 +138,9 @@ CROSS_USER_TESTS = {
     "/api/v1/me/wellbeing/symptom-names/{identifier}": (
         "test_wellbeing_privacy.py::test_other_user_cannot_change_medication_stock_or_symptom_names"
     ),
+    "/api/v1/me/health-sync/days/{day}": (
+        "test_health_sync.py::test_other_user_cannot_read_or_delete_health_sync_days"
+    ),
 }
 # Path parameters that pick from the caller's own data instead of naming a resource.
 OWN_SCOPE_PARAMS = {"period"}  # /me/running-goals/{period}
@@ -397,6 +400,33 @@ def test_wellbeing_writes_do_not_lock_the_owner():
     assert not mentions(MODULES / "wellbeing", "lock_owner")
 
 
+def test_private_health_sync_module_is_not_imported_elsewhere():
+    allowed = {"app/main.py", "app/models/__init__.py"}
+    found = []
+    for path in python_files(APP):
+        relative = rel(path)
+        if relative.startswith("app/modules/health_sync/") or relative in allowed:
+            continue
+        for node in ast.walk(parse(path)):
+            if isinstance(node, ast.ImportFrom) and node.module and "health_sync" in node.module:
+                if (
+                    relative == "app/modules/activities/service.py"
+                    and node.module == "app.modules.health_sync.service"
+                    and {a.name for a in node.names} == {"require_health_sync_enabled_locked"}
+                ):
+                    continue
+                found.append(f"{relative}:{node.lineno}")
+            elif isinstance(node, ast.Import):
+                found += [
+                    f"{relative}:{node.lineno}" for a in node.names if "health_sync" in a.name
+                ]
+    assert not found, f"health_sync data must stay private and isolated: {found}"
+
+
+def test_health_sync_writes_do_not_lock_the_owner():
+    assert not mentions(MODULES / "health_sync", "lock_owner")
+
+
 def comments(path: Path):
     with path.open("rb") as handle:
         for token in tokenize.tokenize(handle.readline):
@@ -590,3 +620,16 @@ def test_destructive_downgrades_refuse_to_drop_data():
         "a downgrade that drops tables/columns must raise RuntimeError while data exists: "
         f"{sorted(unguarded - LEGACY_DESTRUCTIVE_DOWNGRADES)}"
     )
+
+
+def test_activity_health_fills_never_referenced_in_public_or_ai_modules():
+    forbidden = ("showcase", "sharing", "together", "ai_assistant", "statistics")
+    leaks = []
+    for mod in forbidden:
+        for path in (MODULES / mod).rglob("*.py"):
+            source = path.read_text()
+            if "ActivityHealthFill" in source or "activity_health_fills" in source:
+                leaks.append(str(path.relative_to(BACKEND)))
+            if "include_health_fills=True" in source:
+                leaks.append(f"{path.relative_to(BACKEND)} (include_health_fills=True)")
+    assert not leaks, f"Health Connect activity fills must stay owner-private: {leaks}"

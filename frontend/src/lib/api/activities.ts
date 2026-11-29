@@ -108,19 +108,63 @@ export async function readActivity(id: string, fetcher: typeof fetch = fetch, ow
   const value = (owner ? parseActivity : parseShowcaseActivity)(await request(owner ? `/api/v1/activities/${id}` : showcasePath(`/api/v1/activities/${id}`), {}, fetcher));
   if (value.id !== id) invalid(); return value;
 }
-async function mutateActivity(id: string, method: 'PATCH' | 'DELETE', body: unknown, fetcher: typeof fetch): Promise<unknown> {
+async function mutateActivity(
+  id: string,
+  method: 'PATCH' | 'DELETE',
+  body: unknown,
+  fetcher: typeof fetch,
+  options?: { signal?: AbortSignal },
+): Promise<unknown> {
   if (!uuid.test(id)) throw new ActivityError('找不到这条活动', 404);
-  const csrf = await request('/api/v1/auth/csrf', {}, fetcher);
+  const csrf = await request('/api/v1/auth/csrf', { signal: options?.signal }, fetcher);
   if (!object(csrf) || typeof csrf.csrf_token !== 'string' || !csrf.csrf_token) invalid();
-  return request(`/api/v1/activities/${id}`, {
-    method, headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf.csrf_token },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) })
-  }, fetcher);
+  return request(
+    `/api/v1/activities/${id}`,
+    {
+      method,
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf.csrf_token },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      signal: options?.signal,
+    },
+    fetcher,
+  );
 }
-export async function updateActivity(id: string, changes: { title: string; notes: string; category?: string; tags?: string[] }, fetcher: typeof fetch = fetch): Promise<Activity> {
-  const value = parseActivity(await mutateActivity(id, 'PATCH', { title: changes.title, notes: changes.notes, ...(changes.category === undefined ? {} : { category: changes.category }), ...(changes.tags === undefined ? {} : { tags: changes.tags }) }, fetcher));
+export interface ActivityMetricFill {
+  distance_m?: number | null;
+  calories_kcal?: number | null;
+  steps?: number | null;
+  avg_heart_rate_bpm?: number | null;
+  max_heart_rate_bpm?: number | null;
+}
+export type HealthFillSkippedReason = 'health_sync_disabled';
+export interface ActivityUpdateResult extends Activity {
+  health_fill_skipped_reason?: HealthFillSkippedReason | null;
+}
+
+export async function updateActivity(
+  id: string,
+  changes: {
+    title?: string;
+    notes?: string;
+    category?: string;
+    tags?: string[];
+    fill_missing_metrics?: ActivityMetricFill;
+  },
+  fetcher: typeof fetch = fetch,
+  options?: { signal?: AbortSignal },
+): Promise<ActivityUpdateResult> {
+  const body: Record<string, unknown> = {};
+  if (changes.title !== undefined) body.title = changes.title;
+  if (changes.notes !== undefined) body.notes = changes.notes;
+  if (changes.category !== undefined) body.category = changes.category;
+  if (changes.tags !== undefined) body.tags = changes.tags;
+  if (changes.fill_missing_metrics !== undefined) body.fill_missing_metrics = changes.fill_missing_metrics;
+  const raw = await mutateActivity(id, 'PATCH', body, fetcher, options);
+  const value = parseActivity(raw);
   if (value.id !== id || typeof value.notes !== 'string') invalid();
-  return value;
+  const skipped = object(raw) ? raw.health_fill_skipped_reason : undefined;
+  if (skipped !== undefined && skipped !== null && skipped !== 'health_sync_disabled') invalid();
+  return { ...value, health_fill_skipped_reason: skipped ?? null };
 }
 export async function deleteActivity(id: string, fetcher: typeof fetch = fetch): Promise<void> {
   const value = await mutateActivity(id, 'DELETE', undefined, fetcher);

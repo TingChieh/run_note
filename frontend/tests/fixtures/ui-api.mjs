@@ -20,6 +20,9 @@ const goals = {week:null,month:null,year:null};
 const wellbeing = createWellbeing(() => user);
 const shoes = createShoes(user.id);
 const aiAssistant = createAIAssistant();
+/** @type {{ enabled: boolean; days: Map<string, Record<string, any>> }} */
+const healthSync = { enabled: false, days: new Map() };
+const resetHealthSync = () => { healthSync.enabled = false; healthSync.days.clear(); };
 /** @type {Record<string, any>} */
 const site = { title: 'RunNote', subtitle: '跑步与足迹', footer_tagline: '记录每一步，看见你的进步。', description: '汇总你的跑步数据、活动日历与运动趋势，从这里探索记录、足迹和 AI 分析。', default_theme: 'system', favicon_url: null, logo_url: null };
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
@@ -361,7 +364,7 @@ createServer(async (req, res) => {
     const payload = JSON.parse(body);
     const found = accounts.find(item => item.email === payload.email || item.is_admin && payload.email === 'runner@example.com');
     if (!found?.is_active || !found.is_admin && found.password !== payload.password) return send(null,401,'邮箱或密码不正确');
-    if (found.is_admin) { Object.assign(user, {display_name:'晨跑者',timezone:'Asia/Shanghai',bio:'',profile_is_public:false,together_allowed: false, together_enabled: false, wellbeing_allowed:true,wellbeing_enabled:true}); Object.assign(found,user); Object.assign(goals,{week:null,month:null,year:null}); wellbeing.reset(); shoes.reset(); aiAssistant.reset(); }
+    if (found.is_admin) { Object.assign(user, {display_name:'晨跑者',timezone:'Asia/Shanghai',bio:'',profile_is_public:false,together_allowed: false, together_enabled: false, wellbeing_allowed:true,wellbeing_enabled:true}); Object.assign(found,user); Object.assign(goals,{week:null,month:null,year:null}); wellbeing.reset(); shoes.reset(); aiAssistant.reset(); resetHealthSync(); }
     const session = found.is_admin ? 'ui-runner' : randomUUID(); sessions.set(session, found.id);
     res.setHeader('Set-Cookie', `run_session=${session}; Path=/; HttpOnly; SameSite=Lax`); return send({ user: clean(found) });
   }
@@ -507,6 +510,99 @@ createServer(async (req, res) => {
     return send({password_changed:true});
   }
   if (url.pathname.startsWith('/api/v1/me/wellbeing')) return !signedIn ? send(null, 401) : !current.wellbeing_allowed || !current.wellbeing_enabled ? send(null, 404) : wellbeing.handle(req, url, res);
+  if (url.pathname.startsWith('/api/v1/me/health-sync')) {
+    if (!signedIn || showcase) return send(null, 401);
+    const settingsView = () => {
+      const sortedDates = [...healthSync.days.keys()].sort();
+      const latest = sortedDates.at(-1) ?? null;
+      return {
+        enabled: healthSync.enabled,
+        stored_days: healthSync.days.size,
+        latest_date: latest,
+        last_synced_at: latest ? healthSync.days.get(latest)?.updated_at ?? null : null,
+      };
+    };
+    if (url.pathname === '/api/v1/me/health-sync/settings' && req.method === 'GET') return send(settingsView());
+    if (url.pathname === '/api/v1/me/health-sync/settings' && req.method === 'PATCH') {
+      if (req.headers['x-csrf-token'] !== 'ui-csrf') return send(null, 403, '请求校验失败');
+      let body = ''; for await (const chunk of req) body += chunk;
+      const payload = JSON.parse(body);
+      if (typeof payload.enabled !== 'boolean') return send(null, 422, '参数无效');
+      healthSync.enabled = payload.enabled;
+      return send(settingsView());
+    }
+    if (url.pathname === '/api/v1/me/health-sync/days' && req.method === 'GET') {
+      const from = url.searchParams.get('from');
+      const to = url.searchParams.get('to');
+      const items = [...healthSync.days.values()]
+        .filter((row) => (!from || row.summary_date >= from) && (!to || row.summary_date <= to))
+        .sort((a, b) => b.summary_date.localeCompare(a.summary_date));
+      const limit = Number(url.searchParams.get('limit') ?? 30);
+      const offset = Number(url.searchParams.get('offset') ?? 0);
+      return send({ items: items.slice(offset, offset + limit), total: items.length, limit, offset });
+    }
+    if (url.pathname === '/api/v1/me/health-sync/days' && req.method === 'PUT') {
+      if (req.headers['x-csrf-token'] !== 'ui-csrf') return send(null, 403, '请求校验失败');
+      if (!healthSync.enabled) return send(null, 409, '每日健康汇总上传未开启，请先在设置中开启后再上传', 'HEALTH_SYNC_DISABLED');
+      let body = ''; for await (const chunk of req) body += chunk;
+      const payload = JSON.parse(body);
+      for (const item of payload.items ?? []) {
+        const existing = healthSync.days.get(item.summary_date);
+        if (existing && existing.timezone !== item.timezone) {
+          return send(
+            null,
+            409,
+            '该日期已按其他时区保存每日汇总，无法跨时区合并；请先删除该日记录后再以新时区重新上传',
+            'HEALTH_SYNC_TIMEZONE_CONFLICT',
+          );
+        }
+      }
+      const nowIso = new Date().toISOString();
+      let created = 0; let updated = 0;
+      const saved = [];
+      for (const item of payload.items ?? []) {
+        const existing = healthSync.days.get(item.summary_date);
+        const row = {
+          id: existing?.id ?? crypto.randomUUID(),
+          steps: null, distance_m: null, active_calories_kcal: null, avg_heart_rate_bpm: null, min_heart_rate_bpm: null,
+          max_heart_rate_bpm: null, resting_heart_rate_bpm: null, sleep_minutes: null, sleep_awake_minutes: null,
+          sleep_awake_in_bed_minutes: null, sleep_light_minutes: null, sleep_deep_minutes: null, sleep_rem_minutes: null,
+          hrv_rmssd_ms: null, oxygen_saturation_pct: null, vo2_max_ml_kg_min: null, weight_kg: null, body_fat_pct: null,
+          ...(existing ?? {}),
+          ...item,
+          updated_at: nowIso,
+        };
+        if (existing) updated += 1; else created += 1;
+        healthSync.days.set(item.summary_date, row);
+        saved.push(row);
+      }
+      return send({ synced_count: saved.length, created_count: created, updated_count: updated, items: saved });
+    }
+    if (url.pathname === '/api/v1/me/health-sync/days' && req.method === 'DELETE') {
+      if (req.headers['x-csrf-token'] !== 'ui-csrf') return send(null, 403, '请求校验失败');
+      const count = healthSync.days.size;
+      healthSync.days.clear();
+      if (url.searchParams.get('disable') === 'true') healthSync.enabled = false;
+      return send({ deleted: true, deleted_count: count });
+    }
+    const dayMatch = url.pathname.match(/^\/api\/v1\/me\/health-sync\/days\/(\d{4}-\d{2}-\d{2})$/);
+    if (dayMatch && req.method === 'DELETE') {
+      if (req.headers['x-csrf-token'] !== 'ui-csrf') return send(null, 403, '请求校验失败');
+      const expectedId = url.searchParams.get('expected_id');
+      const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      if (!expectedId || !uuidRe.test(expectedId)) {
+        return send(null, 422, '请求参数不合法', 'VALIDATION_ERROR');
+      }
+      const existing = healthSync.days.get(dayMatch[1]);
+      if (!existing) return send(null, 404, '健康汇总记录不存在');
+      if (existing.id !== expectedId) {
+        return send(null, 409, '该日期的云端汇总已发生变化，请刷新确认后再删除', 'HEALTH_SYNC_DAY_STALE');
+      }
+      healthSync.days.delete(dayMatch[1]);
+      return send({ deleted: true });
+    }
+    return send(null, 404, '接口不存在');
+  }
   if (url.pathname === '/api/v1/me/running-goals') return send(goals);
   if (url.pathname.startsWith('/api/v1/me/running-goals/') && req.method === 'PUT') {
     const period = url.pathname.split('/').at(-1);

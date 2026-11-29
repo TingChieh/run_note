@@ -21,6 +21,14 @@ export interface ActivityList {
   offset: number;
 }
 
+export interface ActivityMetricFill {
+  distance_m?: number | null;
+  calories_kcal?: number | null;
+  steps?: number | null;
+  avg_heart_rate_bpm?: number | null;
+  max_heart_rate_bpm?: number | null;
+}
+
 export interface ActivityOwner {
   user_id: string;
 }
@@ -78,6 +86,42 @@ export interface ActivityUpdate {
   visibility?: 'private' | 'unlisted' | 'public';
   category?: string;
   tags?: string[];
+  fill_missing_metrics?: ActivityMetricFill | null;
+}
+
+export interface ActivityUpdateView {
+  id: string;
+  title: string;
+  notes: string;
+  category: string;
+  tags: string[];
+  activity_date: string;
+  timezone: string;
+  started_at: string | null;
+  ended_at: string | null;
+  distance_m: string;
+  elapsed_seconds: string | null;
+  timer_seconds: string | null;
+  calories_kcal: number | null;
+  steps: number | null;
+  avg_heart_rate_bpm: number | null;
+  max_heart_rate_bpm: number | null;
+  min_heart_rate_bpm: number | null;
+  avg_cadence_spm: string | null;
+  max_cadence_spm: string | null;
+  vo2_max_ml_kg_min: string | null;
+  training_load: string | null;
+  aerobic_training_effect: string | null;
+  anaerobic_training_effect: string | null;
+  avg_pace_seconds_per_km: string | null;
+  temporal_quality: 'complete' | 'incomplete' | 'invalid' | 'manual';
+  quality_summary: Record<string, unknown>;
+  metrics_version: string;
+  visibility: 'private' | 'unlisted' | 'public';
+  allow_shared_route: boolean;
+  has_route: boolean;
+  created_at: string;
+  health_fill_skipped_reason?: 'health_sync_disabled';
 }
 
 export interface ActivityView {
@@ -657,6 +701,92 @@ export interface GoalsView {
   week: number | null;
   month: number | null;
   year: number | null;
+}
+
+export interface HealthDailyBatchUpsert {
+  items: HealthDailySummaryInput[];
+}
+
+export interface HealthDailySummaryInput {
+  summary_date: string;
+  timezone: string;
+  steps?: number | null;
+  distance_m?: number | null;
+  active_calories_kcal?: number | null;
+  avg_heart_rate_bpm?: number | null;
+  min_heart_rate_bpm?: number | null;
+  max_heart_rate_bpm?: number | null;
+  resting_heart_rate_bpm?: number | null;
+  sleep_minutes?: number | null;
+  sleep_awake_minutes?: number | null;
+  sleep_awake_in_bed_minutes?: number | null;
+  sleep_light_minutes?: number | null;
+  sleep_deep_minutes?: number | null;
+  sleep_rem_minutes?: number | null;
+  hrv_rmssd_ms?: number | null;
+  oxygen_saturation_pct?: number | null;
+  vo2_max_ml_kg_min?: number | null;
+  weight_kg?: number | null;
+  body_fat_pct?: number | null;
+}
+
+export interface HealthDailySummaryList {
+  items: HealthDailySummaryView[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface HealthDailySummaryView {
+  id: string;
+  summary_date: string;
+  timezone: string;
+  steps: number | null;
+  distance_m: string | null;
+  active_calories_kcal: number | null;
+  avg_heart_rate_bpm: number | null;
+  min_heart_rate_bpm: number | null;
+  max_heart_rate_bpm: number | null;
+  resting_heart_rate_bpm: number | null;
+  sleep_minutes: number | null;
+  sleep_awake_minutes: number | null;
+  sleep_awake_in_bed_minutes: number | null;
+  sleep_light_minutes: number | null;
+  sleep_deep_minutes: number | null;
+  sleep_rem_minutes: number | null;
+  hrv_rmssd_ms: string | null;
+  oxygen_saturation_pct: string | null;
+  vo2_max_ml_kg_min: string | null;
+  weight_kg: string | null;
+  body_fat_pct: string | null;
+  updated_at: string;
+}
+
+export interface HealthDailySyncResult {
+  synced_count: number;
+  created_count: number;
+  updated_count: number;
+  items: HealthDailySummaryView[];
+}
+
+export interface HealthSyncBatchDeleted {
+  deleted: true;
+  deleted_count: number;
+}
+
+export interface HealthSyncDeleted {
+  deleted: true;
+}
+
+export interface HealthSyncSettingsUpdate {
+  enabled: boolean;
+}
+
+export interface HealthSyncSettingsView {
+  enabled: boolean;
+  stored_days: number;
+  latest_date: string | null;
+  last_synced_at: string | null;
 }
 
 export interface ImportView {
@@ -1726,7 +1856,7 @@ export interface ApiOperations {
   };
   '/api/v1/activities/{identifier}': {
     get: { body: never; response: ActivityView };
-    patch: { body: ActivityUpdate; response: ActivityView };
+    patch: { body: ActivityUpdate; response: ActivityUpdateView };
     delete: { body: never; response: ActivityDeleted };
   };
   '/api/v1/activities/{identifier}/replay': {
@@ -1869,6 +1999,18 @@ export interface ApiOperations {
   };
   '/api/v1/me/footprints/exploration/{scope}/{code}/cells': {
     get: { body: never; response: ExplorationCells };
+  };
+  '/api/v1/me/health-sync/days': {
+    get: { body: never; response: HealthDailySummaryList };
+    put: { body: HealthDailyBatchUpsert; response: HealthDailySyncResult };
+    delete: { body: never; response: HealthSyncBatchDeleted };
+  };
+  '/api/v1/me/health-sync/days/{day}': {
+    delete: { body: never; response: HealthSyncDeleted };
+  };
+  '/api/v1/me/health-sync/settings': {
+    get: { body: never; response: HealthSyncSettingsView };
+    patch: { body: HealthSyncSettingsUpdate; response: HealthSyncSettingsView };
   };
   '/api/v1/me/password': {
     patch: { body: PasswordUpdate; response: PasswordChanged };
@@ -2310,6 +2452,18 @@ export const API_OPERATIONS = {
   },
   '/api/v1/me/footprints/exploration/{scope}/{code}/cells': {
     get: ['all_years', 'bbox', 'layer', 'year', 'zoom'],
+  },
+  '/api/v1/me/health-sync/days': {
+    get: ['from', 'limit', 'offset', 'to'],
+    put: [],
+    delete: ['disable'],
+  },
+  '/api/v1/me/health-sync/days/{day}': {
+    delete: ['expected_id'],
+  },
+  '/api/v1/me/health-sync/settings': {
+    get: [],
+    patch: [],
   },
   '/api/v1/me/password': {
     patch: [],
