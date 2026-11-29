@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import FeedbackState from '#lib/components/FeedbackState.svelte';
   import type { Activity, ActivityMetricFill } from '#lib/api/activities.ts';
-  import { readHealthSyncSettings } from '#lib/api/health-sync.ts';
+  import { HealthSyncError, readHealthSyncSettings } from '#lib/api/health-sync.ts';
   import { createHealthClient, type HealthAvailability, type HealthProviderAdapter } from '#lib/capacitor-health.ts';
   import {
     activityHasMissingHealthFields,
@@ -51,8 +51,10 @@
   let availability = $state<HealthAvailability | null>(null);
   let syncEnabled = $state<boolean | null>(null);
   let matching = $state(false);
+  let confirming = $state(false);
   let errorMessage = $state('');
   let emptyNotice = $state('');
+  let staleDisabledNotice = $state('');
   let candidates = $state<ActivityMatchCandidate[]>([]);
   let selectedId = $state<string | null>(null);
   let ambiguous = $state(false);
@@ -68,6 +70,52 @@
     return clientFactory ? clientFactory() : createHealthClient({ accountKey });
   }
 
+  function applySyncDisabled(notice = '') {
+    syncEnabled = false;
+    previewOpen = false;
+    candidates = [];
+    selectedId = null;
+    ambiguous = false;
+    if (notice) staleDisabledNotice = notice;
+    onreject?.();
+  }
+
+  async function verifySyncEnabled(token: number, disabledNotice = ''): Promise<boolean> {
+    try {
+      const settings = await readHealthSyncSettings(fetcher);
+      if (disposed || token !== requestToken) return false;
+      if (!settings.enabled) {
+        applySyncDisabled(disabledNotice);
+        return false;
+      }
+      syncEnabled = true;
+      staleDisabledNotice = '';
+      return true;
+    } catch (cause) {
+      if (disposed || token !== requestToken) return false;
+      if (cause instanceof HealthSyncError && cause.status === 401) {
+        window.location.replace('/admin?reason=expired');
+        return false;
+      }
+      applySyncDisabled(disabledNotice);
+      return false;
+    }
+  }
+
+  export async function refreshSyncStatus(knownEnabled?: boolean, disabledNotice = ''): Promise<boolean> {
+    const token = ++requestToken;
+    if (knownEnabled !== undefined) {
+      if (knownEnabled) {
+        syncEnabled = true;
+        staleDisabledNotice = '';
+        return true;
+      }
+      applySyncDisabled(disabledNotice);
+      return false;
+    }
+    return verifySyncEnabled(token, disabledNotice);
+  }
+
   async function detect() {
     const token = ++requestToken;
     try {
@@ -78,21 +126,7 @@
         syncEnabled = false;
         return;
       }
-      try {
-        const settings = await readHealthSyncSettings(fetcher);
-        if (disposed || token !== requestToken) return;
-        syncEnabled = settings.enabled;
-        if (!settings.enabled) {
-          previewOpen = false;
-          candidates = [];
-          selectedId = null;
-          onreject?.();
-        }
-      } catch {
-        if (!disposed && token === requestToken) {
-          syncEnabled = false;
-        }
-      }
+      await verifySyncEnabled(token);
     } catch {
       if (!disposed && token === requestToken) {
         availability = null;
@@ -102,16 +136,22 @@
   }
 
   async function matchFromHealthConnect() {
-    if (matching || busy || !availability?.available || syncEnabled !== true) return;
+    if (matching || confirming || busy || !availability?.available || syncEnabled !== true) return;
     const token = ++requestToken;
     matching = true;
     errorMessage = '';
     emptyNotice = '';
+    staleDisabledNotice = '';
     candidates = [];
     selectedId = null;
     ambiguous = false;
     previewOpen = false;
     try {
+      const stillEnabled = await verifySyncEnabled(
+        token,
+        '云端健康数据上传已关闭，无法补全活动缺失指标（常规字段编辑不受影响）。',
+      );
+      if (!stillEnabled || disposed || token !== requestToken) return;
       const client = resolveClient();
       const queryWindow = buildActivityQueryWindow(activity);
       const result = await client.readActivityWindow(queryWindow);
@@ -142,10 +182,22 @@
     }
   }
 
-  function acceptPreview() {
-    if (syncEnabled !== true || !selectedCandidate || !plan.hasFillable) return;
-    previewOpen = false;
-    onaccept({ ...plan.fill });
+  async function acceptPreview() {
+    if (confirming || matching || busy || syncEnabled !== true || !selectedCandidate || !plan.hasFillable) return;
+    const fillPayload = { ...plan.fill };
+    const token = ++requestToken;
+    confirming = true;
+    try {
+      const stillEnabled = await verifySyncEnabled(
+        token,
+        '云端健康数据上传已关闭，本次健康缺失指标未保存；如需补全请先重新开启上传开关。',
+      );
+      if (!stillEnabled || disposed || token !== requestToken) return;
+      previewOpen = false;
+      onaccept(fillPayload);
+    } finally {
+      if (!disposed && token === requestToken) confirming = false;
+    }
   }
 
   function rejectPreview() {
@@ -158,9 +210,23 @@
 
   onMount(() => {
     void detect();
+    const onVisibility = () => {
+      if (
+        document.visibilityState === 'visible' &&
+        !disposed &&
+        availability?.available &&
+        !matching &&
+        !confirming &&
+        !busy
+      ) {
+        void refreshSyncStatus();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       disposed = true;
       requestToken++;
+      document.removeEventListener('visibilitychange', onVisibility);
     };
   });
 </script>
@@ -175,7 +241,7 @@
       <button
         type="button"
         class="button-secondary"
-        disabled={matching || busy || syncEnabled !== true}
+        disabled={matching || confirming || busy || syncEnabled !== true}
         onclick={() => void matchFromHealthConnect()}
         data-testid="health-fill-match-btn"
       >
@@ -184,6 +250,9 @@
     </div>
 
     {#if syncEnabled === false}
+      {#if staleDisabledNotice}
+        <p class="fill-hint" role="status" data-testid="health-fill-stale-disabled">{staleDisabledNotice}</p>
+      {/if}
       <p class="fill-hint" role="status" data-testid="health-fill-sync-disabled">
         云端健康数据保存已关闭，当前仅限本机展示。如需保存活动缺失指标，请先在
         <a class="text-primary underline" href="/settings/preferences#device-health">设置 → 目标与隐私</a>
@@ -277,11 +346,11 @@
             <button
               type="button"
               class="button-primary"
-              disabled={busy || !selectedCandidate || !plan.hasFillable}
-              onclick={acceptPreview}
+              disabled={busy || confirming || !selectedCandidate || !plan.hasFillable}
+              onclick={() => void acceptPreview()}
               data-testid="health-fill-accept"
             >
-              确认填入预览值
+              {confirming ? '校验中…' : '确认填入预览值'}
             </button>
           {/if}
           <button

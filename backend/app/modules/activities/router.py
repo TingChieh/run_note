@@ -15,6 +15,7 @@ from app.modules.activities.schema import (
     ActivityList,
     ActivitySyncView,
     ActivityUpdate,
+    ActivityUpdateView,
     ActivityView,
     ReplayView,
     RouteView,
@@ -118,7 +119,7 @@ def detail(
     return envelope(request, data)
 
 
-@router.patch("/{identifier}", response_model=ApiResponse[ActivityView])
+@router.patch("/{identifier}", response_model=ApiResponse[ActivityUpdateView])
 def update_activity(
     identifier: UUID,
     payload: ActivityUpdate,

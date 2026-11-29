@@ -3,6 +3,7 @@
   import { beforeNavigate, goto } from '$app/navigation';
   import { page } from '$app/state';
   import { readSession } from '#lib/api/auth.ts';
+  import { HealthSyncError, readHealthSyncSettings } from '#lib/api/health-sync.ts';
   import { formatReceiptDate, formatReceiptTimeRange, splitFigure } from '#lib/api/activity-splits.ts';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import FeedbackState from '#lib/components/FeedbackState.svelte';
@@ -141,6 +142,7 @@
     splits: RecordedKmSplit[];
   }
   let completedReceipt = $state<CompletedReceipt | null>(null);
+  let receiptFillPreview = $state<ReturnType<typeof ActivityHealthFillPreview>>();
   let receiptFillBusy = $state(false);
   let receiptFillDone = $state(false);
   let receiptFillError = $state('');
@@ -2956,6 +2958,7 @@
                   </p>
                 {:else}
                   <ActivityHealthFillPreview
+                    bind:this={receiptFillPreview}
                     activity={{
                       id: receiptQueueItem.uploadedActivityId,
                       activity_date: new Intl.DateTimeFormat('sv-SE', {
@@ -2985,19 +2988,39 @@
                       receiptFillBusy = true;
                       receiptFillError = '';
                       try {
-                        await updateActivity(
+                        const settings = await readHealthSyncSettings(view.fetch);
+                        if (disposed) return;
+                        if (!settings.enabled) {
+                          void receiptFillPreview?.refreshSyncStatus(false);
+                          receiptFillError = '云端健康数据上传已关闭，本次健康缺失指标未保存；跑步记录已正常保存。';
+                          return;
+                        }
+                        const updated = await updateActivity(
                           receiptQueueItem.uploadedActivityId,
                           { fill_missing_metrics: fill },
                           view.fetch,
                         );
                         if (!disposed) {
+                          if (updated.health_fill_skipped_reason === 'health_sync_disabled') {
+                            void receiptFillPreview?.refreshSyncStatus(false);
+                            receiptFillError = '云端健康数据上传已关闭，本次健康缺失指标未保存；跑步记录已正常保存。';
+                            return;
+                          }
                           receiptFillDone = true;
                           window.dispatchEvent(new CustomEvent('runnote-activities-changed'));
                         }
                       } catch (cause) {
                         if (!disposed) {
-                          if (cause instanceof ActivityError && cause.status === 401) {
+                          if (
+                            (cause instanceof ActivityError || cause instanceof HealthSyncError) &&
+                            cause.status === 401
+                          ) {
                             window.location.replace('/admin?reason=expired');
+                            return;
+                          }
+                          if (cause instanceof ActivityError && cause.code === 'HEALTH_SYNC_DISABLED') {
+                            void receiptFillPreview?.refreshSyncStatus(false);
+                            receiptFillError = '云端健康数据上传已关闭，本次健康缺失指标未保存；跑步记录已正常保存。';
                             return;
                           }
                           receiptFillError = cause instanceof Error ? cause.message : '补全指标失败，请稍后重试';

@@ -12,6 +12,7 @@
     type Activity,
     type ActivityMetricFill,
   } from '#lib/api/activities.ts';
+  import { HealthSyncError, readHealthSyncSettings } from '#lib/api/health-sync.ts';
   import ActivityHealthFillPreview from './ActivityHealthFillPreview.svelte';
   import FeedbackState from './FeedbackState.svelte';
 
@@ -24,7 +25,7 @@
   }: {
     activity: Activity;
     initialFocus?: 'title' | 'notes';
-    onupdated: (value: Activity) => void;
+    onupdated: (value: Activity, meta?: { healthFillSkipped?: boolean }) => void;
     oncancel: () => void;
     onbusychange?: (busy: boolean) => void;
   } = $props();
@@ -34,6 +35,7 @@
     category = $state(''),
     tagText = $state('');
   let pendingHealthFill = $state<ActivityMetricFill | null>(null);
+  let healthFillPreview = $state<ReturnType<typeof ActivityHealthFillPreview>>();
   let saving = $state(false),
     error = $state(''),
     titleInput: HTMLInputElement,
@@ -91,22 +93,55 @@
     saving = true;
     onbusychange?.(true);
     try {
+      let fillToSend = pendingHealthFill;
+      let healthFillSkippedByClient = false;
+      if (fillToSend) {
+        try {
+          const settings = await readHealthSyncSettings(fetch);
+          if (disposed) return;
+          if (!settings.enabled) {
+            fillToSend = null;
+            pendingHealthFill = null;
+            healthFillSkippedByClient = true;
+            void healthFillPreview?.refreshSyncStatus(false);
+          }
+        } catch (cause) {
+          if (disposed) return;
+          if (cause instanceof HealthSyncError && cause.status === 401) {
+            window.location.replace('/admin?reason=expired');
+            return;
+          }
+          // Fail closed on health fill when switch state cannot be verified, while preserving ordinary edits.
+          fillToSend = null;
+          pendingHealthFill = null;
+          healthFillSkippedByClient = true;
+          void healthFillPreview?.refreshSyncStatus(false);
+        }
+      }
       const result = await updateActivity(activity.id, {
         title: title.trim(),
         notes,
         category: category.trim(),
         tags,
-        ...(pendingHealthFill ? { fill_missing_metrics: pendingHealthFill } : {}),
+        ...(fillToSend ? { fill_missing_metrics: fillToSend } : {}),
       });
       if (disposed) return;
+      const healthFillSkipped =
+        healthFillSkippedByClient || result.health_fill_skipped_reason === 'health_sync_disabled';
+      if (healthFillSkipped) {
+        void healthFillPreview?.refreshSyncStatus(false);
+      }
       pendingHealthFill = null;
       saving = false;
       onbusychange?.(false);
-      onupdated(result);
+      onupdated(result, healthFillSkipped ? { healthFillSkipped: true } : undefined);
     } catch (cause) {
       if (!disposed) {
         if (cause instanceof ActivityError && cause.status === 401) window.location.replace('/admin?reason=expired');
-        if (cause instanceof ActivityError && cause.code === 'HEALTH_SYNC_DISABLED') pendingHealthFill = null;
+        if (cause instanceof ActivityError && cause.code === 'HEALTH_SYNC_DISABLED') {
+          pendingHealthFill = null;
+          void healthFillPreview?.refreshSyncStatus(false);
+        }
         error = cause instanceof Error ? cause.message : '保存失败，请重试';
       }
     } finally {
@@ -159,6 +194,7 @@
   <p id={`${id}-notes-hint`} class="hint">备注仅自己可见，最多 5000 字。</p>
 
   <ActivityHealthFillPreview
+    bind:this={healthFillPreview}
     {activity}
     accountKey={page.data.user?.id ?? 'default'}
     fetcher={fetch}

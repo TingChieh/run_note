@@ -57,6 +57,7 @@ export class HealthSyncError extends Error {
 }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isObject = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
 
@@ -100,7 +101,7 @@ export function parseHealthSyncSettings(value: unknown): HealthSyncSettings {
 
 export function parseHealthDailySummaryRow(value: unknown): HealthDailySummaryRow {
   if (!isObject(value)) invalid();
-  if (typeof value.id !== 'string' || !value.id.trim()) invalid();
+  if (typeof value.id !== 'string' || !UUID_RE.test(value.id)) invalid();
   if (typeof value.summary_date !== 'string' || !DATE_RE.test(value.summary_date)) invalid();
   if (typeof value.timezone !== 'string' || !value.timezone.trim()) invalid();
   if (typeof value.updated_at !== 'string' || !Number.isFinite(Date.parse(value.updated_at))) invalid();
@@ -288,11 +289,12 @@ export async function uploadHealthDailySummaries(
 
 export async function deleteHealthDailySummary(
   day: string,
+  expectedId: string,
   fetcher: typeof fetch = fetch,
-  options: { expectedId?: string } = {},
 ): Promise<void> {
   if (!DATE_RE.test(day)) throw new HealthSyncError('日期格式无效', 422, 'VALIDATION_ERROR');
-  const query = options.expectedId ? `?expected_id=${encodeURIComponent(options.expectedId)}` : '';
+  if (!UUID_RE.test(expectedId)) throw new HealthSyncError('缺少有效的汇总记录标识', 422, 'VALIDATION_ERROR');
+  const query = `?expected_id=${encodeURIComponent(expectedId)}`;
   const data = await write(`/api/v1/me/health-sync/days/${day}${query}`, 'DELETE', undefined, fetcher);
   if (!isObject(data) || data.deleted !== true) invalid();
 }

@@ -1797,3 +1797,326 @@ test('recording completed receipt Health Connect fill respects sync switch acros
   await expect(page.getByTestId('health-fill-match-btn')).toBeDisabled();
   expect(patchPayloads).toHaveLength(1);
 });
+
+test('activity editor re-checks health sync switch on submit, preserves ordinary edits on remote disable and server race, and refreshes on reverse enable', async ({
+  page,
+}) => {
+  await loginRunner(page);
+  await installMockHealthBridge(page, {
+    availabilityStatus: 'available',
+    initialGranted: ['exercise_sessions', 'distance', 'active_calories', 'steps', 'heart_rate'],
+    summaryStatus: 'ok',
+  });
+
+  let activityState = {
+    ...SYNTH_ACTIVITY_1,
+    calories_kcal: null as number | null,
+    steps: null as number | null,
+    avg_heart_rate_bpm: null as number | null,
+    max_heart_rate_bpm: null as number | null,
+    min_heart_rate_bpm: null as number | null,
+  };
+  let simulateRaceSkip = false;
+  const patchPayloads: Record<string, unknown>[] = [];
+
+  await page.route(`**/api/v1/activities/${SYNTH_ACTIVITY_1.id}`, async (route) => {
+    if (route.request().method() === 'GET') {
+      await route.fulfill({
+        status: 200,
+        json: { data: activityState, error: null, meta: { request_id: 'hc-stale-get' } },
+      });
+      return;
+    }
+    if (route.request().method() === 'PATCH') {
+      const body = route.request().postDataJSON() as Record<string, unknown>;
+      patchPayloads.push(body);
+      const nextTitle = typeof body.title === 'string' ? body.title : activityState.title;
+      if (simulateRaceSkip && body.fill_missing_metrics) {
+        simulateRaceSkip = false;
+        activityState = { ...activityState, title: nextTitle };
+        await route.fulfill({
+          status: 200,
+          json: {
+            data: { ...activityState, health_fill_skipped_reason: 'health_sync_disabled' },
+            error: null,
+            meta: { request_id: 'hc-stale-race-patch' },
+          },
+        });
+        return;
+      }
+      const fill = (body.fill_missing_metrics ?? {}) as Record<string, number>;
+      activityState = {
+        ...activityState,
+        title: nextTitle,
+        calories_kcal: fill.calories_kcal ?? activityState.calories_kcal,
+        steps: fill.steps ?? activityState.steps,
+        avg_heart_rate_bpm: fill.avg_heart_rate_bpm ?? activityState.avg_heart_rate_bpm,
+        max_heart_rate_bpm: fill.max_heart_rate_bpm ?? activityState.max_heart_rate_bpm,
+      };
+      await route.fulfill({
+        status: 200,
+        json: {
+          data: { ...activityState, health_fill_skipped_reason: null },
+          error: null,
+          meta: { request_id: 'hc-stale-patch' },
+        },
+      });
+      return;
+    }
+    await route.continue();
+  });
+
+  const setHealthSync = async (enabled: boolean) => {
+    await page.evaluate(async (nextEnabled: boolean) => {
+      const csrfRes = await fetch('/api/v1/auth/csrf', { credentials: 'same-origin' });
+      const csrf = (await csrfRes.json()).data.csrf_token as string;
+      await fetch('/api/v1/me/health-sync/settings', {
+        method: 'PATCH',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+        body: JSON.stringify({ enabled: nextEnabled }),
+      });
+    }, enabled);
+  };
+
+  // 1. A opens editor with sync ON, previews & accepts health fill, edits title -> B disables upload -> A submits.
+  await page.goto(`/activities/${SYNTH_ACTIVITY_1.id}`);
+  await setHealthSync(true);
+  await page.reload();
+  await page.getByRole('button', { name: '编辑记录' }).click();
+  await expect(page.getByTestId('health-fill-match-btn')).toBeEnabled();
+  await page.getByTestId('health-fill-match-btn').click();
+  await page.getByTestId('health-fill-accept').click();
+  await expect(page.getByTestId('health-fill-accepted')).toBeVisible();
+  await page.locator('input[name="title"]').fill('远端关闭后保留普通编辑');
+
+  // Client B turns off health sync remotely while A's editor is still open.
+  await setHealthSync(false);
+
+  // Client A submits -> pre-submit re-check drops fill_missing_metrics, ordinary title saves, UI shows explicit notice.
+  await page.getByRole('button', { name: '保存修改' }).click();
+  await expect.poll(() => patchPayloads.length).toBe(1);
+  expect(patchPayloads[0].title).toBe('远端关闭后保留普通编辑');
+  expect(patchPayloads[0].fill_missing_metrics).toBeUndefined();
+  await expect(page.locator('#activity-title')).toHaveText('远端关闭后保留普通编辑');
+  await expect(page.getByTestId('activity-health-fill-skipped-notice')).toBeVisible();
+  await expect(page.getByTestId('activity-health-fill-skipped-notice')).toContainText('健康缺失指标未保存');
+
+  // 2. Server-race fallback: pre-submit GET saw ON, then B disabled before PATCH reached server.
+  // Server saves ordinary edit, writes 0 fill rows, and returns health_fill_skipped_reason='health_sync_disabled'.
+  await setHealthSync(true);
+  await page.getByRole('button', { name: '编辑记录' }).click();
+  await expect(page.getByTestId('health-fill-match-btn')).toBeEnabled();
+  await page.getByTestId('health-fill-match-btn').click();
+  await page.getByTestId('health-fill-accept').click();
+  await page.locator('input[name="title"]').fill('并发关闭仍保留标题');
+  simulateRaceSkip = true;
+  await page.getByRole('button', { name: '保存修改' }).click();
+  await expect.poll(() => patchPayloads.length).toBe(2);
+  expect(patchPayloads[1].title).toBe('并发关闭仍保留标题');
+  expect(patchPayloads[1].fill_missing_metrics).toBeDefined();
+  await expect(page.locator('#activity-title')).toHaveText('并发关闭仍保留标题');
+  await expect(page.getByTestId('activity-health-fill-skipped-notice')).toBeVisible();
+  expect(activityState.steps).toBeNull();
+
+  // 3. Reverse order: A opens editor with sync OFF -> B enables upload -> visibilitychange refreshes switch -> fill saves!
+  await setHealthSync(false);
+  await page.getByRole('button', { name: '编辑记录' }).click();
+  await expect(page.getByTestId('health-fill-sync-disabled')).toBeVisible();
+  await expect(page.getByTestId('health-fill-match-btn')).toBeDisabled();
+
+  await setHealthSync(true);
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect(page.getByTestId('health-fill-match-btn')).toBeEnabled();
+  await page.getByTestId('health-fill-match-btn').click();
+  await page.getByTestId('health-fill-accept').click();
+  await page.getByRole('button', { name: '保存修改' }).click();
+  await expect.poll(() => patchPayloads.length).toBe(3);
+  expect(patchPayloads[2].fill_missing_metrics).toEqual({
+    calories_kcal: 342,
+    steps: 5120,
+    avg_heart_rate_bpm: 151,
+    max_heart_rate_bpm: 175,
+  });
+  await expect(page.getByTestId('activity-health-fill-skipped-notice')).toHaveCount(0);
+});
+
+test('recording completed receipt re-checks health sync switch on confirm, handles remote disable & race without false success, and refreshes on reverse enable', async ({
+  page,
+}) => {
+  await loginRunner(page);
+  await installMockHealthBridge(page, {
+    availabilityStatus: 'available',
+    initialGranted: ['exercise_sessions', 'distance', 'active_calories', 'steps', 'heart_rate'],
+    summaryStatus: 'ok',
+  });
+
+  await page.addInitScript(() => {
+    const startMs = Date.parse('2026-11-21T23:00:00Z');
+    const endMs = Date.parse('2026-11-21T23:30:00Z');
+    let session: Record<string, unknown> | null = {
+      sessionId: `rec-hc-stale-${crypto.randomUUID()}`,
+      accountId: '00000000-0000-4000-8000-000000000001',
+      idempotencyKey: crypto.randomUUID(),
+      title: '小票远端开关变更测试',
+      status: 'recording',
+      startedAtMs: startMs,
+      endedAtMs: null,
+      activeDurationMs: 1_800_000,
+      segmentIndex: 0,
+      pointCount: 3,
+      previewDistanceM: 5120,
+      lastPointTimeMs: endMs - 10_000,
+      lastAccuracyM: 6,
+      interruptedReason: null,
+    };
+    const points = [
+      { lat: 31.23, lon: 121.47, elevationM: 12, accuracyM: 6, recordedAtMs: startMs, segmentIndex: 0 },
+      { lat: 31.235, lon: 121.47, elevationM: 13, accuracyM: 6, recordedAtMs: startMs + 900_000, segmentIndex: 0 },
+      { lat: 31.241, lon: 121.47, elevationM: 14, accuracyM: 6, recordedAtMs: endMs, segmentIndex: 0 },
+    ];
+    const perms = { location: 'granted', notification: 'granted', locationServicesEnabled: true };
+    const buildState = () => ({
+      serviceRunning: session?.status === 'recording',
+      status: session ? session.status : 'idle',
+      gpsStatus: session?.status === 'recording' ? 'good' : 'inactive',
+      permissions: perms,
+      session: session ? { ...session } : null,
+    });
+    const cap = (window as unknown as { Capacitor: { Plugins: Record<string, unknown> } }).Capacitor;
+    cap.Plugins.LocationRecorder = {
+      getCapabilities: async () => ({
+        platform: 'android',
+        native: true,
+        backgroundSupported: true,
+        requiresNotificationPermission: true,
+        locationServicesEnabled: true,
+      }),
+      checkPermissions: async () => perms,
+      syncAccountClaim: async () => ({ synced: true }),
+      revokeAccountClaim: async () => ({ revoked: true }),
+      getSessionState: async () => buildState(),
+      getPoints: async () => ({ points: [...points] }),
+      stopSession: async () => {
+        if (session) {
+          session.status = 'stopped';
+          session.endedAtMs = endMs;
+        }
+        return { ...buildState(), points: [...points] };
+      },
+      acknowledgeHandoff: async () => {
+        session = null;
+        return { acknowledged: true };
+      },
+      discardSession: async () => {
+        session = null;
+        return { discarded: true };
+      },
+      addListener: async () => ({ remove: async () => {} }),
+    };
+  });
+
+  let rejectPatchWithDisabled = false;
+  const patchPayloads: Record<string, unknown>[] = [];
+  await page.route('**/api/v1/activities/33333333-3333-4333-8333-333333333333', async (route) => {
+    if (route.request().method() === 'PATCH') {
+      const body = route.request().postDataJSON() as Record<string, unknown>;
+      patchPayloads.push(body);
+      if (rejectPatchWithDisabled) {
+        rejectPatchWithDisabled = false;
+        await route.fulfill({
+          status: 409,
+          json: {
+            data: null,
+            error: {
+              code: 'HEALTH_SYNC_DISABLED',
+              message: '健康数据云端保存未开启，请先在「设置 → 目标与隐私」中开启后再保存',
+            },
+            meta: { request_id: 'rec-hc-disabled' },
+          },
+        });
+        return;
+      }
+      const fill = (body.fill_missing_metrics ?? {}) as Record<string, number>;
+      await route.fulfill({
+        status: 200,
+        json: {
+          data: {
+            ...SYNTH_ACTIVITY_1,
+            id: '33333333-3333-4333-8333-333333333333',
+            calories_kcal: fill.calories_kcal ?? null,
+            steps: fill.steps ?? null,
+            avg_heart_rate_bpm: fill.avg_heart_rate_bpm ?? null,
+            max_heart_rate_bpm: fill.max_heart_rate_bpm ?? null,
+            health_fill_skipped_reason: null,
+          },
+          error: null,
+          meta: { request_id: 'rec-hc-ok' },
+        },
+      });
+      return;
+    }
+    await route.continue();
+  });
+
+  const setHealthSync = async (enabled: boolean) => {
+    await page.evaluate(async (nextEnabled: boolean) => {
+      const csrfRes = await fetch('/api/v1/auth/csrf', { credentials: 'same-origin' });
+      const csrf = (await csrfRes.json()).data.csrf_token as string;
+      await fetch('/api/v1/me/health-sync/settings', {
+        method: 'PATCH',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+        body: JSON.stringify({ enabled: nextEnabled }),
+      });
+    }, enabled);
+  };
+
+  // 1. Open completed receipt with sync ON -> open preview -> B disables upload -> A clicks accept.
+  // Pre-confirm re-check catches disabled state, sends ZERO PATCH, and updates UI to disabled with explicit notice.
+  await page.goto('/activities/record');
+  await setHealthSync(true);
+  await page.reload();
+  await page.getByTestId('recording-stop-btn').click();
+  await expect(page.getByTestId('recording-done-receipt')).toBeVisible();
+  await expect(page.getByTestId('health-fill-match-btn')).toBeEnabled();
+  await page.getByTestId('health-fill-match-btn').click();
+  await expect(page.getByTestId('health-fill-preview')).toBeVisible();
+
+  await setHealthSync(false);
+  await page.getByTestId('health-fill-accept').click();
+  await expect(page.getByTestId('health-fill-sync-disabled')).toBeVisible();
+  await expect(page.getByTestId('health-fill-stale-disabled')).toContainText('健康缺失指标未保存');
+  await expect(page.getByTestId('recording-health-fill-done')).toHaveCount(0);
+  expect(patchPayloads).toHaveLength(0);
+
+  // 2. Reverse order on the SAME open receipt: B enables upload -> visibilitychange refreshes switch ->
+  // first simulate server 409 race (UI must NOT claim done and refreshes switch to disabled),
+  // then re-enable -> visibilitychange -> match & confirm succeeds cleanly.
+  await setHealthSync(true);
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect(page.getByTestId('health-fill-match-btn')).toBeEnabled();
+  await page.getByTestId('health-fill-match-btn').click();
+  rejectPatchWithDisabled = true;
+  await page.getByTestId('health-fill-accept').click();
+  await expect.poll(() => patchPayloads.length).toBe(1);
+  await expect(page.getByTestId('recording-health-fill-done')).toHaveCount(0);
+  await expect(page.getByTestId('health-fill-sync-disabled')).toBeVisible();
+  await expect(page.getByText(/本次健康缺失指标未保存/)).toBeVisible();
+
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect(page.getByTestId('health-fill-match-btn')).toBeEnabled();
+  await page.getByTestId('health-fill-match-btn').click();
+  await page.getByTestId('health-fill-accept').click();
+  await expect.poll(() => patchPayloads.length).toBe(2);
+  await expect(page.getByTestId('recording-health-fill-done')).toBeVisible();
+});

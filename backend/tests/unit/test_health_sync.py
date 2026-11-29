@@ -294,3 +294,25 @@ def test_activity_metric_fill_schema_and_missing_only_protection():
             db_bad_hr, owner_id, bad_hr_activity, patch.fill_missing_metrics, now
         )
     assert hr_exc.value.status_code == 422
+
+
+def test_delete_day_requires_matching_expected_id():
+    from app.modules.health_sync.service import delete_day
+
+    owner_id = uuid4()
+    row_id = uuid4()
+    other_id = uuid4()
+    row = SimpleNamespace(id=row_id, user_id=owner_id, summary_date=date(2026, 11, 22))
+
+    db_mismatch = MagicMock()
+    db_mismatch.scalar.return_value = row
+    with pytest.raises(ApiError) as exc:
+        delete_day(db_mismatch, owner_id, date(2026, 11, 22), expected_id=other_id)
+    assert exc.value.status_code == 409
+    assert exc.value.code == "HEALTH_SYNC_DAY_STALE"
+    db_mismatch.delete.assert_not_called()
+
+    db_match = MagicMock()
+    db_match.scalar.return_value = row
+    delete_day(db_match, owner_id, date(2026, 11, 22), expected_id=row_id)
+    db_match.delete.assert_called_once_with(row)

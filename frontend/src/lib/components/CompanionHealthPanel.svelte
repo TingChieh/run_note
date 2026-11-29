@@ -407,7 +407,7 @@
     deletingDay = item.summary_date;
     syncNotice = '';
     try {
-      await deleteHealthDailySummary(item.summary_date, fetcher, { expectedId: item.id });
+      await deleteHealthDailySummary(item.summary_date, item.id, fetcher);
       if (disposed || token !== deleteDayToken) return;
       timezoneConflicts = timezoneConflicts.filter((entry) => entry.summary_date !== item.summary_date);
       if (timezoneConflicts.length === 0) {

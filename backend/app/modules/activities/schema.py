@@ -48,6 +48,10 @@ class ActivityView(BaseModel):
     created_at: datetime
 
 
+class ActivityUpdateView(ActivityView):
+    health_fill_skipped_reason: Literal["health_sync_disabled"] | None = None
+
+
 class ActivityList(BaseModel):
     items: list[ActivityView]
     total: int

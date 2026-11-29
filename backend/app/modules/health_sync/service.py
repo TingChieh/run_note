@@ -250,7 +250,7 @@ def upsert_days(
     )
 
 
-def delete_day(db, owner: UUID, day: date, expected_id: UUID | None = None) -> None:
+def delete_day(db, owner: UUID, day: date, expected_id: UUID) -> None:
     _lock_health_sync_owner(db, owner)
     row = db.scalar(
         select(HealthDailySummary)
@@ -262,7 +262,7 @@ def delete_day(db, owner: UUID, day: date, expected_id: UUID | None = None) -> N
     )
     if row is None:
         raise ApiError(404, "RESOURCE_NOT_FOUND", "健康汇总记录不存在")
-    if expected_id is not None and row.id != expected_id:
+    if row.id != expected_id:
         raise ApiError(
             409,
             "HEALTH_SYNC_DAY_STALE",

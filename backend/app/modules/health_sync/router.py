@@ -74,7 +74,7 @@ def delete_day(
     request: Request,
     identity: Write,
     db: DB,
-    expected_id: Annotated[UUID | None, Query()] = None,
+    expected_id: Annotated[UUID, Query()],
 ):
     service.delete_day(db, identity[1].id, day, expected_id=expected_id)
     db.commit()

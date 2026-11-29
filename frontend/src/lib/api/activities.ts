@@ -124,6 +124,10 @@ export interface ActivityMetricFill {
   avg_heart_rate_bpm?: number | null;
   max_heart_rate_bpm?: number | null;
 }
+export type HealthFillSkippedReason = 'health_sync_disabled';
+export interface ActivityUpdateResult extends Activity {
+  health_fill_skipped_reason?: HealthFillSkippedReason | null;
+}
 
 export async function updateActivity(
   id: string,
@@ -135,16 +139,19 @@ export async function updateActivity(
     fill_missing_metrics?: ActivityMetricFill;
   },
   fetcher: typeof fetch = fetch,
-): Promise<Activity> {
+): Promise<ActivityUpdateResult> {
   const body: Record<string, unknown> = {};
   if (changes.title !== undefined) body.title = changes.title;
   if (changes.notes !== undefined) body.notes = changes.notes;
   if (changes.category !== undefined) body.category = changes.category;
   if (changes.tags !== undefined) body.tags = changes.tags;
   if (changes.fill_missing_metrics !== undefined) body.fill_missing_metrics = changes.fill_missing_metrics;
-  const value = parseActivity(await mutateActivity(id, 'PATCH', body, fetcher));
+  const raw = await mutateActivity(id, 'PATCH', body, fetcher);
+  const value = parseActivity(raw);
   if (value.id !== id || typeof value.notes !== 'string') invalid();
-  return value;
+  const skipped = object(raw) ? raw.health_fill_skipped_reason : undefined;
+  if (skipped !== undefined && skipped !== null && skipped !== 'health_sync_disabled') invalid();
+  return { ...value, health_fill_skipped_reason: skipped ?? null };
 }
 export async function deleteActivity(id: string, fetcher: typeof fetch = fetch): Promise<void> {
   const value = await mutateActivity(id, 'DELETE', undefined, fetcher);

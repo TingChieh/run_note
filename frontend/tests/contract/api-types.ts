@@ -6,7 +6,7 @@
 // of in the browser. `Narrowed<T, K>` marks a field the frontend parser deliberately accepts in a
 // narrower form than the backend sends; each one says why.
 import type { RequestBody, ResponseData } from '#lib/api/generated/api.ts';
-import type { Activity, ActivityList, Route } from '#lib/api/activities.ts';
+import type { Activity, ActivityList, ActivityUpdateResult, Route } from '#lib/api/activities.ts';
 import type { Footprints } from '#lib/api/footprints.ts';
 import type { AdminUserList } from '#lib/api/admin-users.ts';
 import type {
@@ -48,6 +48,7 @@ type RouteShape = Narrowed<Route, 'start' | 'end'>;
 
 export const responses = {
   activityDetail: (v: ResponseData<'/api/v1/activities/{identifier}', 'get'>): Activity => v,
+  activityUpdated: (v: ResponseData<'/api/v1/activities/{identifier}', 'patch'>): ActivityUpdateResult => v,
   activityList: (v: ResponseData<'/api/v1/activities', 'get'>): ActivityList => v,
   publicActivity: (v: ResponseData<'/api/v1/public/activities/{identifier}', 'get'>): PublicActivity => v,
   sharedActivity: (v: ResponseData<'/api/v1/shared/{token}', 'get'>): PublicActivity => v,

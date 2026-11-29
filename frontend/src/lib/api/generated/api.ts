@@ -89,6 +89,41 @@ export interface ActivityUpdate {
   fill_missing_metrics?: ActivityMetricFill | null;
 }
 
+export interface ActivityUpdateView {
+  id: string;
+  title: string;
+  notes: string;
+  category: string;
+  tags: string[];
+  activity_date: string;
+  timezone: string;
+  started_at: string | null;
+  ended_at: string | null;
+  distance_m: string;
+  elapsed_seconds: string | null;
+  timer_seconds: string | null;
+  calories_kcal: number | null;
+  steps: number | null;
+  avg_heart_rate_bpm: number | null;
+  max_heart_rate_bpm: number | null;
+  min_heart_rate_bpm: number | null;
+  avg_cadence_spm: string | null;
+  max_cadence_spm: string | null;
+  vo2_max_ml_kg_min: string | null;
+  training_load: string | null;
+  aerobic_training_effect: string | null;
+  anaerobic_training_effect: string | null;
+  avg_pace_seconds_per_km: string | null;
+  temporal_quality: 'complete' | 'incomplete' | 'invalid' | 'manual';
+  quality_summary: Record<string, unknown>;
+  metrics_version: string;
+  visibility: 'private' | 'unlisted' | 'public';
+  allow_shared_route: boolean;
+  has_route: boolean;
+  created_at: string;
+  health_fill_skipped_reason: 'health_sync_disabled' | null;
+}
+
 export interface ActivityView {
   id: string;
   title: string;
@@ -1821,7 +1856,7 @@ export interface ApiOperations {
   };
   '/api/v1/activities/{identifier}': {
     get: { body: never; response: ActivityView };
-    patch: { body: ActivityUpdate; response: ActivityView };
+    patch: { body: ActivityUpdate; response: ActivityUpdateView };
     delete: { body: never; response: ActivityDeleted };
   };
   '/api/v1/activities/{identifier}/replay': {

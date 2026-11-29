@@ -113,10 +113,24 @@ describe('health-sync API client (opt-in daily aggregate upload)', () => {
     );
     expect(list.total).toBe(0);
 
-    await deleteHealthDailySummary('2026-11-22', fetcher as unknown as typeof fetch, {
-      expectedId: '11111111-1111-4111-8111-111111111111',
-    });
-    expect(calls.some((c) => c.method === 'DELETE' && c.url === '/api/v1/me/health-sync/days/2026-11-22?expected_id=11111111-1111-4111-8111-111111111111')).toBe(true);
+    await deleteHealthDailySummary(
+      '2026-11-22',
+      '11111111-1111-4111-8111-111111111111',
+      fetcher as unknown as typeof fetch,
+    );
+    expect(
+      calls.some(
+        (c) =>
+          c.method === 'DELETE' &&
+          c.url === '/api/v1/me/health-sync/days/2026-11-22?expected_id=11111111-1111-4111-8111-111111111111',
+      ),
+    ).toBe(true);
+    await expect(
+      deleteHealthDailySummary('2026-11-22', '', fetcher as unknown as typeof fetch),
+    ).rejects.toMatchObject({ status: 422, code: 'VALIDATION_ERROR' });
+    await expect(
+      deleteHealthDailySummary('2026-11-22', 'not-a-uuid', fetcher as unknown as typeof fetch),
+    ).rejects.toMatchObject({ status: 422, code: 'VALIDATION_ERROR' });
     const deletedCount = await deleteAllHealthDailySummaries({ disable: true }, fetcher as unknown as typeof fetch);
     expect(deletedCount).toBe(1);
   });

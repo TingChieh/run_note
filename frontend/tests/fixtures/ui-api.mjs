@@ -588,10 +588,14 @@ createServer(async (req, res) => {
     const dayMatch = url.pathname.match(/^\/api\/v1\/me\/health-sync\/days\/(\d{4}-\d{2}-\d{2})$/);
     if (dayMatch && req.method === 'DELETE') {
       if (req.headers['x-csrf-token'] !== 'ui-csrf') return send(null, 403, '请求校验失败');
+      const expectedId = url.searchParams.get('expected_id');
+      const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      if (!expectedId || !uuidRe.test(expectedId)) {
+        return send(null, 422, '请求参数不合法', 'VALIDATION_ERROR');
+      }
       const existing = healthSync.days.get(dayMatch[1]);
       if (!existing) return send(null, 404, '健康汇总记录不存在');
-      const expectedId = url.searchParams.get('expected_id');
-      if (expectedId && existing.id !== expectedId) {
+      if (existing.id !== expectedId) {
         return send(null, 409, '该日期的云端汇总已发生变化，请刷新确认后再删除', 'HEALTH_SYNC_DAY_STALE');
       }
       healthSync.days.delete(dayMatch[1]);

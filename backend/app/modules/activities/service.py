@@ -14,6 +14,7 @@ from app.modules.activities.schema import (
     ActivityList,
     ActivitySyncItem,
     ActivitySyncView,
+    ActivityUpdateView,
     ActivityView,
     quantize_activity_distance,
 )
@@ -245,13 +246,21 @@ def update_activity(db, owner, identifier, payload, now):
     activity = owned_activity(db, owner, identifier)
     updates = payload.model_dump(exclude_unset=True)
     updates.pop("fill_missing_metrics", None)
+    has_ordinary_updates = bool(updates)
     for name, value in updates.items():
         setattr(activity, name, value)
+    health_fill_skipped_reason = None
     if (
         "fill_missing_metrics" in payload.model_fields_set
         and payload.fill_missing_metrics is not None
     ):
-        _apply_missing_metric_fill(db, owner, activity, payload.fill_missing_metrics, now)
+        try:
+            _apply_missing_metric_fill(db, owner, activity, payload.fill_missing_metrics, now)
+        except ApiError as exc:
+            if exc.code == "HEALTH_SYNC_DISABLED" and has_ordinary_updates:
+                health_fill_skipped_reason = "health_sync_disabled"
+            else:
+                raise
     if "visibility" in payload.model_fields_set:
         # Sharing remains summary-only; private transitions revoke old links atomically.
         activity.allow_shared_route = False
@@ -267,7 +276,11 @@ def update_activity(db, owner, identifier, payload, now):
     activity.updated_at = now
     user.activity_data_version += 1
     db.flush()
-    return detail(db, owner, identifier, include_health_fills=True)
+    updated = detail(db, owner, identifier, include_health_fills=True)
+    return ActivityUpdateView(
+        **updated.model_dump(),
+        health_fill_skipped_reason=health_fill_skipped_reason,
+    )
 
 
 def delete_activity(db, owner, identifier):

@@ -169,11 +169,21 @@ def test_health_sync_default_off_idempotent_upsert_partial_merge_timezone_and_de
     assert listed.json()["data"]["total"] == 1
     assert listed.json()["data"]["items"][0]["summary_date"] == "2026-11-22"
 
-    # Delete a single day.
-    deleted_one = client.delete(f"{BASE}/days/2026-11-24", headers=headers(client))
+    # Delete a single day (requires non-reusable row id).
+    day_24_id = client.get(f"{BASE}/days?from=2026-11-24&to=2026-11-24").json()["data"]["items"][0][
+        "id"
+    ]
+    deleted_one = client.delete(
+        f"{BASE}/days/2026-11-24?expected_id={day_24_id}", headers=headers(client)
+    )
     assert deleted_one.status_code == 200
     assert deleted_one.json()["data"]["deleted"] is True
-    assert client.delete(f"{BASE}/days/2026-11-24", headers=headers(client)).status_code == 404
+    assert (
+        client.delete(
+            f"{BASE}/days/2026-11-24?expected_id={day_24_id}", headers=headers(client)
+        ).status_code
+        == 404
+    )
 
     # Delete all and disable atomically.
     deleted_all = client.delete(f"{BASE}/days?disable=true", headers=headers(client))
@@ -227,7 +237,8 @@ def test_other_user_cannot_read_or_delete_health_sync_days(clients):
     assert b_list.json()["data"]["total"] == 0
     assert "12345" not in b_list.text
 
-    b_del = b.delete(f"{BASE}/days/2026-11-22", headers=headers(b))
+    a_row_id = a.get(f"{BASE}/days?from=2026-11-22&to=2026-11-22").json()["data"]["items"][0]["id"]
+    b_del = b.delete(f"{BASE}/days/2026-11-22?expected_id={a_row_id}", headers=headers(b))
     assert b_del.status_code == 404
 
     b_del_all = b.delete(f"{BASE}/days", headers=headers(b))
@@ -786,7 +797,12 @@ def test_cross_timezone_partial_merge_rejected_and_dst_same_timezone_reupload_wo
 
     # After explicitly deleting the old UTC day, uploading under America/New_York across both
     # spring-forward (2026-03-08) and fall-back (2026-11-01) DST dates + partial re-upload works.
-    assert client.delete(f"{BASE}/days/2026-03-08", headers=headers(client)).status_code == 200
+    assert (
+        client.delete(
+            f"{BASE}/days/2026-03-08?expected_id={stored['id']}", headers=headers(client)
+        ).status_code
+        == 200
+    )
     dst_initial = client.put(
         f"{BASE}/days",
         headers=headers(client),
@@ -934,6 +950,20 @@ def test_stale_single_day_delete_protects_rebuilt_day_across_timezones_and_same_
     assert len(days_before) == 1
     stale_id_utc = days_before[0]["id"]
 
+    # Missing, empty, or malformed expected_id MUST be rejected with 422 without deleting the row.
+    for bad_url in (
+        f"{BASE}/days/2026-11-22",
+        f"{BASE}/days/2026-11-22?expected_id=",
+        f"{BASE}/days/2026-11-22?expected_id=not-a-uuid",
+    ):
+        bad_del = client_a.delete(bad_url, headers=headers(client_a))
+        assert bad_del.status_code == 422, f"{bad_url} -> {bad_del.status_code} {bad_del.text}"
+    still_present = client_a.get(f"{BASE}/days").json()["data"]
+    assert still_present["total"] == 2
+    assert {r["summary_date"]: r["id"] for r in still_present["items"]}["2026-11-22"] == (
+        stale_id_utc
+    )
+
     # Client B deletes 2026-11-22 with valid expected_id and rebuilds it in Asia/Singapore.
     b_del = client_b.delete(
         f"{BASE}/days/2026-11-22?expected_id={stale_id_utc}", headers=headers(client_b)
@@ -1057,16 +1087,34 @@ def test_activity_health_fill_respects_sync_switch_and_serializes_with_disable(c
         ).status_code
         == 200
     )
-    rejected_after_disable = client.patch(
+    # Fill-only PATCH while disabled MUST return 409 HEALTH_SYNC_DISABLED with 0 fill rows.
+    fill_only_rejected = client.patch(
         f"/api/v1/activities/{act_2_id}",
         headers=headers(client),
-        json={"title": "Should rollback", "fill_missing_metrics": {"steps": 5200}},
+        json={"fill_missing_metrics": {"steps": 5200}},
     )
-    assert rejected_after_disable.status_code == 409
-    assert rejected_after_disable.json()["error"]["code"] == "HEALTH_SYNC_DISABLED"
+    assert fill_only_rejected.status_code == 409
+    assert fill_only_rejected.json()["error"]["code"] == "HEALTH_SYNC_DISABLED"
     assert client.get(f"/api/v1/activities/{act_2_id}").json()["data"]["steps"] is None
+    with app.state.session_factory() as check_db:
+        assert check_db.get(ActivityHealthFill, act_2_id) is None
 
-    # Ordinary edit without fill_missing_metrics still works while disabled.
+    # Mixed PATCH (ordinary field + health fill) while disabled MUST preserve the ordinary field,
+    # skip writing any ActivityHealthFill row, and report health_fill_skipped_reason explicitly.
+    mixed_while_disabled = client.patch(
+        f"/api/v1/activities/{act_2_id}",
+        headers=headers(client),
+        json={"title": "Saved while sync off", "fill_missing_metrics": {"steps": 5200}},
+    )
+    assert mixed_while_disabled.status_code == 200, mixed_while_disabled.text
+    mixed_data = mixed_while_disabled.json()["data"]
+    assert mixed_data["title"] == "Saved while sync off"
+    assert mixed_data["steps"] is None
+    assert mixed_data["health_fill_skipped_reason"] == "health_sync_disabled"
+    with app.state.session_factory() as check_db:
+        assert check_db.get(ActivityHealthFill, act_2_id) is None
+
+    # Ordinary edit without fill_missing_metrics still works cleanly with null skipped reason.
     ordinary_after_disable = client.patch(
         f"/api/v1/activities/{act_2_id}",
         headers=headers(client),
@@ -1074,8 +1122,46 @@ def test_activity_health_fill_respects_sync_switch_and_serializes_with_disable(c
     )
     assert ordinary_after_disable.status_code == 200
     assert ordinary_after_disable.json()["data"]["title"] == "Regular edit works"
+    assert ordinary_after_disable.json()["data"]["health_fill_skipped_reason"] is None
 
-    # Order 1: Disable acquires health_sync lock first; concurrent activity fill blocks until
+    # Order 1a: Disable acquires health_sync lock first; concurrent mixed PATCH blocks until
+    # disable commits, then saves ordinary title while dropping health fill (0 fill rows).
+    with app.state.session_factory() as setup_db:
+        health_sync_service.update_settings(setup_db, owner_id, True, now)
+        setup_db.commit()
+
+    mixed_started = Event()
+
+    def run_mixed_act2():
+        with app.state.session_factory() as db_mixed:
+            mixed_started.set()
+            result = activities_service.update_activity(
+                db_mixed,
+                owner_id,
+                act_2_id,
+                ActivityUpdate.model_validate(
+                    {"title": "Concurrent ordinary saved", "fill_missing_metrics": {"steps": 5250}}
+                ),
+                now,
+            )
+            db_mixed.commit()
+            return result
+
+    with app.state.session_factory() as db_disable, ThreadPoolExecutor(max_workers=1) as pool:
+        health_sync_service.update_settings(db_disable, owner_id, False, now)
+        fut_mixed = pool.submit(run_mixed_act2)
+        assert mixed_started.wait(timeout=5)
+        assert not fut_mixed.done()
+        db_disable.commit()
+        mixed_res = fut_mixed.result(timeout=5)
+
+    assert mixed_res.title == "Concurrent ordinary saved"
+    assert mixed_res.steps is None
+    assert mixed_res.health_fill_skipped_reason == "health_sync_disabled"
+    with app.state.session_factory() as check_db:
+        assert check_db.get(ActivityHealthFill, act_2_id) is None
+
+    # Order 1b: Disable acquires health_sync lock first; concurrent fill-only PATCH blocks until
     # disable commits, then fails with 409 HEALTH_SYNC_DISABLED and writes zero fill row.
     with app.state.session_factory() as setup_db:
         health_sync_service.update_settings(setup_db, owner_id, True, now)
