@@ -913,7 +913,15 @@
       <span><i class="dot dot-new" aria-hidden="true"></i> {yearLabel}首次跑过 · 100 m 投影网格</span>
       {#if selectedCellCount !== null}<span>· 1 格</span>{/if}
     {:else}
-      <span>热度低 <span class="swatch" aria-hidden="true"><i></i><i></i><i></i><i></i></span> 高 · 100 m 投影网格（{yearLabel}）</span>
+      <span data-testid="exploration-heat-legend"
+        >热度低 <span class="swatch" data-testid="exploration-heat-swatch" aria-hidden="true"
+          ><i data-step="1"><span class="swatch-step-label">1</span></i
+          ><i data-step="2"><span class="swatch-step-label">2–4</span></i
+          ><i data-step="3"><span class="swatch-step-label">5–9</span></i
+          ><i data-step="4"><span class="swatch-step-label">10+</span></i
+          ></span
+        > 高 · 100 m 投影网格（{yearLabel}）</span
+      >
       {#if selectedCellCount !== null}<span>· {selectedCellCount} 条活动</span>{/if}
     {/if}
   </div>
@@ -1174,6 +1182,56 @@
   }
   .swatch i:nth-child(4) {
     background: var(--calendar-4);
+  }
+  .swatch-step-label {
+    display: none;
+  }
+  @media (forced-colors: active) {
+    .swatch {
+      display: inline-flex;
+      align-items: flex-end;
+      gap: var(--space-1);
+      width: auto;
+      height: auto;
+      overflow: visible;
+      border: 0;
+      border-radius: 0;
+    }
+    .swatch i {
+      display: inline-flex;
+      align-items: flex-end;
+      gap: 0.2rem;
+      padding: 0 var(--space-1);
+      border: 1px solid CanvasText;
+      background: Canvas;
+      color: CanvasText;
+    }
+    .swatch i::before {
+      content: '';
+      width: 0.35rem;
+      background: Highlight;
+      forced-color-adjust: none;
+    }
+    .swatch i[data-step='1']::before {
+      height: 0.25rem;
+    }
+    .swatch i[data-step='2']::before {
+      height: 0.45rem;
+    }
+    .swatch i[data-step='3']::before {
+      height: 0.65rem;
+    }
+    .swatch i[data-step='4']::before {
+      height: 0.85rem;
+    }
+    .swatch-step-label {
+      display: inline;
+      font-family: var(--font-mono);
+      font-size: var(--text-caption);
+      font-style: normal;
+      font-variant-numeric: tabular-nums;
+      line-height: var(--line-height-solid);
+    }
   }
   @media (max-width: 1023px) {
     .map.sheet {

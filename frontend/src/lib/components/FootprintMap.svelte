@@ -1563,9 +1563,10 @@
     padding-top: var(--space-3);
   }
   .receipt summary {
-    display: inline-flex;
-    align-items: center;
+    display: list-item;
+    box-sizing: border-box;
     min-height: 2.75rem;
+    padding-block: var(--space-3);
   }
   .receipt .record-list ul {
     gap: 0;

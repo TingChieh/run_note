@@ -133,15 +133,46 @@
   const peakMonth = $derived(
     peakValue > 0 ? (detail?.months.find((month) => (month.new_cells ?? 0) === peakValue)?.month ?? null) : null,
   );
+  const detailMatchesCurrent = $derived(
+    detail != null &&
+      detail.scope === scope &&
+      (scope === 'global' || detail.code === code) &&
+      (isAllYears || detail.year === numericYear),
+  );
+  const currentScopeName = $derived.by(() => {
+    if (scope === 'global') return '全域';
+    if (detailMatchesCurrent && detail?.name) return detail.name;
+    const markerMatch = (markersData?.items ?? []).find((item) => item.code === code)?.name;
+    if (markerMatch) return markerMatch;
+    const regionMatch = (markersData?.regions ?? catalog?.regions ?? []).find((region) => region.code === code)?.name;
+    return regionMatch ?? '当前范围';
+  });
   const headerMeta = $derived.by(() => {
-    const boundary = catalog?.boundary_count ?? markersData?.boundary_count;
-    return [
-      yearLabel,
-      boundary != null ? `${count(boundary)} 城` : '',
-      catalog?.distance_m != null ? km(catalog.distance_m) : '',
-    ]
-      .filter(Boolean)
-      .join(' · ');
+    if (scope === 'global' && isAllYears) {
+      const boundary = catalog?.boundary_count ?? markersData?.boundary_count;
+      return [
+        '全域全部年份',
+        boundary != null ? `${count(boundary)} 城` : '',
+        catalog?.distance_m != null ? km(catalog.distance_m) : '',
+      ]
+        .filter(Boolean)
+        .join(' · ');
+    }
+    const parts = [currentScopeName, yearLabel];
+    if (detailMatchesCurrent && detail) {
+      if (detail.city?.kind === 'nearby') {
+        if (isAllYears && detail.city.activity_count != null) {
+          parts.push(`${count(detail.city.activity_count)} 条`);
+        }
+        parts.push('附近匹配');
+      } else {
+        if (scope === 'city' && isAllYears && detail.city?.distance_m != null) {
+          parts.push(km(detail.city.distance_m));
+        }
+        parts.push(isAllYears ? `累计 ${count(detail.cumulative_cells)} 格` : `新增 ${count(detail.new_cells)} 格`);
+      }
+    }
+    return parts.filter(Boolean).join(' · ');
   });
   const trendAriaLabel = $derived.by(() => {
     const prefix = isAllYears ? '历史各月首次探索格网分布' : `${numericYear} 年每月新增格网分布`;
@@ -152,9 +183,16 @@
     a.source_version === b.source_version && a.atlas_version === b.atlas_version;
 
   const rawMarkers = $derived(markersData?.items ?? []);
+  const markersMatchesYear = $derived(markersData != null && markersData.year === (isAllYears ? null : numericYear));
+  const yearSafeMarkers = $derived(
+    markersMatchesYear ? rawMarkers : rawMarkers.map((item) => ({ ...item, is_new_in_year: false })),
+  );
+  const detailFirstRunYear = $derived(
+    detailMatchesCurrent && detail?.city ? Number(detail.city.first_date.slice(0, 4)) : null,
+  );
   const scopedMarkers = $derived.by(() => {
-    if (scope === 'region') return rawMarkers.filter((item) => item.region_code === code);
-    return rawMarkers;
+    if (scope === 'region') return yearSafeMarkers.filter((item) => item.region_code === code);
+    return yearSafeMarkers;
   });
 
   const filteredCities = $derived.by(() => {
@@ -541,13 +579,13 @@
                   </nav>
                 {/if}
                 <h2 id="exploration-scope-heading">{detail?.name ?? (scope === 'global' ? '全国及全球足迹总览' : '足迹覆盖')}</h2>
-                {#if scope === 'city' && detail?.city?.kind === 'nearby'}
+                {#if scope === 'city' && detailMatchesCurrent && detail?.city?.kind === 'nearby'}
                   <Stamp variant="badge" tone="muted" value="附近匹配" testId="exploration-scope-stamp" />
-                {:else if scope === 'city' && detail?.city && rawMarkers.find((item) => item.code === detail?.city?.code)?.is_new_in_year}
+                {:else if scope === 'city' && !isAllYears && detailMatchesCurrent && detail?.city?.kind === 'boundary' && detailFirstRunYear === numericYear}
                   <Stamp
                     variant="badge"
                     tone="primary"
-                    value={isAllYears ? '首跑城市' : `${numericYear} 首跑`}
+                    value={`${numericYear} 首跑`}
                     testId="exploration-scope-stamp"
                   />
                 {/if}
@@ -577,7 +615,7 @@
             <ExplorationMap
               bind:this={mapRef}
               appearance="sheet"
-              markers={rawMarkers}
+              markers={yearSafeMarkers}
               data={grid}
               {layer}
               {scope}
@@ -712,7 +750,10 @@
                       >
                         <div class="city-row-main">
                           <span class="city-name-inline">
-                            <strong>{city.name}</strong>{#if city.is_new_in_year}<em class="city-tag is-new">首跑</em>{/if}{#if city.kind === 'nearby'}<em
+                            <strong>{city.name}</strong>{#if scope === 'city' && code === city.code}<span
+                                class="city-current-mark"
+                                data-testid="city-active-mark">当前</span
+                              >{/if}{#if city.is_new_in_year}<em class="city-tag is-new">首跑</em>{/if}{#if city.kind === 'nearby'}<em
                                 class="city-tag">附近</em
                               >{/if}
                           </span>
@@ -847,7 +888,7 @@
               <PerforatedDivider variant="plain" class="colophon-rule" />
               <div class="colophon-meta">
                 <span>城市探索档案</span>
-                <span>{yearLabel} · {count(catalog.boundary_count)} 城 · {km(catalog.distance_m)}</span>
+                <span>{headerMeta}</span>
               </div>
             </div>
           {/if}
@@ -1143,6 +1184,32 @@
     color: var(--primary);
     font-weight: var(--weight-semibold);
   }
+  .city-current-mark {
+    display: inline-block;
+    margin-inline-start: var(--space-1);
+    padding: 0 var(--space-1);
+    border: 1px solid currentColor;
+    border-radius: 2px;
+    color: var(--primary);
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    font-weight: var(--weight-bold);
+    line-height: var(--line-height-solid);
+    vertical-align: baseline;
+  }
+  @media (forced-colors: active) {
+    .city-link.active {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+      border-left: 4px solid Highlight;
+    }
+    .city-current-mark {
+      forced-color-adjust: none;
+      border-color: Highlight;
+      background: Highlight;
+      color: HighlightText;
+    }
+  }
   .city-share-track {
     display: block;
     position: relative;
@@ -1276,10 +1343,10 @@
     border-top: 1px solid var(--border);
   }
   summary {
-    display: inline-flex;
-    align-items: center;
+    display: list-item;
+    box-sizing: border-box;
     min-height: 2.75rem;
-    padding-block: var(--space-2);
+    padding-block: var(--space-3);
     cursor: pointer;
     font-size: var(--text-small);
     font-weight: var(--weight-semibold);

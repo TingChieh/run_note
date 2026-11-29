@@ -336,7 +336,7 @@
             </p>
           </div>
         </details>
-        {#if data}
+        {#if data && data.features.length > 0}
           <div class="receipt-colophon" data-testid="footprints-colophon">
             <PerforatedDivider variant="plain" class="colophon-rule" />
             <div class="colophon-meta">
@@ -457,9 +457,10 @@
     line-height: var(--line-height-solid);
   }
   summary {
-    display: inline-flex;
-    align-items: center;
+    display: list-item;
+    box-sizing: border-box;
     min-height: 2.75rem;
+    padding-block: var(--space-3);
     cursor: pointer;
     font-weight: var(--weight-semibold);
   }
@@ -554,6 +555,12 @@
     font-weight: var(--weight-bold);
     letter-spacing: var(--tracking-caps);
     font-variant-numeric: tabular-nums;
+  }
+  @media (forced-colors: active) {
+    .legend-levels i {
+      forced-color-adjust: none;
+      border-color: CanvasText;
+    }
   }
   @media (max-width: 767px) {
     .mode-hint {
