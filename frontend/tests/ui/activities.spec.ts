@@ -694,19 +694,24 @@ test('dark theme keeps distinct persistent active styles on ticket cap buttons',
   const idleImportDark = await readStyle(importBtn);
   const idleEditDark = await readStyle(editBtn);
 
+  const expectDarkActive = async (loc: import('@playwright/test').Locator, idle: { bg: string; color: string }) => {
+    await expect
+      .poll(async () => {
+        const cur = await readStyle(loc);
+        return cur.bg !== idle.bg && cur.color !== idle.color;
+      })
+      .toBe(true);
+  };
+
   await importBtn.click();
   await page.mouse.move(10, 10);
   await expect(importBtn).toHaveAttribute('aria-expanded', 'true');
-  const activeImportDark = await readStyle(importBtn);
-  expect(activeImportDark.bg).not.toBe(idleImportDark.bg);
-  expect(activeImportDark.color).not.toBe(idleImportDark.color);
+  await expectDarkActive(importBtn, idleImportDark);
 
   await editBtn.click();
   await page.mouse.move(10, 10);
   await expect(editBtn).toHaveAttribute('aria-pressed', 'true');
-  const activeEditDark = await readStyle(editBtn);
-  expect(activeEditDark.bg).not.toBe(idleEditDark.bg);
-  expect(activeEditDark.color).not.toBe(idleEditDark.color);
+  await expectDarkActive(editBtn, idleEditDark);
 });
 
 test('forced colors from initial load keeps Highlight/HighlightText on import and edit buttons across keyboard, hover, and pointer leave', async ({ browser, baseURL }) => {
