@@ -24,6 +24,8 @@ Turn GPX / TCX / Mi Fitness runs into calendars, trends, footprint maps and shar
 - **Multi-source import**: GPX, TCX and Mi Fitness, with batch import, hash/fingerprint de-duplication and data-quality warnings.
 - **Server-authoritative metrics**: distance, duration and pace are computed and aggregated by the backend; the frontend only renders them.
 - **Dashboard and personal records**: see the yearly calendar, weekly and monthly trends, streaks, personal bests and stats across years. Sign in to open a monthly or yearly running recap and export a share image, or explore an annual story with milestones and an animated footprint map. [Running recap](docs/92-running-recap.md) · [Annual story](docs/93-annual-running-story.md)
+- **Receipt-first dashboard**: the data summary pages (`/dashboard` and `/`) use a receipt design language derived from the annual-recap stub poster, with paper surfaces, perforated tear lines, dot-leader ledger rows, boxed status stamps and a punch-card bar chart for yearly mileage, records and trends. Light/dark themes, responsive layouts and accessible data tables are preserved. [Design notes](docs/108-receipt-first-dashboard-phase1.md)
+- **Health Connect and local alignment (Android)**: reads 12 read-only Health Connect metrics (including sleep stages, HRV, SpO2, VO2 max, weight and body fat), matches RunNote runs on-device and previews missing distance, calories, steps and heart-rate values before filling them. Existing values and GPS distance are never overwritten, and no activity is created automatically. Daily summary upload is off by default; when enabled, only allowlisted aggregates are uploaded and can be deleted or disabled at any time. [Health Connect sync](docs/108-health-connect-sync.md)
 - **Running diary**: record mood, perceived exertion (RPE), weather and notes on your own run details, with up to six private photos per entry. [Running diary](docs/94-running-diary.md)
 - **Footprint map and city exploration**: overlay all tracks, see the heatmap and highlighted regions, and revisit places you've run through the city catalog and exploration views. The map falls back to a local background if OpenFreeMap fails to load.
 - **Frequent routes and route wall**: repeated routes are grouped automatically; the wall shows every run as a card.
@@ -38,11 +40,11 @@ Turn GPX / TCX / Mi Fitness runs into calendars, trends, footprint maps and shar
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/assets/dashboard-light.png" alt="Dashboard (light)"></td>
-    <td width="50%"><img src="docs/assets/dashboard-dark.png" alt="Dashboard (dark)"></td>
+    <td width="50%"><img src="docs/assets/2026-11-28-receipt-first-dashboard/after-dashboard-1440-light.png" alt="Receipt-first dashboard (light)"></td>
+    <td width="50%"><img src="docs/assets/2026-11-28-receipt-first-dashboard/after-dashboard-1440-dark.png" alt="Receipt-first dashboard (dark)"></td>
   </tr>
   <tr>
-    <td align="center">Dashboard</td>
+    <td align="center">Receipt-first dashboard</td>
     <td align="center">Dark mode</td>
   </tr>
   <tr>
@@ -85,13 +87,13 @@ Turn GPX / TCX / Mi Fitness runs into calendars, trends, footprint maps and shar
 
 The web app remains the primary supported experience. The repository also includes a Capacitor 8 Android companion project (`android/`, requiring Android 10 / API 29 and System WebView 116+) that shares the existing SvelteKit UI via `server.url` while preserving Web SSR, server-authoritative metrics and the existing database schema.
 
-- **Current baseline**: Phase 0–3 code is merged on `main` (current baseline `v2.5.0` / `801729e4`).
+- **Current baseline**: Phase 0–3 code is merged on `main`; the latest public APK is `v2.7.1` (`20701999`, 2026-11-28). Current `main` also includes the unreleased Health Connect expansion and Receipt-first dashboard.
 - **Capabilities merged in code**:
   - **Container and platform integration**: application identity and brand assets (`com.tingchieh.runnote`), build-time HTTPS origin checks and navigation allowlist, light/dark system bar sync, system back/gesture navigation, native connection error overlay and DocumentsUI file import (GPX / TCX / Mi Fitness).
-  - **Read-only Health Connect, offline cache and incremental sync**: minimal read-only Health Connect bridge with 6 read permissions (no write or background health permissions); account-isolated IndexedDB read-only offline cache (excluding wellbeing journals, credentials, raw track files and offline basemap tiles) with sign-out/account-switch cleanup; incremental sync and reconnect retry via `GET /api/v1/activities/sync`.
+  - **Read-only Health Connect, offline cache and incremental sync**: 12 read-only Health Connect permissions (no write, background-read, exercise-route, blood-pressure or temperature permissions), covering sleep stages, HRV, SpO2, VO2 max, weight and body fat; RunNote matches runs on-device and previews missing metrics before filling them, never overwriting existing values or GPS distance. The account-isolated IndexedDB read-only offline cache excludes wellbeing journals, credentials, raw track files and offline basemap tiles, and is cleared on sign-out/account switch; incremental sync and reconnect retry use `GET /api/v1/activities/sync`. [Health Connect sync](docs/108-health-connect-sync.md)
   - **Native GPS recording**: shared recording UI (`/activities/record`, `/workspace/activities/record`), Android foreground location service (`foregroundServiceType="location"`, without `ACCESS_BACKGROUND_LOCATION`) with privacy-redacted lock-screen notification, pause/resume track segmentation, crash recovery, account-bound local track upload queue and idempotent upload/backoff retry via `POST /api/v1/gpx-imports` (`Idempotency-Key`).
-- **Current distribution and verification status (not yet published)**: currently limited to debug and internal test builds; **no public release APK or store listing has been published**. Aside from the Phase 0 technical spike's initial real-device and public HTTPS gates, the following pre-release gates remain **pending** (not passed):
-  - Signed production release APK build and sign-off;
+- **Current distribution and verification status**: the signed `v2.7.1` APK is published on GitHub Releases (sideload only; no store listing yet). That APK predates the Health Connect expansion; the next production build still needs:
+  - The next signed release APK build and sign-off;
   - Broader real-device validation across Phase 1–3 (Phase 1 real-device visual QA, Phase 2 Health Connect real-device grant/deny/revoke/no-data acceptance, Phase 3 real-device offline recording and recovery) and domestic-ROM background/process-kill testing;
   - Google Play background-location / foreground-service policy, Data Safety declaration and store review;
   - Full real-backend Playwright E2E verification.
@@ -145,7 +147,7 @@ Open <http://127.0.0.1:5173>. The admin entry is `/admin`. The Chinese docs cove
 ## Configuration and operations
 
 - **Optional AI assistant**. Set `AI_BASE_URL`, `AI_MODEL` and `AI_API_KEY` in the backend environment to enable new prompts. Set `AI_ASSISTANT_ENABLED=false` to disable new prompts while keeping saved chats available to view. Store secrets only in the server environment (locally, the Git-ignored root `.env`). Keep them out of `PUBLIC_*` variables and the repository. [Environment example](.env.example) · [Assistant design](docs/engineering/runnote-ai-assistant-design.md)
-- **Database upgrades**. Before using the new UI, upgrade the database to the release's Alembic head, which includes `0032_running_diary`, `0033_ai_assistant` and `0034_drop_ai_reports` (`0034_drop_ai_reports` irreversibly drops the legacy `ai_reports` table). Back up existing production databases and rehearse the restore before migrating. These migrations guard against unsafe downgrades when tables hold data or after irreversible drops. To recover after a migration, fix forward or restore the pre-migration backup according to the deployment guide. Restoring discards writes made after the backup. [Production deployment](docs/66-production-deployment.md)
+- **Database upgrades**. Before using the new UI, upgrade the database to the release's Alembic head, which includes `0032_running_diary`, `0033_ai_assistant`, `0034_drop_ai_reports`, `0035_mobile_sessions` and `0036_health_daily_summaries` (`0034_drop_ai_reports` irreversibly drops the legacy `ai_reports` table; `0036_health_daily_summaries` adds isolated private health-preference and daily-summary tables). Back up existing production databases and rehearse the restore before migrating. These migrations guard against unsafe downgrades when tables hold data or after irreversible drops. To recover after a migration, fix forward or restore the pre-migration backup according to the deployment guide. Restoring discards writes made after the backup. [Production deployment](docs/66-production-deployment.md)
 - **Streaming proxy**. Reverse proxies must forward `text/event-stream` promptly, without buffering the response for compression or delivery. The bundled Caddy config sets `flush_interval -1` and a 60-second response-header timeout on the assistant message endpoint. The backend sends SSE headers before waiting for the model. The SvelteKit proxy allows 195 seconds for this endpoint, covering the backend's per-turn streaming deadline (90 seconds by default, up to 180 seconds). [Caddy config](infra/native/Caddyfile) · [Assistant design](docs/engineering/runnote-ai-assistant-design.md)
 
 ## Tests
@@ -165,6 +167,7 @@ Backend integration tests and e2e tests need a dedicated `_test` PostGIS databas
 - Email, file names, notes and raw GPX/TCX never appear in public responses.
 - The browser renders track GeoJSON. The basemap service receives requests for public styles, fonts, sprites and tiles for the current viewport.
 - After you consent, the assistant sends the configured model service a system prompt with the date and time zone, your current prompt, recent messages from the same chat, available tool definitions and allowlisted query results. These can include running statistics, individual activity metrics with UUIDs and dates, coarse place names such as provinces and cities with footprint counts, and frequent-route group summaries. Tool results exclude activity titles, tags, notes, precise coordinates, raw imports and their filenames, photos, account information and other users' data. Text you enter in the chat goes to the model with your prompt. You can revoke consent in the assistant. [Assistant design](docs/engineering/runnote-ai-assistant-design.md)
+- Health Connect data stays on-device by default. Only after the user enables "daily summary upload" does RunNote upload allowlisted daily aggregates (steps, distance, active calories, heart rate, sleep stages, HRV, SpO2, VO2 max, weight and body fat). It never uploads raw samples, GPS tracks or exercise-session details. Users can delete the server data and disable upload at any time. Activity fills are written only after preview and confirmation, and only into missing fields. [Health Connect sync](docs/108-health-connect-sync.md)
 - Running diaries and photos are accessible only to the account that owns them and stay out of public showcases, share posters and AI context. Uploads become metadata-free PNGs. RunNote discards the originals and stores the processed images in PostgreSQL as part of the database backups. The separate wellbeing journal is also private to its owner and excluded from AI context. [Running diary](docs/94-running-diary.md)
 
 ## Documentation
