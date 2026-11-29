@@ -676,7 +676,7 @@ test('ledger column headings stay aligned with rows or hide together across cont
   expect([...seenStates].sort()).toEqual(['columns', 'stacked']);
 });
 
-test('dark theme and forced colors keep distinct persistent active styles on ticket cap buttons', async ({ page }) => {
+test('dark theme keeps distinct persistent active styles on ticket cap buttons', async ({ page }) => {
   await installActivities(page);
   await loginRunner(page);
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -707,16 +707,73 @@ test('dark theme and forced colors keep distinct persistent active styles on tic
   const activeEditDark = await readStyle(editBtn);
   expect(activeEditDark.bg).not.toBe(idleEditDark.bg);
   expect(activeEditDark.color).not.toBe(idleEditDark.color);
+});
 
-  await editBtn.click();
-  await expect(editBtn).toHaveAttribute('aria-pressed', 'false');
-  await page.emulateMedia({ forcedColors: 'active' });
-  const idleEditForced = await readStyle(editBtn);
-  await editBtn.click();
-  await page.mouse.move(10, 10);
-  await expect(editBtn).toHaveAttribute('aria-pressed', 'true');
-  const activeEditForced = await readStyle(editBtn);
-  expect(activeEditForced.bg).not.toBe(idleEditForced.bg);
+test('forced colors from initial load keeps Highlight/HighlightText on import and edit buttons across keyboard, hover, and pointer leave', async ({ browser, baseURL }) => {
+  for (const colorScheme of ['light', 'dark'] as const) {
+    const context = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 }, colorScheme, forcedColors: 'active' });
+    try {
+      const page = await context.newPage();
+      await installActivities(page);
+      await loginRunner(page);
+      await page.goto('/activities');
+      await page.locator('.activity-card').first().waitFor();
+      await page.evaluate(() => {
+        const probe = document.createElement('i');
+        probe.id = 'probe-highlight';
+        probe.style.cssText = 'forced-color-adjust:none!important;background:Highlight!important;color:HighlightText!important';
+        document.body.append(probe);
+      });
+
+      const readWithProbe = (loc: import('@playwright/test').Locator) =>
+        loc.evaluate(el => {
+          const s = getComputedStyle(el);
+          const h = getComputedStyle(document.querySelector('#probe-highlight')!);
+          return { bg: s.backgroundColor, color: s.color, border: s.borderColor, hiBg: h.backgroundColor, hiColor: h.color };
+        });
+      const expectHighlight = async (loc: import('@playwright/test').Locator, step: string) => {
+        await expect
+          .poll(async () => {
+            const p = await readWithProbe(loc);
+            return p.bg === p.hiBg && p.color === p.hiColor && p.border === p.hiBg;
+          }, { message: `${colorScheme} ${step} must match Highlight/HighlightText` })
+          .toBe(true);
+      };
+
+      const importBtn = page.locator('.page-header').getByRole('button', { name: '导入轨迹', exact: true });
+      const editBtn = page.locator('.page-header button[aria-pressed]');
+
+      // 1. Keyboard activation from initial forced-colors frame
+      await importBtn.focus();
+      await page.keyboard.press('Space');
+      await expect(importBtn).toHaveAttribute('aria-expanded', 'true');
+      await expectHighlight(importBtn, 'import keyboard');
+
+      // 2. Pointer hover over active import button
+      await importBtn.hover();
+      await expectHighlight(importBtn, 'import hover');
+
+      // 3. Pointer moved away from active import button
+      await page.mouse.move(10, 10);
+      await page.waitForTimeout(200);
+      await expectHighlight(importBtn, 'import pointer-leave');
+
+      // 4. Edit toggle pressed: keyboard, hover, and pointer leave
+      await editBtn.focus();
+      await page.keyboard.press('Space');
+      await expect(editBtn).toHaveAttribute('aria-pressed', 'true');
+      await expectHighlight(editBtn, 'edit keyboard');
+
+      await editBtn.hover();
+      await expectHighlight(editBtn, 'edit hover');
+
+      await page.mouse.move(10, 10);
+      await page.waitForTimeout(200);
+      await expectHighlight(editBtn, 'edit pointer-leave');
+    } finally {
+      await context.close();
+    }
+  }
 });
 
 test('archive colophon only renders after records load, not on read failure', async ({ page }) => {
