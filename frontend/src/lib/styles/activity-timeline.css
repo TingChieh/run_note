@@ -13,7 +13,7 @@
 .aux-panel .activity-timeline { --timeline-ground: var(--surface); }
 
 /* Editorial Receipt ledger appearance (brand.md §4, §6.7; web-audit W-08). Opt-in so /together stays unchanged. */
-.activity-timeline.ledger { gap: 0; }
+.activity-timeline.ledger { gap: 0; container: ledger / inline-size; }
 .activity-timeline.ledger .timeline-month + .timeline-month { margin-top: var(--space-8); }
 .activity-timeline.ledger .timeline-columns {
   box-sizing: border-box;
@@ -24,7 +24,10 @@
   height: 1.75rem;
   padding-right: var(--space-2);
   color: var(--muted-foreground);
+  font-family: var(--font-mono);
   font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
+  letter-spacing: var(--tracking-caps);
   line-height: var(--line-height-solid);
 }
 .activity-timeline.ledger .timeline-columns > span:first-child { padding-left: .625rem; }
@@ -40,6 +43,9 @@
   padding: 0;
   border-top: 2px solid var(--rule);
   border-bottom: 1px solid var(--border);
+}
+.activity-timeline.ledger .timeline-month + .timeline-month .timeline-header {
+  border-top: 2px dashed var(--perforation-line);
 }
 .activity-timeline.ledger .timeline-month-pill {
   height: auto;
@@ -112,6 +118,10 @@
     flex-wrap: wrap;
     padding: var(--space-2) 0;
   }
+}
+@container ledger (max-width: 36.25rem) {
+  /* Same available ledger width threshold used by non-editing ledger rows (31rem row + 4.5rem gutter + 0.75rem gap). */
+  .activity-timeline.ledger .timeline-columns { display: none; }
 }
 @media (max-width: 639px) {
   .activity-timeline.ledger .timeline-columns { display: none; }

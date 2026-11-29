@@ -10,6 +10,9 @@
   const deleteActivities = view.bind(scoped_deleteActivities, 1);
 
   import PageHeader from '#lib/components/PageHeader.svelte';
+  import ReceiptSurface from '#lib/components/ReceiptSurface.svelte';
+  import PerforatedDivider from '#lib/components/PerforatedDivider.svelte';
+  import Stamp from '#lib/components/Stamp.svelte';
   import FeedbackState from '#lib/components/FeedbackState.svelte';
   import PageSkeleton from '#lib/components/PageSkeleton.svelte';
   import ActivityTimeline from '#lib/components/ActivityTimeline.svelte';
@@ -508,9 +511,24 @@
 </script>
 
 <svelte:head><title>{pageTitle('跑步记录', page.data.site)}</title></svelte:head>
-<!-- Editorial Receipt archive page (brand.md §2, §6.7; web-audit W-08): rules, hairlines and tabular rows carry the list. -->
+<!-- Receipt-first Run Ledger (brand.md §2, §6.7): continuous paper sheet on desk, ticket cap header,
+     perforated section rules, dot-leader ledger rows, and serrated bottom edge. -->
+{#snippet colophonFooter()}
+  {#if records}
+    <div class="receipt-colophon" data-testid="activities-colophon">
+      <PerforatedDivider variant="plain" class="colophon-rule" />
+      <div class="colophon-meta">
+        <span>跑步档案</span>
+        <span>
+          {records.total.toLocaleString('zh-CN')} 次{totalPages > 1 ? ` · 第 ${currentPage}/${totalPages} 页` : ''}
+        </span>
+      </div>
+    </div>
+  {/if}
+{/snippet}
+
 <div
-  class="editorial-page activities-page"
+  class="editorial-page activities-page receipt-activities"
   role="presentation"
   ondragenter={pageDragEnter}
   ondragover={pageDragOver}
@@ -518,68 +536,77 @@
   ondragend={clearPageDrag}
   ondrop={pageDrop}
 >
-  <PageHeader title="跑步记录" meta={headerMeta}>
-    {#snippet actions()}
-      {#if view.manage}<a
-          class="button-primary"
-          href={view.href('/activities/record')}
-          data-testid="activities-record-link">记录跑步</a
-        ><button
-          type="button"
-          class="button-secondary import-toggle"
-          aria-expanded={importOpen}
-          aria-controls="import-region"
-          onclick={() => {
-            importOpen = !importOpen;
-          }}
-          >导入轨迹<svg
-            class="import-chevron"
-            viewBox="0 0 24 24"
-            width="16"
-            height="16"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg
-          ></button
-        ><button
-          type="button"
-          class="button-secondary"
-          aria-pressed={editMode}
-          disabled={controlsBusy || loading || !records?.items.length}
-          onclick={toggleEditMode}>{editMode ? '完成' : '编辑'}</button
-        >{/if}<RoutePosterDialog />
+  <ReceiptSurface variant="sheet" serrated punched testId="activities-receipt" footer={records ? colophonFooter : undefined}>
+    {#snippet header()}
+      <PageHeader title="跑步记录" meta={headerMeta}>
+        {#snippet actions()}
+          {#if view.manage}<a
+              class="button-primary"
+              href={view.href('/activities/record')}
+              data-testid="activities-record-link">记录跑步</a
+            ><button
+              type="button"
+              class="button-secondary import-toggle"
+              aria-expanded={importOpen}
+              aria-controls="import-region"
+              onclick={() => {
+                importOpen = !importOpen;
+              }}
+              >导入轨迹<svg
+                class="import-chevron"
+                viewBox="0 0 24 24"
+                width="16"
+                height="16"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg
+              ></button
+            ><button
+              type="button"
+              class="button-secondary"
+              aria-pressed={editMode}
+              disabled={controlsBusy || loading || !records?.items.length}
+              onclick={toggleEditMode}>{editMode ? '完成' : '编辑'}</button
+            >{/if}<RoutePosterDialog />
+        {/snippet}
+      </PageHeader>
     {/snippet}
-  </PageHeader>
-  <section class="records-section" aria-labelledby="records-title">
-    <div class="records-strip" data-dragging={pageDragging ? 'true' : 'false'}>
-      <h2 bind:this={recordsHeading} tabindex="-1" id="records-title" class="records-heading">
-        我的活动{records ? `（${records.total}）` : ''}
-      </h2>
-      {#if view.manage}<p class="import-drop-hint">
-          <svg
-            viewBox="0 0 24 24"
-            width="16"
-            height="16"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.8"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-            ><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" /></svg
-          ><span>GPX / TCX 拖到页面任意位置即可导入；Mi Fitness 汇总 JSON 在「导入轨迹」中选择。</span>
-        </p>{/if}
-    </div>
-  {#if view.manage}<div id="import-region" class="import-fold" class:open={importOpen} inert={!importOpen}>
-      <div class="import-fold-inner">
-        <section class="import-card" aria-labelledby="import-title">
-          <div class="import-head">
-            <h2 id="import-title">导入 GPX / TCX</h2>
-            <span id="gpx-help" class="import-note">导入后记录与完整轨迹公开展示，私人备注和源文件不公开</span>
-          </div>
+
+    <section class="records-section" aria-labelledby="records-title">
+      <div class="records-strip" data-dragging={pageDragging ? 'true' : 'false'}>
+        <div class="records-heading-row">
+          <h2 bind:this={recordsHeading} tabindex="-1" id="records-title" class="records-heading">
+            我的活动{records ? `（${records.total}）` : ''}
+          </h2>
+          {#if editMode}<Stamp variant="badge" tone="primary" value="编辑模式" testId="edit-mode-stamp" />{/if}
+          {#if showingCachedList}<Stamp variant="badge" tone="warning" value="离线缓存" testId="cached-mode-stamp" />{/if}
+        </div>
+        {#if view.manage}<p class="import-drop-hint">
+            <svg
+              viewBox="0 0 24 24"
+              width="16"
+              height="16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+              ><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" /></svg
+            ><span>GPX / TCX 拖到页面任意位置即可导入；Mi Fitness 汇总 JSON 在「导入轨迹」中选择。</span>
+          </p>{/if}
+      </div>
+      {#if view.manage}<div id="import-region" class="import-fold" class:open={importOpen} inert={!importOpen}>
+          <div class="import-fold-inner">
+            <ReceiptSurface variant="well" class="import-well">
+              <section class="import-card" aria-labelledby="import-title">
+                <div class="import-head">
+                  <h2 id="import-title">导入 GPX / TCX</h2>
+                  <span id="gpx-help" class="import-note">导入后记录与完整轨迹公开展示，私人备注和源文件不公开</span>
+                </div>
           <form method="POST" enctype="multipart/form-data" onsubmit={submit} aria-busy={busy}>
             <div class="upload-primary">
               <label
@@ -773,14 +800,15 @@
           onbusy={(value) => {
             mifitnessBusy = value;
           }}
-          onimported={() => {
-            window.dispatchEvent(new CustomEvent('runnote-activities-changed'));
-            void load();
-          }}
-          onauthrequired={(cause) => fail(cause)}
-        />
-      </div>
-    </div>{/if}
+            onimported={() => {
+              window.dispatchEvent(new CustomEvent('runnote-activities-changed'));
+              void load();
+            }}
+            onauthrequired={(cause) => fail(cause)}
+          />
+            </ReceiptSurface>
+          </div>
+        </div>{/if}
   {#if loading}<div class="page-loading mt-4"><PageSkeleton title="正在读取活动…" /></div>
   {:else if records}
     <div class="content-reveal">
@@ -856,7 +884,9 @@
             </aside>{/if}
         </div>
       {/if}
-      {#if records.total > 0}<div class="pagination">
+      {#if records.total > 0}
+        <PerforatedDivider class="pagination-divider" />
+        <div class="pagination">
           <button
             type="button"
             disabled={records.offset === 0 || controlsBusy}
@@ -882,6 +912,7 @@
       >
     </div>{/if}
   </section>
+  </ReceiptSurface>
 </div>
 {#if view.manage}
   <dialog
@@ -925,6 +956,9 @@
 {/if}
 
 <style>
+  .activities-page :global(.receipt-body) {
+    padding-top: clamp(1rem, 2vw, 1.75rem);
+  }
   .activities-page :global(.page-actions) {
     display: flex;
     flex-wrap: wrap;
@@ -939,7 +973,7 @@
     background: var(--surface);
   }
   .records-section {
-    margin-top: var(--space-4);
+    margin-top: 0;
     min-width: 0;
   }
   .records-strip {
@@ -947,18 +981,24 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: var(--space-1) var(--space-4);
-    padding: var(--space-2) 0;
-    border-top: 1px solid var(--border);
+    gap: var(--space-2) var(--space-4);
+    padding: 0 0 var(--space-3);
     border-bottom: 1px solid var(--border);
     transition:
       border-color var(--transition-control),
       background-color var(--transition-control);
   }
   .records-strip[data-dragging='true'] {
-    padding-inline: var(--space-3);
-    border-color: var(--primary);
+    padding: var(--space-2) var(--space-3);
+    border: 1px dashed var(--primary);
+    border-radius: var(--radius-well);
     background: var(--primary-soft);
+  }
+  .records-heading-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
   }
   .records-heading {
     font-size: var(--text-section);
@@ -983,9 +1023,11 @@
     align-items: center;
     flex-wrap: wrap;
     gap: var(--space-2) var(--space-3);
-    padding: var(--space-2) 0;
+    padding: var(--space-2) var(--space-3);
     margin-top: var(--space-3);
-    border-bottom: 1px solid var(--border);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-well);
+    background: var(--receipt-well);
   }
   .selection-toolbar label {
     display: flex;
@@ -1053,9 +1095,9 @@
     margin-top: 1.5rem;
   }
   .import-card {
-    margin-top: var(--space-3);
-    padding: var(--space-3) 0;
-    border-top: 2px solid var(--rule);
+    margin-top: 0;
+    padding: 0;
+    border-top: 0;
   }
   .import-head {
     display: flex;
@@ -1166,8 +1208,9 @@
     padding: 0.25rem;
   }
   .import-fold.open .import-fold-inner {
+    padding-top: var(--space-3);
     padding-bottom: var(--space-3);
-    border-bottom: 1px solid var(--border);
+    border-bottom: 0;
   }
   @media (prefers-reduced-motion: reduce) {
     .import-fold,
@@ -1202,20 +1245,44 @@
     top: calc(var(--top-navigation-offset) + var(--top-navigation-height) + var(--space-4));
     min-width: 0;
   }
+  .activities-page :global(.pagination-divider) {
+    margin-block: var(--space-6) var(--space-4);
+  }
   .pagination {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: center;
     gap: var(--space-3);
-    margin-top: var(--space-6);
-    padding-top: var(--space-4);
-    border-top: 1px solid var(--border);
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
   }
   .pagination-status {
     font-family: var(--font-mono);
     font-size: var(--text-small);
     color: var(--muted-foreground);
+    font-variant-numeric: tabular-nums;
+  }
+  .receipt-colophon {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4);
+    min-width: 0;
+  }
+  .receipt-colophon :global(.colophon-rule) {
+    margin-block: 0;
+  }
+  .colophon-meta {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--space-1) var(--space-4);
+    color: var(--muted-foreground);
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    font-weight: var(--weight-bold);
+    letter-spacing: var(--tracking-caps);
     font-variant-numeric: tabular-nums;
   }
   @media (max-width: 1279px) {

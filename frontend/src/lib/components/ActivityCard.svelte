@@ -32,7 +32,10 @@
       <div class="card-link-inner">
         <RouteThumbnail {activity} initialRoute={route} managedRoute={route !== undefined} color={runner?.color} compact />
         <div class="card-main">
-          <h3>{activity.title || '未命名活动'}</h3>
+          <div class="card-title-row">
+            <h3>{activity.title || '未命名活动'}</h3>
+            <span class="card-leader" aria-hidden="true"></span>
+          </div>
           {#if runner}<p class="card-runner" style:color={runner.color}><span class="runner-icon">{#if runner.avatar}<img src={runner.avatar} alt="" />{:else}{Array.from(runner.name)[0]}{/if}</span>{runner.name}{#if runner.city} · {runner.city}{/if}</p>{/if}
           {#if startClock && startClock !== '—' || achievement || activity.category || activity.tags?.length || incomplete}
             <p class="card-meta">
@@ -132,6 +135,8 @@
     flex: 1 1 0;
     min-width: 0;
     padding: 0;
+  }
+  .activity-card.ledger.editing .card-link {
     container: link / inline-size;
   }
   .card-link-inner {
@@ -146,11 +151,26 @@
     width: 3.5rem;
     max-width: 100%;
     height: 2.5rem;
+    border: 1px solid var(--border);
     border-radius: var(--radius-sheet);
     background: var(--recap-well);
   }
+  .card-title-row {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    min-width: 0;
+  }
   .activity-card.ledger h3 {
+    flex: 0 1 auto;
+    min-width: 0;
     line-height: var(--line-height-heading);
+  }
+  .card-leader {
+    flex: 1 0 0.75rem;
+    min-width: 0.75rem;
+    border-bottom: 2px dotted var(--leader-line);
+    transform: translateY(-0.22rem);
   }
   .card-meta {
     display: flex;
@@ -244,7 +264,7 @@
       padding: 0 var(--space-1) var(--space-2) 2.25rem;
     }
   }
-  @container link (max-width: 31rem) {
+  @container ledger (max-width: 36.25rem) {
     .card-link-inner {
       grid-template-columns: 3rem minmax(0, 1fr);
       grid-template-rows: auto auto;
@@ -260,6 +280,9 @@
     .card-link-inner .card-main {
       grid-column: 2;
       grid-row: 1;
+    }
+    .card-leader {
+      display: none;
     }
     .card-link-inner .card-figures-row {
       display: flex;
@@ -277,6 +300,88 @@
     }
     .card-link-inner .col-dur,
     .card-link-inner .col-pace {
+      font-size: var(--text-small);
+      color: var(--muted-foreground);
+      font-weight: var(--weight-medium);
+    }
+  }
+  @container link (max-width: 31rem) {
+    .card-link-inner {
+      grid-template-columns: 3rem minmax(0, 1fr);
+      grid-template-rows: auto auto;
+      align-items: center;
+      gap: .25rem var(--space-2);
+      padding: var(--space-2) var(--space-1) var(--space-2) 0;
+    }
+    .card-link-inner :global(.route-thumbnail) {
+      grid-row: 1 / span 2;
+      width: 3rem;
+      height: 2.25rem;
+    }
+    .card-link-inner .card-main {
+      grid-column: 2;
+      grid-row: 1;
+    }
+    .card-leader {
+      display: none;
+    }
+    .card-link-inner .card-figures-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: .125rem var(--space-3);
+      grid-column: 2;
+      grid-row: 2;
+    }
+    .card-link-inner .col-fig {
+      text-align: left;
+    }
+    .card-link-inner .col-dist b {
+      font-size: var(--text-body);
+    }
+    .card-link-inner .col-dur,
+    .card-link-inner .col-pace {
+      font-size: var(--text-small);
+      color: var(--muted-foreground);
+      font-weight: var(--weight-medium);
+    }
+  }
+  @media (max-width: 639px) {
+    .activity-card.ledger .card-link-inner {
+      grid-template-columns: 3rem minmax(0, 1fr);
+      grid-template-rows: auto auto;
+      align-items: center;
+      gap: .25rem var(--space-2);
+      padding: var(--space-2) var(--space-1) var(--space-2) 0;
+    }
+    .activity-card.ledger .card-link-inner :global(.route-thumbnail) {
+      grid-row: 1 / span 2;
+      width: 3rem;
+      height: 2.25rem;
+    }
+    .activity-card.ledger .card-link-inner .card-main {
+      grid-column: 2;
+      grid-row: 1;
+    }
+    .activity-card.ledger .card-leader {
+      display: none;
+    }
+    .activity-card.ledger .card-link-inner .card-figures-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: .125rem var(--space-3);
+      grid-column: 2;
+      grid-row: 2;
+    }
+    .activity-card.ledger .card-link-inner .col-fig {
+      text-align: left;
+    }
+    .activity-card.ledger .card-link-inner .col-dist b {
+      font-size: var(--text-body);
+    }
+    .activity-card.ledger .card-link-inner .col-dur,
+    .activity-card.ledger .card-link-inner .col-pace {
       font-size: var(--text-small);
       color: var(--muted-foreground);
       font-weight: var(--weight-medium);

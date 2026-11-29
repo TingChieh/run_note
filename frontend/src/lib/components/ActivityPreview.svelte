@@ -6,7 +6,9 @@
 
   import { onMount, untrack } from 'svelte';
   import FeedbackState from './FeedbackState.svelte';
+  import LedgerRow from './LedgerRow.svelte';
   import RouteMap from './RouteMap.svelte';
+  import Stamp from './Stamp.svelte';
   import ActivityPosterDialog from './ActivityPosterDialog.svelte';
   import { activityAchievement } from '#lib/api/activity-labels.ts';
   import { ActivityError, readRoute as scoped_readRoute, formatDate, formatDistance, formatDuration, activityDuration, formatStartTime, formatPace, qualityLabel, type Activity, type Route } from '#lib/api/activities.ts';
@@ -44,18 +46,28 @@
 </script>
 <article class="preview" class:ledger class:section-rule={ledger} aria-labelledby="preview-title" data-testid="activity-preview">
   {#if ledger}
+    <p class="preview-kicker" aria-hidden="true">SELECTED RUN · 选中记录</p>
     <header class="preview-head">
       <p id="preview-title" class="preview-title">{activity.title || '未命名活动'}</p>
       <a class="preview-open button-text" href={href ?? view.href(`/activities/${activity.id}`)}>查看完整详情 →</a>
     </header>
     {#if runner}<p class="preview-runner" style:color={runner.color}>{runner.name}</p>{/if}
     <p class="preview-when">{formatDate(activity.activity_date)}{runner ? '' : ` · ${activity.timezone}`}</p>
-    {#if achievement || activity.category || activity.tags?.length}
-      <p class="preview-meta">
-        {#if achievement}<span class="meta-accent">{achievement}</span>{/if}
-        {#if activity.category}<span class="meta-accent">{activity.category}</span>{/if}
-        {#each activity.tags ?? [] as tag}<span>#{tag}</span>{/each}
-      </p>
+    {#if achievement || activity.temporal_quality !== 'complete' || activity.category || activity.tags?.length}
+      <div class="preview-stamps">
+        {#if achievement}<Stamp variant="badge" tone="primary" value={achievement} />{/if}
+        {#if activity.temporal_quality !== 'complete'}<Stamp
+            variant="badge"
+            tone="warning"
+            value={qualityLabel(activity.temporal_quality)}
+          />{/if}
+        {#if activity.category || activity.tags?.length}
+          <p class="preview-meta">
+            {#if activity.category}<span class="meta-accent">{activity.category}</span>{/if}
+            {#each activity.tags ?? [] as tag}<span>#{tag}</span>{/each}
+          </p>
+        {/if}
+      </div>
     {/if}
     <div class="preview-map">
       {#if route}
@@ -79,15 +91,27 @@
         <dd class:muted={pace.number === '—'}>{pace.number}{#if pace.unit}{' '}<span class="figure-unit">{pace.unit}</span>{/if}{#if pace.number === '—'}<span class="sr-only">（缺失）</span>{/if}</dd>
       </div>
     </dl>
-    <dl class="preview-ledger">
-      <div><dt>平均心率</dt><dd class:muted={activity.avg_heart_rate_bpm == null}>{activity.avg_heart_rate_bpm == null ? '—' : `${activity.avg_heart_rate_bpm} bpm`}{#if activity.avg_heart_rate_bpm == null}<span class="sr-only">（缺失）</span>{/if}</dd></div>
+    <div class="preview-ledger">
+      <LedgerRow
+        label="平均心率"
+        value={activity.avg_heart_rate_bpm == null ? '—' : String(activity.avg_heart_rate_bpm)}
+        unit={activity.avg_heart_rate_bpm == null ? '' : 'bpm'}
+      />
       {#if !runner}
-        <div><dt>热量</dt><dd class:muted={activity.calories_kcal == null}>{activity.calories_kcal == null ? '—' : `${activity.calories_kcal} kcal`}{#if activity.calories_kcal == null}<span class="sr-only">（缺失）</span>{/if}</dd></div>
-        <div><dt>步数</dt><dd class:muted={activity.steps == null}>{activity.steps == null ? '—' : `${activity.steps} 步`}{#if activity.steps == null}<span class="sr-only">（缺失）</span>{/if}</dd></div>
-        <div><dt>开始时间</dt><dd class:muted={!activity.started_at}>{formatStartTime(activity.started_at, activity.timezone)}{#if !activity.started_at}<span class="sr-only">（缺失）</span>{/if}</dd></div>
-        <div><dt>数据完整度</dt><dd>{qualityLabel(activity.temporal_quality)}</dd></div>
+        <LedgerRow
+          label="热量"
+          value={activity.calories_kcal == null ? '—' : String(activity.calories_kcal)}
+          unit={activity.calories_kcal == null ? '' : 'kcal'}
+        />
+        <LedgerRow
+          label="步数"
+          value={activity.steps == null ? '—' : String(activity.steps)}
+          unit={activity.steps == null ? '' : '步'}
+        />
+        <LedgerRow label="开始时间" value={formatStartTime(activity.started_at, activity.timezone)} />
+        <LedgerRow label="数据完整度" value={qualityLabel(activity.temporal_quality)} />
       {/if}
-    </dl>
+    </div>
     {#if manage}<div class="preview-actions">
       <button type="button" class="button-secondary" disabled={busy} onclick={onedit}>编辑记录</button>
       {#if activity.has_route}<ActivityPosterDialog activityId={activity.id} label="本次分享图" />{/if}
@@ -165,14 +189,23 @@
   .delete { color: var(--error); }
   @media (max-width: 1279px) { .facts, .more { grid-template-columns: repeat(2, minmax(0, 1fr)); } .facts > div:nth-child(2n), .more > div:nth-child(2n) { border-right: 0; } }
 
-  /* Editorial Receipt ledger preview sidebar (brand.md §4, §6.7; web-audit W-08). */
+  /* Receipt-first ledger preview sidebar (brand.md §4, §6.7; web-audit W-08). */
   .preview.ledger {
     background: transparent;
     border: 0;
     border-top: 2px solid var(--rule);
     border-radius: 0;
     overflow: visible;
-    padding-top: var(--space-4);
+    padding-top: var(--space-3);
+  }
+  .preview-kicker {
+    margin: 0 0 var(--space-1);
+    color: var(--primary);
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    font-weight: var(--weight-bold);
+    letter-spacing: var(--tracking-caps);
+    line-height: var(--line-height-solid);
   }
   .preview.ledger .preview-head {
     align-items: baseline;
@@ -199,11 +232,18 @@
     font-size: var(--text-caption);
     color: var(--muted-foreground);
   }
+  .preview-stamps {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    margin-top: var(--space-2);
+  }
   .preview.ledger .preview-meta {
     display: flex;
     flex-wrap: wrap;
     gap: 0 .35rem;
-    margin-top: var(--space-1);
+    margin-top: 0;
     font-size: var(--text-caption);
     color: var(--muted-foreground);
   }
@@ -230,14 +270,14 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
     margin-top: var(--space-4);
     border-top: 1px solid var(--border);
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px dashed var(--perforation-line);
   }
   .preview-trio > div {
     display: flex;
     flex-direction: column-reverse;
     min-width: 0;
     padding: var(--space-3) var(--space-2) var(--space-2) var(--space-3);
-    border-left: 1px solid var(--border);
+    border-left: 1px dashed var(--perforation-line);
   }
   .preview-trio > div:first-child {
     padding-left: 0;
@@ -261,30 +301,10 @@
     font-size: var(--text-caption);
   }
   .preview-ledger {
-    display: block;
-    margin-top: var(--space-1);
-  }
-  .preview-ledger > div {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: var(--space-3);
-    padding: .625rem 0;
-    border-bottom: 1px solid var(--border);
-  }
-  .preview-ledger > div:last-child {
-    border-bottom: 0;
-  }
-  .preview-ledger dt {
-    font-size: var(--text-small);
-    color: var(--muted-foreground);
-  }
-  .preview-ledger dd {
-    margin-top: 0;
-    font-size: var(--text-small);
-    font-weight: var(--weight-semibold);
-    font-variant-numeric: tabular-nums;
-    text-align: right;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    margin-top: var(--space-2);
   }
   .preview.ledger dd.muted {
     color: var(--muted-foreground);
@@ -292,8 +312,9 @@
   }
   .preview.ledger .preview-actions {
     align-items: center;
-    padding: var(--space-4) 0 0;
-    border-top: 0;
+    margin-top: var(--space-3);
+    padding: var(--space-3) 0 0;
+    border-top: 1px dashed var(--perforation-line);
   }
   .preview.ledger .preview-actions .delete {
     margin-left: auto;
