@@ -9,6 +9,8 @@
   import { ActivityError, deleteActivity as scoped_deleteActivity, type Activity } from '#lib/api/activities.ts';
   import FeedbackState from './FeedbackState.svelte';
   import ActivityEditor from './ActivityEditor.svelte';
+  import ReceiptSection from './ReceiptSection.svelte';
+  import ReceiptSurface from './ReceiptSurface.svelte';
 
   let {
     activity,
@@ -118,24 +120,25 @@
 </script>
 
 {#if healthFillSkippedNotice && !editing}
-  <p class="fill-skipped-notice" role="status" data-testid="activity-health-fill-skipped-notice">
+  <p class="status-strip fill-skipped-notice" role="status" data-testid="activity-health-fill-skipped-notice">
     {healthFillSkippedNotice}
   </p>
 {/if}
 
 {#if editing}
-  <section class="section-rule edit-panel" aria-label="管理跑步记录" aria-busy={busy}>
-    <div class="section-head">
-      <h2>编辑跑步记录</h2>
-    </div>
-    <ActivityEditor
-      {activity}
-      initialFocus={focusField}
-      onupdated={(value, meta) => void updated(value, meta)}
-      oncancel={() => void cancel()}
-      onbusychange={(value) => (saving = value)}
-    />
-  </section>
+  <div class="edit-panel-wrap">
+    <ReceiptSurface variant="well" class="edit-well">
+      <ReceiptSection code="EDIT RECORD" title="编辑跑步记录" ariaLabel="管理跑步记录" {busy}>
+        <ActivityEditor
+          {activity}
+          initialFocus={focusField}
+          onupdated={(value, meta) => void updated(value, meta)}
+          oncancel={() => void cancel()}
+          onbusychange={(value) => (saving = value)}
+        />
+      </ReceiptSection>
+    </ReceiptSurface>
+  </div>
 {/if}
 
 <dialog
@@ -165,24 +168,13 @@
 </dialog>
 
 <style>
-  .edit-panel {
+  .edit-panel-wrap {
     margin-bottom: var(--space-6);
-    padding-bottom: var(--space-6);
-    border-bottom: 1px solid var(--border);
     min-width: 0;
   }
   .fill-skipped-notice {
     margin: 0 0 var(--space-4);
-    padding: var(--space-3) var(--space-4);
-    border-left: 3px solid var(--border-strong, var(--border));
-    background: var(--surface-muted);
-    color: var(--foreground);
-    font-size: var(--text-small);
     line-height: var(--line-height-body);
-  }
-  h2 {
-    font-size: var(--text-section);
-    font-weight: var(--weight-semibold);
   }
   .hint {
     color: var(--muted-foreground);
@@ -219,6 +211,7 @@
   .delete-confirm {
     min-height: 2.75rem;
     padding: 0.625rem 1rem;
+    border: 1px solid var(--error);
     border-radius: var(--radius-control);
     background: var(--error);
     color: white;
@@ -231,6 +224,17 @@
   @media (max-width: 639px) {
     dialog {
       padding: var(--space-4);
+    }
+  }
+  @media (forced-colors: active) {
+    dialog {
+      border-color: CanvasText;
+    }
+    .delete-confirm {
+      forced-color-adjust: none;
+      border-color: ButtonText;
+      background: ButtonFace;
+      color: ButtonText;
     }
   }
 </style>

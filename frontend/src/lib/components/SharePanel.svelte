@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import FeedbackState from './FeedbackState.svelte';
+  import ReceiptSection from './ReceiptSection.svelte';
   import { readShares, sharingWrite, type Share } from '#lib/api/sharing.ts';
   import { ActivityError, type Activity } from '#lib/api/activities.ts';
   let { activity }: { activity: Activity } = $props();
@@ -38,15 +39,15 @@
   });
 </script>
 {#if loadingShares || sharesError || links.length}
-<section class="share-section section-hairline" aria-labelledby="share-title" aria-busy={busy}>
-  <h2 id="share-title" class="text-xl font-semibold">旧版分享链接</h2>
-  <p class="mt-3 text-sm text-muted-foreground">旧版摘要分享已停用，不能再创建新链接；此前创建的链接仍可在这里撤销。已被他人保存的摘要无法收回。</p>
-  {#if loadingShares}<div class="mt-4"><FeedbackState kind="loading" title="正在读取分享链接…" /></div>{:else if sharesError}<button onclick={() => void reloadShares()} class="button-secondary mt-4">重试读取分享链接</button>{:else}<ul class="mt-4 space-y-3">{#each links as link}<li class="flex flex-wrap items-center gap-3 text-sm"><span>{new Date(link.created_at).toLocaleString()} · {link.status==='active'?'有效':link.status==='revoked'?'已撤销':'已到期'} · {link.expires_at?`到期：${new Date(link.expires_at).toLocaleDateString()}`:'永久'}</span>{#if link.status==='active'}<button onclick={() => revoke(link.link_id)} disabled={busy} class="text-destructive underline">撤销链接</button>{/if}</li>{/each}</ul>{/if}
+<ReceiptSection code="LEGACY SHARES" title="旧版分享链接" headingId="share-title" {busy} class="share-section section-hairline">
+  <p class="text-sm text-muted-foreground">旧版摘要分享已停用，不能再创建新链接；此前创建的链接仍可在这里撤销。已被他人保存的摘要无法收回。</p>
+  {#if loadingShares}<div class="mt-4"><FeedbackState kind="loading" title="正在读取分享链接…" /></div>{:else if sharesError}<button type="button" onclick={() => void reloadShares()} class="button-secondary mt-4">重试读取分享链接</button>{:else}<ul class="share-links hairline-rows mt-4">{#each links as link}<li class="flex flex-wrap items-center justify-between gap-3 py-2 text-sm"><span>{new Date(link.created_at).toLocaleString()} · {link.status==='active'?'有效':link.status==='revoked'?'已撤销':'已到期'} · {link.expires_at?`到期：${new Date(link.expires_at).toLocaleDateString()}`:'永久'}</span>{#if link.status==='active'}<button type="button" onclick={() => revoke(link.link_id)} disabled={busy} class="button-text revoke-link">撤销链接</button>{/if}</li>{/each}</ul>{/if}
   {#if busy}<div class="mt-4"><FeedbackState kind="loading" title="正在处理分享操作，请勿重复提交。" /></div>{/if}
   {#if message}<div class="mt-4"><FeedbackState kind="success" title={message} /></div>{/if}{#if error}<div class="mt-4"><FeedbackState kind="error" title={error} /></div>{/if}
-</section>
+</ReceiptSection>
 {/if}
 
 <style>
-  .share-section { margin-top: var(--space-8); }
+  :global(.share-section) { margin-top: var(--space-6); padding-top: var(--space-6); }
+  .revoke-link { color: var(--error); text-decoration: underline; text-underline-offset: 0.2em; }
 </style>

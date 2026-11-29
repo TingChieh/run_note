@@ -387,7 +387,9 @@ test('editorial receipt detail layout, more-menu delete, share dialog, chart and
     .evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
   expect(figureSize).toBeGreaterThanOrEqual(64);
   expect(figureSize).toBeLessThanOrEqual(88);
-  await expect(page.locator('.receipt-perforation').first()).toBeVisible();
+  await expect(page.locator('.perforated-divider').first()).toBeVisible();
+  await expect(page.locator('.perforated-divider.is-notched').first()).toBeVisible();
+  await expect(page.getByTestId('detail-receipt')).toBeVisible();
   await expect(page.getByTestId('activity-splits-bars')).toBeVisible();
   await expect(page.getByTestId('activity-pace-chart')).toBeVisible();
 
@@ -491,4 +493,192 @@ test('pace chart stays in loading state while route or replay is pending and onl
   await ready(page);
   await expect(paceSection.getByText(missingCopy)).toBeVisible();
   await expect(paceSection.getByText('正在读取配速曲线…')).toHaveCount(0);
+});
+
+test('receipt-first surface keeps desk/paper contrast, zero glass on body, 44px targets, and forced-colors legibility', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+  page.on('console', (m) => {
+    if (m.type() === 'error' && !m.text().includes('ERR_FAILED')) errors.push(`console: ${m.text()}`);
+  });
+  await installActivities(page);
+  await loginRunner(page);
+  await page.goto(`/activities/${sampleActivity.id}`);
+  await ready(page);
+
+  const receipt = page.getByTestId('detail-receipt');
+  await expect(receipt).toBeVisible();
+  await expect(receipt.locator('.binder-holes')).toBeVisible();
+  await expect(receipt.locator('.serrated-edge')).toBeVisible();
+  await expect(receipt.locator('.perforated-divider.is-notched').first()).toBeVisible();
+  await expect(receipt.locator('.receipt-colophon')).toContainText('跑步档案');
+  await expect(receipt.locator('.stub-eyebrow')).toContainText('RUN SUMMARY');
+
+  // Section eyebrows must not use fake chapter numbers (01 ·, 02 ·, ...).
+  const eyebrows = await receipt
+    .locator('.receipt-kicker, .stub-eyebrow, .shoe-eyebrow, .diary-eyebrow')
+    .allInnerTexts();
+  expect(eyebrows.length).toBeGreaterThanOrEqual(4);
+  for (const label of eyebrows) expect(label.trim()).not.toMatch(/^\d{2}\s*·/);
+
+  // Restrained stamps inside the stub (no pill spam).
+  const stampCount = await receipt.locator('.stub .receipt-stamp').count();
+  expect(stampCount).toBeGreaterThanOrEqual(1);
+  expect(stampCount).toBeLessThanOrEqual(2);
+
+  // Desk and receipt paper stay distinct in both light and dark modes.
+  for (const theme of ['light', 'dark'] as const) {
+    await page.evaluate((value) => {
+      localStorage.setItem('runnote-theme', value);
+      document.documentElement.dataset.theme = value;
+      window.dispatchEvent(new Event('runnote-theme-change'));
+    }, theme);
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    const { bodyBg, paperBg } = await page.evaluate(() => ({
+      bodyBg: getComputedStyle(document.body).backgroundColor,
+      paperBg: getComputedStyle(document.querySelector('[data-testid="detail-receipt"] .receipt-paper')!).backgroundColor,
+    }));
+    expect(paperBg).not.toBe(bodyBg);
+  }
+
+  // Zero liquid glass on receipt body and header cap controls; map controls retain glass boundary.
+  const bodyGlassCount = await receipt
+    .locator(':is(.detail-cap, .stub, .pace-section, .detail-lower-ledger, .activity-wall-card, .diary, .share-panel) :is(.liquid-glass, .rn-glass-control)')
+    .count();
+  expect(bodyGlassCount).toBe(0);
+  await expect(receipt.locator('.receipt-paper')).toHaveCSS('backdrop-filter', 'none');
+  await expect(receipt.locator('.detail-cap').getByRole('button', { name: '编辑记录', exact: true })).toHaveCSS('backdrop-filter', 'none');
+  await expect(page.locator('.route-panel [data-glass-overlay]').first()).toBeAttached();
+  for (const locator of [
+    receipt.locator('.detail-cap .back-crumb'),
+    receipt.locator('.detail-cap').getByRole('button', { name: '编辑记录', exact: true }),
+    receipt.locator('.detail-cap').getByRole('button', { name: '分享', exact: true }),
+    receipt.locator('.detail-cap').getByRole('button', { name: '更多', exact: true }),
+    receipt.locator('.splits-table summary'),
+    receipt.locator('.quality-details summary'),
+  ]) {
+    const box = await locator.boundingBox();
+    expect(box!.height).toBeGreaterThanOrEqual(43.5);
+  }
+
+  // Forced-colors mode preserves control boundaries, stamps, and zero overflow.
+  await page.emulateMedia({ forcedColors: 'active' });
+  await expect(receipt.locator('.detail-cap').getByRole('button', { name: '编辑记录', exact: true })).toBeVisible();
+  await expect(receipt.locator('.stub .receipt-stamp').first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test('receipt detail supports inline edit, workspace controls, and public read-only view without overflow', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+  page.on('console', (m) => {
+    if (m.type() === 'error' && !m.text().includes('ERR_FAILED')) errors.push(`console: ${m.text()}`);
+  });
+  await installActivities(page);
+
+  // Guest / public detail (/p/runner/activities/{id}) omits owner management chrome.
+  await page.route(/\/api\/v1\/showcase\/users\/runner\/activities/, async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/route')) {
+      return route.fulfill({
+        json: {
+          data: {
+            type: 'FeatureCollection',
+            start: [0, 0],
+            end: [0.001, 0],
+            features: [{ type: 'Feature', geometry: { type: 'LineString', coordinates: [[0, 0], [0.001, 0]] }, properties: { segment_index: 0, point_count: 2 } }],
+          },
+          error: null,
+        },
+      });
+    }
+    if (url.pathname.endsWith('/categories') || url.pathname.endsWith('/replay')) {
+      return route.fulfill({ json: { data: url.pathname.endsWith('/replay') ? syntheticReplay('simulated') : [], error: null } });
+    }
+    if (url.pathname.endsWith(sampleActivity.id)) {
+      return route.fulfill({ json: { data: sampleActivity, error: null } });
+    }
+    return route.fulfill({
+      json: {
+        data: { items: [sampleActivity], total: 1, limit: Number(url.searchParams.get('limit') ?? 20), offset: Number(url.searchParams.get('offset') ?? 0) },
+        error: null,
+      },
+    });
+  });
+  await page.goto('/p/runner/activities');
+  await page.getByRole('link', { name: sampleActivity.title, exact: false }).first().click();
+  await page.getByRole('link', { name: '查看完整详情 →' }).click();
+  await expect(page).toHaveURL(new RegExp(`/p/runner/activities/${sampleActivity.id}$`));
+  await ready(page);
+  await expect(page.getByTestId('detail-receipt')).toBeVisible();
+  await expect(page.getByRole('heading', { name: sampleActivity.title, level: 1 })).toBeVisible();
+  await expect(page.getByRole('button', { name: '编辑记录', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '更多', exact: true })).toHaveCount(0);
+  await expect(page.getByText('SHOE BINDING')).toHaveCount(0);
+  await expect(page.getByText('RUNNING DIARY')).toHaveCount(0);
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+
+  // Workspace detail (/workspace/activities/{id}) mounts owner management & inline editor cleanly.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await loginRunner(page);
+  await page.goto(`/workspace/activities/${sampleActivity.id}`);
+  await ready(page);
+  await expect(page.getByTestId('detail-receipt')).toBeVisible();
+  await expect(page.getByText('SHOE BINDING')).toBeVisible();
+  await expect(page.getByText('RUNNING DIARY')).toBeVisible();
+  await page.getByRole('button', { name: '编辑记录', exact: true }).click();
+  await expect(page.getByText('EDIT RECORD')).toBeVisible();
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+  await page.getByRole('button', { name: '取消编辑', exact: true }).click();
+  await expect(page.getByText('EDIT RECORD')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('receipt detail renders loading and 404/error states inside the sheet without page errors', async ({ page }) => {
+  const pageErrors: string[] = [];
+  page.on('pageerror', (e) => pageErrors.push(`pageerror: ${e.message}`));
+  await installActivities(page);
+
+  const activityPattern = new RegExp(`/api/v1/(showcase/)?activities/${sampleActivity.id}$`);
+  const releaseActivity = await hold(page, activityPattern);
+  await page.goto(`/activities/${sampleActivity.id}`);
+  const receipt = page.getByTestId('detail-receipt');
+  await expect(receipt).toBeVisible();
+  await expect(receipt.locator('.detail-cap')).toContainText('正在读取');
+  await expect(receipt.getByText('正在读取活动…')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  releaseActivity();
+  await ready(page);
+  await expect(page.getByRole('heading', { name: sampleActivity.title, level: 1 })).toBeVisible();
+
+  await page.route(activityPattern, (route) =>
+    route.fulfill({
+      status: 404,
+      json: { data: null, error: { code: 'ACTIVITY_NOT_FOUND', message: '未找到该跑步记录。' } },
+    }),
+  );
+  await page.reload();
+  await expect(receipt).toBeVisible();
+  await expect(receipt.locator('.detail-cap')).toBeVisible();
+  await expect(receipt.getByText('未找到该跑步记录。')).toBeVisible();
+  await expect(receipt.getByRole('button', { name: '返回' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect(pageErrors).toEqual([]);
 });

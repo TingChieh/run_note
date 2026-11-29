@@ -335,7 +335,7 @@
     </div>
   {:else if basemapStatus === 'loading'}<p role="status" class="mt-3 text-sm">正在加载底图…</p>{/if}
 {/if}
-<details class="mt-3 text-sm text-muted-foreground">
+<details class="route-privacy-details mt-3 text-sm text-muted-foreground">
   <summary class="w-fit font-medium">地图与隐私说明</summary>
   <p class="mt-2">
     底图由 OpenFreeMap 提供，使用 OpenMapTiles 与 OpenStreetMap 数据；会请求样式、字体、图标和当前视口瓦片；完整 GPX
@@ -358,6 +358,13 @@
   .sheet {
     margin-top: 0;
     border-radius: var(--radius-sheet);
+    background: var(--recap-well);
+  }
+  .route-privacy-details summary {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+    cursor: pointer;
   }
   .sheet .route-map {
     height: var(--route-map-height, 35rem);

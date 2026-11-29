@@ -2,6 +2,8 @@
   import { onMount } from 'svelte';
   import { watchSystemTheme } from './system-theme.ts';
   import FeedbackState from './FeedbackState.svelte';
+  import ReceiptSection from './ReceiptSection.svelte';
+  import ReceiptSurface from './ReceiptSurface.svelte';
   import { formatDuration, formatPace } from '#lib/api/activities.ts';
   import { extractPaceSamples, extractSplits } from '#lib/api/activity-splits.ts';
   import type { ReplayData } from '#lib/api/replay.ts';
@@ -57,6 +59,7 @@
     const token = (name: string) => style.getPropertyValue(name).trim();
     const primary = token('--primary') || '#17745c';
     const border = token('--border') || '#e0e6da';
+    const gridLine = token('--perforation-line') || border;
     const muted = token('--muted-foreground') || '#5c695e';
     const foreground = token('--foreground') || '#202d23';
     const surface = token('--surface') || '#ffffff';
@@ -112,7 +115,7 @@
           splitNumber: 3,
           axisLine: { show: false },
           axisTick: { show: false },
-          splitLine: { lineStyle: { color: border, opacity: 0.65 } },
+          splitLine: { lineStyle: { color: gridLine, opacity: 0.55 } },
           axisLabel: {
             color: muted,
             fontFamily: mono,
@@ -197,12 +200,14 @@
   });
 </script>
 
-<section class="section-rule pace-section" aria-labelledby="pace-chart-title" data-testid="activity-pace-section">
-  <div class="section-head">
-    <h2 id="pace-chart-title">配速曲线</h2>
-    {#if sectionMeta}<span class="section-meta mono-meta">{sectionMeta}</span>{/if}
-  </div>
-
+<ReceiptSection
+  code="PACE CURVE"
+  title="配速曲线"
+  headingId="pace-chart-title"
+  meta={sectionMeta || undefined}
+  class="section-rule pace-section"
+  testId="activity-pace-section"
+>
   {#if !hasRoute}
     <p class="pace-empty">此活动没有路线，暂无法绘制配速曲线。</p>
   {:else if error}
@@ -219,13 +224,15 @@
     </div>
   {:else if samples.length > 0}
     {#if chartError}<p role="status" class="pace-empty">{chartError}</p>{/if}
-    <div
-      bind:this={container}
-      class="pace-canvas"
-      role="img"
-      aria-label={ariaLabel}
-      data-testid="activity-pace-chart"
-    ></div>
+    <ReceiptSurface variant="well" class="pace-well">
+      <div
+        bind:this={container}
+        class="pace-canvas"
+        role="img"
+        aria-label={ariaLabel}
+        data-testid="activity-pace-chart"
+      ></div>
+    </ReceiptSurface>
     {#if splits.length > 0}
       <details class="splits-table" data-testid="activity-splits-details">
         <summary>查看分段数据表</summary>
@@ -266,20 +273,18 @@
   {:else}
     <p class="pace-empty">此记录缺少可靠时间轨迹，暂无法绘制配速曲线。</p>
   {/if}
-</section>
+</ReceiptSection>
 
 <style>
-  .pace-section {
+  :global(.pace-section) {
     margin-top: var(--space-8);
   }
-  .mono-meta {
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
+  :global(.pace-well) {
+    padding: var(--space-3);
   }
   .pace-canvas {
     width: 100%;
     height: 11.5rem;
-    margin-top: var(--space-3);
   }
   .pace-feedback {
     margin-top: var(--space-4);
@@ -294,10 +299,14 @@
     font-size: var(--text-small);
   }
   .splits-table summary {
-    padding-block: 0.625rem;
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+    padding-block: 0.375rem;
     font-size: var(--text-small);
     font-weight: var(--weight-semibold);
     color: var(--foreground);
+    cursor: pointer;
   }
   .splits-note {
     margin-top: var(--space-1);
