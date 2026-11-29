@@ -196,38 +196,28 @@ test('trend axes redraw for the device theme and preserve the selected metric', 
   await loginRunner(page);
   await page.goto('/dashboard?year=2026');
   await dark(page);
-  // The trend chart starts when its card comes near the viewport, as when a reader scrolls down to it.
   const trend = page.getByRole('region', { name: '运动趋势', exact: true });
   await trend.scrollIntoViewIfNeeded();
-  const canvas = trend.locator('canvas');
-  await expect(canvas).toBeVisible();
+  const chart = trend.getByTestId('punch-chart');
+  await expect(chart).toBeVisible();
   const pace = page.getByRole('group', { name: '趋势指标' }).getByRole('button', { name: '配速', exact: true });
   await pace.click();
   await expect(pace).toHaveAttribute('aria-pressed', 'true');
-  // Axis labels in the bottom margin must actually render with light ink. Only the label band below the
-  // axis line is sampled: the pace dots carry a surface-coloured ring that is light in the light theme.
-  const lightAxisPixels = () =>
-    canvas.evaluate((el) => {
-      const canvas = el as HTMLCanvasElement,
-        context = canvas.getContext('2d')!;
-      const pixels = context.getImageData(
-        0,
-        Math.round(canvas.height * 0.92),
-        canvas.width,
-        Math.floor(canvas.height * 0.08),
-      ).data;
-      let count = 0;
-      for (let i = 0; i < pixels.length; i += 4)
-        if (pixels[i + 3] > 150 && pixels[i] > 140 && pixels[i + 1] > 140 && pixels[i + 2] > 140) count++;
-      return count;
-    });
-  await expect.poll(lightAxisPixels).toBeGreaterThan(4);
+  const paceStage = chart.getByTestId('punch-pace-stage');
+  await expect(paceStage).toBeVisible();
+  const axisLabel = paceStage.locator('.pace-axis-x span').first();
+  await expect(axisLabel).toBeVisible();
+  // Axis labels must switch from light ink on dark paper to dark ink on light paper with accessible contrast.
+  await expect.poll(async () => (await appearance(axisLabel)).background).toBeLessThan(0.1);
+  expect((await appearance(axisLabel)).contrast).toBeGreaterThanOrEqual(4.5);
   await page.emulateMedia({ colorScheme: 'light' });
-  await expect.poll(lightAxisPixels).toBeLessThan(4);
+  await expect.poll(async () => (await appearance(axisLabel)).background).toBeGreaterThan(0.8);
+  expect((await appearance(axisLabel)).contrast).toBeGreaterThanOrEqual(4.5);
   await page.emulateMedia({ colorScheme: 'dark' });
-  await expect.poll(lightAxisPixels).toBeGreaterThan(4);
+  await expect.poll(async () => (await appearance(axisLabel)).background).toBeLessThan(0.1);
+  expect((await appearance(axisLabel)).contrast).toBeGreaterThanOrEqual(4.5);
   await expect(pace).toHaveAttribute('aria-pressed', 'true');
-  await canvas.scrollIntoViewIfNeeded();
+  await chart.scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'test-results/theme-trend-dark.png' });
 });
 

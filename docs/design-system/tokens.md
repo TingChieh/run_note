@@ -84,6 +84,22 @@
 
 `.editorial-page`（页面根元素）把 `--radius-control` 覆盖为 .625rem，并让该页内容区按钮不挂 Liquid Glass；全局 `--radius-control` 仍为 .75rem，直到所有页面迁移完成。
 
+### Receipt-first 票据结构令牌（数据汇总重构）
+
+延续年度回顾分享海报（`recap-render.ts` 的 C 款“存根”）的物理层级，在 `:root, .sport-theme, [data-poster-theme]` 上新增以下结构令牌，供 `ReceiptSurface`、`PerforatedDivider`、`LedgerRow`、`Stamp`、`PunchChart` 与数据汇总页消费。桌面底色通过 `.sport-theme.app-shell:has(.receipt-dashboard)` / `.sport-theme.public-shell:has(.receipt-dashboard)` 局部切换到 `--desk`，不影响其他尚未迁移的页面。
+
+| Token | light | dark | 用途 |
+| --- | --- | --- | --- |
+| `--receipt-edge` | #d6dccf | #3f3c38 | 票据纸张外边线、装订孔描边与底部锯齿轮廓 |
+| `--perforation-line` | #b8c2b3 | #55504a | 虚线撕裂线与账目分栏虚线 |
+| `--leader-line` | #c7cec0 | #55504a | 点线引导行（`LedgerRow`、足迹摘要、日历抽屉、路线指标） |
+| `--receipt-well` | = `--recap-well` (#f2f4ec) | = `--recap-well` (#272523) | 纸面内的下凹票井（`ReceiptSurface variant="well"`、图表槽、地图槽、累计条） |
+| `--receipt-cap-bg` / `--receipt-cap-border` | #f5c519 / #e1b617 | #1c1b19 / #3f3c38 | 票据顶头色带背景与底边线（浅色品牌黄，深色暖炭黑） |
+| `--receipt-cap-ink` / `--receipt-cap-muted` / `--receipt-cap-accent` | #1e2c22 / #383d14 / #17745c | #f2f0ee / #a9b6ae / #f5c519 | 票据顶头标题、元信息与强调色（浅/深色均满足正文 ≥4.5:1） |
+| `--shadow-sheet` | `0 1px 2px #10251b0d, 0 10px 28px -14px #10251b1a` | `0 1px 2px #00000033, 0 12px 32px -12px #00000055` | 票据纸张落在桌面上的轻薄纸影 |
+| `--radius-receipt-sheet` / `--radius-well` | 1rem（<640px 为 .75rem）/ .75rem | 同左 | 票据纸张顶部圆角与内凹票井圆角 |
+| `--perforation-notch` / `--receipt-tooth-h` | 1.5rem（<640px 为 1.125rem）/ .625rem | 同左 | 撕裂线两侧半圆缺口直径与底部锯齿高度 |
+
 ## Typography
 
 字体栈不变：`--font-body` 为 system-ui / Apple / Segoe UI / PingFang SC / Microsoft YaHei / sans-serif。组件里的 `font-size`、`font-weight`、`letter-spacing`、`line-height` 只引用下表 token；Tailwind 的 `text-xs`…`text-4xl` 与 `font-normal|medium|semibold|bold` 在 `@theme` 里对齐同一阶梯。禁止 550/650/750：苹方没有这些档，macOS 上数字会比中文更粗。

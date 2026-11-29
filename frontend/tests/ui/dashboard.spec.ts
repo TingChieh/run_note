@@ -27,11 +27,11 @@ const populated = {
   avg_pace_seconds_per_km: '351.3',
   quality_warning_count: 1,
 };
-// The trend chart starts when its card comes near the viewport, as when a reader scrolls down to it.
-async function trendCanvas(page: Page) {
+// Receipt-first trend chart renders native punch-card segmented columns (distance/count/duration) or inverted pace profile.
+async function trendVisual(page: Page) {
   const region = page.getByRole('region', { name: '运动趋势', exact: true });
   await region.scrollIntoViewIfNeeded();
-  return region.locator('canvas');
+  return region.getByTestId('punch-chart');
 }
 async function fixture(page: Page) {
   await installActivities(page);
@@ -188,6 +188,11 @@ test('populated dashboard: hierarchy, disclosure, calendar keyboard, date and ch
   await page.goto('/dashboard?year=2026');
   await expect(page.getByTestId('annual-distance')).toHaveText('10.2 km');
   await expect(page.getByTestId('annual-count')).toHaveText('2 次');
+  await expect(page.getByTestId('annual-days')).toHaveText('2 天');
+  await expect(page.getByTestId('annual-pace')).toHaveText('5:51 /km');
+  // Section 01 deliberately omits the circular seal; badge stamps remain in 02/03A/05.
+  await expect(page.getByTestId('annual-completion-stamp')).toHaveCount(0);
+  await expect(page.locator('.hero .seal')).toHaveCount(0);
   await expect(page.getByText('已知耗时合计')).toBeHidden();
   await page.getByText('统计口径与数据质量', { exact: true }).click();
   // Formatted markup may wrap the text between the number and its unit; it still renders as one space.
@@ -205,15 +210,16 @@ test('populated dashboard: hierarchy, disclosure, calendar keyboard, date and ch
   await page.getByLabel('日历维度').selectOption('count');
   await expect(page).not.toHaveURL(/metric=/);
   await expect(day).toHaveAttribute('aria-pressed', 'true');
-  await expect(await trendCanvas(page)).toBeVisible();
+  await expect(await trendVisual(page)).toBeVisible();
+  await expect(page.getByTestId('punch-chart').locator('[data-testid="punch-column"][data-peak="true"]')).toHaveCount(1);
   const trendPeriod = page.getByRole('group', { name: '趋势周期' }),
     trendMetric = page.getByRole('group', { name: '趋势指标' });
   await trendPeriod.getByRole('button', { name: '周', exact: true }).click();
-  await expect(await trendCanvas(page)).toBeVisible();
+  await expect(await trendVisual(page)).toBeVisible();
   await expect(page).not.toHaveURL(/period=/);
   await trendMetric.getByRole('button', { name: '配速', exact: true }).click();
   await expect(trendMetric.getByRole('button', { name: '配速', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await expect(await trendCanvas(page)).toBeVisible();
+  await expect(page.getByTestId('punch-pace-stage')).toBeVisible();
   await trendPeriod.getByRole('button', { name: '月', exact: true }).click();
   await trendMetric.getByRole('button', { name: '距离', exact: true }).click();
   await expect(page.getByText('查看每月数据')).toBeVisible();
@@ -244,7 +250,7 @@ test('empty years, leap year, year controls, activity navigation and reload', as
   await loginRunner(page);
   await page.goto('/dashboard?year=2025');
   await expect(page.getByTestId('trend-empty')).toBeVisible();
-  await expect(page.getByRole('region', { name: '运动趋势', exact: true }).locator('canvas')).toHaveCount(0);
+  await expect(page.getByRole('region', { name: '运动趋势', exact: true }).getByTestId('punch-chart')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /导入/ })).toHaveCount(0);
   await capture(page, 'desktop-empty');
   await page.getByRole('button', { name: '上一年', exact: true }).click();
@@ -273,7 +279,7 @@ test('statistics and date errors have independent retries; session expiry redire
   await expect(page.getByRole('button', { name: '重试累计统计', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: '重新读取统计', exact: true }).click();
   await expect(page.getByTestId('annual-distance')).toHaveText('10.2 km');
-  await expect(await trendCanvas(page)).toBeVisible();
+  await expect(await trendVisual(page)).toBeVisible();
   state.dayFailures = 1;
   await page.getByRole('button', { name: /2026-10-13，/ }).click();
   await page.getByRole('button', { name: '重试当天活动' }).click();
@@ -289,7 +295,7 @@ test('statistics and date errors have independent retries; session expiry redire
   state.trendFailures = 1;
   await page.getByRole('group', { name: '趋势周期' }).getByRole('button', { name: '周', exact: true }).click();
   await page.getByRole('button', { name: '重新读取趋势' }).click();
-  await expect(await trendCanvas(page)).toBeVisible();
+  await expect(await trendVisual(page)).toBeVisible();
   state.expired = true;
   await page.getByRole('button', { name: '上一年', exact: true }).click();
   await expect(page).toHaveURL(/admin\?reason=expired/);
@@ -333,14 +339,13 @@ test('year input, boundaries, URL date restore and slow previous-year response',
   await expect(page.getByRole('button', { name: /2026-10-13，/ })).toHaveCount(1);
   await expect(page.getByRole('button', { name: /2025-10-13，/ })).toHaveCount(0);
 });
-test('the explorer map and the trend chart start only when a reader scrolls near them', async ({ page }) => {
+test('the explorer map starts only when a reader scrolls near it and punch chart renders without echarts', async ({ page }) => {
   await fixture(page);
   await loginRunner(page);
   const chartLibrary: string[] = [];
   page.on('request', (request) => {
     if (/\/echarts/.test(request.url())) chartLibrary.push(request.url());
   });
-  // The trend is a primary section right under the year's figures and goals, so a short window keeps it below the first screen.
   await page.setViewportSize({ width: 1440, height: 500 });
   await page.goto('/dashboard?year=2026');
   await expect(page.getByTestId('annual-distance')).toHaveText('10.2 km');
@@ -348,18 +353,17 @@ test('the explorer map and the trend chart start only when a reader scrolls near
   const trend = page.getByRole('region', { name: '运动趋势', exact: true });
   await expect(explorer.getByRole('button', { name: /选择运动/ }).first()).toBeAttached();
   await page.waitForTimeout(800);
-  // Both sit below the first screen: explorer has not mounted its map canvas and trend has not loaded echarts yet.
+  // Explorer sits below the first screen and has not mounted its map canvas yet; punch chart never loads echarts.
   expect(await explorer.evaluate((el) => el.getBoundingClientRect().top)).toBeGreaterThan(1000);
   expect(chartLibrary).toEqual([]);
   await expect(explorer.getByTestId('route-map-ready')).toHaveCount(0);
   await expect(explorer.locator('canvas')).toHaveCount(0);
-  await expect(trend.locator('canvas')).toHaveCount(0);
   await explorer.scrollIntoViewIfNeeded();
   await expect(explorer.getByTestId('route-map-ready')).toBeVisible();
   await expect(explorer.locator('canvas')).toBeVisible();
   await trend.scrollIntoViewIfNeeded();
-  await expect(trend.locator('canvas')).toBeVisible();
-  expect(chartLibrary.length).toBeGreaterThan(0);
+  await expect(trend.getByTestId('punch-chart')).toBeVisible();
+  expect(chartLibrary).toEqual([]);
 });
 test('the summary keeps its place while the totals and yearly metrics load', async ({ page }) => {
   await fixture(page);
@@ -387,4 +391,391 @@ test('the summary keeps its place while the totals and yearly metrics load', asy
     expect(await goals.evaluate((el) => el.getBoundingClientRect().top + scrollY)).toBe(before);
     await page.unroute('**/api/v1/showcase/statistics/summary**', hold);
   }
+});
+test('punch chart exposes interactive period buttons and readings in the accessibility tree for bar and pace views', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date('2026-11-28T06:00:00Z'));
+  await fixture(page);
+  await loginRunner(page);
+  await page.goto('/dashboard?year=2026');
+  const chart = await trendVisual(page);
+  await expect(chart).toBeVisible();
+  // Never wrap interactive period buttons inside role="img" (presentational children hide buttons from assistive tech).
+  await expect(chart.getByRole('img')).toHaveCount(0);
+
+  // 1. Segmented punch bar view (distance)
+  const barGroup = chart.getByRole('group', { name: /每月距离打孔节律图/ });
+  await expect(barGroup).toBeVisible();
+  await expect(barGroup.getByRole('button')).toHaveCount(12);
+  const barTree = await barGroup.ariaSnapshot();
+  expect(barTree).toContain('- button "10月，距离 10.2 km，2 次活动，里程 10.2 km（年度峰值）"');
+  expect(barTree).toContain('- button "1月，距离 无记录，0 次活动，里程 0 km"');
+
+  const octBar = barGroup.getByRole('button', { name: '10月，距离 10.2 km，2 次活动，里程 10.2 km（年度峰值）', exact: true });
+  await octBar.focus();
+  await expect(octBar).toBeFocused();
+  const readout = chart.locator('.punch-readout');
+  await expect(readout).toContainText('10月');
+  await expect(readout).toContainText('10.2 km');
+  await expect(readout).toContainText('2 次 · 10.2 km');
+  await page.keyboard.press('Tab');
+  const novBar = barGroup.getByRole('button', { name: '11月，距离 无记录，0 次活动，里程 0 km（进行中）', exact: true });
+  await expect(novBar).toBeFocused();
+  await expect(readout).toContainText('11月 · 进行中');
+  await expect(readout).toContainText('无记录');
+
+  // 2. Inverted pace profile view
+  await page.getByRole('group', { name: '趋势指标' }).getByRole('button', { name: '配速', exact: true }).click();
+  await expect(chart.getByRole('img')).toHaveCount(0);
+  const paceGroup = chart.getByRole('group', { name: /每月可靠配速打孔节律图/ });
+  await expect(paceGroup).toBeVisible();
+  await expect(paceGroup).toHaveAttribute('data-testid', 'punch-pace-stage');
+  await expect(paceGroup.getByRole('button')).toHaveCount(12);
+  const paceTree = await paceGroup.ariaSnapshot();
+  expect(paceTree).toContain('- button "10月，可靠配速 5:51 /km，2 次活动，里程 10.2 km（最快均配）"');
+  expect(paceTree).toContain('- button "1月，可靠配速 无记录，0 次活动，里程 0 km"');
+
+  const octPace = paceGroup.getByRole('button', {
+    name: '10月，可靠配速 5:51 /km，2 次活动，里程 10.2 km（最快均配）',
+    exact: true,
+  });
+  await octPace.focus();
+  await expect(octPace).toBeFocused();
+  await expect(readout).toContainText('10月');
+  await expect(readout).toContainText('5:51 /km');
+  await expect(readout).toContainText('2 次 · 10.2 km');
+});
+test('punch chart distinguishes zero-distance activities, missing metrics, and empty periods in accessibility tree and readout', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date('2026-11-28T06:00:00Z'));
+  await fixture(page);
+  await page.route('**/api/v1/showcase/statistics/trends**', (route) => {
+    const url = new URL(route.request().url());
+    const period = url.searchParams.get('period') ?? 'month';
+    const buckets = Array.from({ length: 12 }, (_, idx) => {
+      const start = `2026-${String(idx + 1).padStart(2, '0')}-01`;
+      const end = idx === 11 ? '2027-01-01' : `2026-${String(idx + 2).padStart(2, '0')}-01`;
+      if (idx === 0) {
+        // 1 zero-distance activity (distance = 0, duration/pace unknown)
+        return {
+          ...empty,
+          bucket_start: start,
+          bucket_end: end,
+          is_partial: false,
+          activity_count: 1,
+          activity_days: 1,
+          missing_duration_count: 1,
+        };
+      }
+      if (idx === 2) {
+        // 1 activity with distance but unknown duration and no reliable pace
+        return {
+          ...empty,
+          bucket_start: start,
+          bucket_end: end,
+          is_partial: false,
+          activity_count: 1,
+          activity_days: 1,
+          distance_m: '5123.456',
+          missing_duration_count: 1,
+        };
+      }
+      if (idx === 9) {
+        return { ...populated, bucket_start: start, bucket_end: end, is_partial: false };
+      }
+      return { ...empty, bucket_start: start, bucket_end: end, is_partial: false };
+    });
+    return route.fulfill({
+      json: {
+        data: {
+          period,
+          date_from: '2026-01-01',
+          date_to: '2027-01-01',
+          week_start: 'monday',
+          date_assignment: 'activity_local_date',
+          buckets,
+        },
+        error: null,
+      },
+    });
+  });
+  await loginRunner(page);
+  await page.goto('/dashboard?year=2026');
+  const chart = await trendVisual(page);
+  await expect(chart).toBeVisible();
+  const readout = chart.locator('.punch-readout');
+  // Active count tracks activity_count > 0: Jan (0 km) + Mar (missing duration/pace) + Oct = 3 active months.
+  await expect(readout).toContainText('3/11 个月活跃');
+
+  // 1. Distance view: zero-distance month shows "0 km" (never "无记录"); truly empty month stays "无记录".
+  const distGroup = chart.getByRole('group', { name: /每月距离打孔节律图/ });
+  const distTree = await distGroup.ariaSnapshot();
+  expect(distTree).toContain('- button "1月，距离 0 km，1 次活动，里程 0 km"');
+  expect(distTree).toContain('- button "2月，距离 无记录，0 次活动，里程 0 km"');
+  const janDist = distGroup.getByRole('button', { name: '1月，距离 0 km，1 次活动，里程 0 km', exact: true });
+  await janDist.focus();
+  await expect(janDist).toBeFocused();
+  await expect(readout).toContainText('0 km');
+  await expect(readout).not.toContainText('无记录');
+  const febDist = distGroup.getByRole('button', { name: '2月，距离 无记录，0 次活动，里程 0 km', exact: true });
+  await febDist.focus();
+  await expect(readout).toContainText('无记录');
+
+  // 2. Duration view: active month with unknown duration shows "不可用"/"耗时未知" (never "无记录").
+  const metricGroup = page.getByRole('group', { name: '趋势指标' });
+  await metricGroup.getByRole('button', { name: '耗时', exact: true }).click();
+  const durGroup = chart.getByRole('group', { name: /每月已知耗时打孔节律图/ });
+  const durTree = await durGroup.ariaSnapshot();
+  expect(durTree).toContain('- button "3月，已知耗时 不可用，1 次活动，里程 5.1 km"');
+  expect(durTree).toContain('- button "2月，已知耗时 无记录，0 次活动，里程 0 km"');
+  const marDur = durGroup.getByRole('button', { name: '3月，已知耗时 不可用，1 次活动，里程 5.1 km', exact: true });
+  await marDur.focus();
+  await expect(readout).toContainText('耗时未知');
+  await expect(readout).not.toContainText('无记录');
+
+  // 3. Pace view: active month without reliable pace shows "不可用"/"配速不可用" (never "无记录"); empty stays "无记录".
+  await metricGroup.getByRole('button', { name: '配速', exact: true }).click();
+  const paceGroup = chart.getByRole('group', { name: /每月可靠配速打孔节律图/ });
+  const paceTree = await paceGroup.ariaSnapshot();
+  expect(paceTree).toContain('- button "3月，可靠配速 不可用，1 次活动，里程 5.1 km"');
+  expect(paceTree).toContain('- button "2月，可靠配速 无记录，0 次活动，里程 0 km"');
+  const marPace = paceGroup.getByRole('button', { name: '3月，可靠配速 不可用，1 次活动，里程 5.1 km', exact: true });
+  await marPace.focus();
+  await expect(readout).toContainText('配速不可用');
+  await expect(readout).not.toContainText('无记录');
+  const febPace = paceGroup.getByRole('button', { name: '2月，可靠配速 无记录，0 次活动，里程 0 km', exact: true });
+  await febPace.focus();
+  await expect(readout).toContainText('无记录');
+
+  // 4. Mobile 390px verification: even with non-peak numbers hidden (<=34rem), visual markers and legend distinguish
+  //    zero-distance active, missing-metric active, and truly empty periods without reusing "无记录".
+  await page.setViewportSize({ width: 390, height: 844 });
+  const legend = chart.getByTestId('punch-legend');
+
+  // 4a. Pace view on 390px: Mar (missing pace) shows hollow ring marker & "有活动 · 配速不可用" legend; Feb shows empty tick & "无记录".
+  await expect(paceGroup.locator('button[data-date="2026-03-01"] [data-marker="missing"]')).toBeVisible();
+  await expect(paceGroup.locator('button[data-date="2026-03-01"] [data-marker="empty"]')).toHaveCount(0);
+  await expect(paceGroup.locator('button[data-date="2026-02-01"] [data-marker="empty"]')).toBeVisible();
+  await expect(legend.locator('[data-legend="missing"]')).toHaveText('有活动 · 配速不可用');
+  await expect(legend.locator('[data-legend="empty"]')).toHaveText('无记录');
+
+  // 4b. Distance view on 390px: Jan (0 km active) shows solid baseline dot & "有活动 · 零值" legend; Feb shows dashed empty slot.
+  await metricGroup.getByRole('button', { name: '距离', exact: true }).click();
+  await expect(distGroup.locator('button[data-date="2026-01-01"] [data-marker="zero"]')).toBeVisible();
+  await expect(distGroup.locator('button[data-date="2026-01-01"] [data-marker="empty"]')).toHaveCount(0);
+  await expect(distGroup.locator('button[data-date="2026-01-01"] .punch-block')).toHaveCount(0);
+  await expect(distGroup.locator('button[data-date="2026-02-01"] [data-marker="empty"]')).toBeVisible();
+  await expect(legend.locator('[data-legend="zero"]')).toHaveText('有活动 · 零值');
+  await expect(legend.locator('[data-legend="empty"]')).toHaveText('无记录');
+  await janDist.focus();
+  await expect(readout).toContainText('0 km');
+  await expect(readout).not.toContainText('无记录');
+
+  // 4c. Duration view on 390px: Mar (unknown duration) shows hollow ring & "有活动 · 耗时未知" legend; Feb shows dashed empty slot.
+  await metricGroup.getByRole('button', { name: '耗时', exact: true }).click();
+  await expect(durGroup.locator('button[data-date="2026-03-01"] [data-marker="missing"]')).toBeVisible();
+  await expect(durGroup.locator('button[data-date="2026-03-01"] [data-marker="empty"]')).toHaveCount(0);
+  await expect(durGroup.locator('button[data-date="2026-02-01"] [data-marker="empty"]')).toBeVisible();
+  await expect(legend.locator('[data-legend="missing"]')).toHaveText('有活动 · 耗时未知');
+  await expect(legend.locator('[data-legend="empty"]')).toHaveText('无记录');
+  await marDur.focus();
+  await expect(readout).toContainText('耗时未知');
+  await expect(readout).not.toContainText('无记录');
+});
+test('pace SVG line connects adjacent valid months and breaks across leading, interior, and trailing gaps', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date('2026-11-28T06:00:00Z'));
+  await fixture(page);
+  await page.route('**/api/v1/showcase/statistics/trends**', (route) => {
+    const url = new URL(route.request().url());
+    const period = url.searchParams.get('period') ?? 'month';
+    const paceByMonth: Record<number, string> = {
+      1: '360.0', // Feb
+      2: '345.0', // Mar (adjacent to Feb -> connected)
+      4: '335.0', // May (Apr missing -> must NOT connect Mar->May)
+      5: '320.0', // Jun (adjacent to May -> connected)
+      7: '350.0', // Aug (isolated between Jul & Sep nulls -> dot only, no bridge)
+    };
+    const buckets = Array.from({ length: 12 }, (_, idx) => {
+      const start = `2026-${String(idx + 1).padStart(2, '0')}-01`;
+      const end = idx === 11 ? '2027-01-01' : `2026-${String(idx + 2).padStart(2, '0')}-01`;
+      const p = paceByMonth[idx];
+      if (p) {
+        return {
+          ...populated,
+          bucket_start: start,
+          bucket_end: end,
+          is_partial: false,
+          avg_pace_seconds_per_km: p,
+        };
+      }
+      // Make Apr (idx=3) an active month with missing pace; Jan (0), Jul (6), Sep-Dec (8-11) empty.
+      if (idx === 3) {
+        return {
+          ...empty,
+          bucket_start: start,
+          bucket_end: end,
+          is_partial: false,
+          activity_count: 1,
+          activity_days: 1,
+          distance_m: '5000',
+          missing_duration_count: 1,
+        };
+      }
+      return { ...empty, bucket_start: start, bucket_end: end, is_partial: false };
+    });
+    return route.fulfill({
+      json: {
+        data: {
+          period,
+          date_from: '2026-01-01',
+          date_to: '2027-01-01',
+          week_start: 'monday',
+          date_assignment: 'activity_local_date',
+          buckets,
+        },
+        error: null,
+      },
+    });
+  });
+  await loginRunner(page);
+  await page.goto('/dashboard?year=2026');
+  const chart = await trendVisual(page);
+  await expect(chart).toBeVisible();
+  const paceBtn = page.getByRole('group', { name: '趋势指标' }).getByRole('button', { name: '配速', exact: true });
+  await paceBtn.click();
+  await expect(paceBtn).toHaveAttribute('aria-pressed', 'true');
+  const paceLine = chart.getByTestId('punch-pace-line');
+  await expect(paceLine).toBeVisible();
+  const d = (await paceLine.getAttribute('d')) ?? '';
+  const subpaths = d.split(/(?=M )/).map((s) => s.trim());
+  // Exactly 2 contiguous segments: Feb->Mar (idx 1->2) and May->Jun (idx 4->5).
+  // Leading Jan null, interior Apr missing pace, Jul null, isolated Aug point, and trailing Sep-Dec nulls never bridge.
+  expect(subpaths).toHaveLength(2);
+  const coords = (seg: string) =>
+    [...seg.matchAll(/[ML] ([\d.]+) ([\d.]+)/g)].map((m) => ({ x: Number(m[1]), y: Number(m[2]) }));
+  const seg1 = coords(subpaths[0]);
+  const seg2 = coords(subpaths[1]);
+  expect(seg1).toHaveLength(2);
+  expect(seg2).toHaveLength(2);
+  const xForMonth = (idx: number) => ((idx + 0.5) / 12) * 100;
+  expect(seg1[0].x).toBeCloseTo(xForMonth(1), 1);
+  expect(seg1[1].x).toBeCloseTo(xForMonth(2), 1);
+  expect(seg2[0].x).toBeCloseTo(xForMonth(4), 1);
+  expect(seg2[1].x).toBeCloseTo(xForMonth(5), 1);
+  // Isolated Aug (idx 7) renders its dot without any line connecting from Jun.
+  await expect(chart.locator('button[data-date="2026-08-01"] [data-marker="value"]')).toBeVisible();
+  // Interior Apr (idx 3) renders missing-pace ring marker, while leading Jan and trailing Dec render empty ticks.
+  await expect(chart.locator('button[data-date="2026-04-01"] [data-marker="missing"]')).toBeVisible();
+  await expect(chart.locator('button[data-date="2026-01-01"] [data-marker="empty"]')).toBeVisible();
+  await expect(chart.locator('button[data-date="2026-12-01"] [data-marker="empty"]')).toBeVisible();
+});
+test('punch chart month labels stay inside their columns without overlap at 320px and 390px when current month adjoins peak', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date('2026-11-28T06:00:00Z'));
+  await fixture(page);
+  await page.route('**/api/v1/showcase/statistics/trends**', (route) => {
+    const url = new URL(route.request().url());
+    const period = url.searchParams.get('period') ?? 'month';
+    const monthlyKm = [28, 31, 42, 36, 45, 33, 0, 30, 38, 57.4, 42.6, 0];
+    const buckets = monthlyKm.map((km, idx) => {
+      const start = `2026-${String(idx + 1).padStart(2, '0')}-01`;
+      const end = idx === 11 ? '2027-01-01' : `2026-${String(idx + 2).padStart(2, '0')}-01`;
+      const runs = km > 0 ? 5 : 0;
+      return {
+        ...empty,
+        bucket_start: start,
+        bucket_end: end,
+        is_partial: idx === 10,
+        activity_count: runs,
+        activity_days: runs,
+        distance_m: String(Math.round(km * 1000)),
+        duration_sum_seconds: runs > 0 ? Math.round(km * 340) : null,
+        known_duration_count: runs,
+        pace_eligible_count: runs,
+        pace_eligible_distance_m: String(Math.round(km * 1000)),
+        avg_pace_seconds_per_km: runs > 0 ? '340.0' : null,
+      };
+    });
+    return route.fulfill({
+      json: {
+        data: {
+          period,
+          date_from: '2026-01-01',
+          date_to: '2027-01-01',
+          week_start: 'monday',
+          date_assignment: 'activity_local_date',
+          buckets,
+        },
+        error: null,
+      },
+    });
+  });
+  await loginRunner(page);
+  await page.goto('/dashboard?year=2026');
+  const chart = await trendVisual(page);
+  await expect(chart).toBeVisible();
+
+  for (const forcedColors of ['none', 'active'] as const) {
+    await page.emulateMedia({ forcedColors });
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await chart.scrollIntoViewIfNeeded();
+      await expect(chart.locator('[data-testid="punch-column"]')).toHaveCount(12);
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+      const geometry = await chart.evaluate((root) => {
+        const wellRect = root.querySelector('.punch-well')!.getBoundingClientRect();
+        const peakVal = root.querySelector('.col-val.is-peak-val')!.getBoundingClientRect();
+        const cols = [...root.querySelectorAll('[data-testid="punch-column"]')].map((col) => {
+          const colRect = col.getBoundingClientRect();
+          const labelRect = col.querySelector('.col-label')!.getBoundingClientRect();
+          return {
+            date: col.getAttribute('data-date'),
+            peak: col.getAttribute('data-peak') === 'true',
+            current: col.getAttribute('data-current') === 'true',
+            colLeft: colRect.left,
+            colRight: colRect.right,
+            labelLeft: labelRect.left,
+            labelRight: labelRect.right,
+            labelWidth: labelRect.width,
+            labelHeight: labelRect.height,
+          };
+        });
+        return { wellLeft: wellRect.left, wellRight: wellRect.right, peakVal: { left: peakVal.left, right: peakVal.right, width: peakVal.width }, cols };
+      });
+
+      expect(geometry.cols[9].peak).toBe(true);
+      expect(geometry.cols[10].current).toBe(true);
+      expect(geometry.peakVal.width).toBeGreaterThan(0);
+      expect(geometry.peakVal.left).toBeGreaterThanOrEqual(geometry.wellLeft - 1);
+      expect(geometry.peakVal.right).toBeLessThanOrEqual(geometry.wellRight + 1);
+
+      for (let i = 0; i < geometry.cols.length; i++) {
+        const item = geometry.cols[i];
+        expect(item.labelWidth, `month ${i + 1} visible at ${width}px (${forcedColors})`).toBeGreaterThan(0);
+        expect(item.labelHeight, `month ${i + 1} height at ${width}px (${forcedColors})`).toBeGreaterThan(0);
+        expect(item.labelLeft, `month ${i + 1} left inside column at ${width}px (${forcedColors})`).toBeGreaterThanOrEqual(
+          item.colLeft - 0.5,
+        );
+        expect(item.labelRight, `month ${i + 1} right inside column at ${width}px (${forcedColors})`).toBeLessThanOrEqual(
+          item.colRight + 0.5,
+        );
+        if (i + 1 < geometry.cols.length) {
+          const next = geometry.cols[i + 1];
+          expect(
+            item.labelRight,
+            `month ${i + 1} (${item.labelLeft.toFixed(2)}..${item.labelRight.toFixed(2)}) must not overlap month ${i + 2} (${next.labelLeft.toFixed(2)}..${next.labelRight.toFixed(2)}) at ${width}px (${forcedColors})`,
+          ).toBeLessThanOrEqual(next.labelLeft - 0.5);
+        }
+      }
+
+      await chart.screenshot({ path: `test-results/punch-chart-labels-${width}-${forcedColors}.png` });
+    }
+  }
+  await page.emulateMedia({ forcedColors: 'none' });
 });

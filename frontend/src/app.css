@@ -95,6 +95,15 @@
   --control-border: #7c8e82;
   --receipt-ink: #1e2c22;
   --receipt-mark: #e0ab00;
+  --receipt-edge: #d4dcd0;
+  --perforation-line: #c4cfc0;
+  --leader-line: #ccd5c8;
+  --receipt-cap-bg: #f5c519;
+  --receipt-cap-ink: #1e2c22;
+  --receipt-cap-accent: #1e2c22;
+  --receipt-cap-muted: #383d14;
+  --receipt-cap-border: #d9ac0f;
+  --shadow-sheet: 0 18px 42px -18px rgb(20 38 28 / 0.16), 0 2px 6px rgb(20 38 28 / 0.06);
   --rec-bg: #fcfcf7;
   --rec-ink: #10251b;
   /* Wellbeing journal: one hue per measure, so a dial is recognised by colour as well as by icon. Hue never says good or bad. */
@@ -125,7 +134,11 @@
   --radius-pill: 9999px;
   --radius-card: 1.5rem;
   --radius-sheet: 0.25rem;
+  --radius-receipt-sheet: 1rem;
+  --radius-well: 0.75rem;
   --radius-header: 1rem;
+  --perforation-notch: 1.5rem;
+  --receipt-tooth-h: 0.625rem;
   --content-width: 86rem;
   --sidebar-width: 15rem;
   --top-navigation-offset: 14px;
@@ -2016,6 +2029,15 @@
   --control-border: #827d77;
   --receipt-ink: #1c1b19;
   --receipt-mark: #f5c519;
+  --receipt-edge: #4a4641;
+  --perforation-line: #56514b;
+  --leader-line: #524d47;
+  --receipt-cap-bg: #1c1b19;
+  --receipt-cap-ink: #f2f0ee;
+  --receipt-cap-accent: #77d4ac;
+  --receipt-cap-muted: #a9b6ae;
+  --receipt-cap-border: #3c3935;
+  --shadow-sheet: 0 22px 48px -18px rgb(0 0 0 / 0.55), 0 2px 8px rgb(0 0 0 / 0.3);
   --rec-bg: #161514;
   --rec-ink: #f6f4f1;
   --well-mood: #b3a8ff;
@@ -2056,6 +2078,7 @@
   --paper: var(--recap-paper);
   --desk: var(--recap-desk);
   --receipt: var(--recap-gold);
+  --receipt-well: var(--recap-well);
 }
 :root[data-theme='dark'] .sport-theme .maplibregl-ctrl-group {
   background: var(--surface);
@@ -3075,8 +3098,24 @@
       display: none;
     }
   }
-  .sport-theme.app-shell:has([data-recording-done]) {
+  .sport-theme.app-shell:has([data-recording-done]),
+  .sport-theme.app-shell:has(.receipt-dashboard),
+  .sport-theme.public-shell:has(.receipt-dashboard) {
     background: var(--desk);
+  }
+  /* Receipt-first dashboard ticket cap: high-saturation brand yellow (light) / deep carbon (dark), flush at sheet top. */
+  .sport-theme .receipt-dashboard .page-header {
+    padding: clamp(0.875rem, 1.6vw, 1.25rem) var(--receipt-sheet-pad, clamp(1rem, 2.8vw, 2.5rem));
+    border-bottom: 1px solid var(--receipt-cap-border);
+    border-radius: calc(var(--radius-receipt-sheet) - 1px) calc(var(--radius-receipt-sheet) - 1px) 0 0;
+    background: var(--receipt-cap-bg);
+    color: var(--receipt-cap-ink);
+  }
+  .sport-theme .receipt-dashboard .page-header > div:first-child {
+    flex: 1 1 8.5rem;
+  }
+  .sport-theme .receipt-dashboard .page-header .page-meta {
+    color: var(--receipt-cap-muted);
   }
   @media (forced-colors: active) {
     .underline-tabs > :is(a[aria-current='page'], a[aria-current='location'], button[aria-pressed='true']) {
