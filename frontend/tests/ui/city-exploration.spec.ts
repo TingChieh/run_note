@@ -447,3 +447,92 @@ for (const width of [320, 390, 768, 1440]) {
     });
   }
 }
+
+test('Receipt-first 档案布局、克制印章、玻璃边界与错误/高对比度适配', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+
+  await page.context().addCookies([ownerCookie]);
+  const state = await fixture(page);
+
+  for (const theme of ['light', 'dark'] as const) {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: theme, forcedColors: 'none' });
+    await page.goto(root);
+    await expect(page.getByTestId('exploration-map')).toHaveAttribute('data-drawn', 'true');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+
+    const receipt = page.getByTestId('exploration-receipt');
+    await expect(receipt).toBeVisible();
+    await expect(receipt.locator('.binder-holes')).toBeVisible();
+    await expect(receipt.locator('.serrated-edge')).toBeVisible();
+    await expect(receipt.locator('.perforated-divider.is-notched')).toBeVisible();
+    await expect(receipt.locator('.trend-well')).toBeVisible();
+    await expect(receipt.locator('.quality-ledger')).toBeVisible();
+    await expect(page.getByTestId('exploration-colophon')).toContainText('城市探索档案');
+
+    const eyebrows = await page.locator('.receipt-exploration .section-eyebrow').allTextContents();
+    expect(eyebrows.length).toBeGreaterThanOrEqual(4);
+    for (const label of eyebrows) {
+      expect(label.trim()).not.toMatch(/^\d{2}\s*·/);
+    }
+
+    // Restrained stamp policy: no stamps on global summary or individual catalog rows.
+    await expect(page.getByTestId('exploration-scope-stamp')).toHaveCount(0);
+    await expect(page.locator('.city-catalog .receipt-stamp')).toHaveCount(0);
+
+    const surfaces = await page.evaluate(() => {
+      const shell = document.querySelector('.sport-theme.app-shell');
+      const paper = document.querySelector('[data-testid="exploration-receipt"]');
+      const header = document.querySelector('.page-header');
+      return {
+        deskBg: shell ? getComputedStyle(shell).backgroundColor : '',
+        paperBg: paper ? getComputedStyle(paper).backgroundColor : '',
+        headerBlur: header ? getComputedStyle(header).backdropFilter : '',
+        nonMapGlassCount: document.querySelectorAll(
+          '.receipt-exploration :is(.page-header, .fp-sum, .city-catalog, .quality-ledger) :is(.rn-glass-control, .liquid-glass)',
+        ).length,
+      };
+    });
+    expect(surfaces.deskBg).not.toBe(surfaces.paperBg);
+    expect(surfaces.headerBlur).toBe('none');
+    expect(surfaces.nonMapGlassCount).toBe(0);
+    await expect(
+      page.locator('[data-testid="exploration-map"][data-glass-overlay] .basemap-picker > button'),
+    ).toHaveClass(/rn-glass-control/);
+  }
+
+  // City drill-down in a specific year keeps catalog stamp-free and shows a single contextual scope stamp.
+  await page.getByRole('combobox', { name: /年份/ }).selectOption('2026');
+  await page.getByRole('link', { name: /松溪市/ }).click();
+  await expect(page.getByRole('heading', { name: '松溪市' })).toBeVisible();
+  await expect(page.locator('.city-catalog .receipt-stamp')).toHaveCount(0);
+  await expect(page.getByTestId('exploration-scope-stamp')).toContainText('2026 首跑');
+
+  // Nearby city renders the muted nearby stamp instead.
+  await page.goto(root);
+  await page.getByRole('link', { name: /杉港市/ }).click();
+  await expect(page.getByRole('heading', { name: '杉港市' })).toBeVisible();
+  await expect(page.getByTestId('exploration-scope-stamp')).toContainText('附近匹配');
+
+  // Workspace reuse route keeps Receipt-first structure intact.
+  await page.goto('/workspace/footprints/exploration');
+  await expect(page.getByTestId('exploration-receipt')).toBeVisible();
+  await expect(page.getByTestId('exploration-map')).toHaveAttribute('data-drawn', 'true');
+
+  // 503 error hides colophon footer while preserving receipt wrapper.
+  state.response = 'error';
+  await page.goto(root);
+  await expect(page.getByRole('button', { name: '重试', exact: true })).toBeVisible();
+  await expect(page.getByTestId('exploration-receipt')).toBeVisible();
+  await expect(page.getByTestId('exploration-colophon')).toHaveCount(0);
+
+  // Forced colors active retains legibility and prevents overflow.
+  state.response = 'ok';
+  await page.emulateMedia({ colorScheme: 'light', forcedColors: 'active' });
+  await page.goto(root);
+  await expect(page.getByTestId('exploration-map')).toHaveAttribute('data-drawn', 'true');
+  const noOverflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+  expect(noOverflow).toBe(true);
+  expect(errors).toEqual([]);
+});

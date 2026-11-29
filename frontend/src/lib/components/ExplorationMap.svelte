@@ -913,7 +913,7 @@
       <span><i class="dot dot-new" aria-hidden="true"></i> {yearLabel}首次跑过 · 100 m 投影网格</span>
       {#if selectedCellCount !== null}<span>· 1 格</span>{/if}
     {:else}
-      <span>热度低 <span class="swatch" aria-hidden="true"></span> 高 · 100 m 投影网格（{yearLabel}）</span>
+      <span>热度低 <span class="swatch" aria-hidden="true"><i></i><i></i><i></i><i></i></span> 高 · 100 m 投影网格（{yearLabel}）</span>
       {#if selectedCellCount !== null}<span>· {selectedCellCount} 条活动</span>{/if}
     {/if}
   </div>
@@ -977,7 +977,7 @@
     pointer-events: auto;
   }
   .map-chip-btn {
-    min-height: 2.35rem;
+    min-height: 2.75rem;
     padding-inline: var(--space-3);
     font-size: var(--text-small);
     background: var(--surface);
@@ -1146,12 +1146,34 @@
     height: 0.8rem;
     background: var(--primary);
   }
+  .map.sheet .map-label {
+    border-radius: var(--radius-sheet);
+  }
+  .map.sheet .hover-card,
+  .map.sheet .tap-bar {
+    border-radius: var(--radius-sheet);
+  }
   .swatch {
-    display: inline-block;
+    display: inline-grid;
+    grid-template-columns: repeat(4, 1fr);
     width: 2rem;
     height: 0.65rem;
-    border-radius: var(--radius-field);
-    background: linear-gradient(to right, var(--calendar-1), var(--calendar-4));
+    overflow: hidden;
+    border: 1px solid var(--receipt-edge);
+    border-radius: 2px;
+    vertical-align: middle;
+  }
+  .swatch i:nth-child(1) {
+    background: var(--calendar-1);
+  }
+  .swatch i:nth-child(2) {
+    background: var(--calendar-2);
+  }
+  .swatch i:nth-child(3) {
+    background: var(--calendar-3);
+  }
+  .swatch i:nth-child(4) {
+    background: var(--calendar-4);
   }
   @media (max-width: 1023px) {
     .map.sheet {

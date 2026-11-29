@@ -57,11 +57,13 @@
     selectedRunner?: string;
     selectedActivity?: string;
     compact?: boolean;
-    appearance?: 'default' | 'sheet';
+    appearance?: 'default' | 'sheet' | 'receipt';
     detailHref?: string;
     children?: Snippet;
     onclearRunner?: () => void;
   } = $props();
+  const isSheet = $derived(appearance === 'sheet' || appearance === 'receipt');
+  const isReceipt = $derived(appearance === 'receipt');
   type RecordItem = { id: string; title: string; date: string; username?: string };
   let container: HTMLDivElement,
     frameEl: HTMLDivElement,
@@ -965,7 +967,7 @@
   });
 </script>
 
-<div class="map-section content-reveal" class:sheet={appearance === 'sheet'}>
+<div class="map-section content-reveal" class:sheet={isSheet} class:receipt={isReceipt}>
   <div class="map-toolbar">
     <div class="toolbar-actions">
       <button type="button" onclick={overview} disabled={!ready || !!error} class="button-secondary"
@@ -1041,7 +1043,7 @@
   <div
     class="map-frame"
     class:compact
-    data-glass-overlay={appearance === 'sheet' ? '' : undefined}
+    data-glass-overlay={isSheet ? '' : undefined}
     bind:this={frameEl}
   >
     <div
@@ -1523,6 +1525,87 @@
   .sheet table {
     border-collapse: collapse;
     font-variant-numeric: tabular-nums;
+  }
+  /* Receipt-first archive styling for /footprints (leaves /together appearance="sheet" unchanged). */
+  .receipt .city-buttons {
+    border-left: 1px dashed var(--perforation-line);
+  }
+  .receipt .city-panel {
+    padding: var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-well);
+    background: var(--receipt-well);
+  }
+  .receipt .map-frame {
+    background: var(--receipt-well);
+  }
+  .receipt .map-label {
+    border-radius: var(--radius-sheet);
+  }
+  .receipt .route-choices {
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--primary);
+    border-radius: var(--radius-sheet);
+    background: var(--receipt-well);
+    color: var(--foreground);
+  }
+  .receipt .heat-selection {
+    border-left: 3px solid var(--primary);
+    border-radius: 0;
+    background: var(--primary-soft);
+    color: var(--foreground);
+    font-size: var(--text-small);
+    font-weight: var(--weight-medium);
+  }
+  .receipt .record-list,
+  .receipt .heat-data {
+    border-top: 1px dashed var(--perforation-line);
+    padding-top: var(--space-3);
+  }
+  .receipt summary {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+  }
+  .receipt .record-list ul {
+    gap: 0;
+  }
+  .receipt .record-list li {
+    padding: var(--space-2) 0;
+  }
+  .receipt .record-list li a {
+    text-decoration: none;
+    font-weight: var(--weight-medium);
+  }
+  @media (hover: hover) {
+    .receipt .record-list li a:hover {
+      text-decoration: underline;
+      text-underline-offset: 0.2em;
+    }
+  }
+  .receipt .heat-table {
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-well);
+    background: var(--receipt-well);
+  }
+  .receipt .heat-table td:nth-child(2) {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+  .receipt .heat-pagination p {
+    color: var(--muted-foreground);
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+  @media (forced-colors: active) {
+    .receipt .city-buttons button[aria-pressed='true'],
+    .receipt .city-buttons button[aria-pressed='true']:hover {
+      forced-color-adjust: none;
+      border-color: Highlight;
+      background-color: Highlight !important;
+      color: HighlightText !important;
+    }
   }
   @media (max-width: 959px) {
     .map-frame.compact {

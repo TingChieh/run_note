@@ -6,6 +6,10 @@
   import FeedbackState from '#lib/components/FeedbackState.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import PageSkeleton from '#lib/components/PageSkeleton.svelte';
+  import ReceiptSurface from '#lib/components/ReceiptSurface.svelte';
+  import PerforatedDivider from '#lib/components/PerforatedDivider.svelte';
+  import LedgerRow from '#lib/components/LedgerRow.svelte';
+  import Stamp from '#lib/components/Stamp.svelte';
   import { FootprintError } from '#lib/api/footprints.ts';
   import {
     readCatalog,
@@ -183,6 +187,15 @@
 
   const maxCityDistance = $derived(Math.max(1, ...filteredCities.map((city) => city.distance_m ?? 0)));
   const hasHistoricalData = $derived((catalog?.boundary_count ?? 0) + (catalog?.nearby_count ?? 0) > 0);
+  const showMainExploration = $derived(
+    !catalogError &&
+      !(markersError && !markersData) &&
+      !(!catalog && !markersData) &&
+      !(catalog?.status === 'pending' && !markersData?.items.length) &&
+      catalog?.status !== 'failed' &&
+      !(catalog && catalog.activity_count === 0) &&
+      !(catalog && catalog.activity_count === catalog.no_track_count),
+  );
 
   function report(error: unknown) {
     if (error instanceof FootprintError && error.status === 401) {
@@ -428,383 +441,439 @@
   </FeedbackState>
 {/snippet}
 
-<!-- Editorial Receipt archive page (brand.md §2, §5, §6.2; web-audit W-02/W-04/W-06/W-11): rules, hairlines and 4px map sheet. -->
-<div class="editorial-page exploration-page">
-  <PageHeader title="城市探索" meta={headerMeta}>
-    {#snippet actions()}
-      <a class="button-secondary" href={view.href('/footprints')}>返回运动足迹</a>
+<!-- Receipt-first City Exploration archive: desk -> continuous receipt sheet -> flush ticket cap -> 4px map -> archive ledger -> colophon & serrated edge. -->
+<div class="editorial-page exploration-page receipt-exploration">
+  <ReceiptSurface variant="sheet" serrated punched testId="exploration-receipt">
+    {#snippet header()}
+      <PageHeader title="城市探索" meta={headerMeta}>
+        {#snippet actions()}
+          <a class="button-secondary" href={view.href('/footprints')}>返回运动足迹</a>
+        {/snippet}
+      </PageHeader>
     {/snippet}
-  </PageHeader>
 
-  <div class="exploration">
-    {#if catalogError}
-      {@render failure(catalogError, retry)}
-    {:else if markersError && !markersData}
-      {@render failure(markersError, retry)}
-    {:else if !catalog && !markersData}
-      <PageSkeleton title="正在读取城市探索…" />
-    {:else if catalog?.status === 'pending' && !markersData?.items.length}
-      {@render waiting('正在整理历史足迹')}
-    {:else if catalog?.status === 'failed'}
-      {@render failure('城市探索整理失败，请稍后重试', retry)}
-    {:else if catalog && catalog.activity_count === 0}
-      <FeedbackState title="还没有跑步记录">
-        <a class="button-secondary" href={view.href('/activities')}>查看活动</a>
-      </FeedbackState>
-    {:else if catalog && catalog.activity_count === catalog.no_track_count}
-      <FeedbackState title="暂无带轨迹的活动" />
-    {:else}
-      <div class="exploration-bar">
-        <div class="underline-tabs layer-tabs" role="group" aria-label="格网图层">
-          <button type="button" aria-pressed={layer === 'heatmap'} onclick={() => switchLayer('heatmap')}
-            >覆盖热图</button
-          >
-          <button type="button" aria-pressed={layer === 'new'} onclick={() => switchLayer('new')}>首次探索</button>
-        </div>
-        <div class="filter-controls">
-          <label
-            ><span>范围</span>
-            <select
-              class="text-field"
-              value={`${scope}:${code}`}
-              onchange={(event) => changeScope(event.currentTarget.value)}
+    <div class="exploration">
+      {#if catalogError}
+        {@render failure(catalogError, retry)}
+      {:else if markersError && !markersData}
+        {@render failure(markersError, retry)}
+      {:else if !catalog && !markersData}
+        <PageSkeleton title="正在读取城市探索…" />
+      {:else if catalog?.status === 'pending' && !markersData?.items.length}
+        {@render waiting('正在整理历史足迹')}
+      {:else if catalog?.status === 'failed'}
+        {@render failure('城市探索整理失败，请稍后重试', retry)}
+      {:else if catalog && catalog.activity_count === 0}
+        <FeedbackState title="还没有跑步记录">
+          <a class="button-secondary" href={view.href('/activities')}>查看活动</a>
+        </FeedbackState>
+      {:else if catalog && catalog.activity_count === catalog.no_track_count}
+        <FeedbackState title="暂无带轨迹的活动" />
+      {:else}
+        <div class="exploration-bar">
+          <div class="underline-tabs layer-tabs" role="group" aria-label="格网图层">
+            <button type="button" aria-pressed={layer === 'heatmap'} onclick={() => switchLayer('heatmap')}
+              >覆盖热图</button
             >
-              <option value="global:all">全域</option>
-              {#each markersData?.regions ?? catalog?.regions ?? [] as region (region.code)}
-                <option value={`region:${region.code}`}>{region.name}</option>
-              {/each}
-              {#each rawMarkers as city (city.code)}
-                <option value={`city:${city.code}`}>{city.name}</option>
-              {/each}
-              {#if scope === 'city' && !rawMarkers.some((item) => item.code === code)}
-                <option value={`city:${code}`}>{detail?.name ?? '所选城市'}</option>
-              {/if}
-              {#if scope === 'region' && !(markersData?.regions ?? catalog?.regions ?? []).some((item) => item.code === code)}
-                <option value={`region:${code}`}>{detail?.name ?? '所选区域'}</option>
-              {/if}
-            </select>
-          </label>
-          <label
-            ><span>年份</span>
-            <select
-              class="text-field"
-              value={String(selectedYear)}
-              onchange={(event) => switchYear(event.currentTarget.value)}
-            >
-              <option value="all">全部年份</option>
-              {#each years as option (option)}<option value={String(option)}>{option}</option>{/each}
-            </select>
-          </label>
-        </div>
-      </div>
-
-      {#if detailError}
-        {@render failure(detailError, retry)}
-      {:else if detail?.status === 'failed'}
-        {@render failure('足迹整理失败，请稍后重试', retry)}
-      {/if}
-
-      <div class="columns">
-        <section class="map-stage" aria-labelledby="exploration-scope-heading">
-          <div class="scope-heading">
-            {#if scope !== 'global'}
-              <nav class="breadcrumb" aria-label="探索层级">
-                <button type="button" class="crumb-link" onclick={() => changeScope('global:all')}>全域</button>
-                {#if detail?.city?.region_name}
-                  <span aria-hidden="true">/</span>
-                  <span>{detail.city.region_name}</span>
-                {/if}
-              </nav>
-            {/if}
-            <h2 id="exploration-scope-heading">{detail?.name ?? (scope === 'global' ? '全国及全球足迹总览' : '足迹覆盖')}</h2>
+            <button type="button" aria-pressed={layer === 'new'} onclick={() => switchLayer('new')}>首次探索</button>
           </div>
-
-          {#if markersData?.status === 'pending' || detail?.status === 'pending'}
-            <p class="status-note" role="status">正在整理部分足迹数据，当前先展示可用部分…</p>
-          {/if}
-
-          {#if layer === 'new' && detail?.status === 'ready' && detail.new_cells === 0 && hasHistoricalData}
-            <div class="status-strip empty-year-banner" role="status">
-              <span>{selectedYear} 年暂无新增探索格网。</span>
-              <button type="button" class="button-secondary" onclick={switchToAllYearsHeatmap}>查看全部年份</button>
-            </div>
-          {/if}
-
-          {#if gridError}
-            {@render failure(gridError, () => {
-              gridRetry += 1;
-            })}
-          {/if}
-          {#if grid?.status === 'pending'}
-            <p class="status-note" role="status">精细格网整理中…</p>
-          {/if}
-
-          <ExplorationMap
-            bind:this={mapRef}
-            appearance="sheet"
-            markers={rawMarkers}
-            data={grid}
-            {layer}
-            {scope}
-            selectedCode={scope === 'city' ? code : ''}
-            {yearLabel}
-            {focusTarget}
-            onviewport={(next) => {
-              viewport = next;
-            }}
-            onselectcity={selectCityMarker}
-            onresetscope={() => {
-              if (scope !== 'global') navigate('global', 'all', selectedYear, layer);
-            }}
-          />
-        </section>
-
-        <aside class="side-column">
-          {#if scope === 'city' && detail?.city?.kind === 'nearby'}
-            <dl class="fp-sum" aria-label="附近匹配摘要">
-              <div>
-                <dt>附近有记录</dt>
-                <dd>{count(detail.city.activity_count)} <span class="figure-unit">条</span></dd>
-              </div>
-              <div>
-                <dt>首次匹配</dt>
-                <dd class="sum-compact">{detail.city.first_date}</dd>
-              </div>
-              <div>
-                <dt>匹配方式</dt>
-                <dd class="sum-compact">附近点范围</dd>
-              </div>
-            </dl>
-          {:else if scope === 'city' && detail?.city}
-            <dl class="fp-sum" aria-label="城市探索摘要">
-              <div>
-                <dt>城市内跑量</dt>
-                <dd>
-                  {kmNum(detail.city.distance_m)}{#if detail.city.distance_m !== null}
-                    {' '}<span class="figure-unit">km</span>{/if}{#if detail.city.distance_m === null}<span class="sr-only"
-                      >（无边界内里程）</span
-                    >{/if}
-                </dd>
-              </div>
-              <div>
-                <dt>首次跑步</dt>
-                <dd class="sum-compact">{detail.city.first_date}</dd>
-              </div>
-              <div>
-                <dt>{isAllYears ? '探索格网' : '新增格网'}</dt>
-                <dd>
-                  {count(isAllYears ? detail.cumulative_cells : detail.new_cells)}{#if (isAllYears ? detail.cumulative_cells : detail.new_cells) != null}
-                    {' '}<span class="figure-unit">格</span>{/if}
-                </dd>
-              </div>
-            </dl>
-          {:else}
-            <dl class="fp-sum" aria-label="足迹探索摘要">
-              <div>
-                <dt>边界内城市</dt>
-                <dd>
-                  {count(catalog?.boundary_count ?? markersData?.boundary_count)}{#if (catalog?.boundary_count ?? markersData?.boundary_count) != null}
-                    {' '}<span class="figure-unit">城</span>{/if}
-                </dd>
-              </div>
-              <div>
-                <dt>城市内里程</dt>
-                <dd>
-                  {kmNum(catalog?.distance_m)}{#if catalog?.distance_m != null}
-                    {' '}<span class="figure-unit">km</span>{/if}
-                </dd>
-              </div>
-              <div>
-                <dt>{isAllYears ? '探索格网' : '新增格网'}</dt>
-                <dd>
-                  {count(isAllYears ? detail?.cumulative_cells : detail?.new_cells)}{#if (isAllYears ? detail?.cumulative_cells : detail?.new_cells) != null}
-                    {' '}<span class="figure-unit">格</span>{/if}
-                </dd>
-              </div>
-            </dl>
-          {/if}
-
-          <section class="section-rule atlas-section" aria-label="城市图鉴">
-            <div class="section-head atlas-head">
-              <h2>城市图鉴（{filteredCities.length}）</h2>
-              <select class="text-field sort-select" aria-label="城市排序" bind:value={sortKey}>
-                <option value="distance">按跑量</option>
-                <option value="count">按次数</option>
-                <option value="recent">按最近</option>
-                <option value="first">按首跑</option>
-              </select>
-            </div>
-
-            <div class="list-controls">
-              <div class="underline-tabs kind-tabs" role="group" aria-label="城市类别筛选">
-                <button type="button" aria-pressed={kindFilter === 'all'} onclick={() => (kindFilter = 'all')}
-                  >全部</button
-                >
-                <button type="button" aria-pressed={kindFilter === 'boundary'} onclick={() => (kindFilter = 'boundary')}
-                  >跑过</button
-                >
-                <button type="button" aria-pressed={kindFilter === 'nearby'} onclick={() => (kindFilter = 'nearby')}
-                  >附近</button
-                >
-              </div>
-              <input
-                type="search"
-                class="text-field city-search"
-                aria-label="筛选城市名称"
-                placeholder="搜索城市或省份"
-                bind:value={cityFilterText}
-              />
-            </div>
-
-            {#if filteredCities.length}
-              <ul class="cities">
-                {#each filteredCities as city (city.code)}
-                  <li>
-                    <a
-                      href={href('city', city.code)}
-                      class="city-link"
-                      class:active={scope === 'city' && code === city.code}
-                      aria-current={scope === 'city' && code === city.code ? 'page' : undefined}
-                      onclick={(event) => {
-                        if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
-                          event.preventDefault();
-                          selectCityMarker(city);
-                        }
-                      }}
-                    >
-                      <span class="city-name">
-                        <strong>
-                          {city.name}{#if city.is_new_in_year}<em class="city-tag is-new">首跑</em>{/if}{#if city.kind === 'nearby'}<em
-                              class="city-tag">附近</em
-                            >{/if}
-                        </strong>
-                        {#if city.region_name}<small>{city.region_name}</small>{/if}
-                      </span>
-                      <span class="city-metrics">
-                        <strong
-                          >{city.distance_m === null ? `${count(city.activity_count)} 条` : km(city.distance_m)}</strong
-                        >
-                        <small>{city.kind === 'boundary' ? '首次跑步' : '附近匹配'} {city.first_date}</small>
-                      </span>
-                      {#if city.distance_m !== null}
-                        <span class="city-share-track" aria-hidden="true"
-                          ><i style:width={`${Math.max(4, Math.round((city.distance_m / maxCityDistance) * 100))}%`}
-                          ></i></span
-                        >
-                      {/if}
-                    </a>
-                  </li>
-                {/each}
-              </ul>
-            {:else}
-              <p class="secondary empty-list">当前筛选下暂无城市记录</p>
-            {/if}
-          </section>
-
-          <section class="section-rule trend">
-            <div class="section-head">
-              <h2>覆盖趋势</h2>
-              <span class="section-meta">{isAllYears ? '逐月 · 全部年份' : `${numericYear} 年`}</span>
-            </div>
-            {#if detail?.city?.kind === 'nearby'}
-              <p class="secondary trend-sub">附近匹配城市不生成 100 m 边界格网，可切换至全域或具体边界城市查看格网趋势。</p>
-              <button type="button" class="button-secondary mt-3" onclick={() => changeScope('global:all')}
-                >回到全域总览</button
+          <div class="filter-controls">
+            <label
+              ><span>范围</span>
+              <select
+                class="text-field"
+                value={`${scope}:${code}`}
+                onchange={(event) => changeScope(event.currentTarget.value)}
               >
-            {:else if detail}
-              <p class="cumulative">
-                <strong>{count(detail.cumulative_cells)}</strong> <span class="figure-unit">格</span>
-                <span class="secondary"
-                  >{isAllYears ? '全部年份累计' : numericYear === currentYear ? '截至当前累计' : '年末累计'}</span
-                >
-              </p>
-              <p class="secondary trend-sub">
-                {isAllYears ? '各月首次探索分布（全部年份）' : `${numericYear} 年每月新增格网`}
-              </p>
-              <div class="chart" role="img" aria-label={trendAriaLabel}>
-                {#each detail.months as month (month.month)}
-                  {@const value = month.new_cells ?? 0}
-                  {@const isPeak = peakMonth === month.month && value > 0}
-                  {@const isEmpty = value === 0}
-                  <div class="month" class:peak={isPeak} class:empty={isEmpty}>
-                    <span class="bar-val" aria-hidden="true">{isPeak ? count(value) : ''}</span>
-                    <div class="bar-track">
-                      <div
-                        class="bar"
-                        style:height={isEmpty ? undefined : `${Math.max(6, Math.round((100 * value) / peak))}%`}
-                      ></div>
-                    </div>
-                    <span class="month-lbl">{month.month}</span>
-                  </div>
+                <option value="global:all">全域</option>
+                {#each markersData?.regions ?? catalog?.regions ?? [] as region (region.code)}
+                  <option value={`region:${region.code}`}>{region.name}</option>
                 {/each}
+                {#each rawMarkers as city (city.code)}
+                  <option value={`city:${city.code}`}>{city.name}</option>
+                {/each}
+                {#if scope === 'city' && !rawMarkers.some((item) => item.code === code)}
+                  <option value={`city:${code}`}>{detail?.name ?? '所选城市'}</option>
+                {/if}
+                {#if scope === 'region' && !(markersData?.regions ?? catalog?.regions ?? []).some((item) => item.code === code)}
+                  <option value={`region:${code}`}>{detail?.name ?? '所选区域'}</option>
+                {/if}
+              </select>
+            </label>
+            <label
+              ><span>年份</span>
+              <select
+                class="text-field"
+                value={String(selectedYear)}
+                onchange={(event) => switchYear(event.currentTarget.value)}
+              >
+                <option value="all">全部年份</option>
+                {#each years as option (option)}<option value={String(option)}>{option}</option>{/each}
+              </select>
+            </label>
+          </div>
+        </div>
+
+        {#if detailError}
+          {@render failure(detailError, retry)}
+        {:else if detail?.status === 'failed'}
+          {@render failure('足迹整理失败，请稍后重试', retry)}
+        {/if}
+
+        <div class="columns">
+          <section class="map-stage" aria-labelledby="exploration-scope-heading">
+            <div class="stage-heading-block">
+              <p class="section-eyebrow" aria-hidden="true">
+                {scope === 'city'
+                  ? 'SELECTED CITY · 城市档案'
+                  : scope === 'region'
+                    ? 'REGION ATLAS · 区域总览'
+                    : 'EXPLORATION ATLAS · 探索总览'}
+              </p>
+              <div class="scope-heading">
+                {#if scope !== 'global'}
+                  <nav class="breadcrumb" aria-label="探索层级">
+                    <button type="button" class="crumb-link" onclick={() => changeScope('global:all')}>全域</button>
+                    {#if detail?.city?.region_name}
+                      <span aria-hidden="true">/</span>
+                      <span>{detail.city.region_name}</span>
+                    {/if}
+                  </nav>
+                {/if}
+                <h2 id="exploration-scope-heading">{detail?.name ?? (scope === 'global' ? '全国及全球足迹总览' : '足迹覆盖')}</h2>
+                {#if scope === 'city' && detail?.city?.kind === 'nearby'}
+                  <Stamp variant="badge" tone="muted" value="附近匹配" testId="exploration-scope-stamp" />
+                {:else if scope === 'city' && detail?.city && rawMarkers.find((item) => item.code === detail?.city?.code)?.is_new_in_year}
+                  <Stamp
+                    variant="badge"
+                    tone="primary"
+                    value={isAllYears ? '首跑城市' : `${numericYear} 首跑`}
+                    testId="exploration-scope-stamp"
+                  />
+                {/if}
               </div>
-              <details>
-                <summary>查看逐月数据</summary>
-                <table>
-                  <thead
-                    ><tr><th scope="col">月份</th><th scope="col" class="num-col">新增格网</th><th scope="col" class="num-col"
-                        >累计格网</th
-                      ></tr
-                    ></thead
-                  >
-                  <tbody>
-                    {#each detail.months as month (month.month)}
-                      <tr>
-                        <th scope="row">{month.month} 月</th>
-                        <td class="num-col">{count(month.new_cells)}</td>
-                        <td class="num-col">{count(month.cumulative_cells)}</td>
-                      </tr>
-                    {/each}
-                  </tbody>
-                </table>
-              </details>
-            {:else}
-              <p class="secondary trend-sub">正在计算格网趋势…</p>
+            </div>
+
+            {#if markersData?.status === 'pending' || detail?.status === 'pending'}
+              <p class="status-note" role="status">正在整理部分足迹数据，当前先展示可用部分…</p>
             {/if}
+
+            {#if layer === 'new' && detail?.status === 'ready' && detail.new_cells === 0 && hasHistoricalData}
+              <div class="status-strip empty-year-banner" role="status">
+                <span>{selectedYear} 年暂无新增探索格网。</span>
+                <button type="button" class="button-secondary" onclick={switchToAllYearsHeatmap}>查看全部年份</button>
+              </div>
+            {/if}
+
+            {#if gridError}
+              {@render failure(gridError, () => {
+                gridRetry += 1;
+              })}
+            {/if}
+            {#if grid?.status === 'pending'}
+              <p class="status-note" role="status">精细格网整理中…</p>
+            {/if}
+
+            <ExplorationMap
+              bind:this={mapRef}
+              appearance="sheet"
+              markers={rawMarkers}
+              data={grid}
+              {layer}
+              {scope}
+              selectedCode={scope === 'city' ? code : ''}
+              {yearLabel}
+              {focusTarget}
+              onviewport={(next) => {
+                viewport = next;
+              }}
+              onselectcity={selectCityMarker}
+              onresetscope={() => {
+                if (scope !== 'global') navigate('global', 'all', selectedYear, layer);
+              }}
+            />
           </section>
-        </aside>
-      </div>
 
-      {#if catalog}
-        <dl class="quality">
-          <div>
-            <dt>未分配跑量</dt>
-            <dd>{km(catalog.unallocated_m)}</dd>
-          </div>
-          <div>
-            <dt>无轨迹活动</dt>
-            <dd>{count(catalog.no_track_count)} 条</dd>
-          </div>
-          {#if catalog.unmatched_count !== null}
-            <div>
-              <dt>未归入城市</dt>
-              <dd>{count(catalog.unmatched_count)} 条</dd>
+          <aside class="side-column">
+            {#if scope === 'city' && detail?.city?.kind === 'nearby'}
+              <dl class="fp-sum" aria-label="附近匹配摘要">
+                <div>
+                  <dt>附近有记录</dt>
+                  <dd>{count(detail.city.activity_count)} <span class="figure-unit">条</span></dd>
+                </div>
+                <div>
+                  <dt>首次匹配</dt>
+                  <dd class="sum-compact">{detail.city.first_date}</dd>
+                </div>
+                <div>
+                  <dt>匹配方式</dt>
+                  <dd class="sum-compact">附近点范围</dd>
+                </div>
+              </dl>
+            {:else if scope === 'city' && detail?.city}
+              <dl class="fp-sum" aria-label="城市探索摘要">
+                <div>
+                  <dt>城市内跑量</dt>
+                  <dd>
+                    {kmNum(detail.city.distance_m)}{#if detail.city.distance_m !== null}
+                      {' '}<span class="figure-unit">km</span>{/if}{#if detail.city.distance_m === null}<span class="sr-only"
+                        >（无边界内里程）</span
+                      >{/if}
+                  </dd>
+                </div>
+                <div>
+                  <dt>首次跑步</dt>
+                  <dd class="sum-compact">{detail.city.first_date}</dd>
+                </div>
+                <div>
+                  <dt>{isAllYears ? '探索格网' : '新增格网'}</dt>
+                  <dd>
+                    {count(isAllYears ? detail.cumulative_cells : detail.new_cells)}{#if (isAllYears ? detail.cumulative_cells : detail.new_cells) != null}
+                      {' '}<span class="figure-unit">格</span>{/if}
+                  </dd>
+                </div>
+              </dl>
+            {:else}
+              <dl class="fp-sum" aria-label="足迹探索摘要">
+                <div>
+                  <dt>边界内城市</dt>
+                  <dd>
+                    {count(catalog?.boundary_count ?? markersData?.boundary_count)}{#if (catalog?.boundary_count ?? markersData?.boundary_count) != null}
+                      {' '}<span class="figure-unit">城</span>{/if}
+                  </dd>
+                </div>
+                <div>
+                  <dt>城市内里程</dt>
+                  <dd>
+                    {kmNum(catalog?.distance_m)}{#if catalog?.distance_m != null}
+                      {' '}<span class="figure-unit">km</span>{/if}
+                  </dd>
+                </div>
+                <div>
+                  <dt>{isAllYears ? '探索格网' : '新增格网'}</dt>
+                  <dd>
+                    {count(isAllYears ? detail?.cumulative_cells : detail?.new_cells)}{#if (isAllYears ? detail?.cumulative_cells : detail?.new_cells) != null}
+                      {' '}<span class="figure-unit">格</span>{/if}
+                  </dd>
+                </div>
+              </dl>
+            {/if}
+
+            <PerforatedDivider variant="plain" class="side-divider" />
+
+            <section class="atlas-section" aria-label="城市图鉴">
+              <p class="section-eyebrow" aria-hidden="true">CITY CATALOG · 城市图鉴</p>
+              <div class="section-head atlas-head">
+                <h2>城市图鉴（{filteredCities.length}）</h2>
+                <select class="text-field sort-select" aria-label="城市排序" bind:value={sortKey}>
+                  <option value="distance">按跑量</option>
+                  <option value="count">按次数</option>
+                  <option value="recent">按最近</option>
+                  <option value="first">按首跑</option>
+                </select>
+              </div>
+
+              <div class="list-controls">
+                <div class="underline-tabs kind-tabs" role="group" aria-label="城市类别筛选">
+                  <button type="button" aria-pressed={kindFilter === 'all'} onclick={() => (kindFilter = 'all')}
+                    >全部</button
+                  >
+                  <button type="button" aria-pressed={kindFilter === 'boundary'} onclick={() => (kindFilter = 'boundary')}
+                    >跑过</button
+                  >
+                  <button type="button" aria-pressed={kindFilter === 'nearby'} onclick={() => (kindFilter = 'nearby')}
+                    >附近</button
+                  >
+                </div>
+                <input
+                  type="search"
+                  class="text-field city-search"
+                  aria-label="筛选城市名称"
+                  placeholder="搜索城市或省份"
+                  bind:value={cityFilterText}
+                />
+              </div>
+
+              {#if filteredCities.length}
+                <ul class="cities">
+                  {#each filteredCities as city (city.code)}
+                    <li>
+                      <a
+                        href={href('city', city.code)}
+                        class="city-link"
+                        class:active={scope === 'city' && code === city.code}
+                        aria-current={scope === 'city' && code === city.code ? 'page' : undefined}
+                        onclick={(event) => {
+                          if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+                            event.preventDefault();
+                            selectCityMarker(city);
+                          }
+                        }}
+                      >
+                        <div class="city-row-main">
+                          <span class="city-name-inline">
+                            <strong>{city.name}</strong>{#if city.is_new_in_year}<em class="city-tag is-new">首跑</em>{/if}{#if city.kind === 'nearby'}<em
+                                class="city-tag">附近</em
+                              >{/if}
+                          </span>
+                          <span class="city-dots" aria-hidden="true"></span>
+                          <strong class="city-metric-val"
+                            >{city.distance_m === null ? `${count(city.activity_count)} 条` : km(city.distance_m)}</strong
+                          >
+                        </div>
+                        <div class="city-row-sub">
+                          <small>{city.region_name ?? ''}</small>
+                          <small class="city-date">{city.kind === 'boundary' ? '首次跑步' : '附近匹配'} {city.first_date}</small>
+                        </div>
+                        {#if city.distance_m !== null}
+                          <span class="city-share-track" aria-hidden="true"
+                            ><i style:width={`${Math.max(4, Math.round((city.distance_m / maxCityDistance) * 100))}%`}
+                            ></i></span
+                          >
+                        {/if}
+                      </a>
+                    </li>
+                  {/each}
+                </ul>
+              {:else}
+                <p class="secondary empty-list">当前筛选下暂无城市记录</p>
+              {/if}
+            </section>
+
+            <PerforatedDivider variant="plain" class="side-divider" />
+
+            <section class="trend">
+              <p class="section-eyebrow" aria-hidden="true">MONTHLY COVERAGE · 覆盖趋势</p>
+              <div class="section-head">
+                <h2>覆盖趋势</h2>
+                <span class="section-meta">{isAllYears ? '逐月 · 全部年份' : `${numericYear} 年`}</span>
+              </div>
+              {#if detail?.city?.kind === 'nearby'}
+                <p class="secondary trend-sub">附近匹配城市不生成 100 m 边界格网，可切换至全域或具体边界城市查看格网趋势。</p>
+                <button type="button" class="button-secondary mt-3" onclick={() => changeScope('global:all')}
+                  >回到全域总览</button
+                >
+              {:else if detail}
+                <p class="cumulative">
+                  <strong>{count(detail.cumulative_cells)}</strong> <span class="figure-unit">格</span>
+                  <span class="secondary"
+                    >{isAllYears ? '全部年份累计' : numericYear === currentYear ? '截至当前累计' : '年末累计'}</span
+                  >
+                </p>
+                <p class="secondary trend-sub">
+                  {isAllYears ? '各月首次探索分布（全部年份）' : `${numericYear} 年每月新增格网`}
+                </p>
+                <ReceiptSurface variant="well" class="trend-well">
+                  <div class="chart" role="img" aria-label={trendAriaLabel}>
+                    {#each detail.months as month (month.month)}
+                      {@const value = month.new_cells ?? 0}
+                      {@const isPeak = peakMonth === month.month && value > 0}
+                      {@const isEmpty = value === 0}
+                      <div class="month" class:peak={isPeak} class:empty={isEmpty}>
+                        <span class="bar-val" aria-hidden="true">{isPeak ? count(value) : ''}</span>
+                        <div class="bar-track">
+                          <div
+                            class="bar"
+                            style:height={isEmpty ? undefined : `${Math.max(6, Math.round((100 * value) / peak))}%`}
+                          ></div>
+                        </div>
+                        <span class="month-lbl">{month.month}</span>
+                      </div>
+                    {/each}
+                  </div>
+                </ReceiptSurface>
+                <details>
+                  <summary>查看逐月数据</summary>
+                  <table>
+                    <thead
+                      ><tr><th scope="col">月份</th><th scope="col" class="num-col">新增格网</th><th scope="col" class="num-col"
+                          >累计格网</th
+                        ></tr
+                      ></thead
+                    >
+                    <tbody>
+                      {#each detail.months as month (month.month)}
+                        <tr>
+                          <th scope="row">{month.month} 月</th>
+                          <td class="num-col">{count(month.new_cells)}</td>
+                          <td class="num-col">{count(month.cumulative_cells)}</td>
+                        </tr>
+                      {/each}
+                    </tbody>
+                  </table>
+                </details>
+              {:else}
+                <p class="secondary trend-sub">正在计算格网趋势…</p>
+              {/if}
+            </section>
+          </aside>
+        </div>
+
+        {#if catalog}
+          <PerforatedDivider variant="notched" class="quality-divider" />
+          <section class="quality-section" aria-label="数据归属质量">
+            <p class="section-eyebrow" aria-hidden="true">DATA QUALITY · 归属与口径</p>
+            <div class="quality-ledger">
+              <LedgerRow
+                label="未分配跑量"
+                value={kmNum(catalog.unallocated_m)}
+                unit={catalog.unallocated_m == null ? '' : 'km'}
+              />
+              <LedgerRow label="无轨迹活动" value={count(catalog.no_track_count)} unit="条" />
+              {#if catalog.unmatched_count !== null}
+                <LedgerRow label="未归入城市" value={count(catalog.unmatched_count)} unit="条" />
+              {/if}
+              {#if (catalog.nearby_count ?? 0) > 0}
+                <LedgerRow label="附近有记录的城市" value={count(catalog.nearby_count)} unit="座" />
+              {/if}
             </div>
-          {/if}
-          {#if (catalog.nearby_count ?? 0) > 0}
-            <div>
-              <dt>附近有记录的城市</dt>
-              <dd>{count(catalog.nearby_count)} 座</dd>
-            </div>
-          {/if}
-        </dl>
+          </section>
+        {/if}
       {/if}
+    </div>
 
-      <details class="method">
-        <summary>统计口径</summary>
-        <p>
-          按轨迹在城市边界内的长度比例分摊活动里程。跨城活动可计入多个城市。首次跑步和新增格网以现存活动的最早运动日期为准。本地默认轮廓仅在浏览器内渲染，不向外部地图发送轨迹。
-        </p>
-      </details>
-    {/if}
-  </div>
+    {#snippet footer()}
+      {#if showMainExploration}
+        <div class="exploration-footer">
+          <PerforatedDivider variant="plain" class="method-divider" />
+          <details class="method">
+            <summary>统计口径</summary>
+            <p>
+              按轨迹在城市边界内的长度比例分摊活动里程。跨城活动可计入多个城市。首次跑步和新增格网以现存活动的最早运动日期为准。本地默认轮廓仅在浏览器内渲染，不向外部地图发送轨迹。
+            </p>
+          </details>
+          {#if catalog}
+            <div class="receipt-colophon" data-testid="exploration-colophon">
+              <PerforatedDivider variant="plain" class="colophon-rule" />
+              <div class="colophon-meta">
+                <span>城市探索档案</span>
+                <span>{yearLabel} · {count(catalog.boundary_count)} 城 · {km(catalog.distance_m)}</span>
+              </div>
+            </div>
+          {/if}
+        </div>
+      {/if}
+    {/snippet}
+  </ReceiptSurface>
 </div>
 
 <style>
   .exploration-page {
     display: grid;
-    gap: var(--space-4);
+    gap: 0;
     min-width: 0;
+  }
+  .exploration-page :global(.receipt-body) {
+    padding-top: clamp(1rem, 2vw, 1.75rem);
+  }
+  .exploration-page :global(.page-actions) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    flex-shrink: 1;
+    min-width: 0;
+    max-width: 100%;
   }
   .exploration {
     display: grid;
@@ -840,10 +909,27 @@
     gap: var(--space-3);
     min-width: 0;
   }
+  .stage-heading-block {
+    display: grid;
+    gap: var(--space-1);
+    min-width: 0;
+  }
+  .section-eyebrow {
+    margin: 0;
+    color: var(--primary);
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    font-weight: var(--weight-bold);
+    letter-spacing: var(--tracking-caps);
+    line-height: var(--line-height-solid);
+  }
   .side-column {
     display: grid;
-    gap: var(--space-6);
+    gap: var(--space-5);
     min-width: 0;
+  }
+  .side-column :global(.side-divider) {
+    margin-block: var(--space-1);
   }
   .scope-heading {
     display: flex;
@@ -863,11 +949,11 @@
     font-size: var(--text-small);
   }
   .crumb-link {
+    min-height: 2.75rem;
     color: var(--primary);
     font-weight: var(--weight-medium);
   }
   .filter-controls,
-  .quality,
   .list-controls {
     display: flex;
     flex-wrap: wrap;
@@ -878,6 +964,8 @@
     display: flex;
     align-items: center;
     gap: var(--space-2);
+    min-width: 0;
+    max-width: 100%;
     color: var(--muted-foreground);
     font-size: var(--text-small);
   }
@@ -893,7 +981,8 @@
     min-height: 2.75rem;
   }
   .filter-controls select {
-    max-width: 12rem;
+    max-width: min(12rem, 100%);
+    min-width: 0;
   }
   .sort-select {
     max-width: 7.5rem;
@@ -912,7 +1001,7 @@
     flex: 1 1 8.5rem;
     min-width: 0;
   }
-  /* 3-column hairline summary (web-footprints prototype & brand.md §6.5). */
+  /* 3-column receipt hairline summary trio (brand.md §6.5). */
   .fp-sum {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -923,8 +1012,8 @@
     flex-direction: column-reverse;
     justify-content: flex-end;
     min-width: 0;
-    padding: var(--space-3) 0 var(--space-3) var(--space-3);
-    border-left: 1px solid var(--border);
+    padding: var(--space-3) var(--space-1) var(--space-3) var(--space-3);
+    border-left: 1px dashed var(--perforation-line);
   }
   .fp-sum > div:first-child {
     padding-left: 0;
@@ -952,12 +1041,18 @@
     font-size: var(--text-caption);
     font-weight: var(--weight-semibold);
   }
+  .atlas-section,
+  .trend,
+  .quality-section {
+    display: grid;
+    gap: var(--space-2);
+    min-width: 0;
+  }
   .atlas-head {
     align-items: center;
   }
   .secondary,
   small,
-  .quality dt,
   .status-note {
     color: var(--muted-foreground);
     font-size: var(--text-small);
@@ -973,15 +1068,14 @@
     margin-top: var(--space-1);
     max-height: 22rem;
     overflow-y: auto;
+    border-top: 1px solid var(--border);
   }
   .cities li {
     border-bottom: 1px solid var(--border);
   }
   .city-link {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: baseline;
-    gap: var(--space-1) var(--space-3);
+    gap: var(--space-1);
     padding: var(--space-3) var(--space-2);
     transition: background-color var(--transition-control);
   }
@@ -994,29 +1088,48 @@
     background: var(--recap-well);
     box-shadow: inset 3px 0 0 var(--rule);
   }
-  .city-link strong,
-  .city-link small {
-    display: block;
+  .city-row-main {
+    display: grid;
+    grid-template-columns: auto minmax(0.75rem, 1fr) auto;
+    align-items: baseline;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+  .city-name-inline {
+    min-width: 0;
+    font-size: var(--text-body);
     overflow-wrap: anywhere;
   }
-  .city-name strong {
+  .city-name-inline strong {
     font-weight: var(--weight-semibold);
-    font-size: var(--text-body);
   }
-  .city-name small {
-    font-size: var(--text-caption);
+  .city-dots {
+    min-width: 0.75rem;
+    border-bottom: 2px dotted var(--leader-line);
+    transform: translateY(-0.2rem);
   }
-  .city-metrics {
-    text-align: end;
-    font-variant-numeric: tabular-nums;
-  }
-  .city-metrics strong {
+  .city-metric-val {
     font-weight: var(--weight-bold);
     font-size: var(--text-body);
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+    white-space: nowrap;
   }
-  .city-metrics small {
-    font-family: var(--font-mono);
+  .city-row-sub {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0 var(--space-2);
+    min-width: 0;
+  }
+  .city-row-sub small {
     font-size: var(--text-caption);
+    overflow-wrap: anywhere;
+  }
+  .city-date {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
   }
   .city-tag {
     display: inline-block;
@@ -1031,7 +1144,6 @@
     font-weight: var(--weight-semibold);
   }
   .city-share-track {
-    grid-column: 1 / -1;
     display: block;
     position: relative;
     height: 3px;
@@ -1046,24 +1158,25 @@
   .empty-list {
     padding-block: var(--space-4);
   }
-  .quality {
-    gap: var(--space-2) var(--space-8);
-    border-top: 1px solid var(--border);
-    padding-top: var(--space-4);
-    font-variant-numeric: tabular-nums;
+  .exploration-page :global(.quality-divider) {
+    margin-block: var(--space-2) 0;
   }
-  .quality > div {
-    display: flex;
-    align-items: baseline;
-    gap: var(--space-2);
+  .quality-ledger {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 var(--space-8);
+    min-width: 0;
   }
-  .quality dd {
-    font-weight: var(--weight-semibold);
-    font-size: var(--text-small);
+  .exploration-footer {
+    display: grid;
+    gap: var(--space-3);
+    min-width: 0;
+  }
+  .exploration-footer :global(.method-divider),
+  .receipt-colophon :global(.colophon-rule) {
+    margin-block: 0;
   }
   .method {
-    border-top: 1px solid var(--border);
-    padding-top: var(--space-3);
     font-size: var(--text-small);
     color: var(--muted-foreground);
   }
@@ -1075,8 +1188,25 @@
     margin-top: var(--space-2);
     line-height: var(--line-height-body);
   }
+  .receipt-colophon {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+    min-width: 0;
+  }
+  .colophon-meta {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--space-1) var(--space-4);
+    color: var(--muted-foreground);
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    font-weight: var(--weight-bold);
+    letter-spacing: var(--tracking-caps);
+    font-variant-numeric: tabular-nums;
+  }
   .cumulative {
-    margin-top: var(--space-2);
     font-variant-numeric: tabular-nums;
   }
   .cumulative strong {
@@ -1088,7 +1218,10 @@
     font-size: var(--text-small);
   }
   .trend-sub {
-    margin-top: var(--space-1);
+    margin-top: 0;
+  }
+  .trend :global(.trend-well) {
+    margin-block: var(--space-2);
   }
   /* Rectangular bar chart (brand.md §5 & §12 #5): --primary bars, --receipt-mark peak (+ 1px ink stroke in light mode), 2px --border empty ticks. */
   .chart {
@@ -1096,7 +1229,6 @@
     grid-template-columns: repeat(12, minmax(0, 1fr));
     gap: var(--space-1);
     height: 7.5rem;
-    margin-block: var(--space-3);
   }
   .month {
     display: grid;
@@ -1144,6 +1276,8 @@
     border-top: 1px solid var(--border);
   }
   summary {
+    display: inline-flex;
+    align-items: center;
     min-height: 2.75rem;
     padding-block: var(--space-2);
     cursor: pointer;
@@ -1172,19 +1306,33 @@
       gap: var(--space-6);
     }
   }
+  @media (max-width: 639px) {
+    .quality-ledger {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
   @media (max-width: 479px) {
     .fp-sum dd {
       font-size: var(--text-section);
     }
     .fp-sum dd.sum-compact {
       font-size: var(--text-small);
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    .chart {
+      gap: 2px;
     }
   }
   @media (max-width: 360px) {
-    .city-link {
+    .city-row-main {
       grid-template-columns: minmax(0, 1fr);
+      gap: 0;
     }
-    .city-metrics {
+    .city-dots {
+      display: none;
+    }
+    .city-metric-val {
       text-align: start;
     }
   }

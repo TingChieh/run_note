@@ -1361,3 +1361,78 @@ test('overseas heatmap cells and failed city atlas lookup retain low-zoom fallba
   await expect(mapEl).toHaveAttribute('data-lowzoom-markers', '2');
   expect(errors).toEqual([]);
 });
+
+test('Receipt-first 结构、非玻璃控件隔离、错误态收尾与强制高对比度适配', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+
+  const state = await fixture(page);
+  for (const theme of ['light', 'dark'] as const) {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: theme, forcedColors: 'none' });
+    await page.goto('/footprints');
+    await ready(page);
+
+    const receipt = page.getByTestId('footprints-receipt');
+    await expect(receipt).toBeVisible();
+    await expect(receipt.locator('.binder-holes')).toBeVisible();
+    await expect(receipt.locator('.serrated-edge')).toBeVisible();
+    await expect(page.getByTestId('footprints-colophon')).toContainText('个人足迹档案');
+
+    const trackEyebrows = await page.locator('.receipt-footprints .section-eyebrow').allTextContents();
+    expect(trackEyebrows.length).toBeGreaterThanOrEqual(1);
+    for (const label of trackEyebrows) {
+      expect(label.trim()).not.toMatch(/^\d{2}\s*·/);
+    }
+
+    await page.getByRole('button', { name: '运动热力图', exact: true }).click();
+    await expect(page.getByText('HEATMAP GRID · 热力网格')).toBeVisible();
+    await expect(page.getByText('HEATMAP SCALE · 色阶说明')).toBeVisible();
+    const heatEyebrows = await page.locator('.receipt-footprints .section-eyebrow').allTextContents();
+    expect(heatEyebrows.length).toBeGreaterThanOrEqual(2);
+    for (const label of heatEyebrows) {
+      expect(label.trim()).not.toMatch(/^\d{2}\s*·/);
+    }
+
+    const surfaces = await page.evaluate(() => {
+      const shell = document.querySelector('.sport-theme.app-shell, .public-shell');
+      const paper = document.querySelector('[data-testid="footprints-receipt"]');
+      const header = document.querySelector('.page-header');
+      const tabs = document.querySelector('.footprints-tabs-bar');
+      return {
+        deskBg: shell ? getComputedStyle(shell).backgroundColor : '',
+        paperBg: paper ? getComputedStyle(paper).backgroundColor : '',
+        headerBlur: header ? getComputedStyle(header).backdropFilter : '',
+        tabsBlur: tabs ? getComputedStyle(tabs).backdropFilter : '',
+        nonMapGlassCount: document.querySelectorAll(
+          '.receipt-footprints :is(.page-header, .footprints-tabs-bar, .city-buttons, .record-list) :is(.rn-glass-control, .liquid-glass)',
+        ).length,
+      };
+    });
+    expect(surfaces.deskBg).not.toBe(surfaces.paperBg);
+    expect(surfaces.headerBlur).toBe('none');
+    expect(surfaces.tabsBlur).toBe('none');
+    expect(surfaces.nonMapGlassCount).toBe(0);
+    await expect(page.locator('.map-frame[data-glass-overlay] .basemap-picker > button')).toHaveClass(
+      /rn-glass-control/,
+    );
+  }
+
+  // Error state renders inside the receipt sheet without the colophon footer.
+  state.failures = 1;
+  await page.goto('/footprints');
+  await expect(page.getByRole('button', { name: '重新读取足迹' })).toBeVisible();
+  await expect(page.getByTestId('footprints-receipt')).toBeVisible();
+  await expect(page.getByTestId('footprints-colophon')).toHaveCount(0);
+
+  // Forced colors keeps receipt navigation/tabs legible without horizontal overflow.
+  state.failures = 0;
+  await page.emulateMedia({ colorScheme: 'light', forcedColors: 'active' });
+  await page.goto('/footprints');
+  await ready(page);
+  await expect(page.getByRole('button', { name: '轨迹叠加', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '运动热力图', exact: true })).toBeVisible();
+  const noOverflow = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+  expect(noOverflow).toBe(true);
+  expect(errors).toEqual([]);
+});
