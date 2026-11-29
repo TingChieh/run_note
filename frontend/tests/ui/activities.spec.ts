@@ -621,3 +621,129 @@ test('poster dialogs sit on the glass overlay boundary and restore focus on Esca
     }
   }
 });
+
+test('ledger column headings stay aligned with rows or hide together across container breakpoints', async ({ page }) => {
+  await installActivities(page);
+  await loginRunner(page);
+  await page.goto('/activities');
+  await expect(page.locator('.activity-card').first()).toBeVisible();
+  const seenStates = new Set<string>();
+  for (const [width, height] of [
+    [1440, 900],
+    [1160, 900],
+    [1040, 900],
+    [1024, 900],
+    [768, 1024],
+    [650, 900],
+    [640, 900],
+    [390, 844],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await noOverflow(page);
+    const probe = await page.evaluate(() => {
+      const cols = document.querySelector('.activity-timeline.ledger .timeline-columns')!;
+      const colDisplay = getComputedStyle(cols).display;
+      const figs = document.querySelector('.activity-card.ledger .card-figures-row')!;
+      const figsDisplay = getComputedStyle(figs).display;
+      const heads = [...cols.querySelectorAll('span')].map(el => el.getBoundingClientRect());
+      const row = document.querySelector('.activity-timeline.ledger .timeline-list > li')!;
+      const cells = [
+        row.querySelector('.timeline-gutter')!.getBoundingClientRect(),
+        row.querySelector('.route-thumbnail')!.getBoundingClientRect(),
+        row.querySelector('.card-main')!.getBoundingClientRect(),
+        row.querySelector('.col-dist')!.getBoundingClientRect(),
+        row.querySelector('.col-dur')!.getBoundingClientRect(),
+        row.querySelector('.col-pace')!.getBoundingClientRect(),
+      ];
+      return {
+        colDisplay,
+        figsDisplay,
+        diffs: heads.map((h, i) => ({ left: Math.abs(h.left - cells[i].left), right: Math.abs(h.right - cells[i].right) })),
+      };
+    });
+    if (probe.colDisplay === 'none') {
+      seenStates.add('stacked');
+      expect(probe.figsDisplay, `${width}px stacked rows should hide headings together`).toBe('flex');
+    } else {
+      seenStates.add('columns');
+      expect(probe.figsDisplay, `${width}px visible headings require horizontal table rows`).toBe('contents');
+      for (const [idx, diff] of probe.diffs.entries()) {
+        expect(diff.left, `${width}px column ${idx} left edge drift`).toBeLessThanOrEqual(2);
+        expect(diff.right, `${width}px column ${idx} right edge drift`).toBeLessThanOrEqual(2);
+      }
+    }
+  }
+  expect([...seenStates].sort()).toEqual(['columns', 'stacked']);
+});
+
+test('dark theme and forced colors keep distinct persistent active styles on ticket cap buttons', async ({ page }) => {
+  await installActivities(page);
+  await loginRunner(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/activities');
+  const importBtn = page.locator('.page-header').getByRole('button', { name: '导入轨迹', exact: true });
+  const editBtn = page.locator('.page-header button[aria-pressed]');
+  const readStyle = (loc: import('@playwright/test').Locator) =>
+    loc.evaluate(el => {
+      const s = getComputedStyle(el);
+      return { bg: s.backgroundColor, color: s.color, border: s.borderColor };
+    });
+
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark');
+  const idleImportDark = await readStyle(importBtn);
+  const idleEditDark = await readStyle(editBtn);
+
+  await importBtn.click();
+  await page.mouse.move(10, 10);
+  await expect(importBtn).toHaveAttribute('aria-expanded', 'true');
+  const activeImportDark = await readStyle(importBtn);
+  expect(activeImportDark.bg).not.toBe(idleImportDark.bg);
+  expect(activeImportDark.color).not.toBe(idleImportDark.color);
+
+  await editBtn.click();
+  await page.mouse.move(10, 10);
+  await expect(editBtn).toHaveAttribute('aria-pressed', 'true');
+  const activeEditDark = await readStyle(editBtn);
+  expect(activeEditDark.bg).not.toBe(idleEditDark.bg);
+  expect(activeEditDark.color).not.toBe(idleEditDark.color);
+
+  await editBtn.click();
+  await expect(editBtn).toHaveAttribute('aria-pressed', 'false');
+  await page.emulateMedia({ forcedColors: 'active' });
+  const idleEditForced = await readStyle(editBtn);
+  await editBtn.click();
+  await page.mouse.move(10, 10);
+  await expect(editBtn).toHaveAttribute('aria-pressed', 'true');
+  const activeEditForced = await readStyle(editBtn);
+  expect(activeEditForced.bg).not.toBe(idleEditForced.bg);
+});
+
+test('archive colophon only renders after records load, not on read failure', async ({ page }) => {
+  let failList = true;
+  const state = await installActivities(page);
+  await page.unroute(/\/api\/v1\/(?:showcase\/)?activities(?:\?|\/|$)/);
+  await page.route(/\/api\/v1\/(?:showcase\/)?activities(?:\?|\/|$)/, async route => {
+    const url = new URL(route.request().url());
+    if (failList && route.request().method() === 'GET' && url.pathname.endsWith('/activities')) {
+      return route.fulfill({ status: 503, json: { data: null, error: { message: '暂时无法读取活动列表' } } });
+    }
+    if (route.request().method() === 'GET' && url.pathname.endsWith('/activities')) {
+      return route.fulfill({ json: { data: { items: state.records, total: state.records.length, limit: 20, offset: 0 }, error: null } });
+    }
+    return route.fallback();
+  });
+  await loginRunner(page);
+  await page.goto('/activities');
+  await expect(page.getByRole('button', { name: '重新读取活动' })).toBeVisible();
+  await expect(page.getByTestId('activities-colophon')).toHaveCount(0);
+  await expect(page.getByText('VERIFIED ARCHIVE')).toHaveCount(0);
+  await expect(page.locator('.receipt-kicker')).toHaveCount(0);
+
+  failList = false;
+  await page.getByRole('button', { name: '重新读取活动' }).click();
+  const colophon = page.getByTestId('activities-colophon');
+  await expect(colophon).toBeVisible();
+  await expect(colophon).toContainText('跑步档案');
+  await expect(colophon).toContainText(`${state.records.length} 次`);
+});

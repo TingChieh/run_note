@@ -513,6 +513,20 @@
 <svelte:head><title>{pageTitle('跑步记录', page.data.site)}</title></svelte:head>
 <!-- Receipt-first Run Ledger (brand.md §2, §6.7): continuous paper sheet on desk, ticket cap header,
      perforated section rules, dot-leader ledger rows, and serrated bottom edge. -->
+{#snippet colophonFooter()}
+  {#if records}
+    <div class="receipt-colophon" data-testid="activities-colophon">
+      <PerforatedDivider variant="plain" class="colophon-rule" />
+      <div class="colophon-meta">
+        <span>跑步档案</span>
+        <span>
+          {records.total.toLocaleString('zh-CN')} 次{totalPages > 1 ? ` · 第 ${currentPage}/${totalPages} 页` : ''}
+        </span>
+      </div>
+    </div>
+  {/if}
+{/snippet}
+
 <div
   class="editorial-page activities-page receipt-activities"
   role="presentation"
@@ -522,7 +536,7 @@
   ondragend={clearPageDrag}
   ondrop={pageDrop}
 >
-  <ReceiptSurface variant="sheet" serrated punched testId="activities-receipt">
+  <ReceiptSurface variant="sheet" serrated punched testId="activities-receipt" footer={records ? colophonFooter : undefined}>
     {#snippet header()}
       <PageHeader title="跑步记录" meta={headerMeta}>
         {#snippet actions()}
@@ -563,15 +577,12 @@
 
     <section class="records-section" aria-labelledby="records-title">
       <div class="records-strip" data-dragging={pageDragging ? 'true' : 'false'}>
-        <div class="records-title-group">
-          <p class="receipt-kicker" aria-hidden="true">01 · RUN LEDGER · 跑步账页</p>
-          <div class="records-heading-row">
-            <h2 bind:this={recordsHeading} tabindex="-1" id="records-title" class="records-heading">
-              我的活动{records ? `（${records.total}）` : ''}
-            </h2>
-            {#if editMode}<Stamp variant="badge" tone="primary" value="编辑模式" testId="edit-mode-stamp" />{/if}
-            {#if showingCachedList}<Stamp variant="badge" tone="warning" value="离线缓存" testId="cached-mode-stamp" />{/if}
-          </div>
+        <div class="records-heading-row">
+          <h2 bind:this={recordsHeading} tabindex="-1" id="records-title" class="records-heading">
+            我的活动{records ? `（${records.total}）` : ''}
+          </h2>
+          {#if editMode}<Stamp variant="badge" tone="primary" value="编辑模式" testId="edit-mode-stamp" />{/if}
+          {#if showingCachedList}<Stamp variant="badge" tone="warning" value="离线缓存" testId="cached-mode-stamp" />{/if}
         </div>
         {#if view.manage}<p class="import-drop-hint">
             <svg
@@ -593,10 +604,7 @@
             <ReceiptSurface variant="well" class="import-well">
               <section class="import-card" aria-labelledby="import-title">
                 <div class="import-head">
-                  <div>
-                    <p class="receipt-kicker" aria-hidden="true">IMPORT · GPX / TCX</p>
-                    <h2 id="import-title">导入 GPX / TCX</h2>
-                  </div>
+                  <h2 id="import-title">导入 GPX / TCX</h2>
                   <span id="gpx-help" class="import-note">导入后记录与完整轨迹公开展示，私人备注和源文件不公开</span>
                 </div>
           <form method="POST" enctype="multipart/form-data" onsubmit={submit} aria-busy={busy}>
@@ -904,22 +912,6 @@
       >
     </div>{/if}
   </section>
-
-    {#snippet footer()}
-      <div class="receipt-colophon">
-        <PerforatedDivider variant="plain" class="colophon-rule" />
-        <div class="colophon-meta">
-          <span>RUN LEDGER · RECORD ARCHIVE</span>
-          <span>
-            {#if records}
-              {records.total.toLocaleString('zh-CN')} RUNS{totalPages > 1 ? ` · PAGE ${currentPage}/${totalPages}` : ''}
-            {:else}
-              VERIFIED ARCHIVE
-            {/if}
-          </span>
-        </div>
-      </div>
-    {/snippet}
   </ReceiptSurface>
 </div>
 {#if view.manage}
@@ -987,7 +979,7 @@
   .records-strip {
     display: flex;
     flex-wrap: wrap;
-    align-items: flex-end;
+    align-items: center;
     justify-content: space-between;
     gap: var(--space-2) var(--space-4);
     padding: 0 0 var(--space-3);
@@ -1001,18 +993,6 @@
     border: 1px dashed var(--primary);
     border-radius: var(--radius-well);
     background: var(--primary-soft);
-  }
-  .records-title-group {
-    min-width: 0;
-  }
-  .receipt-kicker {
-    margin: 0 0 var(--space-1);
-    color: var(--primary);
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    font-weight: var(--weight-bold);
-    letter-spacing: var(--tracking-caps);
-    line-height: var(--line-height-solid);
   }
   .records-heading-row {
     display: flex;

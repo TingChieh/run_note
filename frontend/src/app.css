@@ -3122,7 +3122,7 @@
     background: color-mix(in srgb, var(--paper) 26%, transparent);
     color: var(--receipt-cap-ink);
   }
-  :root[data-theme='dark'] .sport-theme :is(.receipt-dashboard, .receipt-activities) .page-header .button-secondary:where(:not([data-glass-overlay] *)) {
+  :where(:root[data-theme='dark']) .sport-theme :is(.receipt-dashboard, .receipt-activities) .page-header .button-secondary:where(:not([data-glass-overlay] *)) {
     border-color: var(--control-border);
     background: color-mix(in srgb, var(--paper) 55%, transparent);
     color: var(--receipt-cap-ink);
@@ -3147,6 +3147,12 @@
   @media (forced-colors: active) {
     .underline-tabs > :is(a[aria-current='page'], a[aria-current='location'], button[aria-pressed='true']) {
       border-bottom-color: Highlight;
+    }
+    .sport-theme :is(.receipt-dashboard, .receipt-activities) .page-header .button-secondary:where(:not([data-glass-overlay] *)):is([aria-expanded='true'], [aria-pressed='true']) {
+      forced-color-adjust: none;
+      border-color: Highlight;
+      background: Highlight;
+      color: HighlightText;
     }
   }
   /* Editorial Receipt settings shell & form primitives (brand.md §6.2/6.3/6.11, web-audit W-13/W-14). */
