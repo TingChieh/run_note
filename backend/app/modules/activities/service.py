@@ -20,6 +20,7 @@ from app.modules.activities.schema import (
 from app.modules.gpx.model import ActivitySegment
 from app.modules.gpx.queries import replay_points
 from app.modules.gpx.replay import ReplayPoint, build_replay
+from app.modules.health_sync.service import require_health_sync_enabled_locked
 from app.modules.sharing.model import ActivityShareLink
 from app.modules.users.model import User
 
@@ -108,6 +109,9 @@ def _apply_missing_metric_fill(db, owner: UUID, activity: Activity, fill, now: d
     """
     if fill is None:
         return
+    # Enforce the user's opt-in health sync switch under the same per-user transaction lock used
+    # by settings disable/delete so closing sync immediately stops persisting HC activity fills.
+    require_health_sync_enabled_locked(db, owner)
     has_route = (
         db.scalar(
             select(ActivitySegment.id).where(ActivitySegment.activity_id == activity.id).limit(1)

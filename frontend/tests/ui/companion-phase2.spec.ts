@@ -1091,6 +1091,32 @@ test('activity edit Health Connect preview requires explicit confirmation, prote
   await page.getByRole('button', { name: '编辑记录' }).click();
   await expect(page.getByTestId('health-fill-section')).toBeVisible();
 
+  // Default OFF: fill button is disabled with clear notice, while ordinary title edit still saves cleanly.
+  await expect(page.getByTestId('health-fill-sync-disabled')).toBeVisible();
+  await expect(page.getByTestId('health-fill-match-btn')).toBeDisabled();
+  await page.locator('input[name="title"]').fill('关闭上传时的常规编辑');
+  await page.getByRole('button', { name: '保存修改' }).click();
+  await expect.poll(() => patchPayloads.length).toBe(1);
+  expect(patchPayloads[0].title).toBe('关闭上传时的常规编辑');
+  expect(patchPayloads[0].fill_missing_metrics).toBeUndefined();
+  patchPayloads = [];
+
+  // Enable opt-in health sync -> preview/reject/accept works cleanly with GPS protection.
+  await page.evaluate(async () => {
+    const csrfRes = await fetch('/api/v1/auth/csrf', { credentials: 'same-origin' });
+    const csrf = (await csrfRes.json()).data.csrf_token as string;
+    await fetch('/api/v1/me/health-sync/settings', {
+      method: 'PATCH',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+      body: JSON.stringify({ enabled: true }),
+    });
+  });
+
+  await page.reload();
+  await page.getByRole('button', { name: '编辑记录' }).click();
+  await expect(page.getByTestId('health-fill-match-btn')).toBeEnabled();
+
   // Trigger match -> preview opens without mutating anything yet
   await page.getByTestId('health-fill-match-btn').click();
   await expect(page.getByTestId('health-fill-preview')).toBeVisible();
@@ -1120,6 +1146,22 @@ test('activity edit Health Connect preview requires explicit confirmation, prote
     avg_heart_rate_bpm: 151,
     max_heart_rate_bpm: 175,
   });
+
+  // Disable sync again -> editor disables fill submission once more.
+  await page.evaluate(async () => {
+    const csrfRes = await fetch('/api/v1/auth/csrf', { credentials: 'same-origin' });
+    const csrf = (await csrfRes.json()).data.csrf_token as string;
+    await fetch('/api/v1/me/health-sync/settings', {
+      method: 'PATCH',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+      body: JSON.stringify({ enabled: false }),
+    });
+  });
+  await page.reload();
+  await page.getByRole('button', { name: '编辑记录' }).click();
+  await expect(page.getByTestId('health-fill-sync-disabled')).toBeVisible();
+  await expect(page.getByTestId('health-fill-match-btn')).toBeDisabled();
 });
 
 test('backgrounding during daily aggregate read cancels upload with zero PUT and allows manual retry on foreground', async ({
@@ -1262,7 +1304,19 @@ test('ambiguous Health Connect match disables confirm until user explicitly sele
   });
 
   await page.goto(`/activities/${SYNTH_ACTIVITY_1.id}`);
+  await page.evaluate(async () => {
+    const csrfRes = await fetch('/api/v1/auth/csrf', { credentials: 'same-origin' });
+    const csrf = (await csrfRes.json()).data.csrf_token as string;
+    await fetch('/api/v1/me/health-sync/settings', {
+      method: 'PATCH',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+      body: JSON.stringify({ enabled: true }),
+    });
+  });
+  await page.reload();
   await page.getByRole('button', { name: '编辑记录' }).click();
+  await expect(page.getByTestId('health-fill-match-btn')).toBeEnabled();
   await page.getByTestId('health-fill-match-btn').click();
 
   await expect(page.getByTestId('health-fill-candidates')).toBeVisible();
@@ -1467,4 +1521,279 @@ test('backgrounding during settings load or cloud delete does not freeze UI busy
   await expect(toggle).toBeEnabled();
   await expect(toggle).toHaveAttribute('aria-checked', 'false');
   await expect(page.getByTestId('health-sync-status')).toContainText('已关闭 · 云端已保存 0 天汇总');
+});
+
+test('stale conflict delete button does not delete another session rebuilt day and refreshes conflict state', async ({
+  page,
+}) => {
+  await loginRunner(page);
+  await installMockHealthBridge(page, {
+    availabilityStatus: 'available',
+    initialGranted: ['steps', 'distance', 'active_calories', 'heart_rate', 'sleep'],
+    summaryStatus: 'ok',
+    dailyDays: [
+      {
+        summary_date: '2026-11-22',
+        timezone: 'Asia/Shanghai',
+        steps: 10420,
+      },
+    ],
+  });
+
+  // Seed enabled=true, unrelated 2026-11-20, and conflicting 2026-11-22 in UTC.
+  await page.goto('/settings/preferences');
+  const initialRowId = await page.evaluate(async () => {
+    const csrfRes = await fetch('/api/v1/auth/csrf', { credentials: 'same-origin' });
+    const csrf = (await csrfRes.json()).data.csrf_token as string;
+    const postHeaders = { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf };
+    await fetch('/api/v1/me/health-sync/settings', {
+      method: 'PATCH',
+      credentials: 'same-origin',
+      headers: postHeaders,
+      body: JSON.stringify({ enabled: true }),
+    });
+    const res = await fetch('/api/v1/me/health-sync/days', {
+      method: 'PUT',
+      credentials: 'same-origin',
+      headers: postHeaders,
+      body: JSON.stringify({
+        items: [
+          { summary_date: '2026-11-20', timezone: 'Asia/Shanghai', steps: 7777 },
+          { summary_date: '2026-11-22', timezone: 'UTC', steps: 123 },
+        ],
+      }),
+    });
+    const data = (await res.json()).data.items as Array<{ id: string; summary_date: string }>;
+    return data.find((r) => r.summary_date === '2026-11-22')!.id;
+  });
+
+  await page.reload();
+  // Page A hits upload -> 409 -> displays conflict button holding initialRowId.
+  await page.getByTestId('health-sync-upload-btn').click();
+  await expect(page.getByTestId('health-sync-conflict-2026-11-22')).toBeVisible();
+
+  // Case 1: Session B deletes 2026-11-22 and rebuilds it in the SAME conflicting UTC timezone (new id).
+  const rebuiltUtcId = await page.evaluate(async (oldId: string) => {
+    const csrfRes = await fetch('/api/v1/auth/csrf', { credentials: 'same-origin' });
+    const csrf = (await csrfRes.json()).data.csrf_token as string;
+    const postHeaders = { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf };
+    await fetch(`/api/v1/me/health-sync/days/2026-11-22?expected_id=${encodeURIComponent(oldId)}`, {
+      method: 'DELETE',
+      credentials: 'same-origin',
+      headers: postHeaders,
+    });
+    const rebuilt = await fetch('/api/v1/me/health-sync/days', {
+      method: 'PUT',
+      credentials: 'same-origin',
+      headers: postHeaders,
+      body: JSON.stringify({
+        items: [{ summary_date: '2026-11-22', timezone: 'UTC', steps: 555 }],
+      }),
+    });
+    return ((await rebuilt.json()).data.items as Array<{ id: string }>)[0].id;
+  }, initialRowId);
+  expect(rebuiltUtcId).not.toBe(initialRowId);
+
+  // Page A clicks stale delete button -> 409 HEALTH_SYNC_DAY_STALE; B's rebuilt row stays intact,
+  // UI refreshes conflict with rebuiltUtcId and asks user to re-confirm.
+  await page.getByTestId('health-sync-delete-day-2026-11-22').click();
+  await expect(page.getByText(/已刷新冲突列表，请重新确认后再删除/)).toBeVisible();
+  await expect(page.getByTestId('health-sync-conflict-2026-11-22')).toBeVisible();
+  await expect(page.getByTestId('health-sync-status')).toContainText('云端已保存 2 天汇总');
+
+  // Case 2: Session B deletes rebuiltUtcId and rebuilds 2026-11-22 in Asia/Shanghai (no longer conflicting).
+  await page.evaluate(async (idToDelete: string) => {
+    const csrfRes = await fetch('/api/v1/auth/csrf', { credentials: 'same-origin' });
+    const csrf = (await csrfRes.json()).data.csrf_token as string;
+    const postHeaders = { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf };
+    await fetch(`/api/v1/me/health-sync/days/2026-11-22?expected_id=${encodeURIComponent(idToDelete)}`, {
+      method: 'DELETE',
+      credentials: 'same-origin',
+      headers: postHeaders,
+    });
+    await fetch('/api/v1/me/health-sync/days', {
+      method: 'PUT',
+      credentials: 'same-origin',
+      headers: postHeaders,
+      body: JSON.stringify({
+        items: [{ summary_date: '2026-11-22', timezone: 'Asia/Shanghai', steps: 9999 }],
+      }),
+    });
+  }, rebuiltUtcId);
+
+  // Page A clicks stale delete button holding rebuiltUtcId -> 409 -> B's Asia/Shanghai row preserved
+  // AND conflict list clears automatically because timezone now matches!
+  await page.getByTestId('health-sync-delete-day-2026-11-22').click();
+  await expect(page.getByTestId('health-sync-tz-conflicts')).toHaveCount(0);
+  await expect(page.getByTestId('health-sync-status')).toContainText('云端已保存 2 天汇总');
+
+  const stored = await page.evaluate(async () => {
+    const res = await fetch('/api/v1/me/health-sync/days?limit=10', { credentials: 'same-origin' });
+    return (await res.json()).data.items as Array<{ summary_date: string; timezone: string; steps: number | null }>;
+  });
+  const byDate = new Map(stored.map((row) => [row.summary_date, row]));
+  expect(byDate.get('2026-11-20')).toMatchObject({ timezone: 'Asia/Shanghai', steps: 7777 });
+  expect(byDate.get('2026-11-22')).toMatchObject({ timezone: 'Asia/Shanghai', steps: 9999 });
+});
+
+test('recording completed receipt Health Connect fill respects sync switch across default-off, enable, and disable', async ({
+  page,
+}) => {
+  await loginRunner(page);
+  await installMockHealthBridge(page, {
+    availabilityStatus: 'available',
+    initialGranted: ['exercise_sessions', 'distance', 'active_calories', 'steps', 'heart_rate'],
+    summaryStatus: 'ok',
+  });
+
+  // Attach a minimal native LocationRecorder alongside HealthData so stopping an active recording
+  // immediately uploads to /api/v1/gpx-imports and renders the completed receipt + ActivityHealthFillPreview.
+  await page.addInitScript(() => {
+    const startMs = Date.parse('2026-11-21T23:00:00Z');
+    const endMs = Date.parse('2026-11-21T23:30:00Z');
+    let session: Record<string, unknown> | null = {
+      sessionId: `rec-hc-${crypto.randomUUID()}`,
+      accountId: '00000000-0000-4000-8000-000000000001',
+      idempotencyKey: crypto.randomUUID(),
+      title: '完成小票健康补全测试',
+      status: 'recording',
+      startedAtMs: startMs,
+      endedAtMs: null,
+      activeDurationMs: 1_800_000,
+      segmentIndex: 0,
+      pointCount: 3,
+      previewDistanceM: 5120,
+      lastPointTimeMs: endMs - 10_000,
+      lastAccuracyM: 6,
+      interruptedReason: null,
+    };
+    const points = [
+      { lat: 31.23, lon: 121.47, elevationM: 12, accuracyM: 6, recordedAtMs: startMs, segmentIndex: 0 },
+      { lat: 31.235, lon: 121.47, elevationM: 13, accuracyM: 6, recordedAtMs: startMs + 900_000, segmentIndex: 0 },
+      { lat: 31.241, lon: 121.47, elevationM: 14, accuracyM: 6, recordedAtMs: endMs, segmentIndex: 0 },
+    ];
+    const perms = { location: 'granted', notification: 'granted', locationServicesEnabled: true };
+    const buildState = () => ({
+      serviceRunning: session?.status === 'recording',
+      status: session ? session.status : 'idle',
+      gpsStatus: session?.status === 'recording' ? 'good' : 'inactive',
+      permissions: perms,
+      session: session ? { ...session } : null,
+    });
+    const cap = (window as unknown as { Capacitor: { Plugins: Record<string, unknown> } }).Capacitor;
+    cap.Plugins.LocationRecorder = {
+      getCapabilities: async () => ({
+        platform: 'android',
+        native: true,
+        backgroundSupported: true,
+        requiresNotificationPermission: true,
+        locationServicesEnabled: true,
+      }),
+      checkPermissions: async () => perms,
+      syncAccountClaim: async () => ({ synced: true }),
+      revokeAccountClaim: async () => ({ revoked: true }),
+      getSessionState: async () => buildState(),
+      getPoints: async () => ({ points: [...points] }),
+      stopSession: async () => {
+        if (session) {
+          session.status = 'stopped';
+          session.endedAtMs = endMs;
+        }
+        return { ...buildState(), points: [...points] };
+      },
+      acknowledgeHandoff: async () => {
+        session = null;
+        return { acknowledged: true };
+      },
+      discardSession: async () => {
+        session = null;
+        return { discarded: true };
+      },
+      addListener: async () => ({ remove: async () => {} }),
+    };
+  });
+
+  const patchPayloads: Record<string, unknown>[] = [];
+  await page.route('**/api/v1/activities/33333333-3333-4333-8333-333333333333', async (route) => {
+    if (route.request().method() === 'PATCH') {
+      const body = route.request().postDataJSON() as Record<string, unknown>;
+      patchPayloads.push(body);
+      const fill = (body.fill_missing_metrics ?? {}) as Record<string, number>;
+      await route.fulfill({
+        status: 200,
+        json: {
+          data: {
+            ...SYNTH_ACTIVITY_1,
+            id: '33333333-3333-4333-8333-333333333333',
+            calories_kcal: fill.calories_kcal ?? null,
+            steps: fill.steps ?? null,
+            avg_heart_rate_bpm: fill.avg_heart_rate_bpm ?? null,
+            max_heart_rate_bpm: fill.max_heart_rate_bpm ?? null,
+          },
+          error: null,
+          meta: { request_id: 'rec-hc-patch' },
+        },
+      });
+      return;
+    }
+    await route.continue();
+  });
+
+  // 1. Default OFF: stopping recording uploads GPX & renders completed receipt, but health fill is disabled.
+  await page.goto('/activities/record');
+  await page.getByTestId('recording-stop-btn').click();
+  await expect(page.getByTestId('recording-done-receipt')).toBeVisible();
+  await expect(page.getByTestId('recording-done-sync-status')).toContainText('已同步至服务端');
+  await expect(page.getByTestId('health-fill-sync-disabled')).toBeVisible();
+  await expect(page.getByTestId('health-fill-match-btn')).toBeDisabled();
+  expect(patchPayloads).toHaveLength(0);
+
+  // 2. Enable opt-in health sync -> fresh recording receipt allows explicit preview & confirm PATCH.
+  await page.evaluate(async () => {
+    const csrfRes = await fetch('/api/v1/auth/csrf', { credentials: 'same-origin' });
+    const csrf = (await csrfRes.json()).data.csrf_token as string;
+    await fetch('/api/v1/me/health-sync/settings', {
+      method: 'PATCH',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+      body: JSON.stringify({ enabled: true }),
+    });
+  });
+
+  await page.reload();
+  await page.getByTestId('recording-stop-btn').click();
+  await expect(page.getByTestId('recording-done-receipt')).toBeVisible();
+  await expect(page.getByTestId('health-fill-match-btn')).toBeEnabled();
+  await page.getByTestId('health-fill-match-btn').click();
+  await expect(page.getByTestId('health-fill-preview')).toBeVisible();
+  expect(patchPayloads).toHaveLength(0);
+
+  await page.getByTestId('health-fill-accept').click();
+  await expect(page.getByTestId('recording-health-fill-done')).toBeVisible();
+  await expect.poll(() => patchPayloads.length).toBe(1);
+  expect(patchPayloads[0].fill_missing_metrics).toEqual({
+    calories_kcal: 342,
+    steps: 5120,
+    avg_heart_rate_bpm: 151,
+    max_heart_rate_bpm: 175,
+  });
+
+  // 3. Disable health sync again -> receipt fill is disabled once more.
+  await page.evaluate(async () => {
+    const csrfRes = await fetch('/api/v1/auth/csrf', { credentials: 'same-origin' });
+    const csrf = (await csrfRes.json()).data.csrf_token as string;
+    await fetch('/api/v1/me/health-sync/settings', {
+      method: 'PATCH',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+      body: JSON.stringify({ enabled: false }),
+    });
+  });
+
+  await page.reload();
+  await page.getByTestId('recording-stop-btn').click();
+  await expect(page.getByTestId('recording-done-receipt')).toBeVisible();
+  await expect(page.getByTestId('health-fill-sync-disabled')).toBeVisible();
+  await expect(page.getByTestId('health-fill-match-btn')).toBeDisabled();
+  expect(patchPayloads).toHaveLength(1);
 });

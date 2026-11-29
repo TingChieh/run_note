@@ -404,17 +404,22 @@ def test_private_health_sync_module_is_not_imported_elsewhere():
     allowed = {"app/main.py", "app/models/__init__.py"}
     found = []
     for path in python_files(APP):
-        if rel(path).startswith("app/modules/health_sync/") or rel(path) in allowed:
+        relative = rel(path)
+        if relative.startswith("app/modules/health_sync/") or relative in allowed:
             continue
         for node in ast.walk(parse(path)):
-            names = (
-                [node.module or ""]
-                if isinstance(node, ast.ImportFrom)
-                else [a.name for a in node.names]
-                if isinstance(node, ast.Import)
-                else []
-            )
-            found += [f"{rel(path)}:{node.lineno}" for n in names if "health_sync" in n]
+            if isinstance(node, ast.ImportFrom) and node.module and "health_sync" in node.module:
+                if (
+                    relative == "app/modules/activities/service.py"
+                    and node.module == "app.modules.health_sync.service"
+                    and {a.name for a in node.names} == {"require_health_sync_enabled_locked"}
+                ):
+                    continue
+                found.append(f"{relative}:{node.lineno}")
+            elif isinstance(node, ast.Import):
+                found += [
+                    f"{relative}:{node.lineno}" for a in node.names if "health_sync" in a.name
+                ]
     assert not found, f"health_sync data must stay private and isolated: {found}"
 
 

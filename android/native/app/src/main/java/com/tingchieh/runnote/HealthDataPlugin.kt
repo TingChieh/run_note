@@ -498,35 +498,52 @@ class HealthDataPlugin : Plugin() {
 
                 if ("exercise_sessions" in grantedSet) {
                     val result = readAllRecords(client, ExerciseSessionRecord::class, range)
-                    val sorted = result.records
-                        .sortedByDescending { it.startTime }
-                        .take(HealthConnectPolicy.MAX_EXERCISE_SESSIONS_IN_WINDOW)
-                    for (rec in sorted) {
-                        val kind = HealthConnectPolicy.classifyExerciseType(rec.exerciseType)
-                        if (kind == "excluded") continue
-                        val sessionRange = TimeRangeFilter.between(rec.startTime, rec.endTime)
-                        val aggObj = aggregateActivityInterval(client, sessionRange, grantedSet)
+                    val inputs = result.records.map { rec ->
+                        HealthConnectPolicy.ExerciseSessionSourceInput(
+                            startTime = rec.startTime,
+                            endTime = rec.endTime,
+                            exerciseType = rec.exerciseType,
+                            title = rec.title,
+                            dataOriginPackage = rec.metadata.dataOrigin.packageName
+                        )
+                    }
+                    val resolved = HealthConnectPolicy.resolveExerciseSessionCandidates(
+                        sessions = inputs,
+                        grantedSet = grantedSet
+                    ) { req ->
+                        runAggregateRequest(client, req, grantedSet)
+                    }
+                    for (candidate in resolved) {
                         val sessionJson = JSObject().apply {
-                            put("startTime", rec.startTime.toString())
-                            put("endTime", rec.endTime.toString())
-                            put("exerciseType", kind)
-                            rec.title?.trim()?.takeIf { it.isNotEmpty() }?.let { put("title", it.take(120)) }
-                            aggObj.distanceMeters?.let { put("distanceMeters", it) }
-                            aggObj.activeCaloriesKcal?.let { put("activeCaloriesKcal", it) }
-                            aggObj.steps?.let { put("steps", it) }
-                            aggObj.avgHeartRateBpm?.let { put("avgHeartRateBpm", it) }
-                            aggObj.maxHeartRateBpm?.let { put("maxHeartRateBpm", it) }
+                            put("startTime", candidate.startTime.toString())
+                            put("endTime", candidate.endTime.toString())
+                            put("exerciseType", candidate.exerciseType)
+                            candidate.title?.let { put("title", it) }
+                            candidate.metrics.distanceMeters?.let { put("distanceMeters", it) }
+                            candidate.metrics.activeCaloriesKcal?.let { put("activeCaloriesKcal", it) }
+                            candidate.metrics.steps?.let { put("steps", it) }
+                            candidate.metrics.avgHeartRateBpm?.let { put("avgHeartRateBpm", it) }
+                            candidate.metrics.maxHeartRateBpm?.let { put("maxHeartRateBpm", it) }
                         }
                         sessionsArray.put(sessionJson)
                     }
                 }
 
                 val fallbackJson = if (fallbackWindow != null) {
-                    val fb = aggregateActivityInterval(
-                        client,
-                        TimeRangeFilter.between(fallbackWindow.start, fallbackWindow.end),
-                        grantedSet
+                    // Explicit cross-source fallback only (distinct from per-origin exercise sessions).
+                    val fbReq = HealthConnectPolicy.buildActivityAggregateRequest(
+                        range = TimeRangeFilter.between(fallbackWindow.start, fallbackWindow.end),
+                        grantedSet = grantedSet,
+                        dataOriginPackage = null
                     )
+                    val fb = if (fbReq != null) {
+                        HealthConnectPolicy.normalizeIntervalMetrics(
+                            runAggregateRequest(client, fbReq, grantedSet),
+                            grantedSet
+                        )
+                    } else {
+                        HealthConnectPolicy.NormalizedIntervalMetrics()
+                    }
                     if (fb.hasAny) {
                         JSObject().apply {
                             put("startTime", fallbackWindow.start.toString())
@@ -827,59 +844,21 @@ class HealthDataPlugin : Plugin() {
         call.resolve(JSObject().put("opened", false))
     }
 
-    private data class IntervalMetrics(
-        val distanceMeters: Double?,
-        val activeCaloriesKcal: Int?,
-        val steps: Long?,
-        val avgHeartRateBpm: Int?,
-        val maxHeartRateBpm: Int?
-    ) {
-        val hasAny: Boolean
-            get() = distanceMeters != null ||
-                activeCaloriesKcal != null ||
-                steps != null ||
-                avgHeartRateBpm != null ||
-                maxHeartRateBpm != null
-    }
-
-    private suspend fun aggregateActivityInterval(
+    private suspend fun runAggregateRequest(
         client: HealthConnectClient,
-        range: TimeRangeFilter,
+        request: AggregateRequest,
         grantedSet: Set<String>
-    ): IntervalMetrics {
-        val metrics = buildSet {
-            if ("distance" in grantedSet) add(DistanceRecord.DISTANCE_TOTAL)
-            if ("active_calories" in grantedSet) add(ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL)
-            if ("steps" in grantedSet) add(StepsRecord.COUNT_TOTAL)
-            if ("heart_rate" in grantedSet) {
-                add(HeartRateRecord.BPM_AVG)
-                add(HeartRateRecord.BPM_MAX)
-            }
-        }
-        if (metrics.isEmpty()) {
-            return IntervalMetrics(null, null, null, null, null)
-        }
-        val agg = client.aggregate(AggregateRequest(metrics, range))
-        val dist = if ("distance" in grantedSet) {
-            agg[DistanceRecord.DISTANCE_TOTAL]?.inMeters
-                ?.takeIf { it.isFinite() && it > 0.0 }
-                ?.let { (it * 10.0).roundToLong() / 10.0 }
-        } else null
-        val cal = if ("active_calories" in grantedSet) {
-            agg[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]?.inKilocalories
-                ?.takeIf { it.isFinite() && it > 0.0 }
-                ?.roundToInt()
-        } else null
-        val steps = if ("steps" in grantedSet) {
-            agg[StepsRecord.COUNT_TOTAL]?.takeIf { it > 0L }
-        } else null
-        val avgHr = if ("heart_rate" in grantedSet) {
-            agg[HeartRateRecord.BPM_AVG]?.takeIf { it in 20L..260L }?.toInt()
-        } else null
-        val maxHr = if ("heart_rate" in grantedSet) {
-            agg[HeartRateRecord.BPM_MAX]?.takeIf { it in 20L..260L }?.toInt()
-        } else null
-        return IntervalMetrics(dist, cal, steps, avgHr, maxHr)
+    ): HealthConnectPolicy.RawIntervalAggregate {
+        val agg = client.aggregate(request)
+        return HealthConnectPolicy.RawIntervalAggregate(
+            distanceMeters = if ("distance" in grantedSet) agg[DistanceRecord.DISTANCE_TOTAL]?.inMeters else null,
+            activeCaloriesKcal = if ("active_calories" in grantedSet) {
+                agg[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]?.inKilocalories
+            } else null,
+            steps = if ("steps" in grantedSet) agg[StepsRecord.COUNT_TOTAL] else null,
+            avgHeartRateBpm = if ("heart_rate" in grantedSet) agg[HeartRateRecord.BPM_AVG] else null,
+            maxHeartRateBpm = if ("heart_rate" in grantedSet) agg[HeartRateRecord.BPM_MAX] else null
+        )
     }
 
     private fun serializeSleepSession(session: HealthConnectPolicy.SleepSessionSummary): JSObject {

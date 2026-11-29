@@ -8,7 +8,9 @@ import pytest
 from sqlalchemy import func, select
 
 from app.core.errors import ApiError
-from app.modules.activities.model import Activity
+from app.modules.activities import service as activities_service
+from app.modules.activities.model import Activity, ActivityHealthFill
+from app.modules.activities.schema import ActivityUpdate
 from app.modules.ai_assistant.schema import ActivityDetailInput, SearchActivitiesInput
 from app.modules.ai_assistant.tools import (
     ToolContext,
@@ -239,14 +241,45 @@ def test_other_user_cannot_read_or_delete_health_sync_days(clients):
 
 
 def test_activity_missing_only_fill_never_overwrites_gps_distance_or_existing_metrics(clients):
-    client, _, _, _ = clients
-    register(client)
+    client, _, _, app = clients
+    owner_id = UUID(register(client))
     activity_id = upload(client).json()["data"]["activity"]["id"]
     before = client.get(f"/api/v1/activities/{activity_id}").json()["data"]
     assert before["has_route"] is True
     original_distance = before["distance_m"]
 
-    # First fill populates missing calories/steps/HR while preserving GPS distance.
+    # Default OFF: direct PATCH with fill_missing_metrics must return 409 and write 0 rows.
+    blocked = client.patch(
+        f"/api/v1/activities/{activity_id}",
+        headers=headers(client),
+        json={"fill_missing_metrics": {"steps": 6200}},
+    )
+    assert blocked.status_code == 409, blocked.text
+    assert blocked.json()["error"]["code"] == "HEALTH_SYNC_DISABLED"
+    with app.state.session_factory() as db:
+        fill_count = db.scalar(
+            select(func.count())
+            .select_from(ActivityHealthFill)
+            .where(ActivityHealthFill.user_id == owner_id)
+        )
+        assert fill_count == 0
+
+    # Ordinary activity edits still succeed while health sync is OFF.
+    ordinary = client.patch(
+        f"/api/v1/activities/{activity_id}",
+        headers=headers(client),
+        json={"title": "Edited while sync off"},
+    )
+    assert ordinary.status_code == 200, ordinary.text
+    assert ordinary.json()["data"]["title"] == "Edited while sync off"
+
+    # Enable health sync -> first fill populates calories/steps/HR while preserving GPS distance.
+    assert (
+        client.patch(
+            f"{BASE}/settings", headers=headers(client), json={"enabled": True}
+        ).status_code
+        == 200
+    )
     patched = client.patch(
         f"/api/v1/activities/{activity_id}",
         headers=headers(client),
@@ -292,6 +325,12 @@ def test_activity_missing_only_fill_never_overwrites_gps_distance_or_existing_me
 def test_activity_missing_only_fill_preserves_explicit_zero_timer_without_pace_error(clients):
     client, _, _, app = clients
     owner_id = UUID(register(client))
+    assert (
+        client.patch(
+            f"{BASE}/settings", headers=headers(client), json={"enabled": True}
+        ).status_code
+        == 200
+    )
 
     with app.state.session_factory() as db:
         zero_timer = Activity(
@@ -357,9 +396,9 @@ def test_activity_missing_only_fill_preserves_explicit_zero_timer_without_pace_e
     assert Decimal(null_data["avg_pace_seconds_per_km"]) == Decimal("360.000")
 
 
-@pytest.mark.parametrize("daily_sync_enabled", [False, True])
+@pytest.mark.parametrize("keep_sync_enabled_after_fill", [False, True])
 def test_hc_activity_fill_never_leaks_to_showcase_sharing_together_or_ai(
-    clients, daily_sync_enabled
+    clients, keep_sync_enabled_after_fill
 ):
     client, anon_client, _, app = clients
     app.state.clock = lambda: datetime(2026, 11, 23, 12, 0, tzinfo=UTC)
@@ -376,11 +415,9 @@ def test_hc_activity_fill_never_leaks_to_showcase_sharing_together_or_ai(
         user.together_enabled = True
         db.commit()
 
-    if daily_sync_enabled:
-        enable_resp = client.patch(
-            f"{BASE}/settings", headers=headers(client), json={"enabled": True}
-        )
-        assert enable_resp.status_code == 200
+    # Enable opt-in sync switch to permit confirmed activity health fills.
+    enable_resp = client.patch(f"{BASE}/settings", headers=headers(client), json={"enabled": True})
+    assert enable_resp.status_code == 200
 
     # 1. Routed public GPX activity (missing calories, steps, avg/max HR)
     routed_id = upload(client).json()["data"]["activity"]["id"]
@@ -459,6 +496,12 @@ def test_hc_activity_fill_never_leaks_to_showcase_sharing_together_or_ai(
         },
     )
     assert fill_routeless.status_code == 200, fill_routeless.text
+
+    if not keep_sync_enabled_after_fill:
+        disable_resp = client.patch(
+            f"{BASE}/settings", headers=headers(client), json={"enabled": False}
+        )
+        assert disable_resp.status_code == 200
 
     # Authenticated owner MUST still see HC-filled values in detail, list, and sync.
     owner_routed = client.get(f"/api/v1/activities/{routed_id}").json()["data"]
@@ -856,3 +899,261 @@ def test_decimal_rounding_boundaries_return_422_never_500(clients):
     )
     assert ok_act.status_code == 200, ok_act.text
     assert Decimal(ok_act.json()["data"]["distance_m"]) == Decimal("999999999.999")
+
+
+def test_stale_single_day_delete_protects_rebuilt_day_across_timezones_and_same_timezone(clients):
+    client_a, client_b, _, app = clients
+    app.state.clock = lambda: datetime(2026, 11, 23, 12, 0, tzinfo=UTC)
+    client_b.app.state.clock = app.state.clock
+    register(client_a)
+    # Share cookies so client_b acts as a second session of the same account.
+    client_b.cookies.update(client_a.cookies)
+
+    assert (
+        client_a.patch(
+            f"{BASE}/settings", headers=headers(client_a), json={"enabled": True}
+        ).status_code
+        == 200
+    )
+
+    # Seed an unrelated day (2026-11-20) and a conflicting day (2026-11-22 in UTC).
+    seed = client_a.put(
+        f"{BASE}/days",
+        headers=headers(client_a),
+        json={
+            "items": [
+                {"summary_date": "2026-11-20", "timezone": "Asia/Shanghai", "steps": 7777},
+                {"summary_date": "2026-11-22", "timezone": "UTC", "steps": 123},
+            ]
+        },
+    )
+    assert seed.status_code == 200, seed.text
+
+    # Client A inspects 2026-11-22 and holds its non-reusable row id.
+    days_before = client_a.get(f"{BASE}/days?from=2026-11-22&to=2026-11-22").json()["data"]["items"]
+    assert len(days_before) == 1
+    stale_id_utc = days_before[0]["id"]
+
+    # Client B deletes 2026-11-22 with valid expected_id and rebuilds it in Asia/Singapore.
+    b_del = client_b.delete(
+        f"{BASE}/days/2026-11-22?expected_id={stale_id_utc}", headers=headers(client_b)
+    )
+    assert b_del.status_code == 200, b_del.text
+    b_rebuild = client_b.put(
+        f"{BASE}/days",
+        headers=headers(client_b),
+        json={
+            "items": [{"summary_date": "2026-11-22", "timezone": "Asia/Singapore", "steps": 9999}]
+        },
+    )
+    assert b_rebuild.status_code == 200, b_rebuild.text
+    rebuilt_sg_id = b_rebuild.json()["data"]["items"][0]["id"]
+    assert rebuilt_sg_id != stale_id_utc
+
+    # Client A clicks stale delete button with stale_id_utc -> MUST return 409 and preserve B's row!
+    a_stale_del = client_a.delete(
+        f"{BASE}/days/2026-11-22?expected_id={stale_id_utc}", headers=headers(client_a)
+    )
+    assert a_stale_del.status_code == 409, a_stale_del.text
+    assert a_stale_del.json()["error"]["code"] == "HEALTH_SYNC_DAY_STALE"
+
+    after_cross_tz = {
+        row["summary_date"]: row for row in client_a.get(f"{BASE}/days").json()["data"]["items"]
+    }
+    assert set(after_cross_tz) == {"2026-11-20", "2026-11-22"}
+    assert after_cross_tz["2026-11-20"]["steps"] == 7777
+    assert after_cross_tz["2026-11-22"]["id"] == rebuilt_sg_id
+    assert after_cross_tz["2026-11-22"]["timezone"] == "Asia/Singapore"
+    assert after_cross_tz["2026-11-22"]["steps"] == 9999
+    assert client_a.get(f"{BASE}/settings").json()["data"]["stored_days"] == 2
+
+    # Same-timezone rebuild: B deletes Asia/Singapore row and rebuilds with the SAME Asia/Singapore
+    # timezone -> A's stale delete using rebuilt_sg_id MUST STILL be rejected with 409!
+    assert (
+        client_b.delete(
+            f"{BASE}/days/2026-11-22?expected_id={rebuilt_sg_id}", headers=headers(client_b)
+        ).status_code
+        == 200
+    )
+    b_same_tz = client_b.put(
+        f"{BASE}/days",
+        headers=headers(client_b),
+        json={
+            "items": [{"summary_date": "2026-11-22", "timezone": "Asia/Singapore", "steps": 8888}]
+        },
+    )
+    assert b_same_tz.status_code == 200
+    rebuilt_sg_id_2 = b_same_tz.json()["data"]["items"][0]["id"]
+    assert rebuilt_sg_id_2 != rebuilt_sg_id
+
+    a_stale_same_tz = client_a.delete(
+        f"{BASE}/days/2026-11-22?expected_id={rebuilt_sg_id}", headers=headers(client_a)
+    )
+    assert a_stale_same_tz.status_code == 409
+    assert a_stale_same_tz.json()["error"]["code"] == "HEALTH_SYNC_DAY_STALE"
+    still_sg2 = client_a.get(f"{BASE}/days?from=2026-11-22&to=2026-11-22").json()["data"]["items"]
+    assert still_sg2[0]["id"] == rebuilt_sg_id_2
+    assert still_sg2[0]["steps"] == 8888
+
+    # Valid expected_id deletes cleanly; retrying the same id after a lost response returns 404 and
+    # leaves 2026-11-20 completely untouched.
+    valid_del = client_a.delete(
+        f"{BASE}/days/2026-11-22?expected_id={rebuilt_sg_id_2}", headers=headers(client_a)
+    )
+    assert valid_del.status_code == 200
+    lost_response_retry = client_a.delete(
+        f"{BASE}/days/2026-11-22?expected_id={rebuilt_sg_id_2}", headers=headers(client_a)
+    )
+    assert lost_response_retry.status_code == 404
+    remaining = client_a.get(f"{BASE}/days").json()["data"]
+    assert remaining["total"] == 1
+    assert remaining["items"][0]["summary_date"] == "2026-11-20"
+    assert remaining["items"][0]["steps"] == 7777
+
+
+def test_activity_health_fill_respects_sync_switch_and_serializes_with_disable(clients):
+    client, _, _, app = clients
+    now = datetime(2026, 11, 23, 12, 0, tzinfo=UTC)
+    owner_id = UUID(register(client))
+    act_1_id = UUID(upload(client).json()["data"]["activity"]["id"])
+    with app.state.session_factory() as db:
+        act_2 = Activity(
+            user_id=owner_id,
+            source="manual",
+            title="Second run for switch check",
+            activity_date=date(2026, 11, 23),
+            date_source="timestamp",
+            timezone="Asia/Shanghai",
+            distance_m=Decimal("5000.000"),
+            elapsed_seconds=Decimal("1500.000"),
+            timer_seconds=None,
+            avg_pace_seconds_per_km=Decimal("300.000"),
+            temporal_quality="complete",
+            quality_summary={},
+            metrics_version="v1",
+        )
+        db.add(act_2)
+        db.commit()
+        act_2_id = act_2.id
+
+    # Enable -> fill act_1 succeeds -> disable -> fill act_2 rejected while ordinary PATCH works.
+    assert (
+        client.patch(
+            f"{BASE}/settings", headers=headers(client), json={"enabled": True}
+        ).status_code
+        == 200
+    )
+    ok_fill = client.patch(
+        f"/api/v1/activities/{act_1_id}",
+        headers=headers(client),
+        json={"fill_missing_metrics": {"steps": 5100}},
+    )
+    assert ok_fill.status_code == 200
+    assert ok_fill.json()["data"]["steps"] == 5100
+
+    assert (
+        client.patch(
+            f"{BASE}/settings", headers=headers(client), json={"enabled": False}
+        ).status_code
+        == 200
+    )
+    rejected_after_disable = client.patch(
+        f"/api/v1/activities/{act_2_id}",
+        headers=headers(client),
+        json={"title": "Should rollback", "fill_missing_metrics": {"steps": 5200}},
+    )
+    assert rejected_after_disable.status_code == 409
+    assert rejected_after_disable.json()["error"]["code"] == "HEALTH_SYNC_DISABLED"
+    assert client.get(f"/api/v1/activities/{act_2_id}").json()["data"]["steps"] is None
+
+    # Ordinary edit without fill_missing_metrics still works while disabled.
+    ordinary_after_disable = client.patch(
+        f"/api/v1/activities/{act_2_id}",
+        headers=headers(client),
+        json={"title": "Regular edit works"},
+    )
+    assert ordinary_after_disable.status_code == 200
+    assert ordinary_after_disable.json()["data"]["title"] == "Regular edit works"
+
+    # Order 1: Disable acquires health_sync lock first; concurrent activity fill blocks until
+    # disable commits, then fails with 409 HEALTH_SYNC_DISABLED and writes zero fill row.
+    with app.state.session_factory() as setup_db:
+        health_sync_service.update_settings(setup_db, owner_id, True, now)
+        setup_db.commit()
+
+    fill_started = Event()
+
+    def run_fill_act2():
+        with app.state.session_factory() as db_fill:
+            fill_started.set()
+            try:
+                activities_service.update_activity(
+                    db_fill,
+                    owner_id,
+                    act_2_id,
+                    ActivityUpdate.model_validate({"fill_missing_metrics": {"steps": 5300}}),
+                    now,
+                )
+                db_fill.commit()
+                return None
+            except ApiError as exc:
+                db_fill.rollback()
+                return exc
+
+    with app.state.session_factory() as db_disable, ThreadPoolExecutor(max_workers=1) as pool:
+        health_sync_service.update_settings(db_disable, owner_id, False, now)
+        fut_fill = pool.submit(run_fill_act2)
+        assert fill_started.wait(timeout=5)
+        assert not fut_fill.done()
+        db_disable.commit()
+        err = fut_fill.result(timeout=5)
+
+    assert isinstance(err, ApiError)
+    assert err.status_code == 409
+    assert err.code == "HEALTH_SYNC_DISABLED"
+    with app.state.session_factory() as check_db:
+        assert check_db.get(ActivityHealthFill, act_2_id) is None
+
+    # Order 2: Fill acquires health_sync lock first while enabled; concurrent disable blocks until
+    # fill commits, then commits disabled=False so any subsequent fill is rejected with 409.
+    with app.state.session_factory() as setup_db:
+        health_sync_service.update_settings(setup_db, owner_id, True, now)
+        setup_db.commit()
+
+    disable_started = Event()
+
+    def run_disable():
+        with app.state.session_factory() as db_dis:
+            disable_started.set()
+            health_sync_service.update_settings(db_dis, owner_id, False, now)
+            db_dis.commit()
+            return True
+
+    with app.state.session_factory() as db_fill, ThreadPoolExecutor(max_workers=1) as pool:
+        activities_service.update_activity(
+            db_fill,
+            owner_id,
+            act_2_id,
+            ActivityUpdate.model_validate({"fill_missing_metrics": {"steps": 5400}}),
+            now,
+        )
+        fut_dis = pool.submit(run_disable)
+        assert disable_started.wait(timeout=5)
+        assert not fut_dis.done()
+        db_fill.commit()
+        assert fut_dis.result(timeout=5) is True
+
+    with app.state.session_factory() as check_db:
+        saved_fill = check_db.get(ActivityHealthFill, act_2_id)
+        assert saved_fill is not None and saved_fill.steps == 5400
+        pref = check_db.get(HealthSyncPreference, owner_id)
+        assert pref is not None and pref.enabled is False
+
+    # Subsequent fill after serialized disable MUST be rejected.
+    blocked_again = client.patch(
+        f"/api/v1/activities/{act_2_id}",
+        headers=headers(client),
+        json={"fill_missing_metrics": {"calories_kcal": 350}},
+    )
+    assert blocked_again.status_code == 409
+    assert blocked_again.json()["error"]["code"] == "HEALTH_SYNC_DISABLED"

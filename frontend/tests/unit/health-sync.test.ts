@@ -47,6 +47,7 @@ describe('health-sync API client (opt-in daily aggregate upload)', () => {
             updated_count: 0,
             items: [
               {
+                id: '11111111-1111-4111-8111-111111111111',
                 summary_date: '2026-11-22',
                 timezone: 'Asia/Shanghai',
                 steps: 9800,
@@ -77,7 +78,7 @@ describe('health-sync API client (opt-in daily aggregate upload)', () => {
       if (url.startsWith('/api/v1/me/health-sync/days') && method === 'GET') {
         return jsonResponse({ data: { items: [], total: 0, limit: 30, offset: 0 }, error: null });
       }
-      if (url === '/api/v1/me/health-sync/days/2026-11-22' && method === 'DELETE') {
+      if (url.startsWith('/api/v1/me/health-sync/days/2026-11-22') && method === 'DELETE') {
         return jsonResponse({ data: { deleted: true }, error: null });
       }
       if (url === '/api/v1/me/health-sync/days?disable=true' && method === 'DELETE') {
@@ -112,7 +113,10 @@ describe('health-sync API client (opt-in daily aggregate upload)', () => {
     );
     expect(list.total).toBe(0);
 
-    await deleteHealthDailySummary('2026-11-22', fetcher as unknown as typeof fetch);
+    await deleteHealthDailySummary('2026-11-22', fetcher as unknown as typeof fetch, {
+      expectedId: '11111111-1111-4111-8111-111111111111',
+    });
+    expect(calls.some((c) => c.method === 'DELETE' && c.url === '/api/v1/me/health-sync/days/2026-11-22?expected_id=11111111-1111-4111-8111-111111111111')).toBe(true);
     const deletedCount = await deleteAllHealthDailySummaries({ disable: true }, fetcher as unknown as typeof fetch);
     expect(deletedCount).toBe(1);
   });
@@ -140,6 +144,7 @@ describe('health-sync API client (opt-in daily aggregate upload)', () => {
 
   it('aligns distance_m response parsing with Numeric(12,3) bounds and aborts PUT when backgrounded after CSRF', async () => {
     const baseRow = {
+      id: '22222222-2222-4222-8222-222222222222',
       summary_date: '2026-11-22',
       timezone: 'Asia/Shanghai',
       steps: null,

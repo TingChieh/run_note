@@ -1,8 +1,17 @@
 package com.tingchieh.runnote
 
 import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.aggregate.AggregateMetric
+import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
+import androidx.health.connect.client.records.DistanceRecord
 import androidx.health.connect.client.records.ExerciseSessionRecord
+import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.SleepSessionRecord
+import androidx.health.connect.client.records.StepsRecord
+import androidx.health.connect.client.records.metadata.DataOrigin
+import androidx.health.connect.client.request.AggregateRequest
+import androidx.health.connect.client.time.TimeRangeFilter
+import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
@@ -543,6 +552,153 @@ class HealthConnectPolicyTest {
         assertEquals(540, dailyStaged[0].sleepMinutes)
         assertEquals(480, dailyStaged[0].sleepDeepMinutes)
         assertEquals(60, dailyStaged[0].sleepLightMinutes)
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun AggregateRequest.inspectDataOriginFilter(): Set<DataOrigin> {
+        val field = javaClass.getDeclaredField("dataOriginFilter")
+        field.isAccessible = true
+        return field.get(this) as Set<DataOrigin>
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun AggregateRequest.inspectMetrics(): Set<AggregateMetric<*>> {
+        val field = javaClass.getDeclaredField("metrics")
+        field.isAccessible = true
+        return field.get(this) as Set<AggregateMetric<*>>
+    }
+
+    @Test
+    fun scopesExerciseSessionAggregationStrictlyToSessionDataOriginAndPreservesMissingMetrics() = runBlocking {
+        val tStart = Instant.parse("2026-11-22T23:00:00Z")
+        val tEnd = Instant.parse("2026-11-22T23:30:00Z")
+        val miOrigin = "com.mi.health"
+        val fitOrigin = "com.google.android.apps.fitness"
+
+        // Two overlapping exercise sessions from different sources in the exact same time window.
+        val sessions = listOf(
+            HealthConnectPolicy.ExerciseSessionSourceInput(
+                startTime = tStart,
+                endTime = tEnd,
+                exerciseType = ExerciseSessionRecord.EXERCISE_TYPE_RUNNING,
+                title = "Mi Fitness Run",
+                dataOriginPackage = miOrigin
+            ),
+            HealthConnectPolicy.ExerciseSessionSourceInput(
+                startTime = tStart.plusSeconds(60),
+                endTime = tEnd.plusSeconds(60),
+                exerciseType = ExerciseSessionRecord.EXERCISE_TYPE_RUNNING,
+                title = "Google Fit Run",
+                dataOriginPackage = fitOrigin
+            )
+        )
+
+        val seenRequests = mutableListOf<AggregateRequest>()
+        val grantedAll = setOf("exercise_sessions", "distance", "active_calories", "steps", "heart_rate")
+
+        // Source-keyed mock provider: each origin has distinct steps/HR/distance/calories.
+        val providerByOrigin: suspend (AggregateRequest) -> HealthConnectPolicy.RawIntervalAggregate = { req ->
+            seenRequests.add(req)
+            val origins = req.inspectDataOriginFilter().map { it.packageName }.toSet()
+            when (origins) {
+                setOf(miOrigin) -> HealthConnectPolicy.RawIntervalAggregate(
+                    distanceMeters = 5120.0,
+                    activeCaloriesKcal = 340.0,
+                    steps = 5100L,
+                    avgHeartRateBpm = 152L,
+                    maxHeartRateBpm = 176L
+                )
+                setOf(fitOrigin) -> HealthConnectPolicy.RawIntervalAggregate(
+                    distanceMeters = 6400.0,
+                    activeCaloriesKcal = 420.0,
+                    steps = 8900L,
+                    avgHeartRateBpm = 118L,
+                    maxHeartRateBpm = 134L
+                )
+                else -> HealthConnectPolicy.RawIntervalAggregate(
+                    distanceMeters = 11520.0,
+                    activeCaloriesKcal = 760.0,
+                    steps = 14000L,
+                    avgHeartRateBpm = 135L,
+                    maxHeartRateBpm = 176L
+                )
+            }
+        }
+
+        val resolved = HealthConnectPolicy.resolveExerciseSessionCandidates(
+            sessions = sessions,
+            grantedSet = grantedAll,
+            aggregateProvider = providerByOrigin
+        )
+        assertEquals(2, resolved.size)
+        assertEquals(2, seenRequests.size)
+        // Every session request MUST filter strictly to that single session's DataOrigin.
+        assertEquals(setOf(DataOrigin(fitOrigin)), seenRequests[0].inspectDataOriginFilter())
+        assertEquals(setOf(DataOrigin(miOrigin)), seenRequests[1].inspectDataOriginFilter())
+
+        val miCandidate = resolved.first { it.title == "Mi Fitness Run" }
+        val fitCandidate = resolved.first { it.title == "Google Fit Run" }
+        assertEquals(5100L, miCandidate.metrics.steps)
+        assertEquals(152, miCandidate.metrics.avgHeartRateBpm)
+        assertEquals(176, miCandidate.metrics.maxHeartRateBpm)
+        assertEquals(5120.0, miCandidate.metrics.distanceMeters)
+
+        assertEquals(8900L, fitCandidate.metrics.steps)
+        assertEquals(118, fitCandidate.metrics.avgHeartRateBpm)
+        assertEquals(134, fitCandidate.metrics.maxHeartRateBpm)
+        assertEquals(6400.0, fitCandidate.metrics.distanceMeters)
+
+        // When selected source lacks heart rate samples while the overlapping source has HR,
+        // the selected candidate MUST keep HR null rather than pulling from the other source.
+        val missingHrResolved = HealthConnectPolicy.resolveExerciseSessionCandidates(
+            sessions = listOf(sessions[0]),
+            grantedSet = grantedAll
+        ) { req ->
+            assertEquals(setOf(DataOrigin(miOrigin)), req.inspectDataOriginFilter())
+            HealthConnectPolicy.RawIntervalAggregate(
+                distanceMeters = 5120.0,
+                activeCaloriesKcal = 340.0,
+                steps = 5100L,
+                avgHeartRateBpm = null,
+                maxHeartRateBpm = null
+            )
+        }
+        assertEquals(1, missingHrResolved.size)
+        assertEquals(5100L, missingHrResolved[0].metrics.steps)
+        assertNull(missingHrResolved[0].metrics.avgHeartRateBpm)
+        assertNull(missingHrResolved[0].metrics.maxHeartRateBpm)
+
+        // When heart_rate permission is NOT granted, HR aggregate metrics are excluded from request.
+        val partialGrants = setOf("exercise_sessions", "steps")
+        val partialRequests = mutableListOf<AggregateRequest>()
+        val partialResolved = HealthConnectPolicy.resolveExerciseSessionCandidates(
+            sessions = listOf(sessions[0]),
+            grantedSet = partialGrants
+        ) { req ->
+            partialRequests.add(req)
+            HealthConnectPolicy.RawIntervalAggregate(
+                steps = 5100L,
+                avgHeartRateBpm = 152L,
+                maxHeartRateBpm = 176L
+            )
+        }
+        val partialMetrics = partialRequests[0].inspectMetrics()
+        assertEquals(setOf(StepsRecord.COUNT_TOTAL), partialMetrics)
+        assertFalse(HeartRateRecord.BPM_AVG in partialMetrics)
+        assertFalse(DistanceRecord.DISTANCE_TOTAL in partialMetrics)
+        assertFalse(ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL in partialMetrics)
+        assertEquals(5100L, partialResolved[0].metrics.steps)
+        assertNull(partialResolved[0].metrics.avgHeartRateBpm)
+        assertNull(partialResolved[0].metrics.maxHeartRateBpm)
+
+        // Explicit cross-source window fallback uses empty dataOriginFilter (never mixed into sessions).
+        val fallbackReq = HealthConnectPolicy.buildActivityAggregateRequest(
+            range = TimeRangeFilter.between(tStart, tEnd),
+            grantedSet = grantedAll,
+            dataOriginPackage = null
+        )
+        assertNotNull(fallbackReq)
+        assertTrue(fallbackReq!!.inspectDataOriginFilter().isEmpty())
     }
 
     @Test

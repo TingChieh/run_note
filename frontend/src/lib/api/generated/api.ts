@@ -703,6 +703,7 @@ export interface HealthDailySummaryList {
 }
 
 export interface HealthDailySummaryView {
+  id: string;
   summary_date: string;
   timezone: string;
   steps: number | null;
@@ -2423,7 +2424,7 @@ export const API_OPERATIONS = {
     delete: ['disable'],
   },
   '/api/v1/me/health-sync/days/{day}': {
-    delete: [],
+    delete: ['expected_id'],
   },
   '/api/v1/me/health-sync/settings': {
     get: [],

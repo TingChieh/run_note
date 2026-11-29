@@ -563,6 +563,7 @@ createServer(async (req, res) => {
       for (const item of payload.items ?? []) {
         const existing = healthSync.days.get(item.summary_date);
         const row = {
+          id: existing?.id ?? crypto.randomUUID(),
           steps: null, distance_m: null, active_calories_kcal: null, avg_heart_rate_bpm: null, min_heart_rate_bpm: null,
           max_heart_rate_bpm: null, resting_heart_rate_bpm: null, sleep_minutes: null, sleep_awake_minutes: null,
           sleep_awake_in_bed_minutes: null, sleep_light_minutes: null, sleep_deep_minutes: null, sleep_rem_minutes: null,
@@ -587,7 +588,13 @@ createServer(async (req, res) => {
     const dayMatch = url.pathname.match(/^\/api\/v1\/me\/health-sync\/days\/(\d{4}-\d{2}-\d{2})$/);
     if (dayMatch && req.method === 'DELETE') {
       if (req.headers['x-csrf-token'] !== 'ui-csrf') return send(null, 403, '请求校验失败');
-      if (!healthSync.days.delete(dayMatch[1])) return send(null, 404, '健康汇总记录不存在');
+      const existing = healthSync.days.get(dayMatch[1]);
+      if (!existing) return send(null, 404, '健康汇总记录不存在');
+      const expectedId = url.searchParams.get('expected_id');
+      if (expectedId && existing.id !== expectedId) {
+        return send(null, 409, '该日期的云端汇总已发生变化，请刷新确认后再删除', 'HEALTH_SYNC_DAY_STALE');
+      }
+      healthSync.days.delete(dayMatch[1]);
       return send({ deleted: true });
     }
     return send(null, 404, '接口不存在');

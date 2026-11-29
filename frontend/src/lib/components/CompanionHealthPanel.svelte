@@ -53,6 +53,7 @@
   let actionNotice = $state('');
 
   interface TimezoneConflictDay {
+    id: string;
     summary_date: string;
     stored_timezone: string;
     incoming_timezone: string;
@@ -66,6 +67,7 @@
   let syncError = $state('');
   let syncNotice = $state('');
   let timezoneConflicts = $state<TimezoneConflictDay[]>([]);
+  let lastAttemptedDays: Array<{ summary_date: string; timezone: string }> = [];
   let deletingDay = $state<string | null>(null);
   let deleteDialog = $state<HTMLDialogElement>(null!);
   let deleteBusy = $state(false);
@@ -299,31 +301,40 @@
     }
   }
 
+  async function fetchTimezoneConflicts(
+    attemptedDays: Array<{ summary_date: string; timezone: string }>,
+  ): Promise<TimezoneConflictDay[]> {
+    if (attemptedDays.length === 0) return [];
+    const dates = attemptedDays.map((item) => item.summary_date).sort();
+    const incomingByDate = new Map(attemptedDays.map((item) => [item.summary_date, item.timezone]));
+    const stored = await readHealthDailySummaries(
+      { from: dates[0], to: dates[dates.length - 1], limit: 31 },
+      fetcher,
+    );
+    return stored.items
+      .filter((row) => {
+        const incomingTz = incomingByDate.get(row.summary_date);
+        return incomingTz !== undefined && row.timezone !== incomingTz;
+      })
+      .map((row) => ({
+        id: row.id,
+        summary_date: row.summary_date,
+        stored_timezone: row.timezone,
+        incoming_timezone: incomingByDate.get(row.summary_date) ?? timezone,
+      }))
+      .sort((a, b) => b.summary_date.localeCompare(a.summary_date));
+  }
+
   async function resolveTimezoneConflicts(
     attemptedDays: Array<{ summary_date: string; timezone: string }>,
     token: number,
     epoch: number,
   ) {
     if (attemptedDays.length === 0) return;
-    const dates = attemptedDays.map((item) => item.summary_date).sort();
-    const incomingByDate = new Map(attemptedDays.map((item) => [item.summary_date, item.timezone]));
     try {
-      const stored = await readHealthDailySummaries(
-        { from: dates[0], to: dates[dates.length - 1], limit: 31 },
-        fetcher,
-      );
+      const next = await fetchTimezoneConflicts(attemptedDays);
       if (!isUploadAllowed(token, epoch)) return;
-      timezoneConflicts = stored.items
-        .filter((row) => {
-          const incomingTz = incomingByDate.get(row.summary_date);
-          return incomingTz !== undefined && row.timezone !== incomingTz;
-        })
-        .map((row) => ({
-          summary_date: row.summary_date,
-          stored_timezone: row.timezone,
-          incoming_timezone: incomingByDate.get(row.summary_date) ?? timezone,
-        }))
-        .sort((a, b) => b.summary_date.localeCompare(a.summary_date));
+      timezoneConflicts = next;
     } catch {
       // Keep the server's 409 message visible even if listing stored days fails.
     }
@@ -361,6 +372,7 @@
         return;
       }
       attemptedDays = daily.days.map((day) => ({ summary_date: day.summary_date, timezone: day.timezone }));
+      lastAttemptedDays = attemptedDays;
       const result = await uploadHealthDailySummaries(daily.days, fetcher, {
         signal: abortController.signal,
         shouldContinue: () => isUploadAllowed(token, epoch),
@@ -389,25 +401,53 @@
     }
   }
 
-  async function deleteConflictDay(day: string) {
+  async function deleteConflictDay(item: TimezoneConflictDay) {
     if (deletingDay !== null || deleteBusy || uploadBusy) return;
     const token = ++deleteDayToken;
-    deletingDay = day;
+    deletingDay = item.summary_date;
     syncNotice = '';
     try {
-      await deleteHealthDailySummary(day, fetcher);
+      await deleteHealthDailySummary(item.summary_date, fetcher, { expectedId: item.id });
       if (disposed || token !== deleteDayToken) return;
-      timezoneConflicts = timezoneConflicts.filter((item) => item.summary_date !== day);
+      timezoneConflicts = timezoneConflicts.filter((entry) => entry.summary_date !== item.summary_date);
       if (timezoneConflicts.length === 0) {
         syncError = '';
       }
       const refreshed = await readHealthSyncSettings(fetcher);
       if (disposed || token !== deleteDayToken) return;
       syncSettings = refreshed;
-      syncNotice = `已删除 ${day} 的旧时区汇总，可点击上方按钮重新上传。`;
+      syncNotice = `已删除 ${item.summary_date} 的旧时区汇总，可点击上方按钮重新上传。`;
     } catch (cause) {
       if (disposed || token !== deleteDayToken || handleSyncAuth(cause)) return;
-      syncError = cause instanceof Error ? cause.message : `删除 ${day} 汇总失败，请稍后重试`;
+      if (
+        cause instanceof HealthSyncError &&
+        (cause.code === 'HEALTH_SYNC_DAY_STALE' || cause.status === 404)
+      ) {
+        try {
+          const [refreshedConflicts, refreshedSettings] = await Promise.all([
+            fetchTimezoneConflicts(lastAttemptedDays),
+            readHealthSyncSettings(fetcher),
+          ]);
+          if (disposed || token !== deleteDayToken) return;
+          timezoneConflicts = refreshedConflicts;
+          syncSettings = refreshedSettings;
+          const stillConflicting = refreshedConflicts.some(
+            (entry) => entry.summary_date === item.summary_date,
+          );
+          if (stillConflicting) {
+            syncError = `${item.summary_date} 的云端汇总已被其他操作更新，已刷新冲突列表，请重新确认后再删除。`;
+          } else {
+            if (refreshedConflicts.length === 0) syncError = '';
+            syncNotice = `${item.summary_date} 的旧冲突已消除，可点击上方按钮重新上传。`;
+          }
+        } catch {
+          if (!disposed && token === deleteDayToken) {
+            syncError = cause.message;
+          }
+        }
+        return;
+      }
+      syncError = cause instanceof Error ? cause.message : `删除 ${item.summary_date} 汇总失败，请稍后重试`;
     } finally {
       if (!disposed && token === deleteDayToken) deletingDay = null;
     }
@@ -915,7 +955,7 @@
                   type="button"
                   class="button-secondary"
                   disabled={deletingDay !== null || deleteBusy || uploadBusy}
-                  onclick={() => void deleteConflictDay(item.summary_date)}
+                  onclick={() => void deleteConflictDay(item)}
                   data-testid={`health-sync-delete-day-${item.summary_date}`}
                 >
                   {deletingDay === item.summary_date ? '删除中…' : '删除该日'}

@@ -194,11 +194,31 @@ def test_activity_metric_fill_schema_and_missing_only_protection():
     assert patch.fill_missing_metrics is not None
     owner_id = uuid4()
     now = datetime(2026, 11, 23, 12, 0, tzinfo=UTC)
+    enabled_pref = SimpleNamespace(enabled=True)
+
+    # Disabled sync switch MUST reject activity health fill before touching activity fills.
+    db_disabled = MagicMock()
+    db_disabled.scalar.return_value = None
+    with pytest.raises(ApiError) as disabled_exc:
+        _apply_missing_metric_fill(
+            db_disabled,
+            owner_id,
+            SimpleNamespace(id=uuid4(), distance_m=Decimal("0.000")),
+            patch.fill_missing_metrics,
+            now,
+        )
+    assert disabled_exc.value.status_code == 409
+    assert disabled_exc.value.code == "HEALTH_SYNC_DISABLED"
+    db_disabled.add.assert_not_called()
 
     # Activity with GPS route and existing distance + calories must NOT overwrite them,
     # and HC fills are stored in ActivityHealthFill without mutating Activity columns.
     db_with_route = MagicMock()
-    db_with_route.scalar.side_effect = [uuid4(), None]  # has_route = True, existing_fill = None
+    db_with_route.scalar.side_effect = [
+        enabled_pref,
+        uuid4(),
+        None,
+    ]  # pref=enabled, has_route=True, existing_fill=None
     routed_activity = SimpleNamespace(
         id=uuid4(),
         distance_m=Decimal("5000.000"),
@@ -227,7 +247,11 @@ def test_activity_metric_fill_schema_and_missing_only_protection():
 
     # Activity without route and 0 distance fills distance and computes pace in ActivityHealthFill.
     db_no_route = MagicMock()
-    db_no_route.scalar.side_effect = [None, None]  # has_route = False, existing_fill = None
+    db_no_route.scalar.side_effect = [
+        enabled_pref,
+        None,
+        None,
+    ]  # pref=enabled, has_route=False, existing_fill=None
     unrouted_activity = SimpleNamespace(
         id=uuid4(),
         distance_m=Decimal("0.000"),
@@ -252,7 +276,7 @@ def test_activity_metric_fill_schema_and_missing_only_protection():
 
     # Conflicting heart rate against existing min_heart_rate_bpm raises 422.
     db_bad_hr = MagicMock()
-    db_bad_hr.scalar.side_effect = [uuid4(), None]
+    db_bad_hr.scalar.side_effect = [enabled_pref, uuid4(), None]
     bad_hr_activity = SimpleNamespace(
         id=uuid4(),
         distance_m=Decimal("5000.000"),

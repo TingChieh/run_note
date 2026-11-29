@@ -106,6 +106,7 @@
     } catch (cause) {
       if (!disposed) {
         if (cause instanceof ActivityError && cause.status === 401) window.location.replace('/admin?reason=expired');
+        if (cause instanceof ActivityError && cause.code === 'HEALTH_SYNC_DISABLED') pendingHealthFill = null;
         error = cause instanceof Error ? cause.message : '保存失败，请重试';
       }
     } finally {
@@ -160,6 +161,7 @@
   <ActivityHealthFillPreview
     {activity}
     accountKey={page.data.user?.id ?? 'default'}
+    fetcher={fetch}
     busy={saving}
     acceptedFill={pendingHealthFill}
     onaccept={(fill) => {

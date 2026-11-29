@@ -2978,6 +2978,7 @@
                       timer_seconds: null,
                     }}
                     accountKey={accountId || 'default'}
+                    fetcher={view.fetch}
                     busy={receiptFillBusy}
                     onaccept={async (fill: ActivityMetricFill) => {
                       if (!receiptQueueItem?.uploadedActivityId || receiptFillBusy) return;

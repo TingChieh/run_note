@@ -1,5 +1,6 @@
 from datetime import date
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.orm import Session
@@ -68,8 +69,14 @@ def upsert_days(payload: HealthDailyBatchUpsert, request: Request, identity: Wri
 
 
 @router.delete("/days/{day}", response_model=ApiResponse[HealthSyncDeleted])
-def delete_day(day: date, request: Request, identity: Write, db: DB):
-    service.delete_day(db, identity[1].id, day)
+def delete_day(
+    day: date,
+    request: Request,
+    identity: Write,
+    db: DB,
+    expected_id: Annotated[UUID | None, Query()] = None,
+):
+    service.delete_day(db, identity[1].id, day, expected_id=expected_id)
     db.commit()
     return envelope(request, HealthSyncDeleted())
 

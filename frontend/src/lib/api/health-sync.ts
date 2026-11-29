@@ -8,6 +8,7 @@ export interface HealthSyncSettings {
 }
 
 export interface HealthDailySummaryRow {
+  id: string;
   summary_date: string;
   timezone: string;
   steps: number | null;
@@ -99,10 +100,12 @@ export function parseHealthSyncSettings(value: unknown): HealthSyncSettings {
 
 export function parseHealthDailySummaryRow(value: unknown): HealthDailySummaryRow {
   if (!isObject(value)) invalid();
+  if (typeof value.id !== 'string' || !value.id.trim()) invalid();
   if (typeof value.summary_date !== 'string' || !DATE_RE.test(value.summary_date)) invalid();
   if (typeof value.timezone !== 'string' || !value.timezone.trim()) invalid();
   if (typeof value.updated_at !== 'string' || !Number.isFinite(Date.parse(value.updated_at))) invalid();
   return {
+    id: value.id,
     summary_date: value.summary_date,
     timezone: value.timezone,
     steps: nullableInt(value.steps, 0, 999999999),
@@ -283,9 +286,14 @@ export async function uploadHealthDailySummaries(
   };
 }
 
-export async function deleteHealthDailySummary(day: string, fetcher: typeof fetch = fetch): Promise<void> {
+export async function deleteHealthDailySummary(
+  day: string,
+  fetcher: typeof fetch = fetch,
+  options: { expectedId?: string } = {},
+): Promise<void> {
   if (!DATE_RE.test(day)) throw new HealthSyncError('日期格式无效', 422, 'VALIDATION_ERROR');
-  const data = await write(`/api/v1/me/health-sync/days/${day}`, 'DELETE', undefined, fetcher);
+  const query = options.expectedId ? `?expected_id=${encodeURIComponent(options.expectedId)}` : '';
+  const data = await write(`/api/v1/me/health-sync/days/${day}${query}`, 'DELETE', undefined, fetcher);
   if (!isObject(data) || data.deleted !== true) invalid();
 }
 

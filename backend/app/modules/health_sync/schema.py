@@ -2,6 +2,7 @@ import math
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Annotated, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, Field, ValidationInfo, field_validator, model_validator
 
@@ -157,6 +158,7 @@ class HealthDailyBatchUpsert(StrictInput):
 
 
 class HealthDailySummaryView(BaseModel):
+    id: UUID
     summary_date: date
     timezone: str
     steps: int | None

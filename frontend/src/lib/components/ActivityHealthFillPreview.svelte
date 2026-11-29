@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import FeedbackState from '#lib/components/FeedbackState.svelte';
   import type { Activity, ActivityMetricFill } from '#lib/api/activities.ts';
+  import { readHealthSyncSettings } from '#lib/api/health-sync.ts';
   import { createHealthClient, type HealthAvailability, type HealthProviderAdapter } from '#lib/capacitor-health.ts';
   import {
     activityHasMissingHealthFields,
@@ -14,6 +15,7 @@
   let {
     activity,
     accountKey = 'default',
+    fetcher = fetch,
     clientFactory,
     busy = false,
     acceptedFill = null,
@@ -38,6 +40,7 @@
       | 'timer_seconds'
     >;
     accountKey?: string;
+    fetcher?: typeof fetch;
     clientFactory?: () => HealthProviderAdapter;
     busy?: boolean;
     acceptedFill?: ActivityMetricFill | null;
@@ -46,6 +49,7 @@
   } = $props();
 
   let availability = $state<HealthAvailability | null>(null);
+  let syncEnabled = $state<boolean | null>(null);
   let matching = $state(false);
   let errorMessage = $state('');
   let emptyNotice = $state('');
@@ -68,14 +72,37 @@
     const token = ++requestToken;
     try {
       const avail = await resolveClient().getAvailability();
-      if (!disposed && token === requestToken) availability = avail;
+      if (disposed || token !== requestToken) return;
+      availability = avail;
+      if (!avail.available) {
+        syncEnabled = false;
+        return;
+      }
+      try {
+        const settings = await readHealthSyncSettings(fetcher);
+        if (disposed || token !== requestToken) return;
+        syncEnabled = settings.enabled;
+        if (!settings.enabled) {
+          previewOpen = false;
+          candidates = [];
+          selectedId = null;
+          onreject?.();
+        }
+      } catch {
+        if (!disposed && token === requestToken) {
+          syncEnabled = false;
+        }
+      }
     } catch {
-      if (!disposed && token === requestToken) availability = null;
+      if (!disposed && token === requestToken) {
+        availability = null;
+        syncEnabled = false;
+      }
     }
   }
 
   async function matchFromHealthConnect() {
-    if (matching || busy || !availability?.available) return;
+    if (matching || busy || !availability?.available || syncEnabled !== true) return;
     const token = ++requestToken;
     matching = true;
     errorMessage = '';
@@ -116,7 +143,7 @@
   }
 
   function acceptPreview() {
-    if (!selectedCandidate || !plan.hasFillable) return;
+    if (syncEnabled !== true || !selectedCandidate || !plan.hasFillable) return;
     previewOpen = false;
     onaccept({ ...plan.fill });
   }
@@ -148,7 +175,7 @@
       <button
         type="button"
         class="button-secondary"
-        disabled={matching || busy}
+        disabled={matching || busy || syncEnabled !== true}
         onclick={() => void matchFromHealthConnect()}
         data-testid="health-fill-match-btn"
       >
@@ -156,7 +183,13 @@
       </button>
     </div>
 
-    {#if errorMessage}
+    {#if syncEnabled === false}
+      <p class="fill-hint" role="status" data-testid="health-fill-sync-disabled">
+        云端健康数据保存已关闭，当前仅限本机展示。如需保存活动缺失指标，请先在
+        <a class="text-primary underline" href="/settings/preferences#device-health">设置 → 目标与隐私</a>
+        开启健康上传开关（常规字段编辑不受影响）。
+      </p>
+    {:else if errorMessage}
       <FeedbackState kind="error" title={errorMessage} />
     {:else if emptyNotice}
       <p class="fill-hint" role="status" data-testid="health-fill-empty">{emptyNotice}</p>

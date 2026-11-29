@@ -41,6 +41,18 @@ def _load_preference(db, owner: UUID) -> HealthSyncPreference | None:
     )
 
 
+def require_health_sync_enabled_locked(db, owner: UUID) -> None:
+    """Acquire the per-user health_sync transaction lock and require opt-in sync to be enabled."""
+    _lock_health_sync_owner(db, owner)
+    pref = _load_preference(db, owner)
+    if pref is None or not pref.enabled:
+        raise ApiError(
+            409,
+            "HEALTH_SYNC_DISABLED",
+            "健康数据云端保存未开启，请先在「设置 → 目标与隐私」中开启后再保存",
+        )
+
+
 def _upsert_preference(db, owner: UUID, enabled: bool, now: datetime) -> None:
     stmt = (
         pg_insert(HealthSyncPreference)
@@ -139,14 +151,7 @@ def upsert_days(
     payload: HealthDailyBatchUpsert,
     now: datetime,
 ) -> HealthDailySyncResult:
-    _lock_health_sync_owner(db, owner)
-    pref = _load_preference(db, owner)
-    if pref is None or not pref.enabled:
-        raise ApiError(
-            409,
-            "HEALTH_SYNC_DISABLED",
-            "每日健康汇总上传未开启，请先在设置中开启后再上传",
-        )
+    require_health_sync_enabled_locked(db, owner)
 
     dates = [item.summary_date for item in payload.items]
     existing_rows = {
@@ -245,7 +250,7 @@ def upsert_days(
     )
 
 
-def delete_day(db, owner: UUID, day: date) -> None:
+def delete_day(db, owner: UUID, day: date, expected_id: UUID | None = None) -> None:
     _lock_health_sync_owner(db, owner)
     row = db.scalar(
         select(HealthDailySummary)
@@ -257,6 +262,12 @@ def delete_day(db, owner: UUID, day: date) -> None:
     )
     if row is None:
         raise ApiError(404, "RESOURCE_NOT_FOUND", "健康汇总记录不存在")
+    if expected_id is not None and row.id != expected_id:
+        raise ApiError(
+            409,
+            "HEALTH_SYNC_DAY_STALE",
+            "该日期的云端汇总已发生变化，请刷新确认后再删除",
+        )
     db.delete(row)
     db.flush()
 

@@ -47,8 +47,12 @@ test('public /privacy route renders without login, includes required disclosures
   ]) {
     await expect(main).toContainText(metric);
   }
-  await expect(main).toContainText('默认仅本机读取；每日健康汇总上传默认关闭');
+  await expect(main).toContainText('默认仅本机读取；云端健康保存默认关闭');
+  await expect(main).toContainText('每日健康汇总');
   await expect(main).toContainText('绝不上传原始采样点');
+  await expect(main).toContainText('活动缺失指标填充');
+  await expect(main).toContainText('活动填充不随「删除云端健康汇总」一并删除');
+  await expect(main).toContainText('随活动元数据缓存于按账号隔离的本机 IndexedDB');
   await expect(main).toContainText('不出售你的个人数据');
   // UI assertions verify policy disclosure copy presence only and do not replace backend outbound data-flow tests.
   await expect(main).toContainText('当前会话中实际纳入的近期历史（可能按上下文限制裁剪）原样发送');

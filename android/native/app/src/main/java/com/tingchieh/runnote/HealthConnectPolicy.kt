@@ -14,6 +14,9 @@ import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.Vo2MaxRecord
 import androidx.health.connect.client.records.WeightRecord
+import androidx.health.connect.client.records.metadata.DataOrigin
+import androidx.health.connect.client.request.AggregateRequest
+import androidx.health.connect.client.time.TimeRangeFilter
 import java.time.DateTimeException
 import java.time.Duration
 import java.time.Instant
@@ -369,6 +372,146 @@ object HealthConnectPolicy {
             ExerciseSessionRecord.EXERCISE_TYPE_OTHER_WORKOUT -> "other"
             else -> "excluded"
         }
+    }
+
+    data class ExerciseSessionSourceInput(
+        @JvmField val startTime: Instant,
+        @JvmField val endTime: Instant,
+        @JvmField val exerciseType: Int,
+        @JvmField val title: String?,
+        @JvmField val dataOriginPackage: String
+    )
+
+    data class RawIntervalAggregate(
+        @JvmField val distanceMeters: Double? = null,
+        @JvmField val activeCaloriesKcal: Double? = null,
+        @JvmField val steps: Long? = null,
+        @JvmField val avgHeartRateBpm: Long? = null,
+        @JvmField val maxHeartRateBpm: Long? = null
+    )
+
+    data class NormalizedIntervalMetrics(
+        @JvmField val distanceMeters: Double? = null,
+        @JvmField val activeCaloriesKcal: Int? = null,
+        @JvmField val steps: Long? = null,
+        @JvmField val avgHeartRateBpm: Int? = null,
+        @JvmField val maxHeartRateBpm: Int? = null
+    ) {
+        val hasAny: Boolean
+            get() = distanceMeters != null ||
+                activeCaloriesKcal != null ||
+                steps != null ||
+                avgHeartRateBpm != null ||
+                maxHeartRateBpm != null
+    }
+
+    data class ResolvedExerciseSession(
+        @JvmField val startTime: Instant,
+        @JvmField val endTime: Instant,
+        @JvmField val exerciseType: String,
+        @JvmField val title: String?,
+        @JvmField val metrics: NormalizedIntervalMetrics
+    )
+
+    @JvmStatic
+    fun normalizeIntervalMetrics(raw: RawIntervalAggregate, grantedSet: Set<String>): NormalizedIntervalMetrics {
+        val dist = if ("distance" in grantedSet) {
+            raw.distanceMeters
+                ?.takeIf { it.isFinite() && it > 0.0 }
+                ?.let { (it * 10.0).roundToLong() / 10.0 }
+        } else null
+        val cal = if ("active_calories" in grantedSet) {
+            raw.activeCaloriesKcal
+                ?.takeIf { it.isFinite() && it > 0.0 }
+                ?.roundToInt()
+        } else null
+        val steps = if ("steps" in grantedSet) {
+            raw.steps?.takeIf { it > 0L }
+        } else null
+        val avgHr = if ("heart_rate" in grantedSet) {
+            raw.avgHeartRateBpm?.takeIf { it in 20L..260L }?.toInt()
+        } else null
+        val maxHr = if ("heart_rate" in grantedSet) {
+            raw.maxHeartRateBpm?.takeIf { it in 20L..260L }?.toInt()
+        } else null
+        return NormalizedIntervalMetrics(dist, cal, steps, avgHr, maxHr)
+    }
+
+    /**
+     * Builds an [AggregateRequest] for activity interval metrics.
+     *
+     * When [dataOriginPackage] is non-null, strictly scopes aggregation to that single
+     * [DataOrigin] so another overlapping app cannot contribute values to a named exercise session.
+     * Pass `null` ONLY for explicit cross-source activity-window fallback candidates.
+     */
+    @JvmStatic
+    fun buildActivityAggregateRequest(
+        range: TimeRangeFilter,
+        grantedSet: Set<String>,
+        dataOriginPackage: String?
+    ): AggregateRequest? {
+        val metrics = buildSet {
+            if ("distance" in grantedSet) add(DistanceRecord.DISTANCE_TOTAL)
+            if ("active_calories" in grantedSet) add(ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL)
+            if ("steps" in grantedSet) add(StepsRecord.COUNT_TOTAL)
+            if ("heart_rate" in grantedSet) {
+                add(HeartRateRecord.BPM_AVG)
+                add(HeartRateRecord.BPM_MAX)
+            }
+        }
+        if (metrics.isEmpty()) return null
+        val filter = if (dataOriginPackage != null) {
+            val trimmed = dataOriginPackage.trim()
+            if (trimmed.isEmpty()) return null
+            setOf(DataOrigin(trimmed))
+        } else {
+            emptySet()
+        }
+        return AggregateRequest(
+            metrics = metrics,
+            timeRangeFilter = range,
+            dataOriginFilter = filter
+        )
+    }
+
+    /**
+     * Resolves exercise session candidates with strictly per-session origin-filtered aggregation.
+     * If the selected session's origin lacks samples or permissions for a metric, that field stays
+     * null instead of pulling data from a different overlapping source.
+     */
+    suspend fun resolveExerciseSessionCandidates(
+        sessions: List<ExerciseSessionSourceInput>,
+        grantedSet: Set<String>,
+        aggregateProvider: suspend (AggregateRequest) -> RawIntervalAggregate
+    ): List<ResolvedExerciseSession> {
+        val out = mutableListOf<ResolvedExerciseSession>()
+        val sorted = sessions
+            .sortedByDescending { it.startTime }
+            .take(MAX_EXERCISE_SESSIONS_IN_WINDOW)
+        for (rec in sorted) {
+            val kind = classifyExerciseType(rec.exerciseType)
+            if (kind == "excluded") continue
+            val req = buildActivityAggregateRequest(
+                range = TimeRangeFilter.between(rec.startTime, rec.endTime),
+                grantedSet = grantedSet,
+                dataOriginPackage = rec.dataOriginPackage
+            )
+            val metrics = if (req != null) {
+                normalizeIntervalMetrics(aggregateProvider(req), grantedSet)
+            } else {
+                NormalizedIntervalMetrics()
+            }
+            out.add(
+                ResolvedExerciseSession(
+                    startTime = rec.startTime,
+                    endTime = rec.endTime,
+                    exerciseType = kind,
+                    title = rec.title?.trim()?.takeIf { it.isNotEmpty() }?.take(120),
+                    metrics = metrics
+                )
+            )
+        }
+        return out
     }
 
     /**
