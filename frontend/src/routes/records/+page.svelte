@@ -5,6 +5,9 @@
   import { useViewContext } from '#lib/view-context.ts';
   import { viewsOwnRecords } from '#lib/api/view-context.ts';
   import PageHeader from '#lib/components/PageHeader.svelte';
+  import ReceiptSurface from '#lib/components/ReceiptSurface.svelte';
+  import PerforatedDivider from '#lib/components/PerforatedDivider.svelte';
+  import Stamp from '#lib/components/Stamp.svelte';
   import FeedbackState from '#lib/components/FeedbackState.svelte';
   import PageSkeleton from '#lib/components/PageSkeleton.svelte';
   import RecordsBanner from '#lib/components/RecordsBanner.svelte';
@@ -120,227 +123,252 @@
 </script>
 
 <svelte:head><title>{pageTitle('个人记录', page.data.site)}</title></svelte:head>
-<div class="editorial-page records-shell">
-  <PageHeader title="个人记录" meta={headerMeta} />
-  <div class="records-page" data-testid={data ? (empty ? 'records-empty' : 'records-ready') : undefined}>
-    {#if loading && !data}<div class="page-loading"><PageSkeleton title="正在读取个人记录…" /></div>{/if}
-    {#if message}
-      <div data-testid="records-error">
-        <FeedbackState kind="error" title={message}
-          ><button
-            type="button"
-            class="button-secondary retry"
-            onclick={() => {
-              void load();
-            }}
-            aria-label="重试读取个人记录">重试</button
-          ></FeedbackState
-        >
+{#snippet recordsColophon()}
+  {#if data}
+    <div class="receipt-colophon" data-testid="records-colophon">
+      <PerforatedDivider variant="plain" class="colophon-rule" />
+      <div class="colophon-meta">
+        <span>个人记录档案</span>
+        <span>
+          {data.totals.activity_count > 0
+            ? `全部历史 · ${data.totals.activity_count.toLocaleString('zh-CN')} 次 · ${dashboardDistance(data.totals.distance_m)}`
+            : '暂无跑步记录'}
+        </span>
       </div>
-    {/if}
-    {#if data}
-      <div class="lead">
-        <RecordsBanner bests={data.personal_bests} totals={data.totals} variant="hero" appearance="ledger" {year} />
-        <!-- Phrases stay whole so Chinese lines break after a comma, not mid-word. -->
-        <p class="summary" data-testid="records-summary">
-          {#each summary.split(/(?<=，|。)/) as phrase, i (i)}<span class="phrase">{phrase}</span>{/each}
-        </p>
-        {#if empty}<p><a class="button-secondary" href={view.href('/activities')}>查看跑步记录</a></p>{/if}
-      </div>
+    </div>
+  {/if}
+{/snippet}
 
-      {#if showPeriodReport}
-        <PeriodReportCard
-          {timezone}
-          readReport={(period, reportYear, reportMonth) => readPeriodReport(period, reportYear, reportMonth)}
-          onauthrequired={redirectExpired}
-        />
-      {/if}
-
-      {#if !empty}
-        <section class="section-rule records-section" aria-labelledby="monthly-title" data-testid="records-monthly">
-          <div class="section-head section-head-align">
-            <div>
-              <p class="eyebrow">每个月</p>
-              <h2 id="monthly-title">月度里程与配速</h2>
-            </div>
-            <div class="underline-tabs metric-switch" role="group" aria-label="月度指标">
-              <button
-                type="button"
-                aria-pressed={metric === 'distance'}
-                onclick={() => {
-                  metric = 'distance';
-                }}>里程</button
-              >
-              <button
-                type="button"
-                aria-pressed={metric === 'pace'}
-                onclick={() => {
-                  metric = 'pace';
-                }}>配速</button
-              >
-            </div>
-          </div>
-          <p class="hint">
-            {metric === 'distance'
-              ? '每根柱子是一个月的总里程，黄色标注跑得最多的月份。'
-              : '每月可靠跑步的平均配速，越高越快；缺少可靠用时的月份留空。'}
-          </p>
-          <RecordsChart monthly={data.monthly} {metric} appearance="receipt" />
-        </section>
-
-        <div class="records-pair">
-          <div class="pair-grid">
-            <section class="section-hairline pair-col" aria-labelledby="years-title" data-testid="records-years">
-              <div class="section-head">
-                <div>
-                  <p class="eyebrow">一年一年看</p>
-                  <h2 id="years-title">逐年回顾</h2>
-                </div>
-              </div>
-              <ol class="year-list">
-                {#each years as row (row.year)}
-                  {@const words = change(row)}
-                  <li class="year-row" class:partial={row.is_partial} data-testid={`records-year-${row.year}`}>
-                    <span class="year">{row.year}</span>
-                    <span class="track" aria-hidden="true"><span class="fill" style:--share={share(row)}></span></span>
-                    <span class="km">{dashboardDistance(row.distance_m)}</span>
-                    {#if row.is_partial || words}
-                      <p class="year-note">
-                        {#if row.is_partial}<span class="tag">进行中</span>{/if}
-                        {#if words}<span class="delta" data-direction={direction(row)}>{words}</span>{/if}
-                      </p>
-                    {/if}
-                  </li>
-                {/each}
-              </ol>
-              <details class="data-table">
-                <summary>查看逐年数据</summary>
-                <div class="table-scroll">
-                  <table>
-                    <caption class="sr-only">逐年次数、里程、活动天数、平均配速与变化</caption>
-                    <thead
-                      ><tr
-                        ><th scope="col">年份</th><th scope="col">次数</th><th scope="col">里程</th><th scope="col"
-                          >活动天数</th
-                        ><th scope="col">平均配速</th><th scope="col">变化</th></tr
-                      ></thead
-                    >
-                    <tbody>
-                      {#each years as row (row.year)}
-                        <tr>
-                          <th scope="row">{row.year}{row.is_partial ? '（进行中）' : ''}</th>
-                          <td>{row.activity_count} 次</td>
-                          <td>{dashboardDistance(row.distance_m)}</td>
-                          <td>{row.activity_days} 天</td>
-                          <td
-                            >{formatPace(row.avg_pace_seconds_per_km)}{#if row.avg_pace_seconds_per_km === null}<span
-                                class="sr-only">（无可靠配速）</span
-                              >{/if}</td
-                          >
-                          <td
-                            >{#if row.delta}{change(row)} · 配速 {paceDelta(
-                                row.delta.avg_pace_seconds_per_km,
-                              )}{#if row.delta.avg_pace_seconds_per_km === null}<span class="sr-only"
-                                  >（配速变化缺失：其中一年没有可靠配速）</span
-                                >{/if}{:else}—<span class="sr-only">（第一年，没有可比较的上一年）</span>{/if}</td
-                          >
-                        </tr>
-                      {/each}
-                    </tbody>
-                  </table>
-                </div>
-              </details>
-            </section>
-
-            <section class="section-hairline pair-col" aria-labelledby="rhythm-title" data-testid="records-rhythm">
-              <div class="section-head">
-                <div>
-                  <p class="eyebrow">跑得有多勤</p>
-                  <h2 id="rhythm-title">训练规律</h2>
-                </div>
-              </div>
-              <p class="hint">
-                {weeksRun
-                  ? `最近 26 周里，有 ${weeksRun} 周出门跑过${favourite ? `；${favourite}跑得最多` : ''}。`
-                  : '最近 26 周还没有跑步。'}
-              </p>
-              <h3 class="sub">最近 26 周 · 每周跑步天数</h3>
-              <ol class="weeks" aria-label="最近 26 周每周跑步天数">
-                {#each data.weekly as week (week.week_start)}
-                  {@const words = weekWords(week.week_start, week.active_days)}
-                  <li>
-                    <span
-                      class="dot"
-                      data-level={level(week.active_days)}
-                      role="img"
-                      title={words}
-                      aria-label={words}
-                      data-testid="records-week-dot"
-                    ></span>
-                  </li>
-                {/each}
-              </ol>
-              <div class="weeks-foot">
-                <span>{recordDate(data.weekly[0].week_start, year)}</span>
-                <span class="legend" aria-hidden="true"
-                  ><span class="dot" data-level="0"></span>0<span class="dot" data-level="1"></span>1–2<span
-                    class="dot"
-                    data-level="2"
-                  ></span>3–4<span class="dot" data-level="3"></span>5+ 天</span
-                >
-                <span>本周</span>
-              </div>
-              <h3 class="sub">周内分布 · 全部历史</h3>
-              <ol class="weekday-bars" aria-label="周一到周日的跑步次数">
-                {#each data.weekday as day (day.weekday)}
-                  {@const peak = busiest > 0 && day.activity_count === busiest}
-                  <li class="weekday" class:is-peak={peak}>
-                    <span class="count" aria-hidden="true">{day.activity_count}</span>
-                    <span class="column" aria-hidden="true"
-                      ><span class="bar" class:peak style:--share={busiest > 0 ? day.activity_count / busiest : 0}
-                      ></span></span
-                    >
-                    <span class="day" aria-hidden="true">{weekdays[day.weekday].slice(1)}</span>
-                    <span
-                      class="hit"
-                      role="img"
-                      title={`${weekdays[day.weekday]} 跑了 ${day.activity_count} 次`}
-                      aria-label={`${weekdays[day.weekday]} 跑了 ${day.activity_count} 次`}
-                      data-peak={peak ? 'true' : 'false'}
-                      data-testid="records-weekday-bar"
-                    ></span>
-                  </li>
-                {/each}
-              </ol>
-              <details class="data-table">
-                <summary>查看训练规律数据</summary>
-                <div class="table-scroll">
-                  <table>
-                    <caption class="sr-only">最近 26 周每周跑步天数</caption>
-                    <thead><tr><th scope="col">周起始（周一）</th><th scope="col">跑步天数</th></tr></thead>
-                    <tbody
-                      >{#each data.weekly as week (week.week_start)}<tr
-                          ><th scope="row">{week.week_start}</th><td>{week.active_days} 天</td></tr
-                        >{/each}</tbody
-                    >
-                  </table>
-                  <table>
-                    <caption class="sr-only">周内分布：全部历史每个星期几的跑步次数</caption>
-                    <thead><tr><th scope="col">星期</th><th scope="col">跑步次数</th></tr></thead>
-                    <tbody
-                      >{#each data.weekday as day (day.weekday)}<tr
-                          ><th scope="row">{weekdays[day.weekday]}</th><td>{day.activity_count} 次</td></tr
-                        >{/each}</tbody
-                    >
-                  </table>
-                </div>
-              </details>
-            </section>
-          </div>
+<div class="editorial-page records-shell receipt-records">
+  <ReceiptSurface variant="sheet" serrated punched testId="records-receipt" footer={data ? recordsColophon : undefined}>
+    {#snippet header()}
+      <PageHeader title="个人记录" meta={headerMeta} />
+    {/snippet}
+    <div class="records-page" data-testid={data ? (empty ? 'records-empty' : 'records-ready') : undefined}>
+      {#if loading && !data}<div class="page-loading"><PageSkeleton title="正在读取个人记录…" /></div>{/if}
+      {#if message}
+        <div data-testid="records-error">
+          <FeedbackState kind="error" title={message}
+            ><button
+              type="button"
+              class="button-secondary retry"
+              onclick={() => {
+                void load();
+              }}
+              aria-label="重试读取个人记录">重试</button
+            ></FeedbackState
+          >
         </div>
       {/if}
-    {/if}
-  </div>
+      {#if data}
+        <div class="lead">
+          <RecordsBanner bests={data.personal_bests} totals={data.totals} variant="hero" appearance="receipt" {year} />
+          <!-- Phrases stay whole so Chinese lines break after a comma, not mid-word. -->
+          <ReceiptSurface variant="well" class="summary-well">
+            <p class="summary" data-testid="records-summary">
+              {#each summary.split(/(?<=，|。)/) as phrase, i (i)}<span class="phrase">{phrase}</span>{/each}
+            </p>
+          </ReceiptSurface>
+          {#if empty}<p><a class="button-secondary" href={view.href('/activities')}>查看跑步记录</a></p>{/if}
+        </div>
+
+        {#if showPeriodReport}
+          <PerforatedDivider variant="notched" />
+          <PeriodReportCard
+            {timezone}
+            readReport={(period, reportYear, reportMonth) => readPeriodReport(period, reportYear, reportMonth)}
+            onauthrequired={redirectExpired}
+          />
+        {/if}
+
+        {#if !empty}
+          <PerforatedDivider variant="notched" />
+          <section class="records-section" aria-labelledby="monthly-title" data-testid="records-monthly">
+            <div class="section-head section-head-align">
+              <div>
+                <p class="eyebrow">MONTHLY LEDGER · 每个月</p>
+                <h2 id="monthly-title">月度里程与配速</h2>
+              </div>
+              <div class="underline-tabs metric-switch" role="group" aria-label="月度指标">
+                <button
+                  type="button"
+                  aria-pressed={metric === 'distance'}
+                  onclick={() => {
+                    metric = 'distance';
+                  }}>里程</button
+                >
+                <button
+                  type="button"
+                  aria-pressed={metric === 'pace'}
+                  onclick={() => {
+                    metric = 'pace';
+                  }}>配速</button
+                >
+              </div>
+            </div>
+            <p class="hint">
+              {metric === 'distance'
+                ? '每根柱子是一个月的总里程，黄色标注跑得最多的月份。'
+                : '每月可靠跑步的平均配速，越高越快；缺少可靠用时的月份留空。'}
+            </p>
+            <RecordsChart monthly={data.monthly} {metric} appearance="receipt" />
+          </section>
+
+          <PerforatedDivider variant="notched" />
+          <div class="records-pair">
+            <div class="pair-grid">
+              <section class="pair-col" aria-labelledby="years-title" data-testid="records-years">
+                <div class="section-head">
+                  <div>
+                    <p class="eyebrow">YEARLY ARCHIVE · 一年一年看</p>
+                    <h2 id="years-title">逐年回顾</h2>
+                  </div>
+                </div>
+                <ol class="year-list">
+                  {#each years as row (row.year)}
+                    {@const words = change(row)}
+                    <li class="year-row" class:partial={row.is_partial} data-testid={`records-year-${row.year}`}>
+                      <span class="year">{row.year}</span>
+                      <span class="track" aria-hidden="true"><span class="fill" style:--share={share(row)}></span></span>
+                      <span class="km">{dashboardDistance(row.distance_m)}</span>
+                      {#if row.is_partial || words}
+                        <p class="year-note">
+                          {#if row.is_partial}<Stamp variant="badge" tone="mark" value="进行中" />{/if}
+                          {#if words}<span class="delta" data-direction={direction(row)}>{words}</span>{/if}
+                        </p>
+                      {/if}
+                    </li>
+                  {/each}
+                </ol>
+                <details class="data-table">
+                  <summary>查看逐年数据</summary>
+                  <div class="table-scroll">
+                    <table>
+                      <caption class="sr-only">逐年次数、里程、活动天数、平均配速与变化</caption>
+                      <thead
+                        ><tr
+                          ><th scope="col">年份</th><th scope="col">次数</th><th scope="col">里程</th><th scope="col"
+                            >活动天数</th
+                          ><th scope="col">平均配速</th><th scope="col">变化</th></tr
+                        ></thead
+                      >
+                      <tbody>
+                        {#each years as row (row.year)}
+                          <tr>
+                            <th scope="row">{row.year}{row.is_partial ? '（进行中）' : ''}</th>
+                            <td>{row.activity_count} 次</td>
+                            <td>{dashboardDistance(row.distance_m)}</td>
+                            <td>{row.activity_days} 天</td>
+                            <td
+                              >{formatPace(row.avg_pace_seconds_per_km)}{#if row.avg_pace_seconds_per_km === null}<span
+                                  class="sr-only">（无可靠配速）</span
+                                >{/if}</td
+                            >
+                            <td
+                              >{#if row.delta}{change(row)} · 配速 {paceDelta(
+                                  row.delta.avg_pace_seconds_per_km,
+                                )}{#if row.delta.avg_pace_seconds_per_km === null}<span class="sr-only"
+                                    >（配速变化缺失：其中一年没有可靠配速）</span
+                                  >{/if}{:else}—<span class="sr-only">（第一年，没有可比较的上一年）</span>{/if}</td
+                            >
+                          </tr>
+                        {/each}
+                      </tbody>
+                    </table>
+                  </div>
+                </details>
+              </section>
+
+              <section class="pair-col" aria-labelledby="rhythm-title" data-testid="records-rhythm">
+                <div class="section-head">
+                  <div>
+                    <p class="eyebrow">TRAINING RHYTHM · 跑得有多勤</p>
+                    <h2 id="rhythm-title">训练规律</h2>
+                  </div>
+                </div>
+                <p class="hint">
+                  {weeksRun
+                    ? `最近 26 周里，有 ${weeksRun} 周出门跑过${favourite ? `；${favourite}跑得最多` : ''}。`
+                    : '最近 26 周还没有跑步。'}
+                </p>
+                <h3 class="sub">最近 26 周 · 每周跑步天数</h3>
+                <ol class="weeks" aria-label="最近 26 周每周跑步天数">
+                  {#each data.weekly as week (week.week_start)}
+                    {@const words = weekWords(week.week_start, week.active_days)}
+                    <li>
+                      <span
+                        class="dot"
+                        data-level={level(week.active_days)}
+                        role="img"
+                        title={words}
+                        aria-label={words}
+                        data-testid="records-week-dot"
+                      ></span>
+                    </li>
+                  {/each}
+                </ol>
+                <div class="weeks-foot">
+                  <span>{recordDate(data.weekly[0].week_start, year)}</span>
+                  <span class="legend" aria-hidden="true"
+                    ><span class="dot" data-level="0"></span>0<span class="dot" data-level="1"></span>1–2<span
+                      class="dot"
+                      data-level="2"
+                    ></span>3–4<span class="dot" data-level="3"></span>5+ 天</span
+                  >
+                  <span>本周</span>
+                </div>
+                <h3 class="sub">周内分布 · 全部历史</h3>
+                <ol class="weekday-bars" aria-label="周一到周日的跑步次数">
+                  {#each data.weekday as day (day.weekday)}
+                    {@const peak = busiest > 0 && day.activity_count === busiest}
+                    <li class="weekday" class:is-peak={peak}>
+                      <span class="count" aria-hidden="true">{day.activity_count}</span>
+                      <span class="column" aria-hidden="true"
+                        ><span class="bar" class:peak style:--share={busiest > 0 ? day.activity_count / busiest : 0}
+                        ></span></span
+                      >
+                      <span class="day" aria-hidden="true">{weekdays[day.weekday].slice(1)}</span>
+                      <span
+                        class="hit"
+                        role="img"
+                        title={`${weekdays[day.weekday]} 跑了 ${day.activity_count} 次`}
+                        aria-label={`${weekdays[day.weekday]} 跑了 ${day.activity_count} 次`}
+                        data-peak={peak ? 'true' : 'false'}
+                        data-testid="records-weekday-bar"
+                      ></span>
+                    </li>
+                  {/each}
+                </ol>
+                <details class="data-table">
+                  <summary>查看训练规律数据</summary>
+                  <div class="table-scroll">
+                    <table>
+                      <caption class="sr-only">最近 26 周每周跑步天数</caption>
+                      <thead><tr><th scope="col">周起始（周一）</th><th scope="col">跑步天数</th></tr></thead>
+                      <tbody
+                        >{#each data.weekly as week (week.week_start)}<tr
+                            ><th scope="row">{week.week_start}</th><td>{week.active_days} 天</td></tr
+                          >{/each}</tbody
+                      >
+                    </table>
+                    <table>
+                      <caption class="sr-only">周内分布：全部历史每个星期几的跑步次数</caption>
+                      <thead><tr><th scope="col">星期</th><th scope="col">跑步次数</th></tr></thead>
+                      <tbody
+                        >{#each data.weekday as day (day.weekday)}<tr
+                            ><th scope="row">{weekdays[day.weekday]}</th><td>{day.activity_count} 次</td></tr
+                          >{/each}</tbody
+                      >
+                    </table>
+                  </div>
+                </details>
+              </section>
+            </div>
+          </div>
+        {/if}
+      {/if}
+    </div>
+  </ReceiptSurface>
 </div>
 
 <style>
@@ -349,21 +377,22 @@
   }
   .records-page {
     display: grid;
-    gap: var(--space-12);
+    gap: 0;
     min-width: 0;
-    margin-top: var(--space-6);
   }
   .lead {
     display: grid;
     gap: var(--space-4);
     min-width: 0;
   }
+  .records-page :global(.summary-well) {
+    padding: var(--space-3) var(--space-4);
+  }
   .summary {
-    padding-top: var(--space-4);
-    border-top: 1px solid var(--border);
     color: var(--foreground);
     font-size: var(--text-body);
     line-height: var(--line-height-body);
+    font-variant-numeric: tabular-nums;
   }
   .phrase {
     display: inline-block;
@@ -379,9 +408,12 @@
   }
   .eyebrow {
     margin-bottom: var(--space-1);
-    color: var(--muted-foreground);
+    color: var(--primary);
     font-family: var(--font-mono);
     font-size: var(--text-caption);
+    font-weight: var(--weight-bold);
+    letter-spacing: var(--tracking-caps);
+    line-height: var(--line-height-solid);
   }
   h2 {
     font-size: var(--text-section);
@@ -428,7 +460,7 @@
     }
     .pair-col + .pair-col {
       padding-left: var(--space-8);
-      border-left: 1px solid var(--border);
+      border-left: 1px dashed var(--perforation-line);
     }
   }
 
@@ -491,14 +523,6 @@
     font-size: var(--text-caption);
     font-variant-numeric: tabular-nums;
   }
-  .tag {
-    padding: 0 var(--space-2);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sheet);
-    color: var(--foreground);
-    font-family: var(--font-mono);
-    line-height: var(--line-height-heading);
-  }
   .delta[data-direction='up'] {
     color: var(--success);
     font-weight: var(--weight-semibold);
@@ -508,7 +532,7 @@
     font-weight: var(--weight-semibold);
   }
 
-  /* Training rhythm: one dot per week in four levels of the primary colour; 0 is an empty ring. */
+  /* Training rhythm: punch-card blocks per week in four levels of the primary colour; 0 is an empty slot. */
   .weeks {
     display: grid;
     grid-template-columns: repeat(26, minmax(0, 1fr));
@@ -520,7 +544,7 @@
     aspect-ratio: 1;
     width: 100%;
     max-width: 1.25rem;
-    border-radius: 50%;
+    border-radius: 2px;
     background: var(--primary);
   }
   .dot[data-level='0'] {
@@ -528,10 +552,10 @@
     box-shadow: inset 0 0 0 1.5px var(--border);
   }
   .dot[data-level='1'] {
-    background: color-mix(in srgb, var(--primary) 38%, var(--background));
+    background: color-mix(in srgb, var(--primary) 38%, var(--paper));
   }
   .dot[data-level='2'] {
-    background: color-mix(in srgb, var(--primary) 68%, var(--background));
+    background: color-mix(in srgb, var(--primary) 68%, var(--paper));
   }
   .weeks-foot {
     display: flex;
@@ -633,9 +657,50 @@
     font-size: var(--text-small);
   }
   .records-page :global(.data-table summary) {
+    display: list-item;
+    box-sizing: border-box;
+    min-height: 2.75rem;
+    padding-block: var(--space-3);
     cursor: pointer;
     color: var(--primary);
-    font-weight: var(--weight-medium);
+    font-weight: var(--weight-semibold);
+  }
+  .receipt-colophon {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+    min-width: 0;
+  }
+  .receipt-colophon :global(.colophon-rule) {
+    margin-block: 0;
+  }
+  .colophon-meta {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--space-1) var(--space-4);
+    color: var(--muted-foreground);
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    font-weight: var(--weight-bold);
+    letter-spacing: var(--tracking-caps);
+    font-variant-numeric: tabular-nums;
+  }
+  @media (forced-colors: active) {
+    .fill,
+    .bar,
+    .dot:not([data-level='0']) {
+      forced-color-adjust: none;
+      background: Highlight;
+    }
+    .dot[data-level='0'] {
+      forced-color-adjust: none;
+      box-shadow: inset 0 0 0 1.5px CanvasText;
+    }
+    .bar.peak {
+      background: LinkText;
+      box-shadow: inset 0 0 0 1px CanvasText;
+    }
   }
   /* position: relative keeps the sr-only notes inside wide tables from widening the page. */
   .records-page :global(.table-scroll) {

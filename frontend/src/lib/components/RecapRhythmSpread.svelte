@@ -1,5 +1,6 @@
 <script lang="ts">
   import { formatPace } from '#lib/api/activities.ts';
+  import ReceiptSurface from '#lib/components/ReceiptSurface.svelte';
   import { defaultRecapBucketIndex, type Recap } from '#lib/recap.ts';
 
   let {
@@ -112,7 +113,7 @@
 
 <div class="spread-wrap">
   <section class="spread" aria-label="出勤节律与配速演进" data-testid="recap-rhythm-spread">
-    <article class="section-hairline chapter-col" aria-labelledby="recap-attendance-title">
+    <article class="chapter-col" aria-labelledby="recap-attendance-title">
       <div class="chapter-head">
         <div>
           <p class="chapter-num">03A · CONSISTENCY</p>
@@ -162,7 +163,7 @@
       </div>
     </article>
 
-    <article class="section-hairline chapter-col" aria-labelledby="recap-pace-title">
+    <article class="chapter-col chapter-col-pace" aria-labelledby="recap-pace-title">
       <div class="chapter-head">
         <div>
           <p class="chapter-num">03B · PACE PROFILE</p>
@@ -171,7 +172,8 @@
         <span class="chapter-meta chapter-meta-accent">{paceMeta}</span>
       </div>
 
-      <div class="pace-stage" data-testid="recap-pace-chart">
+      <ReceiptSurface variant="well" class="pace-well">
+        <div class="pace-stage" data-testid="recap-pace-chart">
         {#if paceChart.paced.length >= 2}
           <div class="pace-frame">
             <div class="pace-y-axis" aria-hidden="true" style:height={`${paceH}px`}>
@@ -263,7 +265,8 @@
         {:else}
           <p class="footnote">该周期暂无足够的有效配速记录。</p>
         {/if}
-      </div>
+        </div>
+      </ReceiptSurface>
     </article>
   </section>
 </div>
@@ -271,7 +274,6 @@
 <style>
   .spread-wrap {
     container-type: inline-size;
-    margin-top: var(--space-8);
     min-width: 0;
   }
   .spread {
@@ -279,10 +281,23 @@
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-8);
   }
+  .chapter-col-pace {
+    padding-top: var(--space-6);
+    border-top: 1px dashed var(--perforation-line);
+  }
   @container (min-width: 48rem) {
     .spread {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: var(--space-8);
+      gap: 0;
+    }
+    .chapter-col:first-child {
+      padding-right: var(--space-6);
+    }
+    .chapter-col-pace {
+      padding-top: 0;
+      padding-left: var(--space-6);
+      border-top: 0;
+      border-left: 1px dashed var(--perforation-line);
     }
   }
   .chapter-col {
@@ -340,7 +355,7 @@
     padding: var(--space-2);
     border: 1px solid var(--border);
     border-radius: var(--radius-sheet);
-    background: var(--paper);
+    background: var(--receipt-well);
     color: var(--foreground);
     font-variant-numeric: tabular-nums;
     text-align: left;
@@ -469,7 +484,7 @@
   }
   .pace-dot {
     fill: var(--primary);
-    stroke: var(--background);
+    stroke: var(--receipt-well);
     stroke-width: 2;
   }
   .pace-dot-fast {
@@ -478,7 +493,7 @@
     stroke-width: 1.5;
   }
   :global(:root[data-theme='dark']) .pace-dot-fast {
-    stroke: var(--background);
+    stroke: var(--receipt-well);
   }
   .pace-fast-badge {
     position: absolute;

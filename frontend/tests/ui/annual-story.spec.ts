@@ -312,12 +312,83 @@ test('responsive viewports and light/dark themes have zero console errors and ze
     for (const theme of ['light', 'dark'] as const) {
       await page.addInitScript((t) => window.localStorage.setItem('runnote-theme', t), theme);
       await page.goto(`${storyUrl}?year=2025`);
-      await expect(page.locator('.editorial-page.story-page')).toBeVisible();
-      await expect(page.getByTestId('story-prologue')).toHaveClass(/receipt-sheet/);
-      await expect(page.locator('.story-prologue .receipt-header')).toBeVisible();
+      await expect(page.locator('.editorial-page.story-page.receipt-story')).toBeVisible();
+      const receipt = page.getByTestId('story-receipt');
+      await expect(receipt).toBeVisible();
+      await expect(receipt.locator('.receipt-paper')).toBeVisible();
+      await expect(receipt.locator('.story-cap.receipt-header')).toBeVisible();
+      await expect(receipt.locator('.serrated-edge')).toBeVisible();
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
       expect(overflow, `overflow at ${vp.width}x${vp.height} ${theme}`).toBe(false);
     }
   }
   expect(errors).toEqual([]);
+});
+
+test('Receipt-first story sheet keeps desk/paper contrast, zero body glass, 44px targets, and forced-colors legibility', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  const consoleErrors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error') consoleErrors.push(m.text());
+  });
+
+  await loginRunner(page);
+  for (const theme of ['light', 'dark'] as const) {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: theme, forcedColors: 'none' });
+    await page.addInitScript((t) => localStorage.setItem('runnote-theme', t), theme);
+    await page.goto(`${storyUrl}?year=2025`);
+
+    const receipt = page.getByTestId('story-receipt');
+    await expect(receipt).toBeVisible();
+    await expect(receipt.locator('.binder-holes')).toBeVisible();
+    await expect(receipt.locator('.serrated-edge')).toBeVisible();
+    await expect(receipt.locator('.perforated-divider.is-notched').first()).toBeVisible();
+    await expect(page.getByTestId('story-colophon')).toContainText('ANNUAL STORY LEDGER · 2025');
+
+    const surfaces = await page.evaluate(() => {
+      const shell = document.querySelector('.sport-theme.app-shell');
+      const paper = document.querySelector('[data-testid="story-receipt"] .receipt-paper');
+      const cap = document.querySelector('.story-cap');
+      return {
+        deskBg: shell ? getComputedStyle(shell).backgroundColor : '',
+        paperBg: paper ? getComputedStyle(paper).backgroundColor : '',
+        capBlur: cap ? getComputedStyle(cap).backdropFilter : '',
+        paperBlur: paper ? getComputedStyle(paper).backdropFilter : '',
+        bodyGlassCount: document.querySelectorAll(
+          '.receipt-story :is(.story-cap, .story-prologue, .scrolly-layout, .finale-card, .keepsake-dock) :is(.rn-glass-control, .liquid-glass)',
+        ).length,
+      };
+    });
+    expect(surfaces.deskBg).not.toBe(surfaces.paperBg);
+    expect(surfaces.capBlur).toBe('none');
+    expect(surfaces.paperBlur).toBe('none');
+    expect(surfaces.bodyGlassCount).toBe(0);
+
+    for (const loc of [
+      receipt.locator('.story-cap .back-crumb'),
+      receipt.locator('.story-cap').getByRole('button', { name: '生成海报' }),
+      receipt.locator('.chapter-focus-btn').first(),
+      receipt.locator('.story-table-details > summary'),
+    ]) {
+      const targetBox = await loc.boundingBox();
+      expect(targetBox!.height).toBeGreaterThanOrEqual(43.5);
+    }
+
+    const summaryDisplay = await receipt
+      .locator('.story-table-details > summary')
+      .evaluate((el) => getComputedStyle(el).display);
+    expect(summaryDisplay).toBe('list-item');
+  }
+
+  await page.emulateMedia({ forcedColors: 'active' });
+  await page.goto(`${storyUrl}?year=2025`);
+  await expect(page.getByTestId('story-receipt')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1440);
+
+  expect(errors).toEqual([]);
+  expect(consoleErrors).toEqual([]);
 });

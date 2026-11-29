@@ -19,7 +19,7 @@
     if (!chart) return;
     const style = getComputedStyle(container);
     const color = (token: string) => style.getPropertyValue(token).trim();
-    const receipt = appearance === 'receipt' ? { mark: color('--receipt-mark'), background: color('--background') } : undefined;
+    const receipt = appearance === 'receipt' ? { mark: color('--receipt-mark'), background: color('--receipt-well') } : undefined;
     chart.setOption(monthlyChartOption(monthly, metric, {
       foreground: color('--foreground'), muted: color('--muted-foreground'), border: color('--border'), surface: color('--surface'), primary: color(receipt ? '--primary' : '--chart-series')
     }, !window.matchMedia('(prefers-reduced-motion: reduce)').matches, receipt), { notMerge: true });
@@ -40,7 +40,9 @@
 </script>
 
 {#if message}<p role="status" class="chart-message">{message}</p>{/if}
-<div bind:this={container} class="monthly-chart" role="img" aria-label={`${name}，共 ${monthly.length} 个月，下方提供完整数据表`} data-testid="records-chart-monthly" data-ready={mounted ? 'true' : 'false'}></div>
+<div class:monthly-well={appearance === 'receipt'}>
+  <div bind:this={container} class="monthly-chart" role="img" aria-label={`${name}，共 ${monthly.length} 个月，下方提供完整数据表`} data-testid="records-chart-monthly" data-ready={mounted ? 'true' : 'false'}></div>
+</div>
 <details class="data-table" data-testid="records-chart-monthly-table">
   <summary>查看每月数据</summary>
   <div class="table-scroll">
@@ -58,6 +60,16 @@
 </details>
 
 <style>
+  .monthly-well {
+    margin-top: var(--space-4);
+    padding: var(--space-3) var(--space-2) var(--space-1);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-well);
+    background: var(--receipt-well);
+  }
+  .monthly-well .monthly-chart {
+    margin-top: 0;
+  }
   .monthly-chart { width: 100%; height: 16rem; margin-top: var(--space-4); }
   .chart-message { margin-top: var(--space-3); color: var(--muted-foreground); font-size: var(--text-small); }
   @media (max-width: 639px) { .monthly-chart { height: 13rem; } }

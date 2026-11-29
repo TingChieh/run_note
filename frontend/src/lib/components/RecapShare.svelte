@@ -371,6 +371,11 @@
     gap: var(--space-4);
     align-content: start;
     min-width: 0;
+    padding: var(--space-4);
+    border: 1px solid var(--receipt-edge);
+    border-radius: var(--radius-receipt-sheet);
+    background: var(--paper);
+    box-shadow: var(--shadow-sheet);
   }
   .desk-frame {
     display: block;
@@ -596,25 +601,19 @@
     .desk-frame img,
     .desk-placeholder {
       width: auto;
-      height: clamp(14rem, calc(100dvh - 27.5rem), 33rem);
+      height: clamp(14rem, calc(100dvh - 29.5rem), 33rem);
       max-width: 100%;
       aspect-ratio: 9 / 16;
     }
   }
   @media (min-width: 640px) and (max-width: 1079px) {
     .share-desk {
-      padding-top: var(--space-6);
-      border-top: 2px solid var(--rule);
       grid-template-columns: 13.5rem minmax(0, 1fr);
       gap: var(--space-6);
       align-items: start;
     }
   }
   @media (max-width: 639px) {
-    .share-desk {
-      padding-top: var(--space-6);
-      border-top: 2px solid var(--rule);
-    }
     .desk-frame {
       max-width: 15rem;
       justify-self: center;
@@ -631,9 +630,13 @@
     }
   }
   @media (forced-colors: active) {
+    .share-desk,
     .desk-frame,
     .appearance-row {
       border-color: ButtonText;
+    }
+    .share-desk {
+      box-shadow: none;
     }
     .appearance-btn[aria-pressed='true'] {
       background: Highlight;

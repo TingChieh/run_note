@@ -2,6 +2,8 @@
   import { onMount } from 'svelte';
   import DatePicker from '#lib/components/DatePicker.svelte';
   import FeedbackState from '#lib/components/FeedbackState.svelte';
+  import ReceiptSurface from '#lib/components/ReceiptSurface.svelte';
+  import Stamp from '#lib/components/Stamp.svelte';
   import { ActivityError, formatDuration, formatPace } from '#lib/api/activities.ts';
   import { dashboardDistance } from '#lib/api/dashboard-format.ts';
   import { currentYear } from '#lib/api/statistics.ts';
@@ -176,7 +178,7 @@
 </script>
 
 <section
-  class="section-rule report-section"
+  class="report-section"
   aria-labelledby={`${uid}-title`}
   aria-busy={loading}
   data-testid="period-report"
@@ -184,7 +186,7 @@
 >
   <div class="section-head report-head">
     <div>
-      <p class="eyebrow">按月或按年</p>
+      <p class="eyebrow">PERIOD REPORT · 按月或按年</p>
       <h2 id={`${uid}-title`}>月度与年度报告</h2>
     </div>
     <div class="underline-tabs period-switch" role="group" aria-label="报告周期" data-testid="period-report-mode">
@@ -281,7 +283,7 @@
     <p class="report-meta" data-testid="period-report-range">
       {#if report}
         <strong class="period-name">{shownTitle}</strong>
-        {#if report.is_partial}<span class="tag" data-testid="period-report-partial">进行中</span>{/if}
+        {#if report.is_partial}<Stamp variant="badge" tone="mark" value="进行中" testId="period-report-partial" />{/if}
         <span class="range-text">{rangeText}</span>
         {#if loading}
           <span class="tag loading-tag" role="status" data-testid="period-report-refreshing">
@@ -327,34 +329,36 @@
       </div>
     {:else}
       <div class="report-body" data-testid="period-report-ready">
-        <dl class="report-metrics" aria-label={`${shownTitle}跑步报告核心指标`} data-testid="period-report-metrics">
-          <div class="metric-cell">
-            <dt>跑步次数</dt>
-            <dd data-testid="period-report-count">{report.activity_count.toLocaleString('zh-CN')} 次</dd>
-          </div>
-          <div class="metric-cell">
-            <dt>总里程</dt>
-            <dd class="accent" data-testid="period-report-distance">{dashboardDistance(report.distance_m)}</dd>
-          </div>
-          <div class="metric-cell">
-            <dt>总用时</dt>
-            <dd data-testid="period-report-duration">
-              {formatDuration(report.duration_sum_seconds)}{#if report.duration_sum_seconds === null}<span
-                  class="sr-only">（缺失或无法可靠计算）</span
-                >{/if}
-            </dd>
-          </div>
-          <div class="metric-cell">
-            <dt>平均配速</dt>
-            <dd data-testid="period-report-pace">
-              {formatPace(report.avg_pace_seconds_per_km)}{#if report.avg_pace_seconds_per_km === null}<span
-                  class="sr-only">（缺失或无法可靠计算）</span
-                >{/if}
-            </dd>
-          </div>
-        </dl>
+        <ReceiptSurface variant="well" class="report-well">
+          <dl class="report-metrics" aria-label={`${shownTitle}跑步报告核心指标`} data-testid="period-report-metrics">
+            <div class="metric-cell">
+              <dt>跑步次数</dt>
+              <dd data-testid="period-report-count">{report.activity_count.toLocaleString('zh-CN')} 次</dd>
+            </div>
+            <div class="metric-cell">
+              <dt>总里程</dt>
+              <dd class="accent" data-testid="period-report-distance">{dashboardDistance(report.distance_m)}</dd>
+            </div>
+            <div class="metric-cell">
+              <dt>总用时</dt>
+              <dd data-testid="period-report-duration">
+                {formatDuration(report.duration_sum_seconds)}{#if report.duration_sum_seconds === null}<span
+                    class="sr-only">（缺失或无法可靠计算）</span
+                  >{/if}
+              </dd>
+            </div>
+            <div class="metric-cell">
+              <dt>平均配速</dt>
+              <dd data-testid="period-report-pace">
+                {formatPace(report.avg_pace_seconds_per_km)}{#if report.avg_pace_seconds_per_km === null}<span
+                    class="sr-only">（缺失或无法可靠计算）</span
+                  >{/if}
+              </dd>
+            </div>
+          </dl>
+        </ReceiptSurface>
         {#if footnote}
-          <p class="report-footnote" data-testid="period-report-footnote">{footnote}</p>
+          <p class="status-strip report-footnote" data-testid="period-report-footnote">{footnote}</p>
         {/if}
       </div>
     {/if}
@@ -371,9 +375,12 @@
   }
   .eyebrow {
     margin-bottom: var(--space-1);
-    color: var(--muted-foreground);
+    color: var(--primary);
     font-family: var(--font-mono);
     font-size: var(--text-caption);
+    font-weight: var(--weight-bold);
+    letter-spacing: var(--tracking-caps);
+    line-height: var(--line-height-solid);
   }
   h2 {
     font-size: var(--text-section);
@@ -468,6 +475,8 @@
   }
 
   .report-body {
+    display: grid;
+    gap: var(--space-4);
     margin-top: var(--space-6);
   }
 
@@ -486,7 +495,7 @@
     padding-right: 0;
   }
   .metric-cell + .metric-cell {
-    border-left: 1px solid var(--border);
+    border-left: 1px dashed var(--perforation-line);
   }
   .metric-cell dt {
     color: var(--muted-foreground);
@@ -506,10 +515,7 @@
     color: var(--primary);
   }
   .report-footnote {
-    margin-top: var(--space-4);
-    padding-top: var(--space-3);
-    border-top: 1px solid var(--border);
-    color: var(--muted-foreground);
+    color: var(--foreground);
     font-size: var(--text-small);
     line-height: var(--line-height-body);
     font-variant-numeric: tabular-nums;
@@ -532,7 +538,7 @@
     }
     .metric-cell:nth-child(n + 3) {
       padding-top: var(--space-4);
-      border-top: 1px solid var(--border);
+      border-top: 1px dashed var(--perforation-line);
     }
   }
   @container (max-width: 30rem) {
@@ -549,7 +555,7 @@
     .metric-cell + .metric-cell {
       padding-top: var(--space-4);
       margin-top: var(--space-4);
-      border-top: 1px solid var(--border);
+      border-top: 1px dashed var(--perforation-line);
     }
     .picker-group {
       width: 100%;

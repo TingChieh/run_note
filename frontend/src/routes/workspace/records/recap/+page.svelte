@@ -13,10 +13,15 @@
   import { readOwnTrends } from '#lib/api/statistics.ts';
   import DatePicker from '#lib/components/DatePicker.svelte';
   import FeedbackState from '#lib/components/FeedbackState.svelte';
+  import LedgerRow from '#lib/components/LedgerRow.svelte';
   import PageSkeleton from '#lib/components/PageSkeleton.svelte';
+  import PerforatedDivider from '#lib/components/PerforatedDivider.svelte';
   import RecapDistribution from '#lib/components/RecapDistribution.svelte';
   import RecapRhythmSpread from '#lib/components/RecapRhythmSpread.svelte';
   import RecapShare from '#lib/components/RecapShare.svelte';
+  import ReceiptSection from '#lib/components/ReceiptSection.svelte';
+  import ReceiptSurface from '#lib/components/ReceiptSurface.svelte';
+  import Stamp from '#lib/components/Stamp.svelte';
   import {
     buildRecap,
     defaultRecapBucketIndex,
@@ -24,6 +29,7 @@
     monthDay,
     recapCoverage,
     recapHref,
+    recapIssueTag,
     recapMetrics,
     recapSelection,
     recapTitle,
@@ -290,7 +296,19 @@
 
 <svelte:head><title>{recapTitle(shown)} · RunNote</title></svelte:head>
 
-<div class="editorial-page recap-page" data-testid="recap-page">
+{#snippet recapColophon()}
+  {#if report}
+    <div class="receipt-colophon" data-testid="recap-colophon">
+      <PerforatedDivider variant="plain" class="colophon-rule" />
+      <div class="colophon-meta">
+        <span>{recapIssueTag(report)}</span>
+        <span>{report.activity_count.toLocaleString('zh-CN')} RUNS · {exactDistanceText} KM</span>
+      </div>
+    </div>
+  {/if}
+{/snippet}
+
+<div class="editorial-page recap-page receipt-recap" data-testid="recap-page">
   <header class="masthead">
     <div class="masthead-lead">
       <a class="crumb" href="/workspace/records">‹ 返回个人记录</a>
@@ -384,134 +402,173 @@
   {/if}
 
   {#if !report && loading}
-    <PageSkeleton title={`正在读取 ${recapTitle(selected)}…`} />
+    <ReceiptSurface variant="sheet" serrated punched class="receipt-sheet state-sheet">
+      {#snippet header()}
+        <div class="receipt-header recap-cap">
+          <span>{recapTitle(shown)}</span>
+          <span class="receipt-header-meta">正在读取…</span>
+        </div>
+      {/snippet}
+      <PageSkeleton title={`正在读取 ${recapTitle(selected)}…`} />
+    </ReceiptSurface>
   {:else if error}
-    <div class="section-rule state-block">
-      <FeedbackState kind="error" title={error}>
-        <button class="button-secondary" type="button" onclick={() => load(selected)}>重试</button>
-      </FeedbackState>
-    </div>
-  {:else if report}
-    {#if !report.activity_count}
-      <div class="section-rule state-block">
-        <FeedbackState
-          kind="empty"
-          title={report.date_from === report.date_to ? '该周期尚未开始' : '这个周期还没有跑步记录'}
-        >
-          <a class="button-secondary" href="/workspace/activities">查看跑步记录</a>
+    <ReceiptSurface variant="sheet" serrated punched class="receipt-sheet state-sheet">
+      {#snippet header()}
+        <div class="receipt-header recap-cap">
+          <span>{recapTitle(shown)}</span>
+          <span class="receipt-header-meta">读取失败</span>
+        </div>
+      {/snippet}
+      <div class="state-block">
+        <FeedbackState kind="error" title={error}>
+          <button class="button-secondary" type="button" onclick={() => load(selected)}>重试</button>
         </FeedbackState>
       </div>
+    </ReceiptSurface>
+  {:else if report}
+    {#if !report.activity_count}
+      <ReceiptSurface variant="sheet" serrated punched class="receipt-sheet state-sheet">
+        {#snippet header()}
+          {#if report}
+            <div class="receipt-header recap-cap">
+              <span>{recapIssueTag(report)}</span>
+              <span class="receipt-header-meta">{formatReportRange(report)}</span>
+            </div>
+          {/if}
+        {/snippet}
+        <div class="state-block">
+          <FeedbackState
+            kind="empty"
+            title={report.date_from === report.date_to ? '该周期尚未开始' : '这个周期还没有跑步记录'}
+          >
+            <a class="button-secondary" href="/workspace/activities">查看跑步记录</a>
+          </FeedbackState>
+        </div>
+      </ReceiptSurface>
     {:else}
       <div class="report-layout" class:has-share-desk={Boolean(distribution)}>
         <div class="report-main">
-          <!-- Primary Receipt Sheet (brand.md §2, §4, §5.3) -->
-          <article class="receipt-sheet report-sheet" aria-labelledby="recap-total" data-testid="recap-overview">
-            <div class="receipt-header">
-              <span>{recapTitle(report)}</span>
-              <span class="receipt-header-meta">
-                {formatReportRange(report)}
-                {#if report.cutoff_date}
-                  · <span data-testid="recap-partial-pill">进行中 · 截至 {monthDay(report.cutoff_date)}</span>
-                {:else}
-                  · 已封存
-                {/if}
-              </span>
-            </div>
-
-            <div class="rep-head">
-              <h2 id="recap-total" class="rep-label">总里程</h2>
-              {#if distribution}
-                <p class="rep-active-ratio">{distribution.derived.activeRatioText}</p>
-              {/if}
-            </div>
-
-            <p class="giant-distance">
-              <strong>{heroDistanceText}</strong>
-              <span class="figure-unit giant-unit">km</span>
-            </p>
-
-            {#if heroMarathonsText || heroAvgRunText || (distribution && distribution.max > 0)}
-              <p class="scale-facts">
-                {#if heroMarathonsText}<span>等效 <strong>{heroMarathonsText}</strong></span>{/if}
-                {#if heroAvgRunText}<span>单次均距 <strong>{heroAvgRunText}</strong></span>{/if}
-                {#if distribution && distribution.max > 0 && distribution.derived.peakLabelCompact}
-                  <span>
-                    {distribution.derived.peakTied ? '并列峰值' : '峰值'}
-                    <strong>{distribution.derived.peakLabelCompact} · {km(distribution.max, 1)} km</strong>
+          <!-- Continuous Receipt Sheet (Chapters 01 -> 02 -> 03 + Colophon + Serrated Edge) -->
+          <ReceiptSurface
+            variant="sheet"
+            serrated
+            punched
+            class="receipt-sheet report-sheet"
+            testId="recap-overview"
+            footer={recapColophon}
+          >
+            {#snippet header()}
+              {#if report}
+                <div class="receipt-header recap-cap">
+                  <span>{recapIssueTag(report)}</span>
+                  <span class="receipt-header-meta">
+                    <span>{formatReportRange(report)}</span>
+                    <Stamp
+                      variant="badge"
+                      tone={report.cutoff_date ? 'mark' : 'muted'}
+                      value={report.cutoff_date ? `进行中 · 截至 ${monthDay(report.cutoff_date)}` : '已封存'}
+                      testId={report.cutoff_date ? 'recap-partial-pill' : undefined}
+                    />
                   </span>
-                {/if}
+                </div>
+              {/if}
+            {/snippet}
+
+            <ReceiptSection
+              chapter="01"
+              code={report.period === 'year' ? 'ANNUAL LEDGER' : 'MONTHLY LEDGER'}
+              title="总里程"
+              headingId="recap-total"
+              meta={distribution?.derived.activeRatioText}
+            >
+              <p class="giant-distance">
+                <strong>{heroDistanceText}</strong>
+                <span class="figure-unit giant-unit">km</span>
               </p>
-            {/if}
+
+              {#if heroMarathonsText || heroAvgRunText || (distribution && distribution.max > 0)}
+                <p class="scale-facts">
+                  {#if heroMarathonsText}<span>等效 <strong>{heroMarathonsText}</strong></span>{/if}
+                  {#if heroAvgRunText}<span>单次均距 <strong>{heroAvgRunText}</strong></span>{/if}
+                  {#if distribution && distribution.max > 0 && distribution.derived.peakLabelCompact}
+                    <span>
+                      {distribution.derived.peakTied ? '并列峰值' : '峰值'}
+                      <strong>{distribution.derived.peakLabelCompact} · {km(distribution.max, 1)} km</strong>
+                    </span>
+                  {/if}
+                </p>
+              {/if}
+
+              {#if distribution}
+                <div class="ruler">
+                  <div class="ruler-track" aria-hidden="true">
+                    <div class="ruler-fill" style:width={`${peakRulerWidth}%`}></div>
+                  </div>
+                  <div class="ruler-caption">
+                    <span>
+                      {distribution.derived.peakSharePct > 0
+                        ? `峰值占比 ${distribution.derived.peakSharePct}%`
+                        : '本期暂无有效里程'}
+                    </span>
+                    <span>{distribution.derived.activeRatioText}</span>
+                  </div>
+                </div>
+              {/if}
+            </ReceiptSection>
 
             {#if distribution}
-              <div class="ruler">
-                <div class="ruler-track" aria-hidden="true">
-                  <div class="ruler-fill" style:width={`${peakRulerWidth}%`}></div>
-                </div>
-                <div class="ruler-caption">
-                  <span>
-                    {distribution.derived.peakSharePct > 0
-                      ? `峰值占比 ${distribution.derived.peakSharePct}%`
-                      : '本期暂无有效里程'}
-                  </span>
-                  <span>{distribution.derived.activeRatioText}</span>
-                </div>
-              </div>
+              <PerforatedDivider variant="notched" />
 
-              <div class="receipt-perforation" aria-hidden="true"></div>
-
-              <!-- Punch-Card Rhythm (brand.md §5.3) -->
-              <section class="punch-section" aria-labelledby="recap-punch-title" data-testid="recap-punch-rhythm">
-                <div class="section-head punch-head">
-                  <h2 id="recap-punch-title">{distribution.period === 'year' ? '逐月节律' : '逐周节律'}</h2>
-                  <span class="section-meta mono">
-                    {#if distribution.max > 0 && distribution.derived.peakLabelCompact}
-                      {punchUnitText} · 最高 {distribution.derived.peakLabelCompact}
-                      {km(distribution.max, 1)} km{#if hasInProgressPunch}{' · 斜线为进行中'}{/if}
-                    {:else}
-                      本期暂无有效里程{#if hasInProgressPunch}{' · 斜线为进行中'}{/if}
-                    {/if}
-                  </span>
-                </div>
-
-                <div
-                  class="punch-grid"
-                  class:punch-grid-month={distribution.period === 'month'}
-                  role="group"
-                  aria-label={distribution.period === 'year' ? '逐月里程打孔节律' : '逐周里程打孔节律'}
-                >
-                  {#each punchColumns as col (col.bucket.start)}
-                    {@const isSelected = col.index === activeBucketIndex}
-                    <button
-                      type="button"
-                      class="punch-col"
-                      class:is-peak={col.bucket.peak}
-                      class:is-partial={col.inProgress}
-                      class:is-empty={!col.hasDist}
-                      class:is-future={col.bucket.future}
-                      class:is-selected={isSelected}
-                      data-date={col.bucket.start}
-                      data-partial={col.inProgress ? 'true' : undefined}
-                      aria-pressed={isSelected}
-                      aria-label={`${col.bucket.rangeShort}，${col.valueText}${col.bucket.peak ? '，最高' : ''}${col.inProgress ? '，进行中（未结束）' : ''}`}
-                      onclick={() => {
-                        selectedBucketIndex = col.index;
-                      }}
-                    >
-                      <span class="punch-stack" aria-hidden="true">
-                        {#each Array.from({ length: col.blocks }) as _, blockIdx (blockIdx)}
-                          <i class="punch-blk"></i>
-                        {/each}
-                      </span>
-                      <span class="punch-lbl punch-lbl-full">{col.bucket.shortLabel}</span>
-                      <span class="punch-lbl punch-lbl-compact" aria-hidden="true">{col.compactLabel}</span>
-                    </button>
-                  {/each}
-                </div>
-              </section>
+              <!-- Punch-Card Rhythm inside Receipt Well -->
+              <ReceiptSection
+                code="PUNCH-CARD RHYTHM"
+                title={distribution.period === 'year' ? '逐月节律' : '逐周节律'}
+                headingId="recap-punch-title"
+                meta={distribution.max > 0 && distribution.derived.peakLabelCompact
+                  ? `${punchUnitText} · 最高 ${distribution.derived.peakLabelCompact} ${km(distribution.max, 1)} km${hasInProgressPunch ? ' · 斜线为进行中' : ''}`
+                  : `本期暂无有效里程${hasInProgressPunch ? ' · 斜线为进行中' : ''}`}
+                testId="recap-punch-rhythm"
+              >
+                <ReceiptSurface variant="well" class="punch-well">
+                  <div
+                    class="punch-grid"
+                    class:punch-grid-month={distribution.period === 'month'}
+                    role="group"
+                    aria-label={distribution.period === 'year' ? '逐月里程打孔节律' : '逐周里程打孔节律'}
+                  >
+                    {#each punchColumns as col (col.bucket.start)}
+                      {@const isSelected = col.index === activeBucketIndex}
+                      <button
+                        type="button"
+                        class="punch-col"
+                        class:is-peak={col.bucket.peak}
+                        class:is-partial={col.inProgress}
+                        class:is-empty={!col.hasDist}
+                        class:is-future={col.bucket.future}
+                        class:is-selected={isSelected}
+                        data-date={col.bucket.start}
+                        data-partial={col.inProgress ? 'true' : undefined}
+                        aria-pressed={isSelected}
+                        aria-label={`${col.bucket.rangeShort}，${col.valueText}${col.bucket.peak ? '，最高' : ''}${col.inProgress ? '，进行中（未结束）' : ''}`}
+                        onclick={() => {
+                          selectedBucketIndex = col.index;
+                        }}
+                      >
+                        <span class="punch-stack" aria-hidden="true">
+                          {#each Array.from({ length: col.blocks }) as _, blockIdx (blockIdx)}
+                            <i class="punch-blk"></i>
+                          {/each}
+                        </span>
+                        <span class="punch-lbl punch-lbl-full">{col.bucket.shortLabel}</span>
+                        <span class="punch-lbl punch-lbl-compact" aria-hidden="true">{col.compactLabel}</span>
+                      </button>
+                    {/each}
+                  </div>
+                </ReceiptSurface>
+              </ReceiptSection>
             {/if}
 
-            <div class="receipt-perforation" aria-hidden="true"></div>
+            <PerforatedDivider variant="notched" />
 
             <!-- Totals Ledger & Annual Story Link -->
             <div class="rep-cols" class:rep-cols-single={!distribution || distribution.period !== 'year'}>
@@ -519,56 +576,60 @@
                 <div class="section-head rep-subhead">
                   <h2 id="recap-summary-title">{report.period === 'year' ? '全年合计' : '本月合计'}</h2>
                 </div>
-                <dl class="rep-ledger">
+                <div class="rep-ledger">
                   {#each metrics as metric (metric.label)}
-                    <div class="leader-row rep-ledger-row">
-                      <dt>{metric.label}</dt>
-                      <dd>
-                        <strong>{metric.value}</strong>{#if metric.unit}
-                          <span class="figure-unit ledger-unit">{metric.unit}</span>{/if}{#if metric.value === '—'}<span
-                            class="sr-only">（数据缺失）</span
-                          >{/if}
-                      </dd>
-                    </div>
+                    <LedgerRow
+                      label={metric.label}
+                      value={metric.value}
+                      unit={metric.unit}
+                      missingLabel="（数据缺失）"
+                      emphasis
+                    />
                   {/each}
-                </dl>
+                </div>
                 {#if coverage}
                   <p class="status-strip coverage-strip">统计覆盖：{coverage}</p>
                 {/if}
               </section>
 
               {#if distribution && distribution.period === 'year'}
-                <section class="story-entry" aria-label="跑步年度故事入口" data-testid="recap-story-entry">
-                  <div class="section-head rep-subhead">
-                    <h2>{distribution.year} 跑步年度故事</h2>
-                  </div>
-                  <p class="story-entry-meta">
-                    查看该年度的第一跑、最长路线、最佳表现、探索城市、最常跑路线与年度足迹动画。
-                  </p>
-                  <div class="story-entry-action">
-                    <a class="button-secondary" href={storyHref(distribution.year)}>查看年度故事</a>
-                  </div>
-                </section>
+                <ReceiptSurface variant="well" class="story-entry-well">
+                  <section class="story-entry" aria-label="跑步年度故事入口" data-testid="recap-story-entry">
+                    <div class="story-entry-head">
+                      <p class="story-entry-kicker">ANNUAL STORY</p>
+                      <h2>{distribution.year} 跑步年度故事</h2>
+                    </div>
+                    <p class="story-entry-meta">
+                      查看该年度的第一跑、最长路线、最佳表现、探索城市、最常跑路线与年度足迹动画。
+                    </p>
+                    <div class="story-entry-action">
+                      <a class="button-secondary" href={storyHref(distribution.year)}>查看年度故事</a>
+                    </div>
+                  </section>
+                </ReceiptSurface>
               {/if}
             </div>
-          </article>
 
-          <!-- Chapter 02: Rhythm Terrain & Cumulative Trajectory -->
-          <section class="section-rule chapter-section" aria-labelledby="recap-distribution">
-            {#if trendError}
-              <h2 id="recap-distribution" class="fallback-heading">里程分布</h2>
-              <FeedbackState kind="error" title={trendError}>
-                <button class="button-secondary" type="button" onclick={() => load(selected)}>重试读取分布</button>
-              </FeedbackState>
-            {:else if distribution}
-              <RecapDistribution recap={distribution} bind:selectedIndex={selectedBucketIndex} />
+            <PerforatedDivider variant="notched" />
+
+            <!-- Chapter 02: Rhythm Terrain & Cumulative Trajectory -->
+            <section class="chapter-section" aria-labelledby="recap-distribution">
+              {#if trendError}
+                <h2 id="recap-distribution" class="fallback-heading">里程分布</h2>
+                <FeedbackState kind="error" title={trendError}>
+                  <button class="button-secondary" type="button" onclick={() => load(selected)}>重试读取分布</button>
+                </FeedbackState>
+              {:else if distribution}
+                <RecapDistribution recap={distribution} bind:selectedIndex={selectedBucketIndex} />
+              {/if}
+            </section>
+
+            <!-- Chapter 03: Dual Spread (Attendance Rhythm + Pace Profile) -->
+            {#if distribution}
+              <PerforatedDivider variant="notched" />
+              <RecapRhythmSpread recap={distribution} bind:selectedIndex={selectedBucketIndex} />
             {/if}
-          </section>
-
-          <!-- Chapter 03: Dual Spread (Attendance Rhythm + Pace Profile) -->
-          {#if distribution}
-            <RecapRhythmSpread recap={distribution} bind:selectedIndex={selectedBucketIndex} />
-          {/if}
+          </ReceiptSurface>
         </div>
 
         <!-- Sticky Share Desk & Native Share Dialog -->
@@ -649,7 +710,10 @@
   .month-picker-wrap :global(.date-control) {
     border-color: var(--control-border);
     border-radius: var(--radius-control);
-    background: transparent;
+    background: var(--paper);
+  }
+  .period-control .button-secondary {
+    background: var(--paper);
   }
   .step {
     width: 2.75rem;
@@ -665,7 +729,7 @@
     min-height: 2.75rem;
     border-color: var(--control-border);
     border-radius: var(--radius-control);
-    background-color: transparent;
+    background-color: var(--paper);
     box-shadow: none;
     font-size: var(--text-small);
     font-weight: var(--weight-semibold);
@@ -677,10 +741,10 @@
     font-variant-numeric: tabular-nums;
   }
   .state-block {
-    margin-top: var(--space-4);
+    padding-block: var(--space-2);
   }
 
-  /* Two-column editorial layout: receipt + analysis left, sticky share desk right on wide desktop */
+  /* Two-column editorial layout: continuous receipt sheet left, sticky share desk right on wide desktop */
   .report-layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -700,32 +764,23 @@
     min-width: 0;
   }
 
-  /* Primary Receipt Sheet */
-  .report-sheet {
-    --sheet-pad: clamp(1.25rem, 3vw, 2.5rem);
-    --perforation-ground: var(--background);
+  /* Primary Receipt Sheet (overrides legacy .receipt-sheet padding/border so ReceiptSurface controls geometry) */
+  .recap-page :global(.receipt-document.receipt-sheet) {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    margin-bottom: 0;
   }
   .receipt-header-meta {
-    font-variant-numeric: tabular-nums;
-  }
-  .rep-head {
-    display: flex;
+    display: inline-flex;
     flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: var(--space-2) var(--space-4);
-  }
-  .rep-label {
-    font-size: var(--text-small);
-    font-weight: var(--weight-medium);
-    line-height: var(--line-height-heading);
-    color: var(--muted-foreground);
-  }
-  .rep-active-ratio {
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    color: var(--muted-foreground);
+    align-items: center;
+    gap: var(--space-2);
     font-variant-numeric: tabular-nums;
+  }
+  .recap-cap :global(.receipt-stamp.badge) {
+    margin-block: -0.125rem;
   }
   .giant-distance {
     margin-top: var(--space-2);
@@ -787,16 +842,7 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* Punch-Card Rhythm inside Receipt */
-  .punch-section {
-    min-width: 0;
-  }
-  .punch-head {
-    margin-bottom: var(--space-4);
-  }
-  .mono {
-    font-family: var(--font-mono);
-  }
+  /* Punch-Card Rhythm inside Receipt Well */
   .punch-grid {
     display: grid;
     grid-auto-flow: column;
@@ -939,30 +985,8 @@
   }
   .rep-ledger {
     display: grid;
-    gap: var(--space-2);
+    gap: var(--space-1);
     font-variant-numeric: tabular-nums;
-  }
-  .rep-ledger-row {
-    padding-block: var(--space-1);
-  }
-  .rep-ledger-row dt {
-    font-size: var(--text-small);
-    color: var(--muted-foreground);
-    white-space: nowrap;
-  }
-  .rep-ledger-row dd {
-    text-align: right;
-    white-space: nowrap;
-  }
-  .rep-ledger-row strong {
-    font-size: var(--text-section);
-    font-weight: var(--weight-bold);
-    line-height: var(--line-height-tight);
-    color: var(--foreground);
-  }
-  .ledger-unit {
-    margin-inline-start: var(--space-1);
-    font-size: var(--text-caption);
   }
   .coverage-strip {
     margin-top: var(--space-4);
@@ -975,6 +999,22 @@
     gap: var(--space-3);
     min-width: 0;
   }
+  .story-entry-head {
+    display: grid;
+    gap: var(--space-1);
+  }
+  .story-entry-kicker {
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    font-weight: var(--weight-bold);
+    letter-spacing: var(--tracking-caps);
+    color: var(--primary);
+    line-height: var(--line-height-solid);
+  }
+  .story-entry h2 {
+    font-size: var(--text-section);
+    font-weight: var(--weight-semibold);
+  }
   .story-entry-meta {
     font-size: var(--text-small);
     line-height: var(--line-height-body);
@@ -983,15 +1023,38 @@
   .story-entry-action {
     margin-top: var(--space-1);
   }
+  .story-entry-action .button-secondary {
+    background: var(--paper);
+  }
 
-  /* Chapter 02 analysis section (flat editorial rule, no card) */
   .chapter-section {
-    margin-top: var(--space-8);
+    min-width: 0;
   }
   .fallback-heading {
     margin-bottom: var(--space-3);
     font-size: var(--text-section);
     font-weight: var(--weight-semibold);
+  }
+  .receipt-colophon {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+    min-width: 0;
+  }
+  .receipt-colophon :global(.colophon-rule) {
+    margin-block: 0;
+  }
+  .colophon-meta {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--space-1) var(--space-4);
+    color: var(--muted-foreground);
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    font-weight: var(--weight-bold);
+    letter-spacing: var(--tracking-caps);
+    font-variant-numeric: tabular-nums;
   }
 
   @media (prefers-reduced-motion: reduce) {

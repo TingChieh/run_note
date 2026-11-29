@@ -7,6 +7,9 @@
   import { currentYear } from '#lib/api/statistics.ts';
   import FeedbackState from '#lib/components/FeedbackState.svelte';
   import PageSkeleton from '#lib/components/PageSkeleton.svelte';
+  import PerforatedDivider from '#lib/components/PerforatedDivider.svelte';
+  import ReceiptSurface from '#lib/components/ReceiptSurface.svelte';
+  import Stamp from '#lib/components/Stamp.svelte';
   import StoryShareDialog from '#lib/components/StoryShareDialog.svelte';
   import StoryStageCanvas from '#lib/components/StoryStageCanvas.svelte';
   import {
@@ -320,148 +323,186 @@
 
 <svelte:head><title>{storyTitle(shownYear)} · RunNote</title></svelte:head>
 
-<div class="editorial-page story-page" data-testid="annual-story-page">
-  <a class="button-text back-link" href="/workspace/records">‹ 返回个人记录</a>
-
-  <header class="story-toolbar">
-    <div class="toolbar-lead">
-      <div class="title-row">
-        <h1>{storyTitle(shownYear)}</h1>
-        {#if story?.is_partial && story.cutoff_date}
-          <span class="partial-tag" data-testid="story-partial-pill">
-            进行中 · 截至 {storyShortDate(story.cutoff_date)}
-          </span>
-        {/if}
+{#snippet storyColophon()}
+  {#if story}
+    <div class="receipt-colophon" data-testid="story-colophon">
+      <PerforatedDivider variant="plain" class="colophon-rule" />
+      <div class="colophon-meta">
+        <span>ANNUAL STORY LEDGER · {story.year}</span>
+        <span>{story.summary.activity_count.toLocaleString('zh-CN')} RUNS · {storyKm(story.summary.distance_m)} KM</span>
       </div>
-      {#if story}
-        <p class="range-text tabular">{storyRangeText(story)}</p>
-      {/if}
     </div>
-
-    <div class="year-controls">
-      <div class="picker">
-        <button
-          type="button"
-          class="button-secondary step-btn"
-          aria-label="上一年"
-          disabled={selectedYear <= 1900}
-          onclick={() => selectYear(selectedYear - 1)}>‹</button
-        >
-        <select
-          class="text-field year-select"
-          aria-label="选择年份"
-          value={selectedYear}
-          onchange={(e) => selectYear(Number(e.currentTarget.value))}
-        >
-          {#each years as y (y)}<option value={y}>{y} 年</option>{/each}
-        </select>
-        <button
-          type="button"
-          class="button-secondary step-btn"
-          aria-label="下一年"
-          disabled={selectedYear >= maxYear}
-          onclick={() => selectYear(selectedYear + 1)}>›</button
-        >
-      </div>
-      {#if !isCurrentYear}
-        <button type="button" class="button-secondary" onclick={() => selectYear(maxYear)}>回到今年</button>
-      {/if}
-      {#if story && story.summary.activity_count > 0}
-        <button
-          type="button"
-          class="button-primary"
-          bind:this={headerShareBtn}
-          disabled={loading || !mounted}
-          onclick={() => shareComponent?.open(headerShareBtn)}
-        >
-          生成海报
-        </button>
-      {/if}
-    </div>
-  </header>
-
-  {#if loading && story}
-    <p class="refresh-note" role="status">正在读取 {storyTitle(selectedYear)}…</p>
   {/if}
+{/snippet}
 
-  {#if !story && loading}
-    <PageSkeleton title={`正在读取 ${storyTitle(selectedYear)}…`} />
-  {:else if error}
-    <FeedbackState kind="error" title={error}>
-      <button type="button" class="button-secondary" onclick={() => void load(selectedYear)}>重试</button>
-    </FeedbackState>
-  {:else if story}
-    {#if story.summary.activity_count === 0}
-      <FeedbackState
-        kind="empty"
-        title={story.date_from === story.date_to ? '这一年尚未开始' : `${story.year} 年还没有跑步记录`}
-      />
-    {:else}
-      <!-- Editorial Receipt Prologue Sheet (brand.md §2, web-audit W-12) -->
-      <section class="receipt-sheet story-prologue" aria-label="年度故事序章" data-testid="story-prologue">
-        <div class="receipt-header">
-          <span>ANNUAL STORY · {story.year}</span>
-          <span>
-            {storyRangeText(story)}{story.is_partial && story.cutoff_date
+<div class="editorial-page story-page receipt-story" data-testid="annual-story-page">
+  <ReceiptSurface
+    variant="sheet"
+    serrated
+    punched
+    testId="story-receipt"
+    footer={story && story.summary.activity_count > 0 ? storyColophon : undefined}
+  >
+    {#snippet header()}
+      <header class="receipt-header story-cap" data-testid="story-toolbar">
+        <div class="story-cap-lead">
+          <a class="back-crumb" href="/workspace/records">
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg
+            >个人记录
+          </a>
+          <span class="cap-sep" aria-hidden="true"></span>
+          <div class="cap-title-group">
+            <div class="title-row">
+              <h1>{storyTitle(shownYear)}</h1>
+              {#if story?.is_partial && story.cutoff_date}
+                <Stamp
+                  variant="badge"
+                  tone="mark"
+                  value={`进行中 · 截至 ${storyShortDate(story.cutoff_date)}`}
+                  testId="story-partial-pill"
+                />
+              {/if}
+            </div>
+            {#if story}
+              <p class="range-text tabular">{storyRangeText(story)}</p>
+            {/if}
+          </div>
+        </div>
+
+        <div class="year-controls">
+          <div class="picker">
+            <button
+              type="button"
+              class="button-secondary step-btn"
+              aria-label="上一年"
+              disabled={selectedYear <= 1900}
+              onclick={() => selectYear(selectedYear - 1)}>‹</button
+            >
+            <select
+              class="text-field year-select"
+              aria-label="选择年份"
+              value={selectedYear}
+              onchange={(e) => selectYear(Number(e.currentTarget.value))}
+            >
+              {#each years as y (y)}<option value={y}>{y} 年</option>{/each}
+            </select>
+            <button
+              type="button"
+              class="button-secondary step-btn"
+              aria-label="下一年"
+              disabled={selectedYear >= maxYear}
+              onclick={() => selectYear(selectedYear + 1)}>›</button
+            >
+          </div>
+          {#if !isCurrentYear}
+            <button type="button" class="button-secondary" onclick={() => selectYear(maxYear)}>回到今年</button>
+          {/if}
+          {#if story && story.summary.activity_count > 0}
+            <button
+              type="button"
+              class="button-primary"
+              bind:this={headerShareBtn}
+              disabled={loading || !mounted}
+              onclick={() => shareComponent?.open(headerShareBtn)}
+            >
+              生成海报
+            </button>
+          {/if}
+        </div>
+      </header>
+    {/snippet}
+
+    {#if loading && story}
+      <p class="status-strip refresh-note" role="status">正在读取 {storyTitle(selectedYear)}…</p>
+    {/if}
+
+    {#if !story && loading}
+      <PageSkeleton title={`正在读取 ${storyTitle(selectedYear)}…`} />
+    {:else if error}
+      <FeedbackState kind="error" title={error}>
+        <button type="button" class="button-secondary" onclick={() => void load(selectedYear)}>重试</button>
+      </FeedbackState>
+    {:else if story}
+      {#if story.summary.activity_count === 0}
+        <FeedbackState
+          kind="empty"
+          title={story.date_from === story.date_to ? '这一年尚未开始' : `${story.year} 年还没有跑步记录`}
+        />
+      {:else}
+        <!-- Editorial Receipt Prologue inside continuous receipt sheet -->
+        <section class="story-prologue" aria-label="年度故事序章" data-testid="story-prologue">
+          <p class="mono-kicker">
+            ANNUAL STORY · {story.year}
+            {story.is_partial && story.cutoff_date
               ? ` · 截至 ${storyShortDate(story.cutoff_date)}`
               : ' · 已封存'}
-          </span>
-        </div>
+          </p>
 
-        <div class="prologue-hero">
-          <div class="hero-figure-wrap">
-            <p class="hero-label">年度总里程</p>
-            <p class="hero-distance tabular">
-              <span>{storyKm(story.summary.distance_m)}</span><span class="figure-unit">km</span>
-            </p>
+          <div class="prologue-hero">
+            <div class="hero-figure-wrap">
+              <p class="hero-label">年度总里程</p>
+              <p class="hero-distance tabular">
+                <span>{storyKm(story.summary.distance_m)}</span><span class="figure-unit">km</span>
+              </p>
+            </div>
+            <p class="lead-sentence">{leadSentence}</p>
           </div>
-          <p class="lead-sentence">{leadSentence}</p>
-        </div>
 
-        <dl class="prologue-metrics tabular" aria-label="年度核心概览">
-          <div class="prologue-metric">
-            <dt>跑步次数 / 天数</dt>
-            <dd>{story.summary.activity_count}<small>次 · {story.summary.activity_days} 天</small></dd>
-          </div>
-          <div class="prologue-metric">
-            <dt>总用时 / 均配速</dt>
-            <dd>
-              {formatStoryPaceCompact(story.summary.avg_pace_seconds_per_km)}
-              {#if story.summary.avg_pace_seconds_per_km === null}
-                <span class="sr-only">（数据缺失）</span>
-              {:else}
-                <small class="figure-unit">/km</small>
-              {/if}
-              <small>· {storyDurationHours(story.summary.duration_sum_seconds)}</small>
-            </dd>
-          </div>
-          <div class="prologue-metric">
-            <dt>探索城市 / 连续周</dt>
-            <dd>
-              {story.explored_cities.total_cities > 0 ? story.explored_cities.total_cities : '—'}
-              <small>
-                {#if story.explored_cities.total_cities > 0}
-                  座{story.explored_cities.status === 'pending' ? '（计算中）' : ''}
-                {:else if story.explored_cities.status === 'pending'}
-                  待计算
-                {:else if story.footprint_timeline.has_tracks}
-                  暂无匹配城市记录
-                {:else}
-                  无定位
-                {/if}
-                · 最长 {story.longest_streak_weeks} 周
-              </small>
-            </dd>
-          </div>
-        </dl>
+          <ReceiptSurface variant="well" class="prologue-well">
+            <dl class="prologue-metrics tabular" aria-label="年度核心概览">
+              <div class="prologue-metric">
+                <dt>跑步次数 / 天数</dt>
+                <dd>{story.summary.activity_count}<small>次 · {story.summary.activity_days} 天</small></dd>
+              </div>
+              <div class="prologue-metric">
+                <dt>总用时 / 均配速</dt>
+                <dd>
+                  {formatStoryPaceCompact(story.summary.avg_pace_seconds_per_km)}
+                  {#if story.summary.avg_pace_seconds_per_km === null}
+                    <span class="sr-only">（数据缺失）</span>
+                  {:else}
+                    <small class="figure-unit">/km</small>
+                  {/if}
+                  <small>· {storyDurationHours(story.summary.duration_sum_seconds)}</small>
+                </dd>
+              </div>
+              <div class="prologue-metric">
+                <dt>探索城市 / 连续周</dt>
+                <dd>
+                  {story.explored_cities.total_cities > 0 ? story.explored_cities.total_cities : '—'}
+                  <small>
+                    {#if story.explored_cities.total_cities > 0}
+                      座{story.explored_cities.status === 'pending' ? '（计算中）' : ''}
+                    {:else if story.explored_cities.status === 'pending'}
+                      待计算
+                    {:else if story.footprint_timeline.has_tracks}
+                      暂无匹配城市记录
+                    {:else}
+                      无定位
+                    {/if}
+                    · 最长 {story.longest_streak_weeks} 周
+                  </small>
+                </dd>
+              </div>
+            </dl>
+          </ReceiptSurface>
 
-        {#if coverage}
-          <p class="status-strip coverage-banner" data-testid="story-coverage">{coverage}</p>
-        {/if}
+          {#if coverage}
+            <p class="status-strip coverage-banner" data-testid="story-coverage">{coverage}</p>
+          {/if}
 
-        <div class="receipt-perforation" aria-hidden="true"></div>
+          <PerforatedDivider variant="plain" class="prologue-rule" />
 
-        <nav class="underline-tabs chapter-tabs" aria-label="故事章节索引">
+          <nav class="underline-tabs chapter-tabs" aria-label="故事章节索引">
           <a
             href="#ch-first"
             aria-current={activeChapter === 'first' ? 'location' : undefined}
@@ -500,6 +541,8 @@
           <a href="#ch-film">06 足迹动画</a>
         </nav>
       </section>
+
+      <PerforatedDivider variant="notched" />
 
       <!-- Dual-column Chronicle Scroll & Sticky Synchronized Stage -->
       <section class="scrolly-layout" aria-label="年度叙事长卷" bind:this={chapterSectionEl}>
@@ -670,7 +713,7 @@
                   {/if}
                 </p>
                 {#if best.is_all_time_pb}
-                  <span class="pb-badge">刷新历史 PB</span>
+                  <Stamp variant="badge" tone="error" value="刷新历史 PB" />
                 {:else}
                   <span class="beat-date-pill tabular">{best.activity_date}</span>
                 {/if}
@@ -733,27 +776,33 @@
             {/if}
             {#if story.explored_cities.total_cities === 0}
               {#if story.explored_cities.status === 'pending'}
-                <div class="fallback-box" role="status">
-                  <strong>城市足迹正在后台计算</strong>
-                  <p>
-                    还有 {story.explored_cities.pending_activity_count} 条带轨迹记录等待解析城市归属{#if story.explored_cities.unlocated_activity_count > 0}（另有
-                      {story.explored_cities.unlocated_activity_count} 次无定位记录）{/if}，完成后将自动点亮对应城市。
-                  </p>
-                </div>
+                <ReceiptSurface variant="well" class="fallback-well">
+                  <div class="fallback-box" role="status">
+                    <strong>城市足迹正在后台计算</strong>
+                    <p>
+                      还有 {story.explored_cities.pending_activity_count} 条带轨迹记录等待解析城市归属{#if story.explored_cities.unlocated_activity_count > 0}（另有
+                        {story.explored_cities.unlocated_activity_count} 次无定位记录）{/if}，完成后将自动点亮对应城市。
+                    </p>
+                  </div>
+                </ReceiptSurface>
               {:else if story.footprint_timeline.has_tracks}
-                <div class="fallback-box">
-                  <strong>暂无匹配城市记录</strong>
-                  <p>
-                    本年度已有户外轨迹记录，但暂未匹配到图谱城市（共 {story.explored_cities.unlocated_activity_count} 次未归入城市）。
-                  </p>
-                </div>
+                <ReceiptSurface variant="well" class="fallback-well">
+                  <div class="fallback-box">
+                    <strong>暂无匹配城市记录</strong>
+                    <p>
+                      本年度已有户外轨迹记录，但暂未匹配到图谱城市（共 {story.explored_cities.unlocated_activity_count} 次未归入城市）。
+                    </p>
+                  </div>
+                </ReceiptSurface>
               {:else}
-                <div class="fallback-box">
-                  <strong>无定位记录年度</strong>
-                  <p>
-                    全年 {story.explored_cities.unlocated_activity_count} 次记录均无户外 GPS 定位。导入带轨迹的跑步后，这里会自动点亮跑过的城市。
-                  </p>
-                </div>
+                <ReceiptSurface variant="well" class="fallback-well">
+                  <div class="fallback-box">
+                    <strong>无定位记录年度</strong>
+                    <p>
+                      全年 {story.explored_cities.unlocated_activity_count} 次记录均无户外 GPS 定位。导入带轨迹的跑步后，这里会自动点亮跑过的城市。
+                    </p>
+                  </div>
+                </ReceiptSurface>
               {/if}
             {:else}
               <p class="beat-narrative">
@@ -781,7 +830,7 @@
                     <span class="city-row-main">
                       <strong>{city.name}</strong>
                       {#if city.region_name}<span class="city-region">{city.region_name}</span>{/if}
-                      {#if city.is_new}<span class="city-new-tag">新点亮</span>{/if}
+                      {#if city.is_new}<Stamp variant="badge" tone="warning" value="新点亮" />{/if}
                     </span>
                     <span class="city-row-stats tabular">
                       {city.activity_count} 次 · {storyKm(city.distance_m, 1)} km
@@ -813,15 +862,19 @@
             </header>
             <h2>最常跑路线</h2>
             {#if story.frequent_route.status === 'building'}
-              <div class="fallback-box">
-                <strong>常跑路线仍在归并中</strong>
-                <p>后台正在分析重复轨迹，稍后刷新即可查看这一年跑得最多的一条路。</p>
-              </div>
+              <ReceiptSurface variant="well" class="fallback-well">
+                <div class="fallback-box">
+                  <strong>常跑路线仍在归并中</strong>
+                  <p>后台正在分析重复轨迹，稍后刷新即可查看这一年跑得最多的一条路。</p>
+                </div>
+              </ReceiptSurface>
             {:else if story.frequent_route.status === 'none'}
-              <div class="fallback-box">
-                <strong>每一次都是新出发</strong>
-                <p>本年度没有重复跑过 2 次以上的户外轨迹，每一段路都各自独立。</p>
-              </div>
+              <ReceiptSurface variant="well" class="fallback-well">
+                <div class="fallback-box">
+                  <strong>每一次都是新出发</strong>
+                  <p>本年度没有重复跑过 2 次以上的户外轨迹，每一段路都各自独立。</p>
+                </div>
+              </ReceiptSurface>
             {:else}
               {@const fr = story.frequent_route}
               {@const maxHit = Math.max(1, ...fr.monthly_hits)}
@@ -865,62 +918,68 @@
 
         <!-- Sticky Synchronized Cartographic Stage -->
         <aside class="stage-column" aria-label="同步路线与地理舞台">
-          <div class="sticky-stage-card" data-testid="story-sticky-stage">
-            <div class="stage-header">
-              <div class="stage-head-copy">
-                <span class="stage-kicker">{stageMeta.kicker}</span>
-                <strong class="stage-title">{stageMeta.title}</strong>
+          <ReceiptSurface variant="well" class="sticky-stage-well" testId="story-sticky-stage">
+            <div class="sticky-stage-inner">
+              <div class="stage-header">
+                <div class="stage-head-copy">
+                  <span class="stage-kicker">{stageMeta.kicker}</span>
+                  <strong class="stage-title">{stageMeta.title}</strong>
+                </div>
+                <span class="stage-mode-pill">{stageMeta.pill}</span>
               </div>
-              <span class="stage-mode-pill">{stageMeta.pill}</span>
-            </div>
-            <div class="stage-canvas-wrap">
-              <StoryStageCanvas
-                {story}
-                mode={activeChapter}
-                {selectedCityCode}
-                label={`当前章节轨迹示意：${stageMeta.title}`}
-                testid="story-sticky-canvas"
-              />
-            </div>
-            <div class="stage-footer">
-              <span class="stage-caption">{stageMeta.caption}</span>
-              <div class="underline-tabs stage-quick-dots" role="group" aria-label="切换同步舞台章节">
-                {#each [['first', '01'], ['longest', '02'], ['best', '03'], ['cities', '04'], ['frequent', '05']] as const as [id, code] (id)}
-                  <button type="button" aria-pressed={activeChapter === id} onclick={() => focusChapter(id)}>
-                    {code}
-                  </button>
-                {/each}
+              <div class="stage-canvas-wrap">
+                <StoryStageCanvas
+                  {story}
+                  mode={activeChapter}
+                  {selectedCityCode}
+                  label={`当前章节轨迹示意：${stageMeta.title}`}
+                  testid="story-sticky-canvas"
+                />
+              </div>
+              <div class="stage-footer">
+                <span class="stage-caption">{stageMeta.caption}</span>
+                <div class="underline-tabs stage-quick-dots" role="group" aria-label="切换同步舞台章节">
+                  {#each [['first', '01'], ['longest', '02'], ['best', '03'], ['cities', '04'], ['frequent', '05']] as const as [id, code] (id)}
+                    <button type="button" aria-pressed={activeChapter === id} onclick={() => focusChapter(id)}>
+                      {code}
+                    </button>
+                  {/each}
+                </div>
               </div>
             </div>
-          </div>
+          </ReceiptSurface>
         </aside>
       </section>
 
+      <PerforatedDivider variant="notched" />
+
       <!-- Chapter 06: Annual Footprint Animation Finale -->
-      <section class="section-rule finale-card" id="ch-film" aria-labelledby="finale-title" data-testid="story-footprint-finale">
+      <section class="finale-card" id="ch-film" aria-labelledby="finale-title" data-testid="story-footprint-finale">
         <div class="finale-head">
           <div>
             <p class="mono-kicker">CHAPTER 06 · ANNUAL FOOTPRINT ANIMATION</p>
             <h2 id="finale-title">年度足迹动画</h2>
           </div>
-          <div class="finale-live-stats tabular">
-            <div class="live-chip">
-              <span>当前日期</span>
-              <strong data-testid="story-film-date">{filmSnapshot.date}</strong>
+          <ReceiptSurface variant="well" class="finale-stats-well">
+            <div class="finale-live-stats tabular">
+              <div class="live-chip">
+                <span>当前日期</span>
+                <strong data-testid="story-film-date">{filmSnapshot.date}</strong>
+              </div>
+              <div class="live-chip">
+                <span>累计里程</span>
+                <strong data-testid="story-film-km">{filmSnapshot.km}</strong>
+              </div>
+              <div class="live-chip">
+                <span>累计出发</span>
+                <strong data-testid="story-film-runs">{filmSnapshot.runs}</strong>
+              </div>
+              <div class="live-chip">
+                <span>已点亮城市</span>
+                <strong data-testid="story-film-cities">{filmSnapshot.cities}</strong>
+              </div>
             </div>
-            <div class="live-chip">
-              <span>累计里程</span>
-              <strong data-testid="story-film-km">{filmSnapshot.km}</strong>
-            </div>
-            <div class="live-chip">
-              <span>累计出发</span>
-              <strong data-testid="story-film-runs">{filmSnapshot.runs}</strong>
-            </div>
-            <div class="live-chip">
-              <span>已点亮城市</span>
-              <strong data-testid="story-film-cities">{filmSnapshot.cities}</strong>
-            </div>
-          </div>
+          </ReceiptSurface>
         </div>
 
         <div class="finale-canvas-wrap">
@@ -996,63 +1055,89 @@
         </details>
       </section>
 
+      <PerforatedDivider variant="notched" />
+
       <!-- Keepsake Poster Dock & Native Dialog -->
       <StoryShareDialog bind:this={shareComponent} {story} disabled={loading} />
     {/if}
   {/if}
+  </ReceiptSurface>
 </div>
 
 <style>
   .story-page {
-    max-width: 76rem;
-    margin-inline: auto;
     min-width: 0;
   }
-  .back-link {
-    justify-content: flex-start;
-    color: var(--muted-foreground);
-    font-weight: var(--weight-medium);
-  }
-  .story-toolbar {
+  .story-cap {
     display: flex;
     flex-wrap: wrap;
-    align-items: flex-end;
+    align-items: center;
     justify-content: space-between;
-    gap: var(--space-4);
-    margin-bottom: var(--space-6);
+    gap: var(--space-3) var(--space-4);
+    font-family: var(--font-body);
+    font-weight: var(--weight-regular);
   }
-  .toolbar-lead {
+  .story-cap-lead {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+    min-width: 0;
+    flex: 1 1 18rem;
+  }
+  .back-crumb {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    min-height: 2.75rem;
+    padding-inline: 0.25rem;
+    color: var(--receipt-cap-ink);
+    font-size: var(--text-small);
+    font-weight: var(--weight-semibold);
+    white-space: nowrap;
+  }
+  .back-crumb:hover {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+  .back-crumb:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+    border-radius: var(--radius-sheet);
+  }
+  .cap-sep {
+    width: 1px;
+    height: 1.25rem;
+    background: color-mix(in srgb, var(--receipt-cap-ink) 28%, transparent);
+    flex: none;
+  }
+  .cap-title-group {
     min-width: 0;
   }
   .title-row {
     display: flex;
     flex-wrap: wrap;
-    align-items: baseline;
-    gap: var(--space-3);
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
   }
   h1 {
     font-size: var(--text-stat);
     font-weight: var(--weight-bold);
     line-height: var(--line-height-title);
     letter-spacing: 0;
+    color: var(--receipt-cap-ink);
   }
-  .partial-tag {
-    display: inline-flex;
-    align-items: center;
-    padding: 0.125rem var(--space-2);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sheet);
-    color: var(--primary);
+  .range-text {
+    margin-top: 0.125rem;
+    color: var(--receipt-cap-muted);
     font-family: var(--font-mono);
     font-size: var(--text-caption);
     font-weight: var(--weight-semibold);
   }
-  .range-text,
   .refresh-note {
-    margin-top: var(--space-1);
-    color: var(--muted-foreground);
-    font-family: var(--font-mono);
+    margin-bottom: var(--space-4);
     font-size: var(--text-small);
+    font-variant-numeric: tabular-nums;
   }
   .year-controls,
   .picker {
@@ -1066,23 +1151,37 @@
   }
   .step-btn {
     width: 2.75rem;
+    min-width: 2.75rem;
     padding: 0;
     font-size: var(--text-section);
     line-height: var(--line-height-solid);
   }
-  .year-select {
+  .year-select,
+  .story-page :global(select.year-select.rn-liquid-select) {
     width: auto;
     min-height: 2.75rem;
+    border-color: color-mix(in srgb, var(--receipt-cap-ink) 38%, transparent);
+    background-color: color-mix(in srgb, var(--paper) 26%, transparent);
+    color: var(--receipt-cap-ink);
+    font-size: var(--text-small);
+    font-weight: var(--weight-semibold);
+    font-variant-numeric: tabular-nums;
+  }
+  :global(:root[data-theme='dark']) .year-select,
+  :global(:root[data-theme='dark']) .story-page :global(select.year-select.rn-liquid-select) {
+    border-color: var(--control-border);
+    background-color: color-mix(in srgb, var(--paper) 55%, transparent);
+    color: var(--receipt-cap-ink);
   }
   .tabular {
     font-variant-numeric: tabular-nums;
   }
 
-  /* Editorial Receipt Prologue Sheet */
+  /* Editorial Receipt Prologue inside continuous sheet */
   .story-prologue {
     display: grid;
     gap: var(--space-4);
-    --perforation-ground: var(--background);
+    min-width: 0;
   }
   .prologue-hero {
     display: flex;
@@ -1115,7 +1214,7 @@
   .mono-kicker {
     font-family: var(--font-mono);
     font-size: var(--text-caption);
-    font-weight: var(--weight-semibold);
+    font-weight: var(--weight-bold);
     letter-spacing: var(--tracking-caps);
     color: var(--primary);
   }
@@ -1129,8 +1228,6 @@
   .prologue-metrics {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    padding-top: var(--space-4);
-    border-top: 1px solid var(--border);
   }
   .prologue-metric {
     min-width: 0;
@@ -1143,7 +1240,7 @@
     padding-right: 0;
   }
   .prologue-metric + .prologue-metric {
-    border-left: 1px solid var(--border);
+    border-left: 1px dashed var(--perforation-line);
   }
   .prologue-metric dt {
     font-size: var(--text-caption);
@@ -1170,8 +1267,8 @@
     font-size: var(--text-caption);
     line-height: var(--line-height-body);
   }
-  .story-prologue .receipt-perforation {
-    margin-block: var(--space-2);
+  .story-prologue :global(.prologue-rule) {
+    margin-block: var(--space-1);
   }
   .chapter-tabs {
     border-bottom: 1px solid var(--border);
@@ -1183,7 +1280,6 @@
 
   /* Scrollytelling Two-Column Layout */
   .scrolly-layout {
-    margin-top: var(--space-12);
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(22rem, 1.05fr);
     gap: var(--space-8);
@@ -1191,17 +1287,21 @@
   }
   .narrative-column {
     display: grid;
-    gap: var(--space-8);
+    gap: var(--space-6);
     min-width: 0;
   }
   .chapter-card {
-    border-top: 2px solid var(--rule);
-    padding: var(--space-4) 0 0 var(--space-4);
+    border-top: 1px dashed var(--perforation-line);
+    padding: var(--space-5) 0 0 var(--space-4);
     border-left: 3px solid transparent;
     display: grid;
     gap: var(--space-3);
     scroll-margin-top: 5.5rem;
     transition: border-color var(--transition-control);
+  }
+  .chapter-card:first-child {
+    border-top: 0;
+    padding-top: 0;
   }
   .chapter-card.is-focused {
     border-left-color: var(--primary);
@@ -1294,16 +1394,6 @@
     font-size: var(--text-small);
     font-weight: var(--weight-semibold);
   }
-  .pb-badge {
-    padding: 0.125rem var(--space-2);
-    border-radius: var(--radius-sheet);
-    background: var(--error-soft);
-    color: var(--error);
-    border: 1px solid var(--error-border);
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    font-weight: var(--weight-semibold);
-  }
   .sub-bests {
     display: flex;
     flex-wrap: wrap;
@@ -1313,7 +1403,7 @@
     padding: var(--space-1) var(--space-3);
     border: 1px solid var(--border);
     border-radius: var(--radius-sheet);
-    background: var(--paper);
+    background: var(--receipt-well);
     font-family: var(--font-mono);
     font-size: var(--text-caption);
   }
@@ -1351,12 +1441,6 @@
     font-size: var(--text-caption);
     color: var(--muted-foreground);
   }
-  .city-new-tag {
-    color: var(--warning);
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    font-weight: var(--weight-semibold);
-  }
   .city-row-stats {
     font-family: var(--font-mono);
     font-size: var(--text-caption);
@@ -1391,10 +1475,6 @@
     color: var(--muted-foreground);
   }
   .fallback-box {
-    padding: var(--space-4);
-    border-radius: var(--radius-sheet);
-    border: 1px dashed var(--border);
-    background: var(--paper);
     display: grid;
     gap: var(--space-1);
   }
@@ -1407,17 +1487,13 @@
     color: var(--muted-foreground);
   }
 
-  /* Sticky Stage */
+  /* Sticky Stage inside Receipt Well */
   .stage-column {
     position: sticky;
     top: 5rem;
     min-width: 0;
   }
-  .sticky-stage-card {
-    background: var(--paper);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sheet);
-    padding: var(--space-4);
+  .sticky-stage-inner {
     display: grid;
     gap: var(--space-3);
   }
@@ -1481,7 +1557,6 @@
 
   /* Chapter 06: Annual Footprint Animation Finale */
   .finale-card {
-    margin-top: var(--space-12);
     display: grid;
     gap: var(--space-4);
     scroll-margin-top: 5.5rem;
@@ -1499,14 +1574,15 @@
     line-height: var(--line-height-heading);
     margin-top: var(--space-1);
   }
+  .story-page :global(.finale-stats-well) {
+    padding: var(--space-2) var(--space-4);
+  }
   .finale-live-stats {
     display: flex;
     flex-wrap: wrap;
-    border-top: 1px solid var(--border);
-    border-bottom: 1px solid var(--border);
   }
   .live-chip {
-    padding: var(--space-2) var(--space-4);
+    padding: var(--space-1) var(--space-4);
     display: grid;
     gap: var(--space-1);
     min-width: 6.2rem;
@@ -1515,7 +1591,7 @@
     padding-left: 0;
   }
   .live-chip + .live-chip {
-    border-left: 1px solid var(--border);
+    border-left: 1px dashed var(--perforation-line);
   }
   .live-chip span {
     font-size: var(--text-caption);
@@ -1583,10 +1659,48 @@
     color: var(--muted-foreground);
   }
   .story-table-details summary {
+    display: list-item;
+    box-sizing: border-box;
+    min-height: 2.75rem;
+    padding-block: var(--space-3);
     font-size: var(--text-small);
     font-weight: var(--weight-semibold);
     color: var(--primary);
     cursor: pointer;
+  }
+  .receipt-colophon {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+    min-width: 0;
+  }
+  .receipt-colophon :global(.colophon-rule) {
+    margin-block: 0;
+  }
+  .colophon-meta {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--space-1) var(--space-4);
+    color: var(--muted-foreground);
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    font-weight: var(--weight-bold);
+    letter-spacing: var(--tracking-caps);
+    font-variant-numeric: tabular-nums;
+  }
+  @media (forced-colors: active) {
+    .freq-bar:not(.is-zero) {
+      forced-color-adjust: none;
+      background: Highlight;
+    }
+    .chapter-focus-btn[aria-pressed='true'],
+    .city-row[aria-pressed='true'] {
+      border-color: Highlight;
+    }
+    .year-select {
+      border-color: ButtonText;
+    }
   }
   .table-scroll {
     margin-top: var(--space-3);
@@ -1629,7 +1743,7 @@
     }
     .prologue-metric:nth-child(n + 3) {
       padding-top: var(--space-3);
-      border-top: 1px solid var(--border);
+      border-top: 1px dashed var(--perforation-line);
     }
   }
   @media (max-width: 639px) {
@@ -1651,10 +1765,13 @@
     }
     .prologue-metric + .prologue-metric {
       border-left: 0;
-      border-top: 1px solid var(--border);
+      border-top: 1px dashed var(--perforation-line);
     }
     .chapter-card {
       padding-left: var(--space-3);
+    }
+    .story-page :global(.finale-stats-well) {
+      width: 100%;
     }
     .finale-live-stats {
       display: grid;
@@ -1669,7 +1786,17 @@
       border-left: 0;
     }
     .live-chip:nth-child(n + 3) {
-      border-top: 1px solid var(--border);
+      border-top: 1px dashed var(--perforation-line);
+    }
+  }
+  @media (max-width: 479px) {
+    .cap-sep {
+      display: none;
+    }
+    .story-cap-lead {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: var(--space-1);
     }
   }
 </style>
