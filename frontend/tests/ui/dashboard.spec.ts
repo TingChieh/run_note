@@ -548,4 +548,128 @@ test('punch chart distinguishes zero-distance activities, missing metrics, and e
   const febPace = paceGroup.getByRole('button', { name: '2月，可靠配速 无记录，0 次活动，里程 0 km', exact: true });
   await febPace.focus();
   await expect(readout).toContainText('无记录');
+
+  // 4. Mobile 390px verification: even with non-peak numbers hidden (<=34rem), visual markers and legend distinguish
+  //    zero-distance active, missing-metric active, and truly empty periods without reusing "无记录".
+  await page.setViewportSize({ width: 390, height: 844 });
+  const legend = chart.getByTestId('punch-legend');
+
+  // 4a. Pace view on 390px: Mar (missing pace) shows hollow ring marker & "有活动 · 配速不可用" legend; Feb shows empty tick & "无记录".
+  await expect(paceGroup.locator('button[data-date="2026-03-01"] [data-marker="missing"]')).toBeVisible();
+  await expect(paceGroup.locator('button[data-date="2026-03-01"] [data-marker="empty"]')).toHaveCount(0);
+  await expect(paceGroup.locator('button[data-date="2026-02-01"] [data-marker="empty"]')).toBeVisible();
+  await expect(legend.locator('[data-legend="missing"]')).toHaveText('有活动 · 配速不可用');
+  await expect(legend.locator('[data-legend="empty"]')).toHaveText('无记录');
+
+  // 4b. Distance view on 390px: Jan (0 km active) shows solid baseline dot & "有活动 · 零值" legend; Feb shows dashed empty slot.
+  await metricGroup.getByRole('button', { name: '距离', exact: true }).click();
+  await expect(distGroup.locator('button[data-date="2026-01-01"] [data-marker="zero"]')).toBeVisible();
+  await expect(distGroup.locator('button[data-date="2026-01-01"] [data-marker="empty"]')).toHaveCount(0);
+  await expect(distGroup.locator('button[data-date="2026-01-01"] .punch-block')).toHaveCount(0);
+  await expect(distGroup.locator('button[data-date="2026-02-01"] [data-marker="empty"]')).toBeVisible();
+  await expect(legend.locator('[data-legend="zero"]')).toHaveText('有活动 · 零值');
+  await expect(legend.locator('[data-legend="empty"]')).toHaveText('无记录');
+  await janDist.focus();
+  await expect(readout).toContainText('0 km');
+  await expect(readout).not.toContainText('无记录');
+
+  // 4c. Duration view on 390px: Mar (unknown duration) shows hollow ring & "有活动 · 耗时未知" legend; Feb shows dashed empty slot.
+  await metricGroup.getByRole('button', { name: '耗时', exact: true }).click();
+  await expect(durGroup.locator('button[data-date="2026-03-01"] [data-marker="missing"]')).toBeVisible();
+  await expect(durGroup.locator('button[data-date="2026-03-01"] [data-marker="empty"]')).toHaveCount(0);
+  await expect(durGroup.locator('button[data-date="2026-02-01"] [data-marker="empty"]')).toBeVisible();
+  await expect(legend.locator('[data-legend="missing"]')).toHaveText('有活动 · 耗时未知');
+  await expect(legend.locator('[data-legend="empty"]')).toHaveText('无记录');
+  await marDur.focus();
+  await expect(readout).toContainText('耗时未知');
+  await expect(readout).not.toContainText('无记录');
+});
+test('pace SVG line connects adjacent valid months and breaks across leading, interior, and trailing gaps', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date('2026-11-28T06:00:00Z'));
+  await fixture(page);
+  await page.route('**/api/v1/showcase/statistics/trends**', (route) => {
+    const url = new URL(route.request().url());
+    const period = url.searchParams.get('period') ?? 'month';
+    const paceByMonth: Record<number, string> = {
+      1: '360.0', // Feb
+      2: '345.0', // Mar (adjacent to Feb -> connected)
+      4: '335.0', // May (Apr missing -> must NOT connect Mar->May)
+      5: '320.0', // Jun (adjacent to May -> connected)
+      7: '350.0', // Aug (isolated between Jul & Sep nulls -> dot only, no bridge)
+    };
+    const buckets = Array.from({ length: 12 }, (_, idx) => {
+      const start = `2026-${String(idx + 1).padStart(2, '0')}-01`;
+      const end = idx === 11 ? '2027-01-01' : `2026-${String(idx + 2).padStart(2, '0')}-01`;
+      const p = paceByMonth[idx];
+      if (p) {
+        return {
+          ...populated,
+          bucket_start: start,
+          bucket_end: end,
+          is_partial: false,
+          avg_pace_seconds_per_km: p,
+        };
+      }
+      // Make Apr (idx=3) an active month with missing pace; Jan (0), Jul (6), Sep-Dec (8-11) empty.
+      if (idx === 3) {
+        return {
+          ...empty,
+          bucket_start: start,
+          bucket_end: end,
+          is_partial: false,
+          activity_count: 1,
+          activity_days: 1,
+          distance_m: '5000',
+          missing_duration_count: 1,
+        };
+      }
+      return { ...empty, bucket_start: start, bucket_end: end, is_partial: false };
+    });
+    return route.fulfill({
+      json: {
+        data: {
+          period,
+          date_from: '2026-01-01',
+          date_to: '2027-01-01',
+          week_start: 'monday',
+          date_assignment: 'activity_local_date',
+          buckets,
+        },
+        error: null,
+      },
+    });
+  });
+  await loginRunner(page);
+  await page.goto('/dashboard?year=2026');
+  const chart = await trendVisual(page);
+  await expect(chart).toBeVisible();
+  const paceBtn = page.getByRole('group', { name: '趋势指标' }).getByRole('button', { name: '配速', exact: true });
+  await paceBtn.click();
+  await expect(paceBtn).toHaveAttribute('aria-pressed', 'true');
+  const paceLine = chart.getByTestId('punch-pace-line');
+  await expect(paceLine).toBeVisible();
+  const d = (await paceLine.getAttribute('d')) ?? '';
+  const subpaths = d.split(/(?=M )/).map((s) => s.trim());
+  // Exactly 2 contiguous segments: Feb->Mar (idx 1->2) and May->Jun (idx 4->5).
+  // Leading Jan null, interior Apr missing pace, Jul null, isolated Aug point, and trailing Sep-Dec nulls never bridge.
+  expect(subpaths).toHaveLength(2);
+  const coords = (seg: string) =>
+    [...seg.matchAll(/[ML] ([\d.]+) ([\d.]+)/g)].map((m) => ({ x: Number(m[1]), y: Number(m[2]) }));
+  const seg1 = coords(subpaths[0]);
+  const seg2 = coords(subpaths[1]);
+  expect(seg1).toHaveLength(2);
+  expect(seg2).toHaveLength(2);
+  const xForMonth = (idx: number) => ((idx + 0.5) / 12) * 100;
+  expect(seg1[0].x).toBeCloseTo(xForMonth(1), 1);
+  expect(seg1[1].x).toBeCloseTo(xForMonth(2), 1);
+  expect(seg2[0].x).toBeCloseTo(xForMonth(4), 1);
+  expect(seg2[1].x).toBeCloseTo(xForMonth(5), 1);
+  // Isolated Aug (idx 7) renders its dot without any line connecting from Jun.
+  await expect(chart.locator('button[data-date="2026-08-01"] [data-marker="value"]')).toBeVisible();
+  // Interior Apr (idx 3) renders missing-pace ring marker, while leading Jan and trailing Dec render empty ticks.
+  await expect(chart.locator('button[data-date="2026-04-01"] [data-marker="missing"]')).toBeVisible();
+  await expect(chart.locator('button[data-date="2026-01-01"] [data-marker="empty"]')).toBeVisible();
+  await expect(chart.locator('button[data-date="2026-12-01"] [data-marker="empty"]')).toBeVisible();
 });

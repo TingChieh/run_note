@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildPunchChartModel } from '../../src/lib/components/punch-chart';
+import { buildPacePath, buildPunchChartModel } from '../../src/lib/components/punch-chart';
 import type { TrendBucket, Trends } from '../../src/lib/api/statistics';
 
 const bucket = (
@@ -137,6 +137,9 @@ describe('buildPunchChartModel', () => {
     const dist = buildPunchChartModel(mixed, 'distance', { today: '2026-01-15', year: 2026 });
     // Active count tracks activity_count > 0 (Jan, Mar, Apr), not distance > 0.
     expect(dist.activeCount).toBe(3);
+    expect(dist.hasZeroColumns).toBe(true);
+    expect(dist.hasMissingColumns).toBe(false);
+    expect(dist.hasEmptyColumns).toBe(true);
     expect(dist.columns[0].hasActivity).toBe(true);
     expect(dist.columns[0].isEmpty).toBe(false);
     expect(dist.columns[0].isZeroValue).toBe(true);
@@ -191,6 +194,42 @@ describe('buildPunchChartModel', () => {
     expect(zeroDist.ariaLabel).toContain('共 1/1 个月有记录');
     const zeroPace = buildPunchChartModel(zeroOnly, 'pace', { today: '2026-01-15', year: 2026 });
     expect(zeroPace.activeCount).toBe(1);
+    expect(zeroPace.hasMissingColumns).toBe(true);
     expect(zeroPace.peakSummary).toBe('暂无可靠配速');
+  });
+
+  it('breaks the pace SVG path across missing periods instead of bridging gaps (connectNulls: false)', () => {
+    const gapped: Trends = {
+      period: 'month',
+      date_from: '2026-01-01',
+      date_to: '2026-09-01',
+      week_start: 'monday',
+      date_assignment: 'activity_local_date',
+      buckets: [
+        bucket('2026-01-01', '2026-02-01', 0, '0', null, null), // leading null
+        bucket('2026-02-01', '2026-03-01', 2, '10000', 3500, '350'), // valid #1
+        bucket('2026-03-01', '2026-04-01', 2, '10000', 3400, '340'), // valid #2 -> connects to #1
+        bucket('2026-04-01', '2026-05-01', 1, '5000', null, null), // interior missing pace -> breaks line
+        bucket('2026-05-01', '2026-06-01', 2, '10000', 3300, '330'), // valid #3
+        bucket('2026-06-01', '2026-07-01', 2, '10000', 3200, '320'), // valid #4 -> connects to #3
+        bucket('2026-07-01', '2026-08-01', 0, '0', null, null), // gap -> breaks line
+        bucket('2026-08-01', '2026-09-01', 1, '5000', 1750, '350'), // isolated valid trailing point (no line)
+      ],
+    };
+    const model = buildPunchChartModel(gapped, 'pace', { today: '2026-10-01', year: 2026 });
+    expect(model.pace).not.toBeNull();
+    expect(model.hasMissingColumns).toBe(true);
+    const segments = model.pace!.path.split(/(?=M )/).map((s) => s.trim());
+    // Exactly two M..L segments (Feb->Mar and May->Jun); isolated Aug produces no bridge line.
+    expect(segments).toHaveLength(2);
+    expect(segments[0]).toMatch(/^M [\d.]+ [\d.]+ L [\d.]+ [\d.]+$/);
+    expect(segments[1]).toMatch(/^M [\d.]+ [\d.]+ L [\d.]+ [\d.]+$/);
+    // Verify no segment bridges an isolated pair separated by a null.
+    const isolatedOnly = buildPacePath([
+      model.pace!.points[1],
+      model.pace!.points[3], // null
+      model.pace!.points[4],
+    ]);
+    expect(isolatedOnly).toBe('');
   });
 });

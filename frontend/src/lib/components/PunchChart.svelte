@@ -47,11 +47,7 @@
     return ticks;
   });
 
-  const pacePath = $derived.by(() => {
-    if (!model.pace || model.pace.validCount < 2) return '';
-    const valid = model.pace.points.filter((pt): pt is typeof pt & { yPct: number } => pt.yPct !== null);
-    return valid.map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.xPct.toFixed(2)} ${pt.yPct.toFixed(2)}`).join(' ');
-  });
+  const pacePath = $derived(model.pace?.path ?? '');
 </script>
 
 <div class="punch-chart-root" data-testid="punch-chart" data-period={trends.period} data-metric={metric}>
@@ -97,7 +93,12 @@
                 {/if}
                 <line x1="0" y1="86" x2="100" y2="86" class="pace-guide" />
                 {#if pacePath}
-                  <path d={pacePath} class="pace-line" vector-effect="non-scaling-stroke" />
+                  <path
+                    d={pacePath}
+                    class="pace-line"
+                    data-testid="punch-pace-line"
+                    vector-effect="non-scaling-stroke"
+                  />
                 {/if}
               </svg>
               <div class="pace-nodes" style:--cols={model.columns.length}>
@@ -105,6 +106,7 @@
                   <button
                     type="button"
                     data-date={pt.column.start}
+                    data-state={pt.column.isEmpty ? 'empty' : pt.column.isMetricMissing ? 'missing' : 'value'}
                     class="pace-col-btn"
                     class:is-peak={pt.column.isFastest}
                     class:is-current={pt.column.isCurrent}
@@ -126,6 +128,7 @@
                         class="pace-dot"
                         class:is-fastest={pt.column.isFastest}
                         style:top={`${pt.yPct}%`}
+                        data-marker="value"
                         aria-hidden="true"
                       ></span>
                       {#if pt.column.isFastest}
@@ -133,8 +136,15 @@
                           >{pt.column.bareValue}</span
                         >
                       {/if}
+                    {:else if pt.column.isMetricMissing}
+                      <span
+                        class="pace-missing-mark"
+                        class:is-current-mark={pt.column.isCurrent}
+                        data-marker="missing"
+                        aria-hidden="true"
+                      ></span>
                     {:else}
-                      <span class="pace-empty-tick" aria-hidden="true"></span>
+                      <span class="pace-empty-tick" data-marker="empty" aria-hidden="true"></span>
                     {/if}
                   </button>
                 {/each}
@@ -171,6 +181,7 @@
               class:is-empty={col.isEmpty}
               class:is-active={activeIndex === col.index}
               data-testid="punch-column"
+              data-state={col.isEmpty ? 'empty' : col.isMetricMissing ? 'missing' : col.isZeroValue ? 'zero' : 'value'}
               data-blocks={col.blocks}
               data-peak={col.isPeak ? 'true' : 'false'}
               data-current={col.isCurrent ? 'true' : 'false'}
@@ -197,8 +208,12 @@
                       class:is-current-cap={col.isCurrent && idx === col.blocks - 1}
                     ></i>
                   {/each}
+                {:else if col.isZeroValue}
+                  <i class="punch-zero-mark" class:is-current-mark={col.isCurrent} data-marker="zero"></i>
+                {:else if col.isMetricMissing}
+                  <i class="punch-missing-mark" class:is-current-mark={col.isCurrent} data-marker="missing"></i>
                 {:else}
-                  <i class="punch-empty-slot" class:is-current-empty={col.isCurrent}></i>
+                  <i class="punch-empty-slot" class:is-current-empty={col.isCurrent} data-marker="empty"></i>
                 {/if}
               </span>
               <span
@@ -217,13 +232,27 @@
       </div>
     {/if}
 
-    <div class="punch-legend" aria-hidden="true">
-      <span class="legend-item"><i class="swatch swatch-primary"></i>已记录</span>
-      <span class="legend-item"><i class="swatch swatch-peak"></i>{metric === 'pace' ? '最快' : '峰值'}</span>
+    <div class="punch-legend" data-testid="punch-legend" aria-hidden="true">
+      <span class="legend-item" data-legend="recorded"><i class="swatch swatch-primary"></i>已记录</span>
+      <span class="legend-item" data-legend="peak"
+        ><i class="swatch swatch-peak"></i>{metric === 'pace' ? '最快' : '峰值'}</span
+      >
       {#if model.isActiveYear}
-        <span class="legend-item"><i class="swatch swatch-current"></i>进行中</span>
+        <span class="legend-item" data-legend="current"><i class="swatch swatch-current"></i>进行中</span>
       {/if}
-      <span class="legend-item"><i class="swatch swatch-empty"></i>无记录</span>
+      {#if model.hasZeroColumns}
+        <span class="legend-item" data-legend="zero"><i class="swatch swatch-zero"></i>有活动 · 零值</span>
+      {/if}
+      {#if model.hasMissingColumns}
+        <span class="legend-item" data-legend="missing"
+          ><i class="swatch swatch-missing"></i>{metric === 'duration'
+            ? '有活动 · 耗时未知'
+            : metric === 'pace'
+              ? '有活动 · 配速不可用'
+              : '有活动 · 指标不可用'}</span
+        >
+      {/if}
+      <span class="legend-item" data-legend="empty"><i class="swatch swatch-empty"></i>无记录</span>
     </div>
   </ReceiptSurface>
 
@@ -451,6 +480,35 @@
   .punch-empty-slot.is-current-empty {
     border-color: var(--primary);
   }
+  /* Active zero-value period: solid baseline dot (reuses GoalOverview active-nodist vocabulary; never looks like a positive bar or empty slot). */
+  .punch-zero-mark {
+    display: block;
+    width: 0.4375rem;
+    height: 0.4375rem;
+    border-radius: 50%;
+    background: var(--primary);
+  }
+  /* Active period with missing metric (unknown duration / unavailable pace): hollow ring, clearly distinct from both solid dot and dashed empty slot. */
+  .punch-missing-mark {
+    display: block;
+    width: 0.4375rem;
+    height: 0.4375rem;
+    border: 1.5px solid var(--muted-foreground);
+    border-radius: 50%;
+    background: transparent;
+  }
+  .punch-zero-mark.is-current-mark {
+    outline: 1.5px solid var(--receipt-mark);
+    outline-offset: 1px;
+  }
+  .punch-missing-mark.is-current-mark {
+    border-color: var(--primary);
+  }
+  .punch-stage.is-weekly .punch-zero-mark,
+  .punch-stage.is-weekly .punch-missing-mark {
+    width: 0.3125rem;
+    height: 0.3125rem;
+  }
   .col-label {
     font-family: var(--font-mono);
     font-size: var(--text-caption);
@@ -623,6 +681,20 @@
     background: var(--perforation-line);
     transform: translateX(-50%);
   }
+  .pace-missing-mark {
+    position: absolute;
+    left: 50%;
+    bottom: 14%;
+    width: 0.4375rem;
+    height: 0.4375rem;
+    border: 1.5px solid var(--muted-foreground);
+    border-radius: 50%;
+    background: var(--receipt-well);
+    transform: translate(-50%, 50%);
+  }
+  .pace-missing-mark.is-current-mark {
+    border-color: var(--primary);
+  }
   .pace-axis-x {
     display: grid;
     grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
@@ -691,6 +763,19 @@
     border: 1.5px dashed var(--perforation-line);
     background: transparent;
   }
+  .swatch-zero {
+    width: 0.4375rem;
+    height: 0.4375rem;
+    border-radius: 50%;
+    background: var(--primary);
+  }
+  .swatch-missing {
+    width: 0.4375rem;
+    height: 0.4375rem;
+    border: 1.5px solid var(--muted-foreground);
+    border-radius: 50%;
+    background: transparent;
+  }
 
   /* Accessible full data table fallback. */
   .data-table {
@@ -738,6 +823,16 @@
     }
     .punch-empty-slot {
       border-color: GrayText;
+    }
+    .punch-zero-mark,
+    .swatch-zero {
+      forced-color-adjust: none;
+      background: CanvasText;
+    }
+    .punch-missing-mark,
+    .pace-missing-mark,
+    .swatch-missing {
+      border-color: CanvasText;
     }
   }
 </style>

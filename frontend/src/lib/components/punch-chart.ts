@@ -48,12 +48,16 @@ export interface PunchChartModel {
   bestIndex: number;
   peakSummary: string;
   hasData: boolean;
+  hasZeroColumns: boolean;
+  hasMissingColumns: boolean;
+  hasEmptyColumns: boolean;
   hasMissingFallback: boolean;
   isActiveYear: boolean;
   activeYearLabel: string;
   ariaLabel: string;
   pace: {
     points: PunchPacePoint[];
+    path: string;
     validCount: number;
     minSec: number;
     maxSec: number;
@@ -66,6 +70,33 @@ export interface PunchChartModel {
 }
 
 const bareNumber = (text: string) => text.replace(/^(.*\d)\s+\S+$/, '$1');
+
+/**
+ * Build contiguous SVG path segments across valid pace points without bridging gaps/nulls
+ * (matching legacy TrendChart `connectNulls: false`). Only runs of >= 2 adjacent valid points
+ * produce a line segment; isolated valid points render solely as dots without bridging lines.
+ */
+export function buildPacePath(points: readonly PunchPacePoint[]): string {
+  const segments: string[] = [];
+  let run: PunchPacePoint[] = [];
+  const flush = () => {
+    if (run.length >= 2) {
+      segments.push(
+        run.map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.xPct.toFixed(2)} ${pt.yPct!.toFixed(2)}`).join(' '),
+      );
+    }
+    run = [];
+  };
+  for (const pt of points) {
+    if (pt.yPct === null) {
+      flush();
+    } else {
+      run.push(pt);
+    }
+  }
+  flush();
+  return segments.join(' ');
+}
 
 function shortMonthLabel(bucket: TrendBucket, period: Trends['period']): string {
   const [, month, day] = bucket.bucket_start.split('-');
@@ -233,6 +264,7 @@ export function buildPunchChartModel(
       const avgYPct = avgSec === null ? null : 14 + ((avgSec - minSec) / span) * 72;
       pace = {
         points,
+        path: buildPacePath(points),
         validCount: validCols.length,
         minSec,
         maxSec,
@@ -245,6 +277,7 @@ export function buildPunchChartModel(
     } else {
       pace = {
         points: [],
+        path: '',
         validCount: 0,
         minSec: 0,
         maxSec: 0,
@@ -268,6 +301,9 @@ export function buildPunchChartModel(
     bestIndex,
     peakSummary,
     hasData: active.length > 0,
+    hasZeroColumns: columns.some((col) => col.isZeroValue),
+    hasMissingColumns: columns.some((col) => col.isMetricMissing),
+    hasEmptyColumns: columns.some((col) => col.isEmpty),
     hasMissingFallback: buckets.some((b) => trendText(b, 'duration') === '—' || trendText(b, 'pace') === '—'),
     isActiveYear,
     activeYearLabel,
