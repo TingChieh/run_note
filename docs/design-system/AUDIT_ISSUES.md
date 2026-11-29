@@ -8,8 +8,9 @@
 | --- | --- | --- | --- |
 | [RN195-01](#rn195-01) | P3 | 跑步详情地图 | 相邻的地图缩放按钮只有 32×32 CSS px |
 | [RN195-02](#rn195-02) | P3 | 跑步详情地图 | 中文页面的缩放按钮使用英文可访问名称 |
+| [RN195-03](#rn195-03) | P2 | 路线分享图 | 重绘尚未完成时选择无轨迹样式，仍可保存上一次含轨迹图片 |
 
-P0 0，P1 0，P2 0，P3 2。这些数字只覆盖本轮有复现证据的缺陷。
+P0 0，P1 0，P2 1，P3 2。这些数字只覆盖本轮有复现证据的缺陷。
 
 ### RN195-01
 
@@ -30,6 +31,16 @@ P0 0，P1 0，P2 0，P3 2。这些数字只覆盖本轮有复现证据的缺陷�
 - **根因**。[`RouteMap.svelte:114`](../../frontend/src/lib/components/RouteMap.svelte#L114-L127) 创建 MapLibre 地图时未提供 `locale`。[`ExplorationMap.svelte:497`](../../frontend/src/lib/components/ExplorationMap.svelte#L497-L498) 已有对应翻译。
 - **最小修正**。沿用现有 MapLibre `locale` 键提供中文缩放名称。
 - **验收**。活动详情浅色、深色的可访问性快照均显示中文名称，Tab 依次到达两个按钮，Enter/Space 触发对应缩放。
+
+### RN195-03
+
+- **P2 · 跑步记录 · 路线分享图隐私和保存**。Chrome 390×844，站主合成一条有轨迹的记录；使用测试钩子延迟 Canvas `toBlob` 回调，以稳定模拟图片重绘尚未完成的时段。未以该人为延迟推断真机发生频率。
+- **复现**。打开 `/activities` 的「生成分享图」，等待含轨迹的「经典足迹」真实预览；通过临时浏览器注入包装 `HTMLCanvasElement.prototype.toBlob`，仅在首次预览完成后暂存后续回调；选择无轨迹的「大字里程」，等待 `toBlob` 回调被暂存，界面已显示不含路线的提示；点击仍启用的「保存 PNG」，再释放暂存回调。
+- **实际与预期**。选择状态及隐私提示已变成不含轨迹，但保存的 PNG 与切换前的含轨迹图片 SHA-256 都是 `b0bcad0227bfa6637ae4a669bcca857ac780846974c0ddd290408550acc0a2b8`，其中仍有路线；应在对应新样式完成前阻止保存及分享，完成后仅导出与当前样式及隐私提示一致的图片。测试不调用真实分享服务。
+- **证据**。[已选不含轨迹样式、保存仍可用](../assets/2026-11-29-ui-polish-audit/RN195-03-selected-route-free.png)；[实际保存的旧图](../assets/2026-11-29-ui-polish-audit/RN195-03-saved-old-route.png)。通过浏览器断言检查了隐私文案及待处理回调；截图截取当前弹窗视口，文案位于下方。
+- **根因**。[`RoutePosterDialog.svelte:73`](../../frontend/src/lib/components/RoutePosterDialog.svelte#L73) 样式切换异步调用 `render`；[`:113-127`](../../frontend/src/lib/components/RoutePosterDialog.svelte#L113-L127) 在新 blob 完成前保留旧 `image` 和 `blob`；[`:249-252`](../../frontend/src/lib/components/RoutePosterDialog.svelte#L249-L252) 的隐私文案立即随新样式变化，但保存/分享未等待重绘或验证当前 blob 所属样式。`renderToken` 防止旧任务覆盖新结果，不阻止等待期间使用旧 blob。
+- **最小修正**。追踪当前样式、数据范围与外观对应的渲染代次；新渲染开始即禁止保存及分享，完成且代次仍匹配后才开放，失败时不得开放旧图。同步显示绘制中状态，保证隐私提示与可导出内容一致。
+- **验收**。自动化延迟 `toBlob`，从带路线样式切到每个无路线样式；绘制中保存和分享均不可用，提示不能误导，完成后导出的像素不含轨迹。反向切换、快速连续切换、失败、取消及浅深外观也应验证最终导出与最后一次选择一致。
 
 ## 待真机验证
 
