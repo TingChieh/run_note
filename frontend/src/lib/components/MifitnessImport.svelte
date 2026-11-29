@@ -116,7 +116,7 @@
 </section>
 <style>
   .mifitness-import{margin-top:var(--space-4);padding:var(--space-4) var(--space-6);background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-card);min-width:0;}
-  :global(.editorial-page) .mifitness-import{margin-top:var(--space-3);padding:var(--space-3) 0 0;background:transparent;border:0;border-top:1px solid var(--border);border-radius:0;}
+  :global(.editorial-page) .mifitness-import{margin-top:var(--space-4);padding:var(--space-4) 0 0;background:transparent;border:0;border-top:1px dashed var(--perforation-line);border-radius:0;}
   .head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:var(--space-1) var(--space-4);margin-bottom:var(--space-3);}
   h2{font-size: var(--text-section);font-weight: var(--weight-semibold);}h3{font-weight: var(--weight-semibold);overflow-wrap:anywhere;}
   .intro{font-size: var(--text-small);color:var(--muted-foreground);line-height: var(--line-height-body);}
