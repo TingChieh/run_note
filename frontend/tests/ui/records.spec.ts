@@ -379,3 +379,106 @@ test('the period report renders cleanly across desktop, tablet, and mobile in li
   expect(errors).toEqual([]);
   expect(consoleErrors).toEqual([]);
 });
+
+test('Receipt-first structure, desk/paper contrast, zero glass, public /p/runner/records, extreme values, and forced-colors', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  const consoleErrors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+
+  // 1. Public /p/runner/records uses Receipt-first surface without period-report UI.
+  await page.goto('/p/runner/records');
+  await expect(page.getByTestId('records-ready')).toBeVisible();
+  await expect(page.getByTestId('period-report')).toHaveCount(0);
+  const publicReceipt = page.getByTestId('records-receipt');
+  await expect(publicReceipt).toBeVisible();
+  await expect(publicReceipt.locator('.binder-holes')).toBeVisible();
+  await expect(publicReceipt.locator('.serrated-edge')).toBeVisible();
+  await expect(publicReceipt.locator('.perforated-divider.is-notched').first()).toBeVisible();
+  await expect(page.getByTestId('records-colophon')).toContainText('个人记录档案');
+
+  // 2. Signed-in /workspace/records checks light/dark desk vs paper contrast, zero glass, eyebrows, targets, and forced-colors.
+  await loginRunner(page);
+  for (const theme of ['light', 'dark'] as const) {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: theme, forcedColors: 'none' });
+    await page.addInitScript((t) => localStorage.setItem('runnote-theme', t), theme);
+    await page.goto('/workspace/records');
+    await expect(page.getByTestId('records-ready')).toBeVisible();
+    await expect(page.getByTestId('period-report-ready')).toBeVisible();
+
+    const eyebrows = await page.locator('.records-shell .eyebrow').allInnerTexts();
+    expect(eyebrows.length).toBeGreaterThanOrEqual(4);
+    for (const label of eyebrows) {
+      expect(label.trim()).not.toMatch(/^\d{2}\s*·/);
+    }
+
+    const surfaces = await page.evaluate(() => {
+      const shell = document.querySelector('.sport-theme.app-shell, .public-shell');
+      const paper = document.querySelector('[data-testid="records-receipt"] .receipt-paper');
+      const header = document.querySelector('.records-shell .page-header');
+      return {
+        deskBg: shell ? getComputedStyle(shell).backgroundColor : '',
+        paperBg: paper ? getComputedStyle(paper).backgroundColor : '',
+        headerBlur: header ? getComputedStyle(header).backdropFilter : '',
+        paperBlur: paper ? getComputedStyle(paper).backdropFilter : '',
+        glassCount: document.querySelectorAll('.receipt-records :is(.rn-glass-control, .liquid-glass)').length,
+      };
+    });
+    expect(surfaces.deskBg).not.toBe(surfaces.paperBg);
+    expect(surfaces.headerBlur).toBe('none');
+    expect(surfaces.paperBlur).toBe('none');
+    expect(surfaces.glassCount).toBe(0);
+
+    // Interactive targets >= 44px and details preserve list-item + keyboard toggle.
+    for (const loc of [
+      page.getByTestId('records-monthly').getByRole('button', { name: '里程' }),
+      page.getByTestId('records-monthly').getByRole('button', { name: '配速' }),
+      page.getByTestId('period-report-mode').getByRole('button', { name: '月度' }),
+      page.locator('.records-page details > summary').first(),
+    ]) {
+      const targetBox = await loc.boundingBox();
+      expect(targetBox!.height).toBeGreaterThanOrEqual(43.5);
+    }
+
+    const firstDetails = page.locator('.records-page details').first();
+    const firstSummary = firstDetails.locator('> summary');
+    expect(await firstSummary.evaluate((el) => getComputedStyle(el).display)).toBe('list-item');
+    await firstSummary.focus();
+    await page.keyboard.press('Enter');
+    await expect(firstDetails).toHaveAttribute('open', '');
+    await page.keyboard.press('Space');
+    await expect(firstDetails).not.toHaveAttribute('open', '');
+  }
+
+  // 3. Forced-colors mode preserves boundaries and zero overflow.
+  await page.emulateMedia({ forcedColors: 'active' });
+  await page.goto('/workspace/records');
+  await expect(page.getByTestId('records-ready')).toBeVisible();
+  await noOverflow(page);
+
+  // 4. Extreme values across 320px narrow mobile without overflow.
+  await page.emulateMedia({ forcedColors: 'none' });
+  await page.route(RECORDS, async (route) => {
+    const res = await route.fetch();
+    const json = await res.json();
+    json.data.totals.distance_m = '123456789.000';
+    json.data.totals.activity_count = 9999;
+    json.data.totals.activity_days = 3650;
+    json.data.yearly[json.data.yearly.length - 1].distance_m = '12345678.000';
+    json.data.yearly[json.data.yearly.length - 1].delta.distance_m = '9876543.000';
+    await route.fulfill({ response: res, json });
+  });
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto('/records');
+  await expect(page.getByTestId('records-ready')).toBeVisible();
+  await expect(page.getByTestId('records-banner-total')).toContainText('123,456.8');
+  await noOverflow(page);
+
+  expect(errors).toEqual([]);
+  expect(consoleErrors).toEqual([]);
+});

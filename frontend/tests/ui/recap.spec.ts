@@ -929,3 +929,90 @@ test('zero-distance in-progress partial month still renders visible hatched mark
     .evaluate((el) => getComputedStyle(el).backgroundImage);
   expect(febBg).toBe('none');
 });
+
+test('Receipt-first sheet primitives, desk/paper contrast, zero body glass, extreme values, and forced-colors', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  const consoleErrors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error') consoleErrors.push(m.text());
+  });
+
+  await loginRunner(page);
+  for (const theme of ['light', 'dark'] as const) {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: theme, forcedColors: 'none' });
+    await page.addInitScript((t) => localStorage.setItem('runnote-theme', t), theme);
+    await page.goto(recap + '?period=year&year=2025');
+
+    const receipt = page.getByTestId('recap-overview');
+    await expect(receipt).toBeVisible();
+    await expect(receipt.locator('.binder-holes')).toBeVisible();
+    await expect(receipt.locator('.serrated-edge')).toBeVisible();
+    await expect(receipt.locator('.perforated-divider.is-notched').first()).toBeVisible();
+    await expect(page.getByTestId('recap-colophon')).toContainText('ANNUAL RECAP · 2025');
+
+    const surfaces = await page.evaluate(() => {
+      const shell = document.querySelector('.sport-theme.app-shell');
+      const paper = document.querySelector('[data-testid="recap-overview"] .receipt-paper');
+      const cap = document.querySelector('.recap-cap');
+      return {
+        deskBg: shell ? getComputedStyle(shell).backgroundColor : '',
+        paperBg: paper ? getComputedStyle(paper).backgroundColor : '',
+        capBlur: cap ? getComputedStyle(cap).backdropFilter : '',
+        paperBlur: paper ? getComputedStyle(paper).backdropFilter : '',
+        bodyGlassCount: document.querySelectorAll(
+          '.receipt-recap :is(.masthead, .report-main, .share-desk) :is(.rn-glass-control, .liquid-glass)',
+        ).length,
+      };
+    });
+    expect(surfaces.deskBg).not.toBe(surfaces.paperBg);
+    expect(surfaces.capBlur).toBe('none');
+    expect(surfaces.paperBlur).toBe('none');
+    expect(surfaces.bodyGlassCount).toBe(0);
+
+    const details = page.locator('.data-details');
+    const summary = details.locator('> summary');
+    const summaryMetrics = await summary.evaluate((el) => ({
+      display: getComputedStyle(el).display,
+      height: el.getBoundingClientRect().height,
+    }));
+    expect(summaryMetrics.display).toBe('list-item');
+    expect(summaryMetrics.height).toBeGreaterThanOrEqual(44);
+  }
+
+  // Forced-colors mode preserves boundaries and zero overflow.
+  await page.emulateMedia({ forcedColors: 'active' });
+  await page.goto(recap + '?period=year&year=2025');
+  await expect(page.getByTestId('recap-overview')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1440);
+
+  // Extreme mileage value at 320px narrow mobile without overflow.
+  await page.emulateMedia({ forcedColors: 'none' });
+  await page.route(report, async (route) => {
+    const res = await route.fetch();
+    const json = await res.json();
+    json.data.distance_m = '99999990.000';
+    json.data.activity_count = 3650;
+    json.data.known_duration_count = 3650;
+    json.data.missing_duration_count = 0;
+    await route.fulfill({ response: res, json });
+  });
+  await page.route(trends, async (route) => {
+    const res = await route.fetch();
+    const json = await res.json();
+    const first = json.data.buckets[0];
+    const restSum = json.data.buckets.slice(1).reduce((acc: number, b: { distance_m: string }) => acc + Number(b.distance_m), 0);
+    first.distance_m = String(99999990 - restSum);
+    await route.fulfill({ response: res, json });
+  });
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto(recap + '?period=year&year=2025');
+  await expect(page.getByTestId('recap-overview')).toContainText('99,999.99');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+
+  expect(errors).toEqual([]);
+  expect(consoleErrors).toEqual([]);
+});

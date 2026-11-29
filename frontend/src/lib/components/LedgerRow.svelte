@@ -6,6 +6,7 @@
     sublabel = '',
     emphasis = false,
     missing = false,
+    missingLabel = '（缺失或无法可靠计算）',
     testId,
     as = 'div',
   }: {
@@ -15,6 +16,7 @@
     sublabel?: string;
     emphasis?: boolean;
     missing?: boolean;
+    missingLabel?: string;
     testId?: string;
     as?: 'div' | 'li';
   } = $props();
@@ -30,7 +32,7 @@
   <span class="ledger-dots" aria-hidden="true"></span>
   <span class="ledger-value" class:is-emphasis={emphasis} data-testid={testId}>
     {value}{#if unit}{' '}<span class="figure-unit">{unit}</span>{/if}{#if isMissing}<span class="sr-only"
-        >（缺失或无法可靠计算）</span
+        >{missingLabel}</span
       >{/if}
   </span>
 {/snippet}

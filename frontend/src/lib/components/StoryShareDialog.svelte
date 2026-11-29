@@ -2,6 +2,7 @@
   import { onMount, tick, untrack } from 'svelte';
   import type { AnnualStory } from '#lib/api/annual-story.ts';
   import FeedbackState from '#lib/components/FeedbackState.svelte';
+  import ReceiptSurface from '#lib/components/ReceiptSurface.svelte';
   import { watchSystemTheme } from '#lib/components/system-theme.ts';
   import { isCapacitorNative } from '#lib/capacitor-env.ts';
   import { renderStoryPosterBlob } from '#lib/share/story-poster-render.ts';
@@ -223,21 +224,23 @@
       </button>
     </div>
   </div>
-  <div class="dock-preview">
-    {#if dockUrl}
-      <button
-        type="button"
-        class="dock-frame"
-        aria-label="打开年度故事海报高清预览"
-        {disabled}
-        onclick={() => open(dockOpenBtn)}
-      >
-        <img src={dockUrl} alt={`${story.year} 跑步年度故事 9:16 海报缩略预览`} />
-      </button>
-    {:else}
-      <div class="dock-placeholder" aria-hidden="true"></div>
-    {/if}
-  </div>
+  <ReceiptSurface variant="well" class="dock-well">
+    <div class="dock-preview">
+      {#if dockUrl}
+        <button
+          type="button"
+          class="dock-frame"
+          aria-label="打开年度故事海报高清预览"
+          {disabled}
+          onclick={() => open(dockOpenBtn)}
+        >
+          <img src={dockUrl} alt={`${story.year} 跑步年度故事 9:16 海报缩略预览`} />
+        </button>
+      {:else}
+        <div class="dock-placeholder" aria-hidden="true"></div>
+      {/if}
+    </div>
+  </ReceiptSurface>
 </section>
 
 <dialog
@@ -323,11 +326,15 @@
 
 <style>
   .keepsake-dock {
-    margin-top: var(--space-12);
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     gap: var(--space-6);
+    padding-top: 0;
+    border-top: 0;
+  }
+  .keepsake-dock :global(.dock-well) {
+    padding: var(--space-3);
   }
   .dock-copy {
     display: grid;

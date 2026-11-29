@@ -1,5 +1,6 @@
 <script lang="ts">
   import { formatPace } from '#lib/api/activities.ts';
+  import ReceiptSurface from '#lib/components/ReceiptSurface.svelte';
   import { defaultRecapBucketIndex, km, recapPeak, type Recap } from '#lib/recap.ts';
 
   let {
@@ -174,7 +175,8 @@
   </div>
 {/if}
 
-<div class="terrain-stage" bind:this={stageEl} data-testid="recap-terrain-chart">
+<ReceiptSurface variant="well" class="terrain-well">
+  <div class="terrain-stage" bind:this={stageEl} data-testid="recap-terrain-chart">
   <div class="axis-units" aria-hidden="true">
     <span class="axis-unit axis-unit-left">单期 km</span>
     {#if hasCumulativeAxis}
@@ -321,7 +323,8 @@
       </div>
     {/if}
   </div>
-</div>
+  </div>
+</ReceiptSurface>
 
 <div class="terrain-legend">
   <span><i class="swatch swatch-area" aria-hidden="true"></i>{hasCumulativeAxis ? '单期里程（左轴）' : '单期里程'}</span
@@ -416,9 +419,9 @@
     gap: var(--space-1) var(--space-3);
     margin-bottom: var(--space-4);
     padding: var(--space-2) var(--space-3);
-    border-top: 1px solid var(--border);
-    border-bottom: 1px solid var(--border);
-    background: var(--recap-well);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sheet);
+    background: var(--receipt-well);
     font-size: var(--text-small);
     font-variant-numeric: tabular-nums;
     max-width: 100%;
@@ -514,7 +517,7 @@
     opacity: 0.75;
   }
   .area-fill {
-    fill: var(--recap-well);
+    fill: color-mix(in srgb, var(--primary) 10%, var(--receipt-well));
     opacity: 0.9;
   }
   .terrain-path {
@@ -562,7 +565,7 @@
   }
   .point {
     fill: var(--primary);
-    stroke: var(--background);
+    stroke: var(--receipt-well);
     stroke-width: 2;
   }
   .point-peak {
@@ -571,7 +574,7 @@
     stroke-width: 1.5;
   }
   :global(:root[data-theme='dark']) .point-peak {
-    stroke: var(--background);
+    stroke: var(--receipt-well);
   }
   .point-future {
     fill: var(--border);
@@ -666,6 +669,8 @@
     border-top: 1px solid var(--border);
   }
   summary {
+    display: list-item;
+    box-sizing: border-box;
     cursor: pointer;
     padding-block: var(--space-3);
     min-height: 2.75rem;
