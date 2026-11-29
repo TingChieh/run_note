@@ -49,7 +49,10 @@ class ActivityView(BaseModel):
 
 
 class ActivityUpdateView(ActivityView):
-    health_fill_skipped_reason: Literal["health_sync_disabled"] | None = None
+    health_fill_skipped_reason: Literal["health_sync_disabled"] | None = Field(
+        default=None,
+        json_schema_extra={"x-omit-when-null": True},
+    )
 
     @model_serializer(mode="wrap")
     def _omit_null_health_fill_skipped_reason(self, handler):

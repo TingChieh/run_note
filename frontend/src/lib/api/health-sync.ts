@@ -216,8 +216,11 @@ async function write(
   );
 }
 
-export async function readHealthSyncSettings(fetcher: typeof fetch = fetch): Promise<HealthSyncSettings> {
-  return parseHealthSyncSettings(await request('/api/v1/me/health-sync/settings', {}, fetcher));
+export async function readHealthSyncSettings(
+  fetcher: typeof fetch = fetch,
+  options?: HealthSyncRequestOptions,
+): Promise<HealthSyncSettings> {
+  return parseHealthSyncSettings(await request('/api/v1/me/health-sync/settings', {}, fetcher, options));
 }
 
 export async function updateHealthSyncSettings(

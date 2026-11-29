@@ -61,6 +61,7 @@
   let previewOpen = $state(false);
   let disposed = false;
   let requestToken = 0;
+  let settingsAbortController: AbortController | null = null;
 
   const hasMissing = $derived(activityHasMissingHealthFields(activity));
   const selectedCandidate = $derived(selectedId ? (candidates.find((item) => item.id === selectedId) ?? null) : null);
@@ -68,6 +69,18 @@
 
   function resolveClient(): HealthProviderAdapter {
     return clientFactory ? clientFactory() : createHealthClient({ accountKey });
+  }
+
+  function abortPendingSettingsRequest() {
+    settingsAbortController?.abort();
+    settingsAbortController = null;
+  }
+
+  export function cancelPending(): void {
+    requestToken++;
+    abortPendingSettingsRequest();
+    matching = false;
+    confirming = false;
   }
 
   function applySyncDisabled(notice = '') {
@@ -81,9 +94,12 @@
   }
 
   async function verifySyncEnabled(token: number, disabledNotice = ''): Promise<boolean> {
+    abortPendingSettingsRequest();
+    const controller = new AbortController();
+    settingsAbortController = controller;
     try {
-      const settings = await readHealthSyncSettings(fetcher);
-      if (disposed || token !== requestToken) return false;
+      const settings = await readHealthSyncSettings(fetcher, { signal: controller.signal });
+      if (disposed || token !== requestToken || controller.signal.aborted) return false;
       if (!settings.enabled) {
         applySyncDisabled(disabledNotice);
         return false;
@@ -92,18 +108,28 @@
       staleDisabledNotice = '';
       return true;
     } catch (cause) {
-      if (disposed || token !== requestToken) return false;
+      if (
+        disposed ||
+        token !== requestToken ||
+        controller.signal.aborted ||
+        (cause instanceof HealthSyncError && cause.code === 'ABORTED')
+      ) {
+        return false;
+      }
       if (cause instanceof HealthSyncError && cause.status === 401) {
         window.location.replace('/admin?reason=expired');
         return false;
       }
       applySyncDisabled(disabledNotice);
       return false;
+    } finally {
+      if (settingsAbortController === controller) settingsAbortController = null;
     }
   }
 
   export async function refreshSyncStatus(knownEnabled?: boolean, disabledNotice = ''): Promise<boolean> {
     const token = ++requestToken;
+    abortPendingSettingsRequest();
     if (knownEnabled !== undefined) {
       if (knownEnabled) {
         syncEnabled = true;
@@ -151,11 +177,11 @@
         token,
         '云端健康数据上传已关闭，无法补全活动缺失指标（常规字段编辑不受影响）。',
       );
-      if (!stillEnabled || disposed || token !== requestToken) return;
+      if (!stillEnabled || disposed || busy || token !== requestToken) return;
       const client = resolveClient();
       const queryWindow = buildActivityQueryWindow(activity);
       const result = await client.readActivityWindow(queryWindow);
-      if (disposed || token !== requestToken) return;
+      if (disposed || busy || token !== requestToken) return;
       if (result.status === 'denied' || result.status === 'revoked') {
         errorMessage = result.message ?? '尚未授予运动记录或健康指标只读权限，请在「设置 → 目标与隐私」中授权。';
         return;
@@ -192,7 +218,7 @@
         token,
         '云端健康数据上传已关闭，本次健康缺失指标未保存；如需补全请先重新开启上传开关。',
       );
-      if (!stillEnabled || disposed || token !== requestToken) return;
+      if (!stillEnabled || disposed || busy || token !== requestToken) return;
       previewOpen = false;
       onaccept(fillPayload);
     } finally {
@@ -201,6 +227,10 @@
   }
 
   function rejectPreview() {
+    requestToken++;
+    abortPendingSettingsRequest();
+    matching = false;
+    confirming = false;
     previewOpen = false;
     candidates = [];
     selectedId = null;
@@ -226,6 +256,7 @@
     return () => {
       disposed = true;
       requestToken++;
+      abortPendingSettingsRequest();
       document.removeEventListener('visibilitychange', onVisibility);
     };
   });

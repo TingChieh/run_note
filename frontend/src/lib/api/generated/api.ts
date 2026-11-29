@@ -121,7 +121,7 @@ export interface ActivityUpdateView {
   allow_shared_route: boolean;
   has_route: boolean;
   created_at: string;
-  health_fill_skipped_reason: 'health_sync_disabled' | null;
+  health_fill_skipped_reason?: 'health_sync_disabled';
 }
 
 export interface ActivityView {

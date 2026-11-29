@@ -146,6 +146,8 @@
   let receiptFillBusy = $state(false);
   let receiptFillDone = $state(false);
   let receiptFillError = $state('');
+  let receiptFillToken = 0;
+  let receiptFillAbortController: AbortController | null = null;
   let isMobileViewport = $state(false);
   let screenLocked = $state(false);
   let finishDialog = $state<HTMLDialogElement>(null!);
@@ -535,8 +537,18 @@
     document.getElementById('upload-queue-heading')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
-  function dismissCompletedReceipt() {
+  function clearCompletedReceiptState() {
+    receiptFillToken++;
+    receiptFillAbortController?.abort();
+    receiptFillAbortController = null;
+    receiptFillBusy = false;
+    receiptFillDone = false;
+    receiptFillError = '';
     completedReceipt = null;
+  }
+
+  function dismissCompletedReceipt() {
+    clearCompletedReceiptState();
   }
 
   function applyNativeState(event: RecorderStateEvent) {
@@ -574,7 +586,7 @@
     interruptedReason = s.interruptedReason;
     if (s.status !== 'recording') screenLocked = false;
     if (s.status === 'recording' || s.status === 'paused') {
-      completedReceipt = null;
+      clearCompletedReceiptState();
       void syncNativeLivePoints(s);
     }
   }
@@ -1590,7 +1602,7 @@
     actionBusy = true;
     errorMessage = '';
     statusNotice = '';
-    completedReceipt = null;
+    clearCompletedReceiptState();
     screenLocked = false;
     try {
       if (capabilities.native) {
@@ -2358,6 +2370,9 @@
 
     return () => {
       disposed = true;
+      receiptFillToken++;
+      receiptFillAbortController?.abort();
+      receiptFillAbortController = null;
       cancelFinishHold();
       clearFinishHoldTriggered();
       mobileQuery.removeEventListener('change', syncMobileViewport);
@@ -2984,12 +2999,16 @@
                     fetcher={view.fetch}
                     busy={receiptFillBusy}
                     onaccept={async (fill: ActivityMetricFill) => {
-                      if (!receiptQueueItem?.uploadedActivityId || receiptFillBusy) return;
+                      if (!receiptQueueItem?.uploadedActivityId || receiptFillBusy || !completedReceipt) return;
+                      const token = ++receiptFillToken;
+                      receiptFillAbortController?.abort();
+                      const controller = new AbortController();
+                      receiptFillAbortController = controller;
                       receiptFillBusy = true;
                       receiptFillError = '';
                       try {
-                        const settings = await readHealthSyncSettings(view.fetch);
-                        if (disposed) return;
+                        const settings = await readHealthSyncSettings(view.fetch, { signal: controller.signal });
+                        if (disposed || token !== receiptFillToken || controller.signal.aborted) return;
                         if (!settings.enabled) {
                           void receiptFillPreview?.refreshSyncStatus(false);
                           receiptFillError = '云端健康数据上传已关闭，本次健康缺失指标未保存；跑步记录已正常保存。';
@@ -2999,34 +3018,42 @@
                           receiptQueueItem.uploadedActivityId,
                           { fill_missing_metrics: fill },
                           view.fetch,
+                          { signal: controller.signal },
                         );
-                        if (!disposed) {
-                          if (updated.health_fill_skipped_reason === 'health_sync_disabled') {
-                            void receiptFillPreview?.refreshSyncStatus(false);
-                            receiptFillError = '云端健康数据上传已关闭，本次健康缺失指标未保存；跑步记录已正常保存。';
-                            return;
-                          }
-                          receiptFillDone = true;
-                          window.dispatchEvent(new CustomEvent('runnote-activities-changed'));
+                        if (disposed || token !== receiptFillToken || controller.signal.aborted) return;
+                        if (updated.health_fill_skipped_reason === 'health_sync_disabled') {
+                          void receiptFillPreview?.refreshSyncStatus(false);
+                          receiptFillError = '云端健康数据上传已关闭，本次健康缺失指标未保存；跑步记录已正常保存。';
+                          return;
                         }
+                        receiptFillDone = true;
+                        window.dispatchEvent(new CustomEvent('runnote-activities-changed'));
                       } catch (cause) {
-                        if (!disposed) {
-                          if (
-                            (cause instanceof ActivityError || cause instanceof HealthSyncError) &&
-                            cause.status === 401
-                          ) {
-                            window.location.replace('/admin?reason=expired');
-                            return;
-                          }
-                          if (cause instanceof ActivityError && cause.code === 'HEALTH_SYNC_DISABLED') {
-                            void receiptFillPreview?.refreshSyncStatus(false);
-                            receiptFillError = '云端健康数据上传已关闭，本次健康缺失指标未保存；跑步记录已正常保存。';
-                            return;
-                          }
-                          receiptFillError = cause instanceof Error ? cause.message : '补全指标失败，请稍后重试';
+                        if (
+                          disposed ||
+                          token !== receiptFillToken ||
+                          controller.signal.aborted ||
+                          (cause instanceof ActivityError && cause.code === 'ABORTED') ||
+                          (cause instanceof HealthSyncError && cause.code === 'ABORTED')
+                        ) {
+                          return;
                         }
+                        if (
+                          (cause instanceof ActivityError || cause instanceof HealthSyncError) &&
+                          cause.status === 401
+                        ) {
+                          window.location.replace('/admin?reason=expired');
+                          return;
+                        }
+                        if (cause instanceof ActivityError && cause.code === 'HEALTH_SYNC_DISABLED') {
+                          void receiptFillPreview?.refreshSyncStatus(false);
+                          receiptFillError = '云端健康数据上传已关闭，本次健康缺失指标未保存；跑步记录已正常保存。';
+                          return;
+                        }
+                        receiptFillError = cause instanceof Error ? cause.message : '补全指标失败，请稍后重试';
                       } finally {
-                        if (!disposed) receiptFillBusy = false;
+                        if (receiptFillAbortController === controller) receiptFillAbortController = null;
+                        if (!disposed && token === receiptFillToken) receiptFillBusy = false;
                       }
                     }}
                   />

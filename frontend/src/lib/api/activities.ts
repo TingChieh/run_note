@@ -108,14 +108,26 @@ export async function readActivity(id: string, fetcher: typeof fetch = fetch, ow
   const value = (owner ? parseActivity : parseShowcaseActivity)(await request(owner ? `/api/v1/activities/${id}` : showcasePath(`/api/v1/activities/${id}`), {}, fetcher));
   if (value.id !== id) invalid(); return value;
 }
-async function mutateActivity(id: string, method: 'PATCH' | 'DELETE', body: unknown, fetcher: typeof fetch): Promise<unknown> {
+async function mutateActivity(
+  id: string,
+  method: 'PATCH' | 'DELETE',
+  body: unknown,
+  fetcher: typeof fetch,
+  options?: { signal?: AbortSignal },
+): Promise<unknown> {
   if (!uuid.test(id)) throw new ActivityError('找不到这条活动', 404);
-  const csrf = await request('/api/v1/auth/csrf', {}, fetcher);
+  const csrf = await request('/api/v1/auth/csrf', { signal: options?.signal }, fetcher);
   if (!object(csrf) || typeof csrf.csrf_token !== 'string' || !csrf.csrf_token) invalid();
-  return request(`/api/v1/activities/${id}`, {
-    method, headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf.csrf_token },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) })
-  }, fetcher);
+  return request(
+    `/api/v1/activities/${id}`,
+    {
+      method,
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf.csrf_token },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      signal: options?.signal,
+    },
+    fetcher,
+  );
 }
 export interface ActivityMetricFill {
   distance_m?: number | null;
@@ -139,6 +151,7 @@ export async function updateActivity(
     fill_missing_metrics?: ActivityMetricFill;
   },
   fetcher: typeof fetch = fetch,
+  options?: { signal?: AbortSignal },
 ): Promise<ActivityUpdateResult> {
   const body: Record<string, unknown> = {};
   if (changes.title !== undefined) body.title = changes.title;
@@ -146,7 +159,7 @@ export async function updateActivity(
   if (changes.category !== undefined) body.category = changes.category;
   if (changes.tags !== undefined) body.tags = changes.tags;
   if (changes.fill_missing_metrics !== undefined) body.fill_missing_metrics = changes.fill_missing_metrics;
-  const raw = await mutateActivity(id, 'PATCH', body, fetcher);
+  const raw = await mutateActivity(id, 'PATCH', body, fetcher, options);
   const value = parseActivity(raw);
   if (value.id !== id || typeof value.notes !== 'string') invalid();
   const skipped = object(raw) ? raw.health_fill_skipped_reason : undefined;

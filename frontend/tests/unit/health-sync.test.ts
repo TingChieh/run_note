@@ -205,5 +205,16 @@ describe('health-sync API client (opt-in daily aggregate upload)', () => {
       ),
     ).rejects.toMatchObject({ code: 'ABORTED' });
     expect(methods).toEqual(['GET /api/v1/auth/csrf']);
+
+    const controller = new AbortController();
+    const abortedSettingsFetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      expect(init?.signal).toBeDefined();
+      expect(init?.signal?.aborted).toBe(true);
+      throw new DOMException('Aborted', 'AbortError');
+    });
+    controller.abort();
+    await expect(
+      readHealthSyncSettings(abortedSettingsFetcher as unknown as typeof fetch, { signal: controller.signal }),
+    ).rejects.toMatchObject({ code: 'ABORTED' });
   });
 });

@@ -41,6 +41,8 @@
     titleInput: HTMLInputElement,
     notesInput: HTMLTextAreaElement;
   let disposed = false,
+    saveToken = 0,
+    saveAbortController: AbortController | null = null,
     initialTags: string[] = [],
     initialTagText = '';
 
@@ -54,6 +56,9 @@
     (initialFocus === 'notes' ? notesInput : titleInput).focus();
     return () => {
       disposed = true;
+      saveToken++;
+      saveAbortController?.abort();
+      saveAbortController = null;
       onbusychange?.(false);
     };
   });
@@ -90,6 +95,11 @@
       error = '分类最多 30 字';
       return;
     }
+    healthFillPreview?.cancelPending();
+    const token = ++saveToken;
+    saveAbortController?.abort();
+    const controller = new AbortController();
+    saveAbortController = controller;
     saving = true;
     onbusychange?.(true);
     try {
@@ -97,8 +107,8 @@
       let healthFillSkippedByClient = false;
       if (fillToSend) {
         try {
-          const settings = await readHealthSyncSettings(fetch);
-          if (disposed) return;
+          const settings = await readHealthSyncSettings(fetch, { signal: controller.signal });
+          if (disposed || token !== saveToken || controller.signal.aborted) return;
           if (!settings.enabled) {
             fillToSend = null;
             pendingHealthFill = null;
@@ -106,7 +116,14 @@
             void healthFillPreview?.refreshSyncStatus(false);
           }
         } catch (cause) {
-          if (disposed) return;
+          if (
+            disposed ||
+            token !== saveToken ||
+            controller.signal.aborted ||
+            (cause instanceof HealthSyncError && cause.code === 'ABORTED')
+          ) {
+            return;
+          }
           if (cause instanceof HealthSyncError && cause.status === 401) {
             window.location.replace('/admin?reason=expired');
             return;
@@ -118,14 +135,19 @@
           void healthFillPreview?.refreshSyncStatus(false);
         }
       }
-      const result = await updateActivity(activity.id, {
-        title: title.trim(),
-        notes,
-        category: category.trim(),
-        tags,
-        ...(fillToSend ? { fill_missing_metrics: fillToSend } : {}),
-      });
-      if (disposed) return;
+      const result = await updateActivity(
+        activity.id,
+        {
+          title: title.trim(),
+          notes,
+          category: category.trim(),
+          tags,
+          ...(fillToSend ? { fill_missing_metrics: fillToSend } : {}),
+        },
+        fetch,
+        { signal: controller.signal },
+      );
+      if (disposed || token !== saveToken || controller.signal.aborted) return;
       const healthFillSkipped =
         healthFillSkippedByClient || result.health_fill_skipped_reason === 'health_sync_disabled';
       if (healthFillSkipped) {
@@ -136,16 +158,23 @@
       onbusychange?.(false);
       onupdated(result, healthFillSkipped ? { healthFillSkipped: true } : undefined);
     } catch (cause) {
-      if (!disposed) {
-        if (cause instanceof ActivityError && cause.status === 401) window.location.replace('/admin?reason=expired');
-        if (cause instanceof ActivityError && cause.code === 'HEALTH_SYNC_DISABLED') {
-          pendingHealthFill = null;
-          void healthFillPreview?.refreshSyncStatus(false);
-        }
-        error = cause instanceof Error ? cause.message : '保存失败，请重试';
+      if (
+        disposed ||
+        token !== saveToken ||
+        controller.signal.aborted ||
+        (cause instanceof ActivityError && cause.code === 'ABORTED')
+      ) {
+        return;
       }
+      if (cause instanceof ActivityError && cause.status === 401) window.location.replace('/admin?reason=expired');
+      if (cause instanceof ActivityError && cause.code === 'HEALTH_SYNC_DISABLED') {
+        pendingHealthFill = null;
+        void healthFillPreview?.refreshSyncStatus(false);
+      }
+      error = cause instanceof Error ? cause.message : '保存失败，请重试';
     } finally {
-      if (!disposed) {
+      if (saveAbortController === controller) saveAbortController = null;
+      if (!disposed && token === saveToken) {
         saving = false;
         onbusychange?.(false);
       }
@@ -201,7 +230,7 @@
     busy={saving}
     acceptedFill={pendingHealthFill}
     onaccept={(fill) => {
-      pendingHealthFill = fill;
+      if (!disposed && !saving) pendingHealthFill = fill;
     }}
     onreject={() => {
       pendingHealthFill = null;

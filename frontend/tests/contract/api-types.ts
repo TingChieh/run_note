@@ -43,6 +43,15 @@ import type {
 type Narrowed<T, K extends keyof T> = Omit<T, K> & { [P in K]: unknown };
 /** Request direction: what the frontend sends must not carry keys the strict backend rejects. */
 type NoExtraKeys<Sent, Accepted> = Exclude<keyof Sent, keyof Accepted> extends never ? Sent : never;
+type Assert<T extends true> = T;
+type PatchActivityResponse = ResponseData<'/api/v1/activities/{identifier}', 'patch'>;
+
+export const activityUpdateOmittedFieldContract: [
+  Assert<undefined extends PatchActivityResponse['health_fill_skipped_reason'] ? true : false>,
+  Assert<null extends PatchActivityResponse['health_fill_skipped_reason'] ? false : true>,
+  Assert<'health_sync_disabled' extends PatchActivityResponse['health_fill_skipped_reason'] ? true : false>,
+  (base: ResponseData<'/api/v1/activities/{identifier}', 'get'>) => PatchActivityResponse,
+] = [true, true, true, (base) => base];
 
 type RouteShape = Narrowed<Route, 'start' | 'end'>;
 
