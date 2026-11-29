@@ -11,12 +11,16 @@ export interface PunchColumn {
   shortLabel: string;
   value: number | null;
   formatted: string;
+  readoutText: string;
   bareValue: string;
   blocks: number;
+  hasActivity: boolean;
   isPeak: boolean;
   isFastest: boolean;
   isCurrent: boolean;
   isEmpty: boolean;
+  isMetricMissing: boolean;
+  isZeroValue: boolean;
   isPartial: boolean;
   isFuture: boolean;
   activityCount: number;
@@ -102,13 +106,16 @@ export function buildPunchChartModel(
   const columns: PunchColumn[] = buckets.map((bucket, index) => {
     const value = values[index];
     const formatted = trendText(bucket, metric);
-    const isEmpty = value === null || value <= 0;
+    const hasActivity = bucket.activity_count > 0;
+    const isEmpty = !hasActivity;
+    const isMetricMissing = hasActivity && (value === null || !Number.isFinite(value) || (isPace && value <= 0));
+    const isZeroValue = hasActivity && !isMetricMissing && value === 0;
     const isPeak = !isPace && peakIndices.includes(index);
     const isFastest = isPace && peakIndices.includes(index);
     const isCurrent = Boolean(today && bucket.bucket_start <= today && today < bucket.bucket_end);
     const isFuture = Boolean(today && bucket.bucket_start > today);
     const blocks =
-      isPace || isEmpty || maxValue <= 0
+      isPace || isEmpty || isMetricMissing || value === null || value <= 0 || maxValue <= 0
         ? 0
         : Math.max(1, Math.min(maxBlocks, Math.round((value / maxValue) * maxBlocks)));
     const label = bucketLabel(bucket, trends.period);
@@ -116,13 +123,16 @@ export function buildPunchChartModel(
     const distanceText = dashboardDistance(bucket.distance_m);
     const durationText = formatDuration(bucket.duration_sum_seconds);
     const paceText = formatPace(bucket.avg_pace_seconds_per_km);
+    const missingReadout = metric === 'duration' ? '耗时未知' : metric === 'pace' ? '配速不可用' : '指标不可用';
+    const readoutText = isEmpty ? '无记录' : isMetricMissing ? missingReadout : formatted;
+    const metricAriaValue = isEmpty ? '无记录' : isMetricMissing ? '不可用' : formatted;
     const tags = [
       isPeak ? '年度峰值' : '',
       isFastest ? '最快均配' : '',
       isCurrent ? '进行中' : '',
       bucket.is_partial ? '部分周期' : '',
     ].filter(Boolean);
-    const ariaLabel = `${label}，${TREND_LABELS[metric]} ${isEmpty ? '无记录' : formatted}，${bucket.activity_count} 次活动，里程 ${distanceText}${tags.length ? `（${tags.join('，')}）` : ''}`;
+    const ariaLabel = `${label}，${TREND_LABELS[metric]} ${metricAriaValue}，${bucket.activity_count} 次活动，里程 ${distanceText}${tags.length ? `（${tags.join('，')}）` : ''}`;
 
     return {
       index,
@@ -132,12 +142,16 @@ export function buildPunchChartModel(
       shortLabel,
       value,
       formatted,
-      bareValue: isEmpty ? '' : bareNumber(formatted),
+      readoutText,
+      bareValue: isEmpty || isMetricMissing ? '' : bareNumber(formatted),
       blocks,
+      hasActivity,
       isPeak,
       isFastest,
       isCurrent,
       isEmpty,
+      isMetricMissing,
+      isZeroValue,
       isPartial: bucket.is_partial,
       isFuture,
       activityCount: bucket.activity_count,
@@ -149,7 +163,7 @@ export function buildPunchChartModel(
   });
 
   const observed = columns.filter((col) => !col.isFuture);
-  const active = columns.filter((col) => !col.isEmpty);
+  const active = columns.filter((col) => col.hasActivity);
   const resolvedYear = year ?? Number(trends.date_from.slice(0, 4));
   const isActiveYear = Boolean(today && Number(today.slice(0, 4)) === resolvedYear);
   const activeYearLabel =
@@ -160,10 +174,20 @@ export function buildPunchChartModel(
   const peakLabels = peakIndices.map((idx) => columns[idx].label);
   const peakLabelJoined =
     peakLabels.length <= 2 ? peakLabels.join('、') : `${peakLabels.slice(0, 2).join('、')} 等 ${peakLabels.length} 段`;
+  const noPeakSummary =
+    active.length === 0
+      ? `暂无${TREND_LABELS[metric]}记录`
+      : metric === 'pace'
+        ? '暂无可靠配速'
+        : metric === 'duration'
+          ? '暂无已知耗时'
+          : metric === 'distance'
+            ? '里程合计 0 km'
+            : `暂无可用${TREND_LABELS[metric]}`;
   const peakSummary =
     bestIndex >= 0
       ? `${isPace ? (peakIndices.length > 1 ? '并列最快' : '最快') : peakIndices.length > 1 ? '并列峰值' : '峰值'} · ${peakLabelJoined} ${columns[bestIndex].formatted}`
-      : `暂无${TREND_LABELS[metric]}记录`;
+      : noPeakSummary;
 
   const unit = trends.period === 'week' ? '周' : '月';
   const ariaLabel = `每${unit}${TREND_LABELS[metric]}打孔节律图，${peakSummary}，共 ${active.length}/${observed.length || columns.length} ${trends.period === 'week' ? '周' : '个月'}有记录，下方提供完整数据表`;

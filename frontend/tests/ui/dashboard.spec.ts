@@ -446,3 +446,106 @@ test('punch chart exposes interactive period buttons and readings in the accessi
   await expect(readout).toContainText('5:51 /km');
   await expect(readout).toContainText('2 次 · 10.2 km');
 });
+test('punch chart distinguishes zero-distance activities, missing metrics, and empty periods in accessibility tree and readout', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date('2026-11-28T06:00:00Z'));
+  await fixture(page);
+  await page.route('**/api/v1/showcase/statistics/trends**', (route) => {
+    const url = new URL(route.request().url());
+    const period = url.searchParams.get('period') ?? 'month';
+    const buckets = Array.from({ length: 12 }, (_, idx) => {
+      const start = `2026-${String(idx + 1).padStart(2, '0')}-01`;
+      const end = idx === 11 ? '2027-01-01' : `2026-${String(idx + 2).padStart(2, '0')}-01`;
+      if (idx === 0) {
+        // 1 zero-distance activity (distance = 0, duration/pace unknown)
+        return {
+          ...empty,
+          bucket_start: start,
+          bucket_end: end,
+          is_partial: false,
+          activity_count: 1,
+          activity_days: 1,
+          missing_duration_count: 1,
+        };
+      }
+      if (idx === 2) {
+        // 1 activity with distance but unknown duration and no reliable pace
+        return {
+          ...empty,
+          bucket_start: start,
+          bucket_end: end,
+          is_partial: false,
+          activity_count: 1,
+          activity_days: 1,
+          distance_m: '5123.456',
+          missing_duration_count: 1,
+        };
+      }
+      if (idx === 9) {
+        return { ...populated, bucket_start: start, bucket_end: end, is_partial: false };
+      }
+      return { ...empty, bucket_start: start, bucket_end: end, is_partial: false };
+    });
+    return route.fulfill({
+      json: {
+        data: {
+          period,
+          date_from: '2026-01-01',
+          date_to: '2027-01-01',
+          week_start: 'monday',
+          date_assignment: 'activity_local_date',
+          buckets,
+        },
+        error: null,
+      },
+    });
+  });
+  await loginRunner(page);
+  await page.goto('/dashboard?year=2026');
+  const chart = await trendVisual(page);
+  await expect(chart).toBeVisible();
+  const readout = chart.locator('.punch-readout');
+  // Active count tracks activity_count > 0: Jan (0 km) + Mar (missing duration/pace) + Oct = 3 active months.
+  await expect(readout).toContainText('3/11 个月活跃');
+
+  // 1. Distance view: zero-distance month shows "0 km" (never "无记录"); truly empty month stays "无记录".
+  const distGroup = chart.getByRole('group', { name: /每月距离打孔节律图/ });
+  const distTree = await distGroup.ariaSnapshot();
+  expect(distTree).toContain('- button "1月，距离 0 km，1 次活动，里程 0 km"');
+  expect(distTree).toContain('- button "2月，距离 无记录，0 次活动，里程 0 km"');
+  const janDist = distGroup.getByRole('button', { name: '1月，距离 0 km，1 次活动，里程 0 km', exact: true });
+  await janDist.focus();
+  await expect(janDist).toBeFocused();
+  await expect(readout).toContainText('0 km');
+  await expect(readout).not.toContainText('无记录');
+  const febDist = distGroup.getByRole('button', { name: '2月，距离 无记录，0 次活动，里程 0 km', exact: true });
+  await febDist.focus();
+  await expect(readout).toContainText('无记录');
+
+  // 2. Duration view: active month with unknown duration shows "不可用"/"耗时未知" (never "无记录").
+  const metricGroup = page.getByRole('group', { name: '趋势指标' });
+  await metricGroup.getByRole('button', { name: '耗时', exact: true }).click();
+  const durGroup = chart.getByRole('group', { name: /每月已知耗时打孔节律图/ });
+  const durTree = await durGroup.ariaSnapshot();
+  expect(durTree).toContain('- button "3月，已知耗时 不可用，1 次活动，里程 5.1 km"');
+  expect(durTree).toContain('- button "2月，已知耗时 无记录，0 次活动，里程 0 km"');
+  const marDur = durGroup.getByRole('button', { name: '3月，已知耗时 不可用，1 次活动，里程 5.1 km', exact: true });
+  await marDur.focus();
+  await expect(readout).toContainText('耗时未知');
+  await expect(readout).not.toContainText('无记录');
+
+  // 3. Pace view: active month without reliable pace shows "不可用"/"配速不可用" (never "无记录"); empty stays "无记录".
+  await metricGroup.getByRole('button', { name: '配速', exact: true }).click();
+  const paceGroup = chart.getByRole('group', { name: /每月可靠配速打孔节律图/ });
+  const paceTree = await paceGroup.ariaSnapshot();
+  expect(paceTree).toContain('- button "3月，可靠配速 不可用，1 次活动，里程 5.1 km"');
+  expect(paceTree).toContain('- button "2月，可靠配速 无记录，0 次活动，里程 0 km"');
+  const marPace = paceGroup.getByRole('button', { name: '3月，可靠配速 不可用，1 次活动，里程 5.1 km', exact: true });
+  await marPace.focus();
+  await expect(readout).toContainText('配速不可用');
+  await expect(readout).not.toContainText('无记录');
+  const febPace = paceGroup.getByRole('button', { name: '2月，可靠配速 无记录，0 次活动，里程 0 km', exact: true });
+  await febPace.focus();
+  await expect(readout).toContainText('无记录');
+});

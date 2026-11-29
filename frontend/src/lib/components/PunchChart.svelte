@@ -62,7 +62,7 @@
           <span class="readout-label"
             >{inspected.label}{inspected.isCurrent ? ' · 进行中' : ''}{inspected.isPartial ? '（部分）' : ''}</span
           >
-          <strong class="readout-value">{inspected.isEmpty ? '无记录' : inspected.formatted}</strong>
+          <strong class="readout-value">{inspected.readoutText}</strong>
           <span class="readout-sub">{inspected.activityCount} 次 · {inspected.distanceText}</span>
         {:else}
           <strong class="readout-summary">{model.peakSummary}</strong>
@@ -186,7 +186,7 @@
               onclick={() => (activeIndex = activeIndex === col.index ? null : col.index)}
             >
               <span class="col-val" class:is-peak-val={col.isPeak} aria-hidden="true">
-                {#if col.isPeak}{col.formatted}{:else if !col.isEmpty && trends.period === 'month'}{col.bareValue}{/if}
+                {#if col.isPeak}{col.formatted}{:else if col.hasActivity && !col.isMetricMissing && trends.period === 'month'}{col.bareValue}{/if}
               </span>
               <span class="punch-stack" aria-hidden="true">
                 {#if col.blocks > 0}
