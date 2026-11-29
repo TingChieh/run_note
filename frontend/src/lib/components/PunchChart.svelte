@@ -353,7 +353,9 @@
     min-height: 11rem;
   }
   .punch-col {
+    position: relative;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: 1.25rem 1fr auto;
     align-items: end;
     justify-items: center;
@@ -391,12 +393,16 @@
     white-space: nowrap;
   }
   .col-val.is-peak-val {
+    position: relative;
+    z-index: 2;
     color: var(--foreground);
     font-weight: var(--weight-bold);
   }
-  .punch-stage.is-weekly .col-val.is-peak-val {
-    position: relative;
-    z-index: 2;
+  .punch-col:first-child .col-val.is-peak-val {
+    justify-self: start;
+  }
+  .punch-col:last-child .col-val.is-peak-val {
+    justify-self: end;
   }
   .punch-stack {
     display: flex;
@@ -510,12 +516,14 @@
     height: 0.3125rem;
   }
   .col-label {
+    max-width: 100%;
     font-family: var(--font-mono);
     font-size: var(--text-caption);
     font-weight: var(--weight-medium);
     line-height: var(--line-height-solid);
     color: var(--muted-foreground);
     font-variant-numeric: tabular-nums;
+    text-align: center;
     white-space: nowrap;
   }
   .col-label.is-peak-label {
@@ -552,6 +560,11 @@
     }
     .punch-stack {
       gap: 0.1875rem;
+    }
+  }
+  @container (max-width: 22rem) {
+    .punch-columns {
+      gap: 0.125rem;
     }
   }
 

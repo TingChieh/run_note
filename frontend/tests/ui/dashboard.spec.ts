@@ -673,3 +673,109 @@ test('pace SVG line connects adjacent valid months and breaks across leading, in
   await expect(chart.locator('button[data-date="2026-01-01"] [data-marker="empty"]')).toBeVisible();
   await expect(chart.locator('button[data-date="2026-12-01"] [data-marker="empty"]')).toBeVisible();
 });
+test('punch chart month labels stay inside their columns without overlap at 320px and 390px when current month adjoins peak', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date('2026-11-28T06:00:00Z'));
+  await fixture(page);
+  await page.route('**/api/v1/showcase/statistics/trends**', (route) => {
+    const url = new URL(route.request().url());
+    const period = url.searchParams.get('period') ?? 'month';
+    const monthlyKm = [28, 31, 42, 36, 45, 33, 0, 30, 38, 57.4, 42.6, 0];
+    const buckets = monthlyKm.map((km, idx) => {
+      const start = `2026-${String(idx + 1).padStart(2, '0')}-01`;
+      const end = idx === 11 ? '2027-01-01' : `2026-${String(idx + 2).padStart(2, '0')}-01`;
+      const runs = km > 0 ? 5 : 0;
+      return {
+        ...empty,
+        bucket_start: start,
+        bucket_end: end,
+        is_partial: idx === 10,
+        activity_count: runs,
+        activity_days: runs,
+        distance_m: String(Math.round(km * 1000)),
+        duration_sum_seconds: runs > 0 ? Math.round(km * 340) : null,
+        known_duration_count: runs,
+        pace_eligible_count: runs,
+        pace_eligible_distance_m: String(Math.round(km * 1000)),
+        avg_pace_seconds_per_km: runs > 0 ? '340.0' : null,
+      };
+    });
+    return route.fulfill({
+      json: {
+        data: {
+          period,
+          date_from: '2026-01-01',
+          date_to: '2027-01-01',
+          week_start: 'monday',
+          date_assignment: 'activity_local_date',
+          buckets,
+        },
+        error: null,
+      },
+    });
+  });
+  await loginRunner(page);
+  await page.goto('/dashboard?year=2026');
+  const chart = await trendVisual(page);
+  await expect(chart).toBeVisible();
+
+  for (const forcedColors of ['none', 'active'] as const) {
+    await page.emulateMedia({ forcedColors });
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await chart.scrollIntoViewIfNeeded();
+      await expect(chart.locator('[data-testid="punch-column"]')).toHaveCount(12);
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+      const geometry = await chart.evaluate((root) => {
+        const wellRect = root.querySelector('.punch-well')!.getBoundingClientRect();
+        const peakVal = root.querySelector('.col-val.is-peak-val')!.getBoundingClientRect();
+        const cols = [...root.querySelectorAll('[data-testid="punch-column"]')].map((col) => {
+          const colRect = col.getBoundingClientRect();
+          const labelRect = col.querySelector('.col-label')!.getBoundingClientRect();
+          return {
+            date: col.getAttribute('data-date'),
+            peak: col.getAttribute('data-peak') === 'true',
+            current: col.getAttribute('data-current') === 'true',
+            colLeft: colRect.left,
+            colRight: colRect.right,
+            labelLeft: labelRect.left,
+            labelRight: labelRect.right,
+            labelWidth: labelRect.width,
+            labelHeight: labelRect.height,
+          };
+        });
+        return { wellLeft: wellRect.left, wellRight: wellRect.right, peakVal: { left: peakVal.left, right: peakVal.right, width: peakVal.width }, cols };
+      });
+
+      expect(geometry.cols[9].peak).toBe(true);
+      expect(geometry.cols[10].current).toBe(true);
+      expect(geometry.peakVal.width).toBeGreaterThan(0);
+      expect(geometry.peakVal.left).toBeGreaterThanOrEqual(geometry.wellLeft - 1);
+      expect(geometry.peakVal.right).toBeLessThanOrEqual(geometry.wellRight + 1);
+
+      for (let i = 0; i < geometry.cols.length; i++) {
+        const item = geometry.cols[i];
+        expect(item.labelWidth, `month ${i + 1} visible at ${width}px (${forcedColors})`).toBeGreaterThan(0);
+        expect(item.labelHeight, `month ${i + 1} height at ${width}px (${forcedColors})`).toBeGreaterThan(0);
+        expect(item.labelLeft, `month ${i + 1} left inside column at ${width}px (${forcedColors})`).toBeGreaterThanOrEqual(
+          item.colLeft - 0.5,
+        );
+        expect(item.labelRight, `month ${i + 1} right inside column at ${width}px (${forcedColors})`).toBeLessThanOrEqual(
+          item.colRight + 0.5,
+        );
+        if (i + 1 < geometry.cols.length) {
+          const next = geometry.cols[i + 1];
+          expect(
+            item.labelRight,
+            `month ${i + 1} (${item.labelLeft.toFixed(2)}..${item.labelRight.toFixed(2)}) must not overlap month ${i + 2} (${next.labelLeft.toFixed(2)}..${next.labelRight.toFixed(2)}) at ${width}px (${forcedColors})`,
+          ).toBeLessThanOrEqual(next.labelLeft - 0.5);
+        }
+      }
+
+      await chart.screenshot({ path: `test-results/punch-chart-labels-${width}-${forcedColors}.png` });
+    }
+  }
+  await page.emulateMedia({ forcedColors: 'none' });
+});
