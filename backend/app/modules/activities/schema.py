@@ -4,7 +4,7 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, field_validator, model_serializer, model_validator
 
 from app.core.responses import ExactView, LonLat
 from app.modules.users.schema import StrictInput
@@ -50,6 +50,13 @@ class ActivityView(BaseModel):
 
 class ActivityUpdateView(ActivityView):
     health_fill_skipped_reason: Literal["health_sync_disabled"] | None = None
+
+    @model_serializer(mode="wrap")
+    def _omit_null_health_fill_skipped_reason(self, handler):
+        data = handler(self)
+        if isinstance(data, dict) and data.get("health_fill_skipped_reason") is None:
+            data.pop("health_fill_skipped_reason", None)
+        return data
 
 
 class ActivityList(BaseModel):

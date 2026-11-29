@@ -1122,7 +1122,7 @@ def test_activity_health_fill_respects_sync_switch_and_serializes_with_disable(c
     )
     assert ordinary_after_disable.status_code == 200
     assert ordinary_after_disable.json()["data"]["title"] == "Regular edit works"
-    assert ordinary_after_disable.json()["data"]["health_fill_skipped_reason"] is None
+    assert "health_fill_skipped_reason" not in ordinary_after_disable.json()["data"]
 
     # Order 1a: Disable acquires health_sync lock first; concurrent mixed PATCH blocks until
     # disable commits, then saves ordinary title while dropping health fill (0 fill rows).
