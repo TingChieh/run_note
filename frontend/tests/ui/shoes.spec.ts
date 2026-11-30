@@ -122,6 +122,170 @@ test('a delayed list response cannot replace the selected shoe group', async ({ 
   }
 });
 
+test('header and list counts stay aligned with the active filter across loading, 503 errors, and out-of-order responses', async ({
+  page,
+}) => {
+  await signIn(page, '/settings/shoes');
+  const headerMeta = page.getByTestId('page-meta');
+  const colophon = page.getByTestId('settings-colophon');
+  const list = page.getByRole('region', { name: '跑鞋列表' });
+  const listCount = list.locator('.inventory-count');
+  const active = list.getByRole('button', { name: '使用中', exact: true });
+  const retired = list.getByRole('button', { name: '已退役', exact: true });
+  const isShoesList = (url: URL, group: 'active' | 'retired') =>
+    url.pathname === '/api/v1/me/shoes' && url.searchParams.get('status') === group;
+
+  // 1. Success on both filters updates header meta, colophon, and list count.
+  await expect(headerMeta).toHaveText('2 双使用中');
+  await expect(colophon).toContainText('跑鞋档案 · 2 双使用中');
+  await expect(listCount).toHaveText('2 双');
+
+  await retired.click();
+  await expect(retired).toHaveAttribute('aria-pressed', 'true');
+  await expect(headerMeta).toHaveText('1 双已退役');
+  await expect(colophon).toContainText('跑鞋档案 · 1 双已退役');
+  await expect(listCount).toHaveText('1 双');
+
+  await active.click();
+  await expect(active).toHaveAttribute('aria-pressed', 'true');
+  await expect(headerMeta).toHaveText('2 双使用中');
+  await expect(listCount).toHaveText('2 双');
+
+  // 2. Loading with a previous count clears/neutralizes the count instead of showing a stale total.
+  const holdRetired = Promise.withResolvers<void>();
+  await page.route(
+    (url) => isShoesList(url, 'retired'),
+    async (route) => {
+      await holdRetired.promise;
+      await route.fallback();
+    },
+    { times: 1 },
+  );
+  const retiredStarted = page.waitForRequest((req) => isShoesList(new URL(req.url()), 'retired'));
+  await retired.click();
+  await retiredStarted;
+  await expect(retired).toHaveAttribute('aria-pressed', 'true');
+  await expect(list).toHaveAttribute('aria-busy', 'true');
+  await expect(headerMeta).toHaveText('装备档案 · 跑鞋里程与提醒');
+  await expect(headerMeta).not.toContainText('双');
+  await expect(colophon).not.toContainText('双');
+  await expect(listCount).toHaveCount(0);
+
+  holdRetired.resolve();
+  await expect(list).toHaveAttribute('aria-busy', 'false');
+  await expect(headerMeta).toHaveText('1 双已退役');
+  await expect(listCount).toHaveText('1 双');
+
+  // Return to active (2 双使用中) for the 503 repro.
+  await active.click();
+  await expect(headerMeta).toHaveText('2 双使用中');
+  await expect(listCount).toHaveText('2 双');
+
+  // 3. Switching to retired with a suspended 503 leaves no stale count in header, colophon, or list.
+  const hold503 = Promise.withResolvers<void>();
+  await page.route(
+    (url) => isShoesList(url, 'retired'),
+    async (route) => {
+      await hold503.promise;
+      await route.fulfill({
+        status: 503,
+        json: { data: null, error: { code: 'UNAVAILABLE', message: '无法读取跑鞋列表' } },
+      });
+    },
+    { times: 1 },
+  );
+  const errorStarted = page.waitForRequest((req) => isShoesList(new URL(req.url()), 'retired'));
+  await retired.click();
+  await errorStarted;
+  await expect(headerMeta).toHaveText('装备档案 · 跑鞋里程与提醒');
+  await expect(listCount).toHaveCount(0);
+
+  hold503.resolve();
+  await expect(list.getByRole('alert')).toContainText('无法读取跑鞋列表');
+  await expect(list).toHaveAttribute('aria-busy', 'false');
+  await expect(headerMeta).toHaveText('装备档案 · 跑鞋里程与提醒');
+  await expect(headerMeta).not.toContainText('双');
+  await expect(colophon).not.toContainText('双');
+  await expect(listCount).toHaveCount(0);
+  await expect(list.locator('.shoe-card')).toHaveCount(0);
+
+  // Retry recovers cleanly to the retired count.
+  await list.getByRole('button', { name: '重试', exact: true }).click();
+  await expect(headerMeta).toHaveText('1 双已退役');
+  await expect(listCount).toHaveText('1 双');
+
+  // 4. Rapid filter switches and out-of-order responses never clobber the current filter count.
+  await active.click();
+  await expect(headerMeta).toHaveText('2 双使用中');
+
+  const staleRetired = Promise.withResolvers<void>();
+  await page.route(
+    (url) => isShoesList(url, 'retired'),
+    async (route) => {
+      await staleRetired.promise;
+      await route.fulfill({
+        status: 200,
+        json: { data: { items: [], total: 99, limit: 20, offset: 0 }, error: null },
+      });
+    },
+    { times: 1 },
+  );
+  const firstRetiredReq = page.waitForRequest((req) => isShoesList(new URL(req.url()), 'retired'));
+  await retired.click();
+  await firstRetiredReq;
+  await expect(headerMeta).toHaveText('装备档案 · 跑鞋里程与提醒');
+
+  // Rapidly switch back to active, then to retired (fresh request completes while stale first request is still held).
+  await active.click();
+  await expect(headerMeta).toHaveText('2 双使用中');
+  await retired.click();
+  await expect(headerMeta).toHaveText('1 双已退役');
+  await expect(listCount).toHaveText('1 双');
+
+  // Release the stale first retired response; its outdated token must not overwrite total=1 with 99.
+  const staleRetiredRes = page.waitForResponse((res) => isShoesList(new URL(res.url()), 'retired'));
+  staleRetired.resolve();
+  await staleRetiredRes;
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(headerMeta).toHaveText('1 双已退役');
+  await expect(listCount).toHaveText('1 双');
+
+  // Also verify an out-of-order 503 after switching away to active leaves 2 双使用中 intact.
+  await active.click();
+  await expect(headerMeta).toHaveText('2 双使用中');
+  await expect(listCount).toHaveText('2 双');
+  const stale503 = Promise.withResolvers<void>();
+  await page.route(
+    (url) => isShoesList(url, 'retired'),
+    async (route) => {
+      await stale503.promise;
+      await route.fulfill({
+        status: 503,
+        json: { data: null, error: { code: 'UNAVAILABLE', message: '过期错误' } },
+      });
+    },
+    { times: 1 },
+  );
+  const secondRetiredReq = page.waitForRequest((req) => isShoesList(new URL(req.url()), 'retired'));
+  await retired.click();
+  await secondRetiredReq;
+  await expect(headerMeta).toHaveText('装备档案 · 跑鞋里程与提醒');
+  await active.click();
+  await expect(headerMeta).toHaveText('2 双使用中');
+  await expect(listCount).toHaveText('2 双');
+
+  const stale503Response = page.waitForResponse(
+    (res) => isShoesList(new URL(res.url()), 'retired') && res.status() === 503,
+  );
+  stale503.resolve();
+  await stale503Response;
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(list).toHaveAttribute('aria-busy', 'false');
+  await expect(headerMeta).toHaveText('2 双使用中');
+  await expect(listCount).toHaveText('2 双');
+  await expect(list.getByRole('alert')).toHaveCount(0);
+});
+
 test('creates a shoe at 320px, restores dialog focus, confirms retire, and recovers a referenced shoe', async ({
   page,
 }) => {

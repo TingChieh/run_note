@@ -35,7 +35,7 @@
   const status = $derived<ShoeStatus>(page.url.searchParams.get('status') === 'retired' ? 'retired' : 'active');
   const id = $derived(page.url.searchParams.get('id'));
   let shoes = $state.raw<ShoeList | null>(null);
-  let lastStatus: ShoeStatus | null = null;
+  let lastStatus = $state<ShoeStatus | null>(null);
   let shoe = $state.raw<ShoeView | null>(null);
   let runs = $state.raw<ShoeActivities | null>(null);
   let listBusy = $state(true);
@@ -62,7 +62,8 @@
   let focusNextDetail = false;
   let focusAddShoe = $state(false);
   let listPosition: { element: HTMLAnchorElement; top: number } | null = null;
-  const selected = $derived(id ?? shoes?.items[0]?.id ?? null);
+  const matchedShoes = $derived(lastStatus === status && !listError ? shoes : null);
+  const selected = $derived(id ?? matchedShoes?.items[0]?.id ?? null);
   const freshShoe = $derived(shoe?.id === selected ? shoe : null);
   const details = (record: ShoeView) => [record.brand, record.model].filter(Boolean).join(' · ');
   const kmNumber = (value: string) => kmLabel(value).replace(/ km$/, '');
@@ -77,7 +78,8 @@
           onclick: () => openEditor(null, document.getElementById('add-shoe')),
         }
       : null;
-    header.meta = shoes ? `${shoes.total} 双${status === 'active' ? '使用中' : '已退役'}` : null;
+    header.meta =
+      matchedShoes && !listBusy ? `${matchedShoes.total} 双${status === 'active' ? '使用中' : '已退役'}` : null;
     return () => {
       header.action = null;
       header.meta = null;
@@ -249,7 +251,7 @@
     focusNextDetail = creating;
     await goto(target, { reset: creating, replace: page.url.searchParams.has('add') });
     if (disposed) return;
-    await loadList(group, group === lastStatus && !creating ? shoes?.offset : 0);
+    await loadList(group, group === lastStatus && !listError && !creating ? shoes?.offset : 0);
     if (unchanged) void loadDetail(value.id);
   }
 
@@ -326,16 +328,19 @@
             <button type="button" aria-pressed={status === 'active'} onclick={() => filter('active')}>使用中</button>
             <button type="button" aria-pressed={status === 'retired'} onclick={() => filter('retired')}>已退役</button>
           </div>
-          {#if shoes && !listBusy}<span class="inventory-count">{shoes.total} 双</span>{/if}
+          {#if matchedShoes && !listBusy}<span class="inventory-count">{matchedShoes.total} 双</span>{/if}
         </div>
         {#if listError}
           <FeedbackState kind="error" title={listError}>
-            <button class="button-secondary min-h-11" onclick={() => loadList(status, shoes?.offset)}>重试</button>
+            <button
+              class="button-secondary min-h-11"
+              onclick={() => loadList(status, lastStatus === status ? shoes?.offset : 0)}>重试</button
+            >
           </FeedbackState>
         {/if}
-        {#if shoes?.items.length}
+        {#if matchedShoes?.items.length}
           <ul class="shoe-list">
-            {#each shoes.items as record (record.id)}
+            {#each matchedShoes.items as record (record.id)}
               <li>
                 <a
                   class="shoe-card"
@@ -368,18 +373,20 @@
               </li>
             {/each}
           </ul>
-          {#if shoes.total > shoes.limit}
+          {#if matchedShoes.total > matchedShoes.limit}
             <div class="pagination" aria-label="跑鞋列表分页">
               <button
                 class="button-secondary min-h-11"
-                disabled={listBusy || shoes.offset === 0}
-                onclick={() => loadList(status, shoes!.offset - shoes!.limit)}>上一页</button
+                disabled={listBusy || matchedShoes.offset === 0}
+                onclick={() => loadList(status, matchedShoes.offset - matchedShoes.limit)}>上一页</button
               >
-              <span class="text-sm text-muted-foreground">第 {Math.floor(shoes.offset / shoes.limit) + 1} 页</span>
+              <span class="text-sm text-muted-foreground"
+                >第 {Math.floor(matchedShoes.offset / matchedShoes.limit) + 1} 页</span
+              >
               <button
                 class="button-secondary min-h-11"
-                disabled={listBusy || shoes.offset + shoes.limit >= shoes.total}
-                onclick={() => loadList(status, shoes!.offset + shoes!.limit)}>下一页</button
+                disabled={listBusy || matchedShoes.offset + matchedShoes.limit >= matchedShoes.total}
+                onclick={() => loadList(status, matchedShoes.offset + matchedShoes.limit)}>下一页</button
               >
             </div>
           {/if}
@@ -488,8 +495,7 @@
                         disabled={runsBusy || runs.offset === 0}
                         onclick={() => loadRuns(record.id, runs!.offset - runs!.limit)}>上一页</button
                       >
-                      <span class="text-sm text-muted-foreground"
-                        >第 {Math.floor(runs.offset / runs.limit) + 1} 页</span
+                      <span class="text-sm text-muted-foreground">第 {Math.floor(runs.offset / runs.limit) + 1} 页</span
                       >
                       <button
                         class="button-secondary min-h-11"

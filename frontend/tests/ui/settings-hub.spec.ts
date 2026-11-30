@@ -542,7 +542,12 @@ test('mobile settings section tabs use a 2-column underline grid for 3, 4, and 5
   await expect(secondTab).toBeFocused();
   const focusStyle = await secondTab.evaluate((el) => {
     const s = getComputedStyle(el);
-    return { outlineStyle: s.outlineStyle, outlineWidth: s.outlineWidth, outlineOffset: s.outlineOffset, zIndex: s.zIndex };
+    return {
+      outlineStyle: s.outlineStyle,
+      outlineWidth: s.outlineWidth,
+      outlineOffset: s.outlineOffset,
+      zIndex: s.zIndex,
+    };
   });
   expect(focusStyle.outlineStyle).toBe('solid');
   expect(focusStyle.outlineWidth).toBe('2px');
@@ -938,7 +943,10 @@ test('/settings/site SaveBar stays sticky within viewport at scroll 0, 0.5, and 
         expect(metrics.overflow, `overflow ${label}`).toBe(false);
         expect(metrics.barTop, `barTop ${label}`).toBeGreaterThanOrEqual(0);
         expect(metrics.barBottom, `barBottom ${label}`).toBeLessThanOrEqual(metrics.viewportHeight + 1);
-        expect(metrics.buttons.map((b) => b.text), `SaveBar buttons ${label}`).toEqual(['放弃', '保存站点设置']);
+        expect(
+          metrics.buttons.map((b) => b.text),
+          `SaveBar buttons ${label}`,
+        ).toEqual(['放弃', '保存站点设置']);
         for (const btn of metrics.buttons) {
           expect(btn.top, `${btn.text} top ${label}`).toBeGreaterThanOrEqual(0);
           expect(btn.bottom, `${btn.text} bottom ${label}`).toBeLessThanOrEqual(metrics.viewportHeight + 1);
@@ -1223,21 +1231,94 @@ test('Receipt-first settings surfaces, desk/paper contrast, zero body glass, ext
   await page.unroute('**/api/v1/me/shoes?*');
 
   // 6. Extreme values / long labels at 320x568 with zero horizontal overflow.
-  await page.setViewportSize({ width: 320, height: 568 });
-  await page.route('**/api/v1/auth/session', async (route) => {
-    const res = await route.fetch();
-    const json = await res.json();
-    if (json?.data) {
-      json.data.display_name = '超长跑者昵称测试文本用于验证窄屏折行边界';
-      json.data.email = 'very.long.synthetic.runner.address.for.overflow.check@sub.example.com';
-    }
-    await route.fulfill({ response: res, json });
+  const extremeSuffix = Date.now().toString(36);
+  const extremeUsername = `ui_extreme_${extremeSuffix}`;
+  const extremeDisplayName = 'LongNoSpaceRunnerDisplayNameBoundaryCheck320pxOverflowVerification1234567890';
+  const extremeEmail = `very.long.synthetic.runner.address.for.overflow.check.${extremeSuffix}@sub.example.com`;
+  const extremePassword = 'Synthetic-member-password-2026';
+  const extremeCreated = await page.request.post('/api/v1/admin/users', {
+    headers: csrf,
+    data: {
+      email: extremeEmail,
+      username: extremeUsername,
+      display_name: extremeDisplayName,
+      timezone: 'Asia/Shanghai',
+      password: extremePassword,
+      is_active: true,
+      showcase_enabled: false,
+    },
   });
-  await page.goto('/settings');
-  await expect(page.getByTestId('settings-receipt')).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await shot(page, 'state-settings-extreme-320-light');
-  await page.unroute('**/api/v1/auth/session');
+  expect(extremeCreated.status()).toBe(201);
+  const extremeCtx = await browser.newContext({ viewport: { width: 320, height: 568 } });
+  const extremePage = await extremeCtx.newPage();
+  extremePage.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+  extremePage.on('pageerror', (err) => pageErrors.push(err.message));
+  try {
+    await extremePage.goto('/admin?next=%2Fworkspace%2Fsettings');
+    await extremePage.getByLabel('邮箱', { exact: true }).fill(extremeEmail);
+    await extremePage.getByLabel('密码', { exact: true }).fill(extremePassword);
+    await extremePage.getByRole('button', { name: '登录', exact: true }).click();
+    await expect(extremePage).toHaveURL(/\/workspace\/settings$/);
+    await expect(extremePage.locator('header')).toHaveAttribute('data-auth-ready', 'true');
+    await expect(extremePage.getByTestId('settings-receipt')).toBeVisible();
+
+    const renderedName = extremePage.locator('.identity-name');
+    const renderedChips = extremePage.locator('.identity-chips');
+    await expect(renderedName).toHaveText(extremeDisplayName);
+    await expect(extremePage.locator('.identity-handle')).toHaveText(`@${extremeUsername}`);
+    await expect(renderedChips).toContainText(extremeEmail);
+    await expect(extremePage.getByLabel('昵称', { exact: true })).toHaveValue(extremeDisplayName);
+
+    const geometry = await extremePage.evaluate(() => {
+      const receipt = document.querySelector('[data-testid="settings-receipt"]');
+      const receiptBody = document.querySelector('[data-testid="settings-receipt"] .receipt-body');
+      const nameEl = document.querySelector('.identity-name');
+      const emailEl = document.querySelector('.identity-chips .ledger-value');
+      const receiptRect = receipt?.getBoundingClientRect();
+      const bodyRect = receiptBody?.getBoundingClientRect();
+      const nameRect = nameEl?.getBoundingClientRect();
+      const emailRect = emailEl?.getBoundingClientRect();
+      const getClientRectsCount = (el: Element) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return range.getClientRects().length;
+      };
+      return {
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+        receiptRight: receiptRect?.right ?? -1,
+        bodyRight: bodyRect?.right ?? -1,
+        nameLeft: nameRect?.left ?? -1,
+        nameRight: nameRect?.right ?? -1,
+        nameScrollWidth: nameEl?.scrollWidth ?? -1,
+        nameClientWidth: nameEl?.clientWidth ?? -1,
+        nameLines: nameEl ? getClientRectsCount(nameEl) : 0,
+        emailLeft: emailRect?.left ?? -1,
+        emailRight: emailRect?.right ?? -1,
+        emailScrollWidth: emailEl?.scrollWidth ?? -1,
+        emailClientWidth: emailEl?.clientWidth ?? -1,
+        emailLines: emailEl ? getClientRectsCount(emailEl) : 0,
+      };
+    });
+    expect(geometry.scrollWidth).toBeLessThanOrEqual(geometry.innerWidth);
+    expect(geometry.receiptRight).toBeLessThanOrEqual(320);
+    expect(geometry.nameLeft).toBeGreaterThanOrEqual(0);
+    expect(geometry.nameRight).toBeLessThanOrEqual(geometry.bodyRight + 1);
+    expect(geometry.nameScrollWidth).toBeLessThanOrEqual(geometry.nameClientWidth + 1);
+    expect(geometry.nameLines).toBeGreaterThan(1);
+    expect(geometry.emailLeft).toBeGreaterThanOrEqual(0);
+    expect(geometry.emailRight).toBeLessThanOrEqual(geometry.bodyRight + 1);
+    expect(geometry.emailScrollWidth).toBeLessThanOrEqual(geometry.emailClientWidth + 1);
+    expect(geometry.emailLines).toBeGreaterThan(1);
+
+    await shot(extremePage, 'state-settings-extreme-320-light');
+    await shot(extremePage, 'state-settings-extreme-320-light-full', true);
+  } finally {
+    await extremeCtx.close();
+  }
+  await page.setViewportSize({ width: 320, height: 568 });
 
   await page.route('**/api/v1/me/shoes*', async (route) => {
     const res = await route.fetch();
