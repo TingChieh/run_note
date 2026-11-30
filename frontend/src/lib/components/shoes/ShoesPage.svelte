@@ -488,8 +488,7 @@
                         disabled={runsBusy || runs.offset === 0}
                         onclick={() => loadRuns(record.id, runs!.offset - runs!.limit)}>上一页</button
                       >
-                      <span class="text-sm text-muted-foreground"
-                        >第 {Math.floor(runs.offset / runs.limit) + 1} 页</span
+                      <span class="text-sm text-muted-foreground">第 {Math.floor(runs.offset / runs.limit) + 1} 页</span
                       >
                       <button
                         class="button-secondary min-h-11"

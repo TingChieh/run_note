@@ -542,7 +542,12 @@ test('mobile settings section tabs use a 2-column underline grid for 3, 4, and 5
   await expect(secondTab).toBeFocused();
   const focusStyle = await secondTab.evaluate((el) => {
     const s = getComputedStyle(el);
-    return { outlineStyle: s.outlineStyle, outlineWidth: s.outlineWidth, outlineOffset: s.outlineOffset, zIndex: s.zIndex };
+    return {
+      outlineStyle: s.outlineStyle,
+      outlineWidth: s.outlineWidth,
+      outlineOffset: s.outlineOffset,
+      zIndex: s.zIndex,
+    };
   });
   expect(focusStyle.outlineStyle).toBe('solid');
   expect(focusStyle.outlineWidth).toBe('2px');
@@ -938,7 +943,10 @@ test('/settings/site SaveBar stays sticky within viewport at scroll 0, 0.5, and 
         expect(metrics.overflow, `overflow ${label}`).toBe(false);
         expect(metrics.barTop, `barTop ${label}`).toBeGreaterThanOrEqual(0);
         expect(metrics.barBottom, `barBottom ${label}`).toBeLessThanOrEqual(metrics.viewportHeight + 1);
-        expect(metrics.buttons.map((b) => b.text), `SaveBar buttons ${label}`).toEqual(['放弃', '保存站点设置']);
+        expect(
+          metrics.buttons.map((b) => b.text),
+          `SaveBar buttons ${label}`,
+        ).toEqual(['放弃', '保存站点设置']);
         for (const btn of metrics.buttons) {
           expect(btn.top, `${btn.text} top ${label}`).toBeGreaterThanOrEqual(0);
           expect(btn.bottom, `${btn.text} bottom ${label}`).toBeLessThanOrEqual(metrics.viewportHeight + 1);
