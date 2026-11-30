@@ -377,6 +377,7 @@ test('Receipt-first structure, desk/paper surfaces, no glass on sheets/dialogs, 
   await expect(mobileStopBtn).toBeFocused();
   await page.getByTestId('recording-discard-btn').click();
   await page.getByTestId('recording-discard-confirm-btn').click();
+  await expect(page.getByTestId('recording-status-badge')).toHaveText('就绪');
 
   expect(errors).toEqual([]);
   expect(consoleErrors).toEqual([]);
@@ -421,11 +422,14 @@ test('workspace delegation, permission denied, error/retry, forced-colors, and 3
   await capture(page, 'state-record-permission-denied-1440-light');
   await page.getByTestId('recovery-discard-btn').click();
   await page.getByTestId('recording-discard-confirm-btn').click();
+  await expect(page.getByTestId('recording-recovery-panel')).toHaveCount(0);
+  await expect(page.getByTestId('recording-status-badge')).toHaveText('就绪');
 
   // 3. Upload error -> manual retry succeeds
   activitiesState.uploadMode = 'error';
   await page.goto('/activities/record');
   await page.getByLabel('跑步标题（可选）').fill('重试上传样本');
+  await expect(page.getByTestId('recording-start-btn')).toBeEnabled();
   await page.getByTestId('recording-start-btn').click();
   await emitSampleRunTrack(page);
   await page.getByTestId('recording-stop-btn').click();
@@ -458,6 +462,7 @@ test('workspace delegation, permission denied, error/retry, forced-colors, and 3
   await page.getByTestId('recording-pause-btn').click();
   await page.getByTestId('recording-discard-btn').click();
   await page.getByTestId('recording-discard-confirm-btn').click();
+  await expect(page.getByTestId('recording-status-badge')).toHaveText('就绪');
 
   // 5. Extreme values at 320x568 with zero horizontal overflow
   await setTheme(page, 'light');
