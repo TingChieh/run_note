@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { loginRunner } from '../fixtures/activities.ts';
 
@@ -949,4 +950,316 @@ test('/settings/site SaveBar stays sticky within viewport at scroll 0, 0.5, and 
 
   await page.getByRole('button', { name: '放弃', exact: true }).click();
   await expect(saveBar).toHaveCount(0);
+});
+
+test('Receipt-first settings surfaces, desk/paper contrast, zero body glass, extreme values, forced-colors, and screenshots', async ({
+  page,
+  browser,
+}) => {
+  test.slow();
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+
+  const outDir = process.env.RUNNOTE_RECEIPT_SETTINGS_SCREENSHOTS;
+  if (outDir) mkdirSync(outDir, { recursive: true });
+  const shot = async (target: Page, name: string, fullPage = false) => {
+    if (!outDir) return;
+    await target.screenshot({ path: join(outDir, `${name}.png`), fullPage, animations: 'disabled' });
+  };
+
+  await loginRunner(page);
+
+  // Seed realistic goals so hub & preferences screenshots show populated state.
+  await page.goto('/settings/preferences');
+  await expect(page.locator('header')).toHaveAttribute('data-auth-ready', 'true');
+  await page.getByLabel('每周目标').fill('40');
+  await page.getByLabel('每月目标').fill('160');
+  await page.getByLabel('年度目标').fill('1800');
+  await page.getByRole('button', { name: '保存跑量目标', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: '跑量目标已保存并同步。' })).toBeVisible();
+
+  // 1. Verify Receipt-first structure, desk vs paper contrast, zero glass inside body, and /admin/users isolation.
+  for (const theme of ['light', 'dark'] as const) {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: theme, forcedColors: 'none' });
+    await page.evaluate((value) => localStorage.setItem('runnote-theme', value), theme);
+
+    for (const [slug, route] of [
+      ['settings', '/settings'],
+      ['preferences', '/settings/preferences'],
+      ['shoes', '/settings/shoes'],
+      ['site', '/settings/site'],
+    ] as const) {
+      await page.goto(route);
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      const receipt = page.getByTestId('settings-receipt');
+      await expect(receipt).toBeVisible();
+      await expect(receipt.locator('.binder-holes')).toBeVisible();
+      await expect(receipt.locator('.serrated-edge')).toBeVisible();
+      await expect(page.getByTestId('settings-colophon')).toContainText('设置档案');
+
+      if (slug === 'settings') {
+        await expect(page.getByTestId('hub-shoes')).toContainText('双使用中');
+        await expect(page.getByTestId('hub-goals')).toContainText('周 40 km');
+        await expect(receipt.locator('.perforated-divider.is-notched').first()).toBeVisible();
+      } else if (slug === 'preferences') {
+        await expect(page.getByLabel('每周目标')).toHaveValue('40');
+        await expect(receipt.locator('.perforated-divider.is-notched').first()).toBeVisible();
+      } else if (slug === 'shoes') {
+        await expect(page.getByRole('link', { name: /长距离训练鞋/ })).toBeVisible();
+      } else if (slug === 'site') {
+        await expect(page.getByTestId('version-info')).toContainText('v1.0.0');
+      }
+
+      const surfaces = await page.evaluate(() => {
+        const shell = document.querySelector('.sport-theme.app-shell');
+        const paper = document.querySelector('[data-testid="settings-receipt"] .receipt-paper');
+        const header = document.querySelector('.receipt-settings .page-header');
+        const bodyGlass = [
+          ...document.querySelectorAll('.receipt-settings .receipt-body :is(.rn-glass-control, .liquid-glass)'),
+        ].filter((el) => !el.closest('[data-glass-overlay]'));
+        return {
+          deskBg: shell ? getComputedStyle(shell).backgroundColor : '',
+          paperBg: paper ? getComputedStyle(paper).backgroundColor : '',
+          headerBlur: header ? getComputedStyle(header).backdropFilter : '',
+          paperBlur: paper ? getComputedStyle(paper).backdropFilter : '',
+          bodyGlassCount: bodyGlass.length,
+        };
+      });
+      expect(surfaces.deskBg).not.toBe(surfaces.paperBg);
+      expect(surfaces.headerBlur).toBe('none');
+      expect(surfaces.paperBlur).toBe('none');
+      expect(surfaces.bodyGlassCount).toBe(0);
+    }
+
+    // /admin/users remains outside ReceiptSurface.
+    await page.goto('/admin/users');
+    await expect(page.getByTestId('settings-receipt')).toHaveCount(0);
+    await expect(page.locator('table tbody tr').first()).toBeVisible();
+  }
+
+  // 2. Details summary preserves list-item display and keyboard Enter/Space toggle on preferences & shoes.
+  await page.emulateMedia({ colorScheme: 'light', forcedColors: 'none' });
+  await page.evaluate(() => localStorage.setItem('runnote-theme', 'light'));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/settings/preferences');
+  const prefDetails = page.locator('.settings-page details').first();
+  const prefSummary = prefDetails.locator('> summary');
+  expect(await prefSummary.evaluate((el) => getComputedStyle(el).display)).toBe('list-item');
+  await prefSummary.focus();
+  await page.keyboard.press('Enter');
+  await expect(prefDetails).toHaveAttribute('open', '');
+  await page.keyboard.press('Space');
+  await expect(prefDetails).not.toHaveAttribute('open', '');
+
+  // 3. Multi-viewport x light/dark overflow + screenshot sweep (1440x900, 768x1024, 390x844, 320x568).
+  for (const viewport of [
+    { width: 1440, height: 900 },
+    { width: 768, height: 1024 },
+    { width: 390, height: 844 },
+    { width: 320, height: 568 },
+  ]) {
+    for (const theme of ['light', 'dark'] as const) {
+      await page.setViewportSize(viewport);
+      await page.evaluate((value) => localStorage.setItem('runnote-theme', value), theme);
+      for (const [slug, route] of [
+        ['settings', '/settings'],
+        ['preferences', '/settings/preferences'],
+        ['shoes', '/settings/shoes'],
+        ['site', '/settings/site'],
+      ] as const) {
+        await page.goto(route);
+        await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+        await expect(page.getByTestId('settings-receipt')).toBeVisible();
+        if (slug === 'settings') await expect(page.getByTestId('hub-shoes')).toContainText('双使用中');
+        if (slug === 'preferences') await expect(page.getByLabel('每周目标')).toHaveValue('40');
+        if (slug === 'shoes') await expect(page.getByRole('link', { name: /长距离训练鞋/ })).toBeVisible();
+        if (slug === 'site') await expect(page.getByTestId('version-info')).toBeVisible();
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+          `${route} overflow at ${viewport.width}x${viewport.height} ${theme}`,
+        ).toBe(true);
+        await shot(page, `after-${slug}-${viewport.width}-${theme}`);
+        if (viewport.width === 1440 && slug !== 'shoes') {
+          await shot(page, `after-${slug}-${viewport.width}-${theme}-full`, true);
+        }
+      }
+    }
+  }
+
+  // Mobile shoe detail screenshot at 390px light.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => localStorage.setItem('runnote-theme', 'light'));
+  await page.goto('/settings/shoes');
+  await page.getByRole('link', { name: /长距离训练鞋/ }).click();
+  await expect(page.getByRole('region', { name: '里程' })).toContainText('762.4');
+  await shot(page, 'after-shoes-390-light-detail');
+
+  // 4. Member /workspace/settings* routes use ReceiptSurface cleanly.
+  const memberUsername = `ui_receipt_member_${Date.now().toString(36)}`;
+  const memberEmail = `${memberUsername}@example.com`;
+  const memberPassword = 'Synthetic-member-password-2026';
+  const memberCreated = await page.request.post('/api/v1/admin/users', {
+    headers: csrf,
+    data: {
+      email: memberEmail,
+      username: memberUsername,
+      display_name: '工作区设置测试',
+      timezone: 'Asia/Shanghai',
+      password: memberPassword,
+      is_active: true,
+      showcase_enabled: false,
+    },
+  });
+  expect(memberCreated.status()).toBe(201);
+  const memberCtx = await browser.newContext();
+  const member = await memberCtx.newPage();
+  try {
+    await member.goto('/admin?next=%2Fworkspace%2Fsettings');
+    await member.getByLabel('邮箱', { exact: true }).fill(memberEmail);
+    await member.getByLabel('密码', { exact: true }).fill(memberPassword);
+    await member.getByRole('button', { name: '登录', exact: true }).click();
+    await expect(member).toHaveURL(/\/workspace\/settings$/);
+    await expect(member.locator('header')).toHaveAttribute('data-auth-ready', 'true');
+    await member.setViewportSize({ width: 1440, height: 900 });
+    for (const route of ['/workspace/settings', '/workspace/settings/preferences', '/workspace/settings/shoes']) {
+      await member.goto(route);
+      await expect(member.getByTestId('settings-receipt')).toBeVisible();
+      expect(await member.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      if (route === '/workspace/settings') {
+        await expect(member.getByTestId('hub-shoes')).toBeVisible();
+        await shot(member, 'state-workspace-settings-1440-light');
+      }
+    }
+  } finally {
+    await memberCtx.close();
+  }
+
+  // 5. Interaction states: SaveBar, validation error, keyboard focus, forced-colors, and shoe states/dialogs.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.evaluate(() => localStorage.setItem('runnote-theme', 'light'));
+
+  await page.goto('/settings');
+  await page.getByLabel('昵称', { exact: true }).fill('草稿保存条状态');
+  await expect(page.locator('.save-bar')).toBeVisible();
+  await shot(page, 'state-settings-savebar-1440-light');
+  await page.getByRole('button', { name: '放弃', exact: true }).click();
+
+  await page.locator('.underline-tabs.settings-tabs-sections > a').nth(1).focus();
+  await shot(page, 'state-settings-focus-1440-light');
+
+  await page.goto('/settings/preferences');
+  await page.locator('#pref-goal-week').fill('-10');
+  await page.getByRole('button', { name: '保存跑量目标', exact: true }).click();
+  await expect(page.locator('#pref-goals-error')).toBeVisible();
+  await shot(page, 'state-preferences-error-1440-light');
+
+  // Forced-colors across all 4 settings pages
+  await page.emulateMedia({ forcedColors: 'active' });
+  for (const route of ['/settings', '/settings/preferences', '/settings/shoes', '/settings/site']) {
+    await page.goto(route);
+    await expect(page.getByTestId('settings-receipt')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    if (route === '/settings') await shot(page, 'state-settings-forced-colors-1440');
+  }
+
+  await page.emulateMedia({ colorScheme: 'light', forcedColors: 'none' });
+  await page.goto('/settings/shoes');
+  await page.getByRole('button', { name: /添加跑鞋/ }).click();
+  const editor = page.getByRole('dialog', { name: '添加跑鞋' });
+  await editor.getByLabel('鞋名').fill('校验测试鞋');
+  await editor.getByLabel('替换阈值（km）').fill('0');
+  await editor.getByRole('button', { name: '保存跑鞋', exact: true }).click();
+  await expect(editor.getByRole('alert')).toBeVisible();
+  await shot(page, 'state-shoes-dialog-add-1440-light');
+  await page.keyboard.press('Escape');
+
+  await page.evaluate(() => localStorage.setItem('runnote-theme', 'dark'));
+  await page.reload();
+  await page.getByRole('button', { name: '退役跑鞋', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: '退役跑鞋？' })).toBeVisible();
+  await shot(page, 'state-shoes-dialog-retire-1440-dark');
+  await page.keyboard.press('Escape');
+
+  await page.evaluate(() => localStorage.setItem('runnote-theme', 'light'));
+  await page.reload();
+  await page.getByRole('button', { name: '删除跑鞋', exact: true }).click();
+  const deleteDialog = page.getByRole('dialog', { name: '删除跑鞋？' });
+  await deleteDialog.getByRole('button', { name: '确认删除' }).click();
+  await expect(deleteDialog.getByRole('alert')).toContainText('关联活动');
+  await shot(page, 'state-shoes-dialog-delete-409-1440-light');
+  await page.keyboard.press('Escape');
+
+  // Empty, error/retry, and loading shoe states
+  await page.route('**/api/v1/me/shoes?*', (route) =>
+    route.fulfill({ json: { data: { items: [], total: 0, limit: 20, offset: 0 }, error: null } }),
+  );
+  await page.goto('/settings/shoes');
+  await expect(page.getByText('没有使用中的跑鞋')).toBeVisible();
+  await shot(page, 'state-shoes-empty-1440-light');
+  await page.unroute('**/api/v1/me/shoes?*');
+
+  await page.route('**/api/v1/me/shoes?*', (route) =>
+    route.fulfill({ status: 503, json: { data: null, error: { code: 'UNAVAILABLE', message: '无法读取跑鞋列表' } } }),
+  );
+  await page.goto('/settings/shoes');
+  await expect(page.getByRole('alert')).toContainText('无法读取跑鞋列表');
+  await shot(page, 'state-shoes-error-1440-light');
+  await page.unroute('**/api/v1/me/shoes?*');
+
+  const hold = Promise.withResolvers<void>();
+  await page.route('**/api/v1/me/shoes?*', async (route) => {
+    await hold.promise;
+    await route.abort();
+  });
+  await page.goto('/settings/shoes');
+  await expect(page.getByText('正在读取跑鞋…')).toBeVisible();
+  await shot(page, 'state-shoes-loading-1440-light');
+  hold.resolve();
+  await page.unroute('**/api/v1/me/shoes?*');
+
+  // 6. Extreme values / long labels at 320x568 with zero horizontal overflow.
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.route('**/api/v1/auth/session', async (route) => {
+    const res = await route.fetch();
+    const json = await res.json();
+    if (json?.data) {
+      json.data.display_name = '超长跑者昵称测试文本用于验证窄屏折行边界';
+      json.data.email = 'very.long.synthetic.runner.address.for.overflow.check@sub.example.com';
+    }
+    await route.fulfill({ response: res, json });
+  });
+  await page.goto('/settings');
+  await expect(page.getByTestId('settings-receipt')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await shot(page, 'state-settings-extreme-320-light');
+  await page.unroute('**/api/v1/auth/session');
+
+  await page.route('**/api/v1/me/shoes*', async (route) => {
+    const res = await route.fetch();
+    const json = await res.json();
+    if (Array.isArray(json?.data?.items) && json.data.items[0]) {
+      json.data.items[0].name = '超长碳板竞速跑鞋名称边界测试极限长度版本';
+      json.data.items[0].total_distance_m = '999999999.000';
+    } else if (json?.data?.id) {
+      json.data.name = '超长碳板竞速跑鞋名称边界测试极限长度版本';
+      json.data.total_distance_m = '999999999.000';
+    }
+    await route.fulfill({ response: res, json });
+  });
+  await page.goto('/settings/shoes');
+  await expect(page.getByRole('link', { name: /超长碳板竞速跑鞋/ })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await shot(page, 'state-shoes-extreme-320-light');
+  await page.unroute('**/api/v1/me/shoes*');
+
+  const unexpectedConsoleErrors = consoleErrors.filter(
+    (msg) => !/\b(409|503)\b|ERR_ABORTED|Failed to load resource/i.test(msg),
+  );
+  expect(unexpectedConsoleErrors).toEqual([]);
+  expect(pageErrors).toEqual([]);
 });

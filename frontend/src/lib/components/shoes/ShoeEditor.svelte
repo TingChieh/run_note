@@ -183,4 +183,20 @@
     color: var(--foreground);
     padding: var(--space-2) var(--space-3);
   }
+  :is(input, textarea):focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+    border-color: var(--control-accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--control-accent) 20%, transparent);
+  }
+  :is(input, textarea)[aria-invalid='true'] {
+    border-color: var(--error);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--error) 15%, transparent);
+  }
+  :is(input, textarea)[aria-invalid='true']:focus-visible {
+    outline: 2px solid var(--error);
+    outline-offset: 2px;
+    border-color: var(--error);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--error) 20%, transparent);
+  }
 </style>

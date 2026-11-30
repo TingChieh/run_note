@@ -1075,7 +1075,8 @@ test.describe('page chrome per appearance', () => {
     await installActivities(page);
     await loginRunner(page);
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto('/settings');
+    // /settings moved to the Receipt-first ticket cap (--receipt-cap-bg); /admin/users retains --header-tint + section tabs.
+    await page.goto('/admin/users');
     await expect(page.locator('.page-header')).toBeVisible();
     await expect(page.locator('.underline-tabs.settings-tabs-sections')).toBeVisible();
   }
@@ -1127,7 +1128,7 @@ test.describe('page chrome per appearance', () => {
     await open(page, 'light');
     const light = await geometry();
     await page.emulateMedia({ colorScheme: 'dark' });
-    await page.goto('/settings');
+    await page.goto('/admin/users');
     await expect(page.locator('.underline-tabs.settings-tabs-sections')).toBeVisible();
     await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark');
     const dark = await geometry();

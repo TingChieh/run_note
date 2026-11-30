@@ -4,6 +4,10 @@
   import { page } from '$app/state';
   import PageSkeleton from '#lib/components/PageSkeleton.svelte';
   import FeedbackState from '#lib/components/FeedbackState.svelte';
+  import LedgerRow from '#lib/components/LedgerRow.svelte';
+  import PerforatedDivider from '#lib/components/PerforatedDivider.svelte';
+  import ReceiptSurface from '#lib/components/ReceiptSurface.svelte';
+  import Stamp from '#lib/components/Stamp.svelte';
   import { pageTitle } from '#lib/site.ts';
   import { useViewContext } from '#lib/view-context.ts';
   import { useSettingsHeader } from '#lib/settings-header.svelte.ts';
@@ -61,6 +65,7 @@
   const selected = $derived(id ?? shoes?.items[0]?.id ?? null);
   const freshShoe = $derived(shoe?.id === selected ? shoe : null);
   const details = (record: ShoeView) => [record.brand, record.model].filter(Boolean).join(' · ');
+  const kmNumber = (value: string) => kmLabel(value).replace(/ km$/, '');
 
   $effect(() => {
     header.action = view.manage
@@ -72,8 +77,10 @@
           onclick: () => openEditor(null, document.getElementById('add-shoe')),
         }
       : null;
+    header.meta = shoes ? `${shoes.total} 双${status === 'active' ? '使用中' : '已退役'}` : null;
     return () => {
       header.action = null;
+      header.meta = null;
     };
   });
 
@@ -306,13 +313,13 @@
 </script>
 
 <svelte:head><title>{pageTitle('跑鞋', page.data.site)}</title></svelte:head>
-<div class="editorial-page shoes-page">
-  {#if message}<p role="status" class="mt-3 text-sm text-muted-foreground">{message}</p>{/if}
+<div class="shoes-page">
+  {#if message}<p role="status" class="mb-4 text-sm text-muted-foreground">{message}</p>{/if}
 
   {#if !shoes && listBusy && !id}
-    <div class="mt-5"><PageSkeleton title="正在读取跑鞋…" /></div>
+    <PageSkeleton title="正在读取跑鞋…" />
   {:else}
-    <div class="shoe-layout mt-6" class:show-detail={id !== null} class:single-column={!selected}>
+    <div class="shoe-layout" class:show-detail={id !== null} class:single-column={!selected}>
       <section class="inventory min-w-0" aria-label="跑鞋列表" aria-busy={listBusy}>
         <div class="filter-row">
           <div class="underline-tabs" role="group" aria-label="跑鞋状态">
@@ -344,12 +351,14 @@
                     </div>
                     <span aria-hidden="true" class="text-muted-foreground">›</span>
                   </div>
-                  <div class="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
-                    <strong class="shoe-km">{kmLabel(record.total_distance_m)}</strong>
+                  <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                    <strong class="shoe-km"
+                      >{kmNumber(record.total_distance_m)}{' '}<span class="figure-unit">km</span></strong
+                    >
                     {#if record.reminder}
-                      <span class="text-sm text-warning">{reminderLabel(record.reminder)}</span>
+                      <Stamp variant="badge" tone="warning" value={reminderLabel(record.reminder)} />
                     {:else if record.retired_on}
-                      <span class="text-sm text-muted-foreground">已退役</span>
+                      <Stamp variant="badge" tone="muted" value="已退役" />
                     {:else if record.replacement_distance_m}
                       <span class="shoe-threshold">阈值 {kmLabel(record.replacement_distance_m)}</span>
                     {/if}
@@ -404,7 +413,14 @@
             <div class="detail-card section-rule">
               <header class="flex items-start justify-between gap-3">
                 <div class="min-w-0">
-                  <h2 bind:this={detailHeading} tabindex="-1" class="detail-title">{record.name}</h2>
+                  <div class="detail-title-row">
+                    <h2 bind:this={detailHeading} tabindex="-1" class="detail-title">{record.name}</h2>
+                    {#if record.retired_on}
+                      <Stamp variant="badge" tone="muted" value="已退役" />
+                    {:else if record.reminder}
+                      <Stamp variant="badge" tone="warning" value={reminderLabel(record.reminder)} />
+                    {/if}
+                  </div>
                   {#if details(record)}<p class="text-sm text-muted-foreground">{details(record)}</p>{/if}
                 </div>
                 <button
@@ -414,32 +430,33 @@
                   onclick={(event) => openEditor(record, event.currentTarget)}>编辑</button
                 >
               </header>
-              <section class="totals" aria-label="里程">
-                <p class="text-sm text-muted-foreground">累计里程</p>
-                <p class="metric">{kmLabel(record.total_distance_m)}</p>
-                {#if record.replacement_distance_m && !record.retired_on}
-                  <div class="flex flex-wrap justify-between gap-2 text-sm">
-                    <span class:text-warning={record.reminder}
-                      >{record.reminder ? reminderLabel(record.reminder) : '替换里程'}</span
-                    >
-                    <span class="shoe-threshold">阈值 {kmLabel(record.replacement_distance_m)}</span>
-                  </div>
-                  <ShoeProgress shoe={record} />
-                  {#if record.remaining_distance_m}
-                    <p class="text-sm text-muted-foreground">{remainingLabel(record.remaining_distance_m)}</p>
+              <ReceiptSurface variant="well" class="shoe-totals-well">
+                <section class="totals" aria-label="里程">
+                  <p class="text-sm text-muted-foreground">累计里程</p>
+                  <p class="metric">
+                    {kmNumber(record.total_distance_m)}{' '}<span class="figure-unit metric-unit">km</span>
+                  </p>
+                  {#if record.replacement_distance_m && !record.retired_on}
+                    <div class="flex flex-wrap items-center justify-between gap-2 text-sm">
+                      <span class:text-warning={record.reminder}
+                        >{record.reminder ? reminderLabel(record.reminder) : '替换里程'}</span
+                      >
+                      <span class="shoe-threshold">阈值 {kmLabel(record.replacement_distance_m)}</span>
+                    </div>
+                    <ShoeProgress shoe={record} />
+                    {#if record.remaining_distance_m}
+                      <p class="text-sm text-muted-foreground">{remainingLabel(record.remaining_distance_m)}</p>
+                    {/if}
                   {/if}
-                {/if}
-                <dl class="breakdown">
-                  <div>
-                    <dt>初始里程</dt>
-                    <dd>{kmLabel(record.initial_distance_m)}</dd>
+                  <div class="breakdown">
+                    <LedgerRow label="初始里程" value={kmNumber(record.initial_distance_m)} unit="km" />
+                    <LedgerRow label="已绑活动里程" value={kmNumber(record.activity_distance_m)} unit="km" />
                   </div>
-                  <div>
-                    <dt>已绑活动里程</dt>
-                    <dd>{kmLabel(record.activity_distance_m)}</dd>
-                  </div>
-                </dl>
-              </section>
+                </section>
+              </ReceiptSurface>
+
+              <PerforatedDivider variant="plain" class="detail-perforation" />
+
               <section aria-labelledby="shoe-activity-title" aria-busy={runsBusy}>
                 <header class="mb-2 flex flex-wrap items-center justify-between gap-2">
                   <h3 id="shoe-activity-title" class="section-subhead">关联活动</h3>
@@ -459,7 +476,7 @@
                         <a class="activity-link" href={view.href('/activities/' + activity.id)}>
                           <time datetime={activity.activity_date}>{activity.activity_date}</time>
                           <span>{activity.title}</span>
-                          <strong>{kmLabel(activity.distance_m)}</strong>
+                          <strong>{kmNumber(activity.distance_m)}{' '}<span class="figure-unit">km</span></strong>
                         </a>
                       </li>
                     {/each}
@@ -491,20 +508,18 @@
               </section>
               <details class="border-t border-border">
                 <summary class="cursor-pointer py-3 font-medium">跑鞋资料</summary>
-                <dl class="grid gap-2 text-sm">
-                  <div class="flex flex-wrap gap-2">
-                    <dt class="text-muted-foreground">购入日期</dt>
-                    <dd class="font-mono">{record.purchased_on ?? '—'}</dd>
-                  </div>
-                  {#if record.retired_on}<div class="flex flex-wrap gap-2">
-                      <dt class="text-muted-foreground">退役日期</dt>
-                      <dd class="font-mono">{record.retired_on}</dd>
-                    </div>{/if}
-                  {#if record.notes}<div>
-                      <dt class="text-muted-foreground">备注</dt>
-                      <dd class="whitespace-pre-wrap">{record.notes}</dd>
-                    </div>{/if}
-                </dl>
+                <div class="shoe-meta-ledger">
+                  <LedgerRow label="购入日期" value={record.purchased_on ?? '—'} />
+                  {#if record.retired_on}
+                    <LedgerRow label="退役日期" value={record.retired_on} />
+                  {/if}
+                  {#if record.notes}
+                    <div class="shoe-notes">
+                      <span class="text-muted-foreground">备注</span>
+                      <p class="whitespace-pre-wrap">{record.notes}</p>
+                    </div>
+                  {/if}
+                </div>
               </details>
               <div class="detail-actions">
                 <button
@@ -658,8 +673,14 @@
   }
   .detail-card {
     display: grid;
-    gap: var(--space-6);
+    gap: var(--space-4);
     overflow-wrap: anywhere;
+  }
+  .detail-title-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
   }
   .detail-title {
     font-size: var(--text-section);
@@ -676,30 +697,37 @@
     letter-spacing: var(--tracking-tight);
     font-variant-numeric: tabular-nums;
   }
+  .metric-unit {
+    font-size: var(--text-card);
+  }
   .detail-back {
     margin-bottom: var(--space-4);
   }
   .totals {
     display: grid;
     gap: var(--space-2);
-    border-block: 1px solid var(--border);
-    padding-block: var(--space-4);
   }
   .breakdown {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--space-3);
-    border-top: 1px solid var(--border);
+    gap: 0;
+    border-top: 1px dashed var(--perforation-line);
     margin-top: var(--space-2);
-    padding-top: var(--space-3);
+    padding-top: var(--space-2);
   }
-  .breakdown dt {
-    color: var(--muted-foreground);
+  .shoes-page :global(.detail-perforation) {
+    margin-block: var(--space-2);
+  }
+  .shoe-meta-ledger {
+    display: grid;
+    gap: var(--space-1);
+    padding-bottom: var(--space-2);
+  }
+  .shoe-notes {
+    display: grid;
+    gap: var(--space-1);
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--border);
     font-size: var(--text-small);
-  }
-  .breakdown dd {
-    font-variant-numeric: tabular-nums;
-    font-weight: var(--weight-semibold);
   }
   .activity-link {
     display: grid;

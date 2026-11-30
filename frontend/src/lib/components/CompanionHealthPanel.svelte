@@ -2,6 +2,8 @@
   import { onMount } from 'svelte';
   import FeedbackState from '#lib/components/FeedbackState.svelte';
   import MetricSummary from '#lib/components/MetricSummary.svelte';
+  import ReceiptSurface from '#lib/components/ReceiptSurface.svelte';
+  import Stamp from '#lib/components/Stamp.svelte';
   import { formatDistance } from '#lib/api/activities.ts';
   import {
     HealthSyncError,
@@ -235,16 +237,17 @@
   });
 
   const statusBadge = $derived.by(() => {
-    if (loading) return { label: '检测中…', on: false };
-    if (!availability) return { label: '不可用', on: false };
-    if (availability.status === 'web_unavailable') return { label: '仅移动端可用', on: false };
-    if (availability.status === 'provider_update_required') return { label: '需更新 Health Connect', on: false };
-    if (availability.status === 'unsupported') return { label: '设备不支持', on: false };
-    if (permissions?.status === 'granted') return { label: '已授权', on: true };
-    if (permissions?.status === 'partial') return { label: '部分授权', on: true };
-    if (permissions?.status === 'revoked') return { label: '权限已撤销', on: false };
-    if (permissions?.status === 'denied') return { label: '未授权', on: false };
-    return { label: '未连接', on: false };
+    if (loading) return { label: '检测中…', tone: 'muted' as const };
+    if (!availability) return { label: '不可用', tone: 'muted' as const };
+    if (availability.status === 'web_unavailable') return { label: '仅移动端可用', tone: 'muted' as const };
+    if (availability.status === 'provider_update_required')
+      return { label: '需更新 Health Connect', tone: 'warning' as const };
+    if (availability.status === 'unsupported') return { label: '设备不支持', tone: 'muted' as const };
+    if (permissions?.status === 'granted') return { label: '已授权', tone: 'primary' as const };
+    if (permissions?.status === 'partial') return { label: '部分授权', tone: 'primary' as const };
+    if (permissions?.status === 'revoked') return { label: '权限已撤销', tone: 'warning' as const };
+    if (permissions?.status === 'denied') return { label: '未授权', tone: 'warning' as const };
+    return { label: '未连接', tone: 'muted' as const };
   });
 
   const platformLabel = $derived(
@@ -677,7 +680,7 @@
 
 <section
   id="device-health"
-  class="settings-editorial-group wide-body"
+  class="settings-editorial-group wide-body group-after-perforation"
   aria-labelledby="device-health-title"
   data-testid="companion-health-panel"
 >
@@ -686,9 +689,9 @@
     <p class="block-hint">
       通过 {platformLabel} 仅以只读方式读取最近 7 天运动与恢复摘要（共 {HEALTH_METRICS.length} 项权限），不写入设备数据。
     </p>
-    <span class="settings-status-label health-status" class:on={statusBadge.on} data-testid="health-status-badge">
-      {statusBadge.label}
-    </span>
+    <div class="health-status">
+      <Stamp variant="badge" tone={statusBadge.tone} value={statusBadge.label} testId="health-status-badge" />
+    </div>
   </div>
 
   <div class="settings-editorial-body">
@@ -809,24 +812,26 @@
             </div>
 
             {#if sleepDetail && sleepDetail.hasStages}
-              <div class="sleep-bar" role="img" aria-label={sleepStageAriaLabel} data-testid="health-sleep-bar">
-                {#each sleepStageRows as row (row.key)}
-                  {#if row.minutes > 0}
-                    <span class={`sleep-seg seg-${row.key}`} style:flex-grow={row.minutes}></span>
-                  {/if}
-                {/each}
-              </div>
-              <dl class="sleep-legend" data-testid="health-sleep-stages">
-                {#each sleepStageRows as row (row.key)}
-                  <div class="sleep-legend-row">
-                    <dt>
-                      <span class={`sleep-dot seg-${row.key}`} aria-hidden="true"></span>
-                      {row.label}
-                    </dt>
-                    <dd>{row.minutes} <span class="figure-unit">min</span> ({row.pct}%)</dd>
-                  </div>
-                {/each}
-              </dl>
+              <ReceiptSurface variant="well" class="sleep-well">
+                <div class="sleep-bar" role="img" aria-label={sleepStageAriaLabel} data-testid="health-sleep-bar">
+                  {#each sleepStageRows as row (row.key)}
+                    {#if row.minutes > 0}
+                      <span class={`sleep-seg seg-${row.key}`} style:flex-grow={row.minutes}></span>
+                    {/if}
+                  {/each}
+                </div>
+                <dl class="sleep-legend" data-testid="health-sleep-stages">
+                  {#each sleepStageRows as row (row.key)}
+                    <div class="sleep-legend-row">
+                      <dt>
+                        <span class={`sleep-dot seg-${row.key}`} aria-hidden="true"></span>
+                        {row.label}
+                      </dt>
+                      <dd>{row.minutes} <span class="figure-unit">min</span> ({row.pct}%)</dd>
+                    </div>
+                  {/each}
+                </dl>
+              </ReceiptSurface>
               <details class="block-details">
                 <summary>睡眠分期数据表</summary>
                 <table class="sleep-table">
@@ -1033,6 +1038,10 @@
 </dialog>
 
 <style>
+  .group-after-perforation {
+    border-top: 0;
+    padding-top: 0;
+  }
   .health-status {
     margin-top: var(--space-2);
   }
@@ -1052,6 +1061,10 @@
     padding-top: var(--space-4);
     border-top: 1px solid var(--border);
     min-width: 0;
+  }
+  .health-subsection :global(.sleep-well) {
+    display: grid;
+    gap: var(--space-3);
   }
   .health-subsection h3 {
     margin: 0;
@@ -1152,7 +1165,7 @@
     padding: var(--space-3);
     border: 1px solid var(--border);
     border-radius: var(--radius-sheet);
-    background: var(--surface);
+    background: var(--receipt-well);
   }
   .tz-conflict-title {
     margin: 0;

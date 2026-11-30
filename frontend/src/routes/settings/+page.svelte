@@ -9,7 +9,11 @@
   import { invalidateAll } from '$app/navigation';
   import FeedbackState from '#lib/components/FeedbackState.svelte';
   import ImageUpload from '#lib/components/ImageUpload.svelte';
+  import LedgerRow from '#lib/components/LedgerRow.svelte';
+  import PerforatedDivider from '#lib/components/PerforatedDivider.svelte';
+  import ReceiptSurface from '#lib/components/ReceiptSurface.svelte';
   import SaveBar from '#lib/components/SaveBar.svelte';
+  import Stamp from '#lib/components/Stamp.svelte';
   import WellbeingDialog from '#lib/components/WellbeingDialog.svelte';
   import { SiteError, removeAvatar, uploadAvatar } from '#lib/api/site.ts';
   import { sharingWrite } from '#lib/api/sharing.ts';
@@ -90,7 +94,7 @@
 
   const privacySummary = $derived.by(() => {
     const u = page.data.user;
-    if (!u) return { headline: '—', detail: '' };
+    if (!u) return { enabledCount: 0, headline: '—', detail: '' };
     const enabledCount = [u.profile_is_public, u.together_enabled, u.wellbeing_allowed && u.wellbeing_enabled].filter(
       Boolean,
     ).length;
@@ -99,7 +103,7 @@
       !u.wellbeing_allowed ? '身心健康已停用' : u.wellbeing_enabled ? '身心健康已开' : '身心健康已关',
       u.profile_is_public ? '旧主页已开' : '旧主页已关',
     ];
-    return { headline: `${enabledCount} 项已开启`, detail: parts.join(' · ') };
+    return { enabledCount, headline: `${enabledCount} 项已开启`, detail: parts.join(' · ') };
   });
 
   const goalsHeadline = $derived.by(() => {
@@ -344,8 +348,8 @@
 
 <svelte:head><title>{pageTitle('设置', page.data.site)}</title></svelte:head>
 {#if view.manage && page.data.user}
-  <div class="editorial-page settings-page">
-    <section class="settings-identity section-rule" aria-labelledby="avatar-title">
+  <div class="settings-page">
+    <section class="settings-identity" aria-labelledby="avatar-title">
       <h2 id="avatar-title" class="sr-only">头像与账户信息</h2>
       <ImageUpload
         label="头像"
@@ -362,10 +366,15 @@
         <div class="identity-heading">
           <p class="identity-name">{page.data.user.display_name}</p>
           <p class="identity-handle">@{currentUsername}</p>
+          <Stamp
+            variant="badge"
+            tone={page.data.user.is_admin ? 'mark' : 'primary'}
+            value={page.data.user.is_admin ? '站主' : '个人账户'}
+          />
         </div>
         <ul class="identity-chips" aria-label="账户信息">
-          <li><span>邮箱</span>{page.data.user.email}</li>
-          <li><span>时区</span>{baseline.timezone}</li>
+          <LedgerRow as="li" label="邮箱" value={page.data.user.email} />
+          <LedgerRow as="li" label="时区" value={baseline.timezone} />
         </ul>
         <p class="identity-hint">
           头像支持 PNG、JPEG、WebP，不超过 5 MiB，自动裁成正方形并移除位置信息。
@@ -373,57 +382,80 @@
       </div>
     </section>
 
-    <section class="hub-strip" aria-label="个人管理概览" data-testid="settings-hub-strip">
-      <a class="hub-cell" href={view.href('/settings/shoes')} data-testid="hub-shoes">
-        <span class="hub-kicker">装备 · 跑鞋</span>
-        {#if shoesError}
-          <p class="hub-stat">—</p>
-          <p class="hub-detail" role="status">{shoesError}</p>
-        {:else if shoesLoading && !shoesSummary}
-          <p class="hub-stat">—</p>
-          <p class="hub-detail">正在读取跑鞋…</p>
-        {:else if shoesSummary}
-          <p class="hub-stat">{shoesSummary.total ? `${shoesSummary.total} 双使用中` : '尚未添加'}</p>
-          <p class="hub-detail">
-            {#if !shoesSummary.total}
-              添加跑鞋后可在跑步详情绑定累计里程
-            {:else if shoesSummary.due || shoesSummary.near}
-              {[
-                shoesSummary.due ? `${shoesSummary.due} 双已达替换里程` : '',
-                shoesSummary.near ? `${shoesSummary.near} 双接近阈值` : '',
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-            {:else}
-              使用中跑鞋状态正常
+    <ReceiptSurface variant="well" class="hub-well">
+      <section class="hub-strip" aria-label="个人管理概览" data-testid="settings-hub-strip">
+        <a class="hub-cell" href={view.href('/settings/shoes')} data-testid="hub-shoes">
+          <div class="hub-cell-head">
+            <span class="hub-kicker">装备 · 跑鞋</span>
+            {#if shoesSummary && (shoesSummary.due || shoesSummary.near)}
+              <Stamp variant="badge" tone="warning" value={`${shoesSummary.due + shoesSummary.near} 项提醒`} />
             {/if}
-          </p>
-        {/if}
-        <span class="hub-action">管理跑鞋 →</span>
-      </a>
+          </div>
+          {#if shoesError}
+            <p class="hub-stat">—</p>
+            <p class="hub-detail" role="status">{shoesError}</p>
+          {:else if shoesLoading && !shoesSummary}
+            <p class="hub-stat">—</p>
+            <p class="hub-detail">正在读取跑鞋…</p>
+          {:else if shoesSummary}
+            <p class="hub-stat">{shoesSummary.total ? `${shoesSummary.total} 双使用中` : '尚未添加'}</p>
+            <p class="hub-detail">
+              {#if !shoesSummary.total}
+                添加跑鞋后可在跑步详情绑定累计里程
+              {:else if shoesSummary.due || shoesSummary.near}
+                {[
+                  shoesSummary.due ? `${shoesSummary.due} 双已达替换里程` : '',
+                  shoesSummary.near ? `${shoesSummary.near} 双接近阈值` : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              {:else}
+                使用中跑鞋状态正常
+              {/if}
+            </p>
+          {/if}
+          <span class="hub-action">管理跑鞋 →</span>
+        </a>
 
-      <a class="hub-cell" href={view.href('/settings/preferences#goals')} data-testid="hub-goals">
-        <span class="hub-kicker">训练 · 跑量目标</span>
-        {#if goalsError}
-          <p class="hub-stat">—</p>
-          <p class="hub-detail" role="status">{goalsError}</p>
-        {:else if goalsLoading && !goalsSummary}
-          <p class="hub-stat">—</p>
-          <p class="hub-detail">正在读取目标…</p>
-        {:else}
-          <p class="hub-stat">{goalsHeadline}</p>
-          <p class="hub-detail">{goalsDetail}</p>
-        {/if}
-        <span class="hub-action">调整目标 →</span>
-      </a>
+        <a class="hub-cell" href={view.href('/settings/preferences#goals')} data-testid="hub-goals">
+          <div class="hub-cell-head">
+            <span class="hub-kicker">训练 · 跑量目标</span>
+            {#if goalsSummary}
+              {@const hasGoals =
+                goalsSummary.week !== null || goalsSummary.month !== null || goalsSummary.year !== null}
+              <Stamp variant="badge" tone={hasGoals ? 'primary' : 'muted'} value={hasGoals ? '已配置' : '未设置'} />
+            {/if}
+          </div>
+          {#if goalsError}
+            <p class="hub-stat">—</p>
+            <p class="hub-detail" role="status">{goalsError}</p>
+          {:else if goalsLoading && !goalsSummary}
+            <p class="hub-stat">—</p>
+            <p class="hub-detail">正在读取目标…</p>
+          {:else}
+            <p class="hub-stat">{goalsHeadline}</p>
+            <p class="hub-detail">{goalsDetail}</p>
+          {/if}
+          <span class="hub-action">调整目标 →</span>
+        </a>
 
-      <a class="hub-cell" href={view.href('/settings/preferences#privacy')} data-testid="hub-privacy">
-        <span class="hub-kicker">可见性与模块</span>
-        <p class="hub-stat">{privacySummary.headline}</p>
-        <p class="hub-detail">{privacySummary.detail}</p>
-        <span class="hub-action">隐私与数据 →</span>
-      </a>
-    </section>
+        <a class="hub-cell" href={view.href('/settings/preferences#privacy')} data-testid="hub-privacy">
+          <div class="hub-cell-head">
+            <span class="hub-kicker">可见性与模块</span>
+            <Stamp
+              variant="badge"
+              tone={privacySummary.enabledCount > 0 ? 'primary' : 'muted'}
+              value={`${privacySummary.enabledCount} 项`}
+            />
+          </div>
+          <p class="hub-stat">{privacySummary.headline}</p>
+          <p class="hub-detail">{privacySummary.detail}</p>
+          <span class="hub-action">隐私与数据 →</span>
+        </a>
+      </section>
+    </ReceiptSurface>
+
+    <PerforatedDivider variant="notched" />
 
     <form
       id="profile-form"
@@ -431,7 +463,7 @@
         event.preventDefault();
         void save();
       }}
-      class="settings-editorial-group"
+      class="settings-editorial-group group-after-perforation"
       aria-labelledby="profile-title"
       aria-busy={busy}
     >
@@ -603,20 +635,19 @@
 <style>
   .settings-page {
     display: grid;
-    margin-top: var(--space-6);
     min-width: 0;
   }
   .settings-identity {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-6) var(--space-8);
-    padding-block: var(--space-6);
+    gap: var(--space-4) var(--space-8);
+    padding-bottom: var(--space-6);
   }
   .identity-heading {
     display: flex;
     flex-wrap: wrap;
-    align-items: baseline;
+    align-items: center;
     gap: var(--space-1) var(--space-3);
   }
   .identity-handle {
@@ -625,34 +656,37 @@
     color: var(--muted-foreground);
   }
   .settings-identity .identity-chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2) var(--space-6);
+    display: grid;
+    gap: 0;
+    width: 100%;
+    max-width: 30rem;
     margin: var(--space-2) 0 0;
     padding: 0;
     list-style: none;
   }
-  .settings-identity .identity-chips li {
-    padding: 0;
+  .settings-identity .identity-chips :global(.ledger-row) {
+    width: 100%;
+    padding: 0.25rem 0;
     border-radius: 0;
     background: none;
+  }
+  .settings-identity .identity-chips :global(.ledger-value) {
     font-family: var(--font-mono);
     font-size: var(--text-small);
-    color: var(--foreground);
-  }
-  .settings-identity .identity-chips li > span {
-    font-family: var(--font-body);
-    color: var(--muted-foreground);
-    margin-right: var(--space-2);
+    font-weight: var(--weight-medium);
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   .identity-hint {
-    margin-top: var(--space-1);
+    margin-top: var(--space-2);
     font-size: var(--text-caption);
     color: var(--muted-foreground);
   }
+  .settings-page :global(.hub-well) {
+    padding: 0;
+  }
   .hub-strip {
     display: grid;
-    border-top: 1px solid var(--border);
     min-width: 0;
   }
   @media (min-width: 900px) {
@@ -665,33 +699,37 @@
     flex-direction: column;
     gap: var(--space-1);
     min-width: 0;
-    padding: var(--space-4) 0;
+    padding: var(--space-4);
     text-align: left;
     transition: background-color var(--transition-control);
   }
   .hub-cell + .hub-cell {
-    border-top: 1px solid var(--border);
+    border-top: 1px dashed var(--perforation-line);
   }
   @media (min-width: 900px) {
     .hub-cell {
       padding: var(--space-4) var(--space-6);
     }
-    .hub-cell:first-child {
-      padding-left: 0;
-    }
-    .hub-cell:last-child {
-      padding-right: 0;
-    }
     .hub-cell + .hub-cell {
       border-top: 0;
-      border-left: 1px solid var(--border);
+      border-left: 1px dashed var(--perforation-line);
     }
   }
   @media (hover: hover) {
+    .hub-cell:hover {
+      background: color-mix(in srgb, var(--foreground) 3%, transparent);
+    }
     .hub-cell:hover .hub-action {
       text-decoration: underline;
       text-underline-offset: 0.2em;
     }
+  }
+  .hub-cell-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
   }
   .hub-kicker {
     font-size: var(--text-caption);
@@ -714,6 +752,10 @@
     font-size: var(--text-small);
     font-weight: var(--weight-semibold);
     color: var(--primary);
+  }
+  .group-after-perforation {
+    border-top: 0;
+    padding-top: 0;
   }
   .inline-form {
     display: grid;

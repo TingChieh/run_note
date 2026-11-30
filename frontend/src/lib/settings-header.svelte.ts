@@ -8,17 +8,18 @@ export type SettingsHeaderAction = {
   disabled?: boolean;
   onclick: () => void;
 };
-/** Lets a settings page hand its header action and live reminder count to the persistent header rendered by the root layout. */
+/** Lets a settings page hand its header action, meta line and live reminder count to the persistent header rendered by the root layout. */
 export type SettingsHeader = {
   action: SettingsHeaderAction | null;
+  meta: string | null;
   shoeReminderCount: number | null;
 };
 
 export function provideSettingsHeader(): SettingsHeader {
-  const state = $state<SettingsHeader>({ action: null, shoeReminderCount: null });
+  const state = $state<SettingsHeader>({ action: null, meta: null, shoeReminderCount: null });
   setContext(KEY, state);
   return state;
 }
 export function useSettingsHeader(): SettingsHeader {
-  return getContext<SettingsHeader>(KEY) ?? { action: null, shoeReminderCount: null };
+  return getContext<SettingsHeader>(KEY) ?? { action: null, meta: null, shoeReminderCount: null };
 }
