@@ -331,7 +331,9 @@
     return 'primary';
   });
   const receiptQueueItem = $derived(
-    completedReceipt ? uploadItems.find((item) => item.idempotencyKey === completedReceipt!.idempotencyKey) ?? null : null,
+    completedReceipt
+      ? (uploadItems.find((item) => item.idempotencyKey === completedReceipt!.idempotencyKey) ?? null)
+      : null,
   );
   const recordHeaderMeta = $derived.by(() => {
     if (isDoneView && completedReceipt) {
@@ -2476,11 +2478,7 @@
 
 {#snippet recoveryBanners()}
   {#if pendingHandoffSession}
-    <section
-      class="recording-recovery"
-      aria-labelledby="handoff-title"
-      data-testid="recording-pending-handoff-panel"
-    >
+    <section class="recording-recovery" aria-labelledby="handoff-title" data-testid="recording-pending-handoff-panel">
       <FeedbackState kind="error" title="检测到已结束但尚未入队的跑步记录">
         <p id="handoff-title" class="sr-only">待入队跑步记录恢复</p>
         <p>
@@ -2511,11 +2509,7 @@
       </FeedbackState>
     </section>
   {:else if status === 'interrupted'}
-    <section
-      class="recording-recovery"
-      aria-labelledby="recovery-title"
-      data-testid="recording-recovery-panel"
-    >
+    <section class="recording-recovery" aria-labelledby="recovery-title" data-testid="recording-recovery-panel">
       <FeedbackState kind="error" title="检测到未完成的跑步记录">
         <p id="recovery-title" class="sr-only">未完成跑步记录恢复</p>
         <p>{interruptedReasonLabel}</p>
@@ -2709,7 +2703,9 @@
             </span>
             <span class="rec-sep" aria-hidden="true">·</span>
             <span class="rec-st" data-testid="recording-gps-badge">
-              {#if gpsStatus === 'good' && lastAccuracyM !== null}<span class="sr-only">GPS 良好 </span>{/if}{mobileGpsText}
+              {#if gpsStatus === 'good' && lastAccuracyM !== null}<span class="sr-only"
+                  >GPS 良好
+                </span>{/if}{mobileGpsText}
             </span>
             {#if offline}
               <span class="rec-sep" aria-hidden="true">·</span>
@@ -2780,12 +2776,15 @@
 
           <p class="rec-split">
             <span data-testid="recording-live-split">
-              第 {liveSplit.currentKm} 公里{#if liveSplit.lastCompletedPaceSecondsPerKm !== null}<span class="rec-split-sub">
+              第 {liveSplit.currentKm} 公里{#if liveSplit.lastCompletedPaceSecondsPerKm !== null}<span
+                  class="rec-split-sub"
+                >
                   · 上一公里 {formatDuration(liveSplit.lastCompletedPaceSecondsPerKm)}</span
                 >{/if}
             </span>
             <span class="rec-split-sub" data-testid="recording-points-count">
-              {#if latestElevationM !== null}海拔 {Math.round(latestElevationM)} m · {/if}{pointCount} 点 · {segmentIndex + 1} 段
+              {#if latestElevationM !== null}海拔 {Math.round(latestElevationM)} m ·
+              {/if}{pointCount} 点 · {segmentIndex + 1} 段
             </span>
           </p>
 
@@ -2798,7 +2797,9 @@
           {/if}
 
           {#if screenLocked && status === 'recording'}
-            <p class="rec-note" role="status" data-testid="recording-lock-note">屏幕已锁定，点击右上角锁图标解锁后可暂停。</p>
+            <p class="rec-note" role="status" data-testid="recording-lock-note">
+              屏幕已锁定，点击右上角锁图标解锁后可暂停。
+            </p>
           {/if}
 
           {#if status === 'paused'}
@@ -2915,7 +2916,9 @@
             <div class="ledger-head-row" data-testid="recording-status-row">
               <div class="ledger-head-title">
                 <p class="section-eyebrow" aria-hidden="true">LIVE TELEMETRY · 实时遥测</p>
-                <h2 id="recording-heading">{runTitle.trim() || (status === 'paused' ? '实时记录（已暂停）' : '实时记录中')}</h2>
+                <h2 id="recording-heading">
+                  {runTitle.trim() || (status === 'paused' ? '实时记录（已暂停）' : '实时记录中')}
+                </h2>
               </div>
               <div class="recording-badges">
                 <span class="live-dot-wrap">
@@ -2960,7 +2963,8 @@
                     <div class="rec-pair-cell">
                       <p class="telemetry-kicker">平均配速</p>
                       <b class:is-compact={durationCompact} data-testid="recording-pace">
-                        {paceParts.number}{#if paceParts.unit}{' '}<span class="figure-unit">{paceParts.unit}</span>{/if}
+                        {paceParts.number}{#if paceParts.unit}{' '}<span class="figure-unit">{paceParts.unit}</span
+                          >{/if}
                       </b>
                     </div>
                   </div>
@@ -2969,6 +2973,7 @@
                 <div class="live-ledger-block">
                   <dl class="live-ledger-list">
                     <LedgerRow
+                      as="dl"
                       label="当前分段"
                       value={liveSplit.lastCompletedPaceSecondsPerKm !== null
                         ? `第 ${liveSplit.currentKm} 公里 · 上一公里 ${formatDuration(liveSplit.lastCompletedPaceSecondsPerKm)}`
@@ -2976,6 +2981,7 @@
                       testId="recording-live-split"
                     />
                     <LedgerRow
+                      as="dl"
                       label="当前海拔"
                       value={latestElevationM !== null ? `${Math.round(latestElevationM)}` : '—'}
                       unit={latestElevationM !== null ? 'm' : ''}
@@ -2983,6 +2989,7 @@
                       testId="recording-elevation"
                     />
                     <LedgerRow
+                      as="dl"
                       label="轨迹采样"
                       value={`${pointCount} 点 · ${segmentIndex + 1} 段`}
                       testId="recording-points-count"
@@ -3100,39 +3107,46 @@
 
                 <h2 class="done-title">{completedReceipt.title}</h2>
                 <p class="done-distance" data-testid="recording-done-distance">
-                  <span class="done-distance-num">{receiptDistanceParts.number}</span>{#if receiptDistanceParts.unit}{' '}<span
-                      class="figure-unit done-distance-unit">{receiptDistanceParts.unit}</span
+                  <span class="done-distance-num">{receiptDistanceParts.number}</span
+                  >{#if receiptDistanceParts.unit}{' '}<span class="figure-unit done-distance-unit"
+                      >{receiptDistanceParts.unit}</span
                     >{/if}
                 </p>
 
                 <dl class="done-leaders">
                   <LedgerRow
+                    as="dl"
                     label="用时"
                     value={receiptQueueItem?.status === 'uploaded' && receiptQueueItem.serverDurationS !== null
                       ? formatDuration(receiptQueueItem.serverDurationS)
                       : formatClockDuration(completedReceipt.activeDurationMs)}
                   />
                   <LedgerRow
+                    as="dl"
                     label="平均配速"
                     value={receiptQueueItem?.status === 'uploaded' && receiptQueueItem.serverPaceSPerKm !== null
                       ? formatPace(receiptQueueItem.serverPaceSPerKm)
                       : formatPreviewPace(completedReceipt.activeDurationMs, completedReceipt.previewDistanceM)}
                   />
                   {#if receiptFastestSplit && receiptFastestSplit.paceSecondsPerKm !== null}
-                    <div data-testid="recording-done-fastest">
-                      <LedgerRow
-                        label="最快公里"
-                        value={`${formatDuration(receiptFastestSplit.paceSecondsPerKm)} · 第 ${receiptFastestSplit.label} km`}
-                      />
-                    </div>
+                    <LedgerRow
+                      as="dl"
+                      rowTestId="recording-done-fastest"
+                      label="最快公里"
+                      value={`${formatDuration(receiptFastestSplit.paceSecondsPerKm)} · 第 ${receiptFastestSplit.label} km`}
+                    />
                   {/if}
                   <LedgerRow
+                    as="dl"
                     label="海拔"
-                    value={completedReceipt.latestElevationM !== null ? `${Math.round(completedReceipt.latestElevationM)}` : '—'}
+                    value={completedReceipt.latestElevationM !== null
+                      ? `${Math.round(completedReceipt.latestElevationM)}`
+                      : '—'}
                     unit={completedReceipt.latestElevationM !== null ? 'm' : ''}
                     missing={completedReceipt.latestElevationM === null}
                   />
                   <LedgerRow
+                    as="dl"
                     label="轨迹点"
                     value={`${completedReceipt.pointCount.toLocaleString('zh-CN')} · ${completedReceipt.segmentCount} 段`}
                   />
@@ -3147,8 +3161,8 @@
                         <span class="split-km">{row.label}</span>
                         <span class="split-pace">
                           {#if row.paceSecondsPerKm !== null}
-                            <strong>{formatDuration(row.paceSecondsPerKm)}</strong>{#if row.fastest}<span class="split-best"
-                                >最快</span
+                            <strong>{formatDuration(row.paceSecondsPerKm)}</strong>{#if row.fastest}<span
+                                class="split-best">最快</span
                               >{/if}
                           {:else}
                             <span class="muted">—<span class="sr-only">（缺失）</span></span>
@@ -3181,7 +3195,12 @@
                 {#if receiptQueueItem?.status === 'uploaded' && receiptQueueItem.uploadedActivityId}
                   <div class="done-health-fill">
                     {#if receiptFillDone}
-                      <p class="status-strip" data-tone="success" role="status" data-testid="recording-health-fill-done">
+                      <p
+                        class="status-strip"
+                        data-tone="success"
+                        role="status"
+                        data-testid="recording-health-fill-done"
+                      >
                         已按你的确认补全本次跑步的缺失健康指标（GPS 距离保持不变）。
                       </p>
                     {:else}
@@ -3318,19 +3337,18 @@
             </div>
           </section>
         {:else}
-          <section class="recording-panel prerun-panel" aria-labelledby="recording-heading" data-testid="recording-panel">
+          <section
+            class="recording-panel prerun-panel"
+            aria-labelledby="recording-heading"
+            data-testid="recording-panel"
+          >
             <div class="ledger-head-row">
               <div class="ledger-head-title">
                 <p class="section-eyebrow" aria-hidden="true">PRE-RUN CHECK · 准备开跑</p>
                 <h2 id="recording-heading">当前会话</h2>
               </div>
               <div class="recording-badges">
-                <Stamp
-                  variant="badge"
-                  tone={statusStampTone}
-                  value={statusBadgeText}
-                  testId="recording-status-badge"
-                />
+                <Stamp variant="badge" tone={statusStampTone} value={statusBadgeText} testId="recording-status-badge" />
                 <span class="rec-status-item" class:on={gpsStatus === 'good'} data-testid="recording-gps-badge">
                   {gpsBadgeText}
                 </span>
@@ -3481,19 +3499,14 @@
                       <strong class="upload-item-title">{item.title}</strong>
                       <Stamp
                         variant="badge"
-                        tone={item.status === 'uploaded'
-                          ? 'primary'
-                          : item.status === 'failed'
-                            ? 'error'
-                            : 'warning'}
+                        tone={item.status === 'uploaded' ? 'primary' : item.status === 'failed' ? 'error' : 'warning'}
                         value={formatUploadStatus(item)}
                       />
                     </div>
                     <p class="upload-item-meta">
                       {#if item.status === 'uploaded' && item.serverDistanceM !== null}
-                        服务端权威指标：{formatDistance(item.serverDistanceM)} · {formatDuration(item.serverDurationS)} · {formatPace(
-                          item.serverPaceSPerKm,
-                        )}
+                        服务端权威指标：{formatDistance(item.serverDistanceM)} · {formatDuration(item.serverDurationS)} ·
+                        {formatPace(item.serverPaceSPerKm)}
                       {:else}
                         {item.pointCount} 个轨迹点 · {item.segmentCount} 段 · 预览 {formatPreviewDistanceKm(
                           item.previewDistanceM,
@@ -3582,9 +3595,9 @@
     <div class="receipt-dialog-body">
       <h3 id="finish-dialog-title">确认结束并保存这次跑步？</h3>
       <dl class="dialog-ledger">
-        <LedgerRow label="预览距离" value={formatPreviewDistanceKm(previewDistanceM)} />
-        <LedgerRow label="用时" value={formatClockDuration(displayedDurationMs)} />
-        <LedgerRow label="轨迹点" value={`${pointCount} 点 · ${segmentIndex + 1} 段`} />
+        <LedgerRow as="dl" label="预览距离" value={formatPreviewDistanceKm(previewDistanceM)} />
+        <LedgerRow as="dl" label="用时" value={formatClockDuration(displayedDurationMs)} />
+        <LedgerRow as="dl" label="轨迹点" value={`${pointCount} 点 · ${segmentIndex + 1} 段`} />
       </dl>
       <PerforatedDivider variant="plain" class="dialog-divider" />
       <p class="dialog-copy">
@@ -3619,10 +3632,14 @@
       <h3 id="discard-dialog-title">确认安全丢弃</h3>
       <dl class="dialog-ledger">
         {#if pendingDiscardTarget?.kind === 'upload'}
-          <LedgerRow label="待丢弃记录" value={pendingDiscardTarget.title} />
+          <LedgerRow as="dl" wrap label="待丢弃记录" value={pendingDiscardTarget.title} />
         {:else}
-          <LedgerRow label="已捕获轨迹点" value={`${pendingHandoffSession?.pointCount ?? pointCount} 点`} />
-          <LedgerRow label="预览距离" value={formatPreviewDistanceKm(pendingHandoffSession?.previewDistanceM ?? previewDistanceM)} />
+          <LedgerRow as="dl" label="已捕获轨迹点" value={`${pendingHandoffSession?.pointCount ?? pointCount} 点`} />
+          <LedgerRow
+            as="dl"
+            label="预览距离"
+            value={formatPreviewDistanceKm(pendingHandoffSession?.previewDistanceM ?? previewDistanceM)}
+          />
         {/if}
       </dl>
       <PerforatedDivider variant="plain" class="dialog-divider" />
@@ -3661,8 +3678,8 @@
     <div class="receipt-dialog-body">
       <h3 id="leave-dialog-title">当前有进行中的跑步记录</h3>
       <dl class="dialog-ledger">
-        <LedgerRow label="预览距离" value={formatPreviewDistanceKm(previewDistanceM)} />
-        <LedgerRow label="用时" value={formatClockDuration(displayedDurationMs)} />
+        <LedgerRow as="dl" label="预览距离" value={formatPreviewDistanceKm(previewDistanceM)} />
+        <LedgerRow as="dl" label="用时" value={formatClockDuration(displayedDurationMs)} />
       </dl>
       <PerforatedDivider variant="plain" class="dialog-divider" />
       <p class="dialog-copy">
@@ -3674,7 +3691,12 @@
       </p>
       <div class="dialog-actions">
         <button type="button" class="button-secondary" onclick={cancelLeavePage}>留在记录页</button>
-        <button type="button" class="button-primary" onclick={confirmLeavePage} data-testid="recording-leave-confirm-btn">
+        <button
+          type="button"
+          class="button-primary"
+          onclick={confirmLeavePage}
+          data-testid="recording-leave-confirm-btn"
+        >
           确认离开
         </button>
       </div>
@@ -4420,6 +4442,7 @@
     font-size: var(--text-small);
     line-height: var(--line-height-body);
     color: var(--muted-foreground);
+    overflow-wrap: anywhere;
   }
   .dialog-actions {
     display: flex;
@@ -4455,7 +4478,7 @@
     border: 1px solid var(--error);
     border-radius: var(--radius-control);
     background: var(--error);
-    color: white;
+    color: var(--glass-danger-foreground);
     font-size: var(--text-small);
     font-weight: var(--weight-semibold);
   }

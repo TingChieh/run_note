@@ -40,7 +40,7 @@
   --button-glass-fallback: var(--primary);
 }
 
-.sport-theme button.delete-confirm {
+.sport-theme button.delete-confirm:where(:not(.editorial-page *), [data-glass-overlay] *) {
   --button-glass-fill: color-mix(in srgb, var(--error) calc(var(--glass-tint-opacity) * 100%), transparent);
   --button-glass-hover: color-mix(in srgb, var(--error) calc((var(--glass-tint-opacity) + 0.05) * 100%), transparent);
   --button-glass-sheen: var(--glass-tint-sheen);
@@ -238,7 +238,7 @@
     ):where(:not(.editorial-page *), [data-glass-overlay] *) {
     color: var(--glass-action-foreground) !important;
   }
-  .sport-theme button.delete-confirm {
+  .sport-theme button.delete-confirm:where(:not(.editorial-page *), [data-glass-overlay] *) {
     color: var(--glass-danger-ink) !important;
   }
   .sport-theme
