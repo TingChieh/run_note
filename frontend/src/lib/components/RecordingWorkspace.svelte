@@ -6,9 +6,12 @@
   import { HealthSyncError, readHealthSyncSettings } from '#lib/api/health-sync.ts';
   import { formatReceiptDate, formatReceiptTimeRange, splitFigure } from '#lib/api/activity-splits.ts';
   import PageHeader from '#lib/components/PageHeader.svelte';
+  import ReceiptSurface from '#lib/components/ReceiptSurface.svelte';
+  import PerforatedDivider from '#lib/components/PerforatedDivider.svelte';
+  import LedgerRow from '#lib/components/LedgerRow.svelte';
+  import Stamp from '#lib/components/Stamp.svelte';
   import FeedbackState from '#lib/components/FeedbackState.svelte';
   import ActivityHealthFillPreview from '#lib/components/ActivityHealthFillPreview.svelte';
-  import { brandInitial } from '#lib/site.ts';
   import { useViewContext } from '#lib/view-context.ts';
   import {
     extractRecordedSplits,
@@ -139,6 +142,7 @@
     pointCount: number;
     segmentCount: number;
     previewDistanceM: number;
+    latestElevationM: number | null;
     splits: RecordedKmSplit[];
   }
   let completedReceipt = $state<CompletedReceipt | null>(null);
@@ -179,6 +183,18 @@
   let leaveDialog = $state<HTMLDialogElement>(null!);
   let pendingLeaveUrl = $state<string | null>(null);
   let allowNextLeave = false;
+  let dialogReturnFocus: HTMLElement | null = null;
+
+  function rememberDialogFocus() {
+    dialogReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  }
+
+  function restoreDialogFocus() {
+    if (dialogReturnFocus?.isConnected) {
+      dialogReturnFocus.focus();
+    }
+    dialogReturnFocus = null;
+  }
 
   const NATIVE_RECOVERY_TIMEOUT_MS = 8_000;
   const DRAFT_LEASE_RENEW_INTERVAL_MS = 5_000;
@@ -300,10 +316,46 @@
   const durationCompact = $derived(durationDisplay.length > 5);
   const paceParts = $derived(splitFigure(formatPreviewPace(displayedDurationMs, previewDistanceM)));
   const isImmersiveRecording = $derived(status === 'recording' || status === 'paused');
+  const isMobileImmersive = $derived(isImmersiveRecording && isMobileViewport);
   const isDoneView = $derived(completedReceipt !== null && status === 'idle' && !pendingHandoffSession);
+  const latestElevationM = $derived.by(() => {
+    for (let i = activeTrackPoints.length - 1; i >= 0; i -= 1) {
+      const ele = activeTrackPoints[i]?.elevationM;
+      if (ele !== undefined && ele !== null && Number.isFinite(ele)) return ele;
+    }
+    return null;
+  });
+  const statusStampTone = $derived.by<'primary' | 'warning' | 'error'>(() => {
+    if (pendingHandoffSession || sessionRecoveryState === 'failed' || status === 'interrupted') return 'error';
+    if (status === 'paused' || sessionRecoveryState === 'pending') return 'warning';
+    return 'primary';
+  });
   const receiptQueueItem = $derived(
-    completedReceipt ? uploadItems.find((item) => item.idempotencyKey === completedReceipt!.idempotencyKey) ?? null : null,
+    completedReceipt
+      ? (uploadItems.find((item) => item.idempotencyKey === completedReceipt!.idempotencyKey) ?? null)
+      : null,
   );
+  const recordHeaderMeta = $derived.by(() => {
+    if (isDoneView && completedReceipt) {
+      const syncText =
+        receiptQueueItem?.status === 'uploaded'
+          ? '已同步服务端'
+          : receiptQueueItem?.status === 'failed'
+            ? '上传失败'
+            : offline
+              ? '离线暂存'
+              : '等待同步';
+      return [receiptDateText, receiptTimeRangeText, syncText].filter(Boolean).join(' · ');
+    }
+    if (isImmersiveRecording) {
+      return [statusBadgeText, gpsBadgeText, offline ? '离线' : '在线'].filter(Boolean).join(' · ');
+    }
+    return [
+      capabilities.native ? '原生后台定位' : '浏览器前台定位',
+      offline ? '离线' : '在线',
+      pendingUploadCount > 0 ? `${pendingUploadCount} 条待上传` : '队列已清空',
+    ].join(' · ');
+  });
   const receiptFastestSplit = $derived(completedReceipt ? findFastestFullSplit(completedReceipt.splits) : null);
   const receiptDistanceParts = $derived.by(() => {
     if (!completedReceipt) return { number: '—', unit: '' };
@@ -518,6 +570,7 @@
     if (actionBusy) return;
     if (isMobileViewport && status === 'paused') {
       // WCAG 2.5.1 single-pointer / keyboard accessible alternative to 1.5s hold.
+      rememberDialogFocus();
       finishDialog?.showModal();
       return;
     }
@@ -2045,6 +2098,14 @@
       failedHandoffSessionId = null;
       const receiptSplits = extractRecordedSplits(capturedPoints);
       const distinctSegments = new Set(capturedPoints.map((pt) => pt.segmentIndex)).size;
+      let finalLatestElevationM: number | null = null;
+      for (let i = capturedPoints.length - 1; i >= 0; i -= 1) {
+        const ele = capturedPoints[i]?.elevationM;
+        if (ele !== undefined && ele !== null && Number.isFinite(ele)) {
+          finalLatestElevationM = ele;
+          break;
+        }
+      }
       const savedReceipt: CompletedReceipt = {
         idempotencyKey: finalizeInput.idempotencyKey,
         title: finalizeInput.title || '跑步记录',
@@ -2059,6 +2120,7 @@
             : previewDistanceM > 0
               ? previewDistanceM
               : (receiptSplits[receiptSplits.length - 1]?.cumulativeDistanceM ?? 0),
+        latestElevationM: finalLatestElevationM,
         splits: receiptSplits,
       };
       resetLocalSessionState();
@@ -2115,6 +2177,7 @@
   function requestDiscardConfirmation(
     target: { kind: 'session' } | { kind: 'upload'; idempotencyKey: string; title: string },
   ) {
+    rememberDialogFocus();
     pendingDiscardTarget = target;
     discardDialog?.showModal();
   }
@@ -2192,6 +2255,7 @@
     }
     if ((status === 'recording' || status === 'paused') && navigation.to) {
       navigation.cancel();
+      rememberDialogFocus();
       pendingLeaveUrl = navigation.to.url.pathname + navigation.to.url.search;
       leaveDialog?.showModal();
     }
@@ -2396,212 +2460,218 @@
   });
 </script>
 
+{#snippet recordColophon()}
+  {#if !isMobileImmersive}
+    <div class="receipt-colophon" data-testid="record-colophon">
+      <PerforatedDivider variant="plain" class="colophon-rule" />
+      <div class="colophon-meta">
+        <span>实时记录账目</span>
+        <span>
+          {capabilities.native ? '原生后台定位' : '浏览器前台定位'} · {pendingUploadCount > 0
+            ? `${pendingUploadCount} 条待上传`
+            : '队列已清空'}
+        </span>
+      </div>
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet recoveryBanners()}
+  {#if pendingHandoffSession}
+    <section class="recording-recovery" aria-labelledby="handoff-title" data-testid="recording-pending-handoff-panel">
+      <FeedbackState kind="error" title="检测到已结束但尚未入队的跑步记录">
+        <p id="handoff-title" class="sr-only">待入队跑步记录恢复</p>
+        <p>
+          上次结束记录后应用在写入上传队列前中断。已安全保留 {pendingHandoffSession.pointCount} 个轨迹点（预览 {formatPreviewDistanceKm(
+            pendingHandoffSession.previewDistanceM,
+          )}），完成入队前不可开始新记录。
+        </p>
+        <div class="recording-actions mt-3">
+          <button
+            type="button"
+            class="button-primary"
+            disabled={handoffBusy || actionBusy}
+            onclick={() => pendingHandoffSession && void recoverPendingStoppedHandoff(pendingHandoffSession, true)}
+            data-testid="handoff-retry-btn"
+          >
+            {handoffBusy ? '正在保存…' : '重试保存到上传队列'}
+          </button>
+          <button
+            type="button"
+            class="button-secondary danger-outline"
+            disabled={handoffBusy || actionBusy}
+            onclick={() => requestDiscardConfirmation({ kind: 'session' })}
+            data-testid="handoff-discard-btn"
+          >
+            安全丢弃
+          </button>
+        </div>
+      </FeedbackState>
+    </section>
+  {:else if status === 'interrupted'}
+    <section class="recording-recovery" aria-labelledby="recovery-title" data-testid="recording-recovery-panel">
+      <FeedbackState kind="error" title="检测到未完成的跑步记录">
+        <p id="recovery-title" class="sr-only">未完成跑步记录恢复</p>
+        <p>{interruptedReasonLabel}</p>
+        <p class="recovery-stats">
+          已捕获 {pointCount} 个轨迹点 · 预览距离 {formatPreviewDistanceKm(previewDistanceM)} · 用时 {formatClockDuration(
+            displayedDurationMs,
+          )}
+        </p>
+        <div class="recording-actions mt-3">
+          <button
+            type="button"
+            class="button-primary"
+            disabled={actionBusy || !mounted}
+            onclick={() => void handleStart(true)}
+            data-testid="recovery-resume-btn"
+          >
+            继续记录
+          </button>
+          <button
+            type="button"
+            class="button-secondary"
+            disabled={actionBusy || !mounted || pointCount === 0}
+            onclick={() => void handleStopAndSave()}
+            data-testid="recovery-save-btn"
+          >
+            结束并保存
+          </button>
+          <button
+            type="button"
+            class="button-secondary danger-outline"
+            disabled={actionBusy || !mounted}
+            onclick={() => requestDiscardConfirmation({ kind: 'session' })}
+            data-testid="recovery-discard-btn"
+          >
+            安全丢弃
+          </button>
+        </div>
+      </FeedbackState>
+    </section>
+  {/if}
+
+  {#if sessionRecoveryState === 'failed'}
+    <section
+      class="recording-recovery"
+      aria-labelledby="recovery-error-title"
+      data-testid="recording-recovery-error-panel"
+    >
+      <FeedbackState kind="error" title={capabilities.native ? '无法确认原生记录状态' : '无法确认本地草稿状态'}>
+        <p id="recovery-error-title" class="sr-only">会话恢复失败</p>
+        <p>{recoveryFailureMessage}</p>
+        <div class="recording-actions mt-3">
+          <button
+            type="button"
+            class="button-primary"
+            disabled={actionBusy || !mounted}
+            onclick={() => void retrySessionRecovery()}
+            data-testid="recording-recovery-retry-btn"
+          >
+            重试恢复
+          </button>
+        </div>
+      </FeedbackState>
+    </section>
+  {/if}
+
+  {#if !isImmersiveRecording && !isDoneView}
+    {#if permissions.location === 'denied'}
+      <div class="recording-recovery" data-testid="recording-permission-denied">
+        <FeedbackState kind="error" title="未授予定位权限">
+          <p>实时记录需要访问设备精确位置以生成跑步轨迹。你可以重新请求授权，或在系统应用设置中手动开启。</p>
+          <div class="recording-actions mt-3">
+            <button
+              type="button"
+              class="button-primary"
+              disabled={actionBusy || !mounted}
+              onclick={() => void handleRequestPermission()}
+              data-testid="recording-request-permission-btn"
+            >
+              请求定位权限
+            </button>
+            {#if capabilities.native}
+              <button
+                type="button"
+                class="button-secondary"
+                onclick={() => void openRecorderAppSettings()}
+                data-testid="recording-open-app-settings-btn"
+              >
+                打开应用设置
+              </button>
+            {/if}
+          </div>
+        </FeedbackState>
+      </div>
+    {:else if permissions.location === 'approximate'}
+      <div class="recording-recovery" data-testid="recording-approximate-warning">
+        <FeedbackState kind="error" title="需要精确位置权限">
+          <p>
+            当前仅授予了“大致位置”，误差通常超过 50
+            米，无法生成可靠的跑步轨迹。请重新授权并选择“精确位置”，或在系统应用设置中开启。
+          </p>
+          <div class="recording-actions mt-3">
+            <button
+              type="button"
+              class="button-primary"
+              disabled={actionBusy || !mounted}
+              onclick={() => void handleRequestPermission()}
+              data-testid="recording-request-precise-btn"
+            >
+              重新请求精确位置
+            </button>
+            {#if capabilities.native}
+              <button type="button" class="button-secondary" onclick={() => void openRecorderAppSettings()}>
+                打开应用设置
+              </button>
+            {/if}
+          </div>
+        </FeedbackState>
+      </div>
+    {:else if !permissions.locationServicesEnabled}
+      <div class="recording-recovery" data-testid="recording-location-disabled">
+        <FeedbackState kind="error" title="系统定位服务已关闭">
+          <p>请先在设备设置中开启定位服务，再开始或继续记录跑步轨迹。</p>
+          <div class="recording-actions mt-3">
+            {#if capabilities.native}
+              <button
+                type="button"
+                class="button-primary"
+                onclick={() => void openRecorderLocationSettings()}
+                data-testid="recording-open-location-settings-btn"
+              >
+                打开定位设置
+              </button>
+            {/if}
+            <button type="button" class="button-secondary" onclick={() => void handleRequestPermission()}>
+              重新检查
+            </button>
+          </div>
+        </FeedbackState>
+      </div>
+    {/if}
+
+    {#if capabilities.native && permissions.notification === 'denied'}
+      <div class="recording-recovery" data-testid="recording-notification-warning">
+        <FeedbackState kind="empty" title="通知权限未开启">
+          <p>后台定位服务仍会运行，但状态栏将不显示跑步进度常驻通知。建议在系统设置中允许通知以便查看运行状态。</p>
+          <button type="button" class="button-secondary mt-3" onclick={() => void openRecorderAppSettings()}>
+            打开通知设置
+          </button>
+        </FeedbackState>
+      </div>
+    {/if}
+  {/if}
+{/snippet}
+
 <div
-  class="editorial-page recording-workspace"
+  class="editorial-page recording-workspace receipt-record"
   data-recording-immersive={isImmersiveRecording ? '' : undefined}
   data-recording-done={isDoneView ? '' : undefined}
 >
-  <div class="desktop-record-header" class:hidden-on-mobile={isImmersiveRecording || isDoneView}>
-    <PageHeader title="实时记录">
-      {#snippet actions()}
-        <a class="button-secondary" href={view.href('/activities')}>跑步记录</a>
-      {/snippet}
-    </PageHeader>
-  </div>
-
-  <div class="recording-body" class:is-immersive={isImmersiveRecording}>
-    {#if pendingHandoffSession}
-      <section
-        class="section-rule recording-recovery"
-        aria-labelledby="handoff-title"
-        data-testid="recording-pending-handoff-panel"
-      >
-        <FeedbackState kind="error" title="检测到已结束但尚未入队的跑步记录">
-          <p>
-            上次结束记录后应用在写入上传队列前中断。已安全保留 {pendingHandoffSession.pointCount} 个轨迹点（预览 {formatPreviewDistanceKm(
-              pendingHandoffSession.previewDistanceM,
-            )}），完成入队前不可开始新记录。
-          </p>
-          <div class="recording-actions mt-3">
-            <button
-              type="button"
-              class="button-primary"
-              disabled={handoffBusy || actionBusy}
-              onclick={() => pendingHandoffSession && void recoverPendingStoppedHandoff(pendingHandoffSession, true)}
-              data-testid="handoff-retry-btn"
-            >
-              {handoffBusy ? '正在保存…' : '重试保存到上传队列'}
-            </button>
-            <button
-              type="button"
-              class="button-secondary danger-outline"
-              disabled={handoffBusy || actionBusy}
-              onclick={() => requestDiscardConfirmation({ kind: 'session' })}
-              data-testid="handoff-discard-btn"
-            >
-              安全丢弃
-            </button>
-          </div>
-        </FeedbackState>
-      </section>
-    {:else if status === 'interrupted'}
-      <section
-        class="section-rule recording-recovery"
-        aria-labelledby="recovery-title"
-        data-testid="recording-recovery-panel"
-      >
-        <FeedbackState kind="error" title="检测到未完成的跑步记录">
-          <p>{interruptedReasonLabel}</p>
-          <p class="recovery-stats">
-            已捕获 {pointCount} 个轨迹点 · 预览距离 {formatPreviewDistanceKm(previewDistanceM)} · 用时 {formatClockDuration(
-              displayedDurationMs,
-            )}
-          </p>
-          <div class="recording-actions mt-3">
-            <button
-              type="button"
-              class="button-primary"
-              disabled={actionBusy || !mounted}
-              onclick={() => void handleStart(true)}
-              data-testid="recovery-resume-btn"
-            >
-              继续记录
-            </button>
-            <button
-              type="button"
-              class="button-secondary"
-              disabled={actionBusy || !mounted || pointCount === 0}
-              onclick={() => void handleStopAndSave()}
-              data-testid="recovery-save-btn"
-            >
-              结束并保存
-            </button>
-            <button
-              type="button"
-              class="button-secondary danger-outline"
-              disabled={actionBusy || !mounted}
-              onclick={() => requestDiscardConfirmation({ kind: 'session' })}
-              data-testid="recovery-discard-btn"
-            >
-              安全丢弃
-            </button>
-          </div>
-        </FeedbackState>
-      </section>
-    {/if}
-
-    {#if sessionRecoveryState === 'failed'}
-      <section
-        class="section-rule recording-recovery"
-        aria-labelledby="recovery-error-title"
-        data-testid="recording-recovery-error-panel"
-      >
-        <FeedbackState kind="error" title={capabilities.native ? '无法确认原生记录状态' : '无法确认本地草稿状态'}>
-          <p>{recoveryFailureMessage}</p>
-          <div class="recording-actions mt-3">
-            <button
-              type="button"
-              class="button-primary"
-              disabled={actionBusy || !mounted}
-              onclick={() => void retrySessionRecovery()}
-              data-testid="recording-recovery-retry-btn"
-            >
-              重试恢复
-            </button>
-          </div>
-        </FeedbackState>
-      </section>
-    {/if}
-
-    {#if !isImmersiveRecording && !isDoneView}
-      {#if permissions.location === 'denied'}
-        <div data-testid="recording-permission-denied">
-          <FeedbackState kind="error" title="未授予定位权限">
-            <p>实时记录需要访问设备精确位置以生成跑步轨迹。你可以重新请求授权，或在系统应用设置中手动开启。</p>
-            <div class="recording-actions mt-3">
-              <button
-                type="button"
-                class="button-primary"
-                disabled={actionBusy || !mounted}
-                onclick={() => void handleRequestPermission()}
-                data-testid="recording-request-permission-btn"
-              >
-                请求定位权限
-              </button>
-              {#if capabilities.native}
-                <button
-                  type="button"
-                  class="button-secondary"
-                  onclick={() => void openRecorderAppSettings()}
-                  data-testid="recording-open-app-settings-btn"
-                >
-                  打开应用设置
-                </button>
-              {/if}
-            </div>
-          </FeedbackState>
-        </div>
-      {:else if permissions.location === 'approximate'}
-        <div data-testid="recording-approximate-warning">
-          <FeedbackState kind="error" title="需要精确位置权限">
-            <p>
-              当前仅授予了“大致位置”，误差通常超过 50
-              米，无法生成可靠的跑步轨迹。请重新授权并选择“精确位置”，或在系统应用设置中开启。
-            </p>
-            <div class="recording-actions mt-3">
-              <button
-                type="button"
-                class="button-primary"
-                disabled={actionBusy || !mounted}
-                onclick={() => void handleRequestPermission()}
-                data-testid="recording-request-precise-btn"
-              >
-                重新请求精确位置
-              </button>
-              {#if capabilities.native}
-                <button type="button" class="button-secondary" onclick={() => void openRecorderAppSettings()}>
-                  打开应用设置
-                </button>
-              {/if}
-            </div>
-          </FeedbackState>
-        </div>
-      {:else if !permissions.locationServicesEnabled}
-        <div data-testid="recording-location-disabled">
-          <FeedbackState kind="error" title="系统定位服务已关闭">
-            <p>请先在设备设置中开启定位服务，再开始或继续记录跑步轨迹。</p>
-            <div class="recording-actions mt-3">
-              {#if capabilities.native}
-                <button
-                  type="button"
-                  class="button-primary"
-                  onclick={() => void openRecorderLocationSettings()}
-                  data-testid="recording-open-location-settings-btn"
-                >
-                  打开定位设置
-                </button>
-              {/if}
-              <button type="button" class="button-secondary" onclick={() => void handleRequestPermission()}>
-                重新检查
-              </button>
-            </div>
-          </FeedbackState>
-        </div>
-      {/if}
-
-      {#if capabilities.native && permissions.notification === 'denied'}
-        <div data-testid="recording-notification-warning">
-          <FeedbackState kind="empty" title="通知权限未开启">
-            <p>后台定位服务仍会运行，但状态栏将不显示跑步进度常驻通知。建议在系统设置中允许通知以便查看运行状态。</p>
-            <button type="button" class="button-secondary mt-3" onclick={() => void openRecorderAppSettings()}>
-              打开通知设置
-            </button>
-          </FeedbackState>
-        </div>
-      {/if}
-    {/if}
-
-    {#if isImmersiveRecording}
+  {#if isMobileImmersive}
+    <div class="recording-body is-immersive">
+      {@render recoveryBanners()}
       <section
         class="recording-panel rec-immersive"
         class:is-paused={status === 'paused'}
@@ -2611,7 +2681,7 @@
         <h2 id="recording-heading" class="sr-only">{status === 'paused' ? '已暂停' : '记录中'}</h2>
 
         <div class="rec-top" role="status" data-testid="recording-status-row">
-          {#if status === 'paused' && isMobileViewport}
+          {#if status === 'paused'}
             <a class="rec-top-link" href={view.href('/activities')} data-testid="recording-paused-back">
               <svg
                 width="16"
@@ -2633,21 +2703,16 @@
             </span>
             <span class="rec-sep" aria-hidden="true">·</span>
             <span class="rec-st" data-testid="recording-gps-badge">
-              {#if isMobileViewport}
-                {#if gpsStatus === 'good' && lastAccuracyM !== null}<span class="sr-only">GPS 良好 </span>{/if}{mobileGpsText}
-              {:else}
-                {gpsBadgeText}
-              {/if}
+              {#if gpsStatus === 'good' && lastAccuracyM !== null}<span class="sr-only"
+                  >GPS 良好
+                </span>{/if}{mobileGpsText}
             </span>
             {#if offline}
               <span class="rec-sep" aria-hidden="true">·</span>
               <span class="rec-st rec-st-offline" data-testid="recording-top-offline">离线</span>
             {/if}
           </div>
-          {#if !isMobileViewport}
-            <span class="rec-desktop-upload" data-testid="recording-upload-badge">{uploadBadgeText}</span>
-          {/if}
-          {#if status === 'recording' && isMobileViewport}
+          {#if status === 'recording'}
             <button
               type="button"
               class="rec-lock-btn"
@@ -2677,7 +2742,7 @@
                 {/if}
               </svg>
             </button>
-          {:else if status === 'paused' && isMobileViewport}
+          {:else if status === 'paused'}
             <button
               type="button"
               class="rec-discard-top"
@@ -2711,12 +2776,15 @@
 
           <p class="rec-split">
             <span data-testid="recording-live-split">
-              第 {liveSplit.currentKm} 公里{#if liveSplit.lastCompletedPaceSecondsPerKm !== null}<span class="rec-split-sub">
+              第 {liveSplit.currentKm} 公里{#if liveSplit.lastCompletedPaceSecondsPerKm !== null}<span
+                  class="rec-split-sub"
+                >
                   · 上一公里 {formatDuration(liveSplit.lastCompletedPaceSecondsPerKm)}</span
                 >{/if}
             </span>
             <span class="rec-split-sub" data-testid="recording-points-count">
-              {pointCount} 点 · {segmentIndex + 1} 段
+              {#if latestElevationM !== null}海拔 {Math.round(latestElevationM)} m ·
+              {/if}{pointCount} 点 · {segmentIndex + 1} 段
             </span>
           </p>
 
@@ -2729,7 +2797,9 @@
           {/if}
 
           {#if screenLocked && status === 'recording'}
-            <p class="rec-note" role="status" data-testid="recording-lock-note">屏幕已锁定，点击右上角锁图标解锁后可暂停。</p>
+            <p class="rec-note" role="status" data-testid="recording-lock-note">
+              屏幕已锁定，点击右上角锁图标解锁后可暂停。
+            </p>
           {/if}
 
           {#if status === 'paused'}
@@ -2757,689 +2827,882 @@
 
         <div class="rec-controls" role="group" aria-label="记录控制">
           {#if status === 'recording'}
-            {#if isMobileViewport}
-              <button
-                type="button"
-                class="btn-rec"
-                disabled={actionBusy || screenLocked}
-                onclick={() => void handlePause()}
-                data-testid="recording-pause-btn"
-              >
-                <svg
-                  width="24"
-                  height="24"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="2.6"
-                  stroke-linecap="round"
-                  aria-hidden="true"><path d="M9 5v14M15 5v14" /></svg
-                >暂停
-              </button>
-            {:else}
-              <button
-                type="button"
-                class="button-secondary recording-main-btn"
-                disabled={actionBusy}
-                onclick={() => void handlePause()}
-                data-testid="recording-pause-btn"
-              >
-                暂停
-              </button>
-              <button
-                type="button"
-                class="button-primary recording-main-btn"
-                disabled={actionBusy}
-                onclick={handleStopButtonClick}
-                data-testid="recording-stop-btn"
-              >
-                {actionBusy ? '正在保存…' : '结束并保存'}
-              </button>
-            {/if}
+            <button
+              type="button"
+              class="btn-rec"
+              disabled={actionBusy || screenLocked}
+              onclick={() => void handlePause()}
+              data-testid="recording-pause-btn"
+            >
+              <svg
+                width="24"
+                height="24"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.6"
+                stroke-linecap="round"
+                aria-hidden="true"><path d="M9 5v14M15 5v14" /></svg
+              >暂停
+            </button>
           {:else if status === 'paused'}
-            {#if isMobileViewport}
-              <button
-                type="button"
-                class="btn-rec"
-                disabled={actionBusy}
-                onclick={() => void handleResume()}
-                data-testid="recording-resume-btn"
-              >
-                继续跑步
-              </button>
-              <button
-                type="button"
-                class="btn-rec-hold"
-                class:is-holding={finishHoldActive}
-                style:--hold-progress={finishHoldProgress}
-                disabled={actionBusy}
-                onpointerdown={startFinishHold}
-                onpointerup={cancelFinishHold}
-                onpointercancel={cancelFinishHold}
-                onpointerleave={cancelFinishHold}
-                onclick={handleStopButtonClick}
-                data-testid="recording-stop-btn"
-              >
-                <span class="btn-rec-hold-fill" aria-hidden="true"></span>
-                <span class="btn-rec-hold-label">
-                  {actionBusy ? '正在保存…' : finishHoldActive ? '继续按住以结束并保存…' : '长按 1.5 秒结束并保存'}
-                </span>
-              </button>
-            {:else}
-              <button
-                type="button"
-                class="button-primary recording-main-btn"
-                disabled={actionBusy}
-                onclick={() => void handleResume()}
-                data-testid="recording-resume-btn"
-              >
-                继续跑步
-              </button>
-              <button
-                type="button"
-                class="button-secondary recording-main-btn"
-                disabled={actionBusy}
-                onclick={handleStopButtonClick}
-                data-testid="recording-stop-btn"
-              >
-                {actionBusy ? '正在保存…' : '结束并保存'}
-              </button>
-              <button
-                type="button"
-                class="button-secondary danger-outline"
-                disabled={actionBusy}
-                onclick={() => requestDiscardConfirmation({ kind: 'session' })}
-                data-testid="recording-discard-btn"
-              >
-                放弃本次记录
-              </button>
-            {/if}
+            <button
+              type="button"
+              class="btn-rec"
+              disabled={actionBusy}
+              onclick={() => void handleResume()}
+              data-testid="recording-resume-btn"
+            >
+              继续跑步
+            </button>
+            <button
+              type="button"
+              class="btn-rec-hold"
+              class:is-holding={finishHoldActive}
+              style:--hold-progress={finishHoldProgress}
+              disabled={actionBusy}
+              onpointerdown={startFinishHold}
+              onpointerup={cancelFinishHold}
+              onpointercancel={cancelFinishHold}
+              onpointerleave={cancelFinishHold}
+              onclick={handleStopButtonClick}
+              data-testid="recording-stop-btn"
+            >
+              <span class="btn-rec-hold-fill" aria-hidden="true"></span>
+              <span class="btn-rec-hold-label">
+                {actionBusy ? '正在保存…' : finishHoldActive ? '继续按住以结束并保存…' : '长按 1.5 秒结束并保存'}
+              </span>
+            </button>
           {/if}
         </div>
       </section>
-    {:else if isDoneView && completedReceipt}
-      <section class="done-view" aria-labelledby="done-heading" data-testid="recording-panel">
-        <div class="mobile-topnav done-topnav">
-          <a class="topnav-back" href={view.href('/activities')}>
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg
-            >记录
-          </a>
-          <h1 id="done-heading">跑步完成</h1>
-          <span class="topnav-status" data-testid="recording-status-badge">{statusBadgeText}</span>
-        </div>
-
-        <div class="done-grid">
-          <article
-            class="receipt-sheet receipt-serrated done-sheet"
-            aria-label="本次跑步小票"
-            data-testid="recording-done-receipt"
-          >
-            <div class="receipt-header">
-              <span class="done-brand">
-                <span class="done-mark" aria-hidden="true">{brandInitial(page.data.site?.title ?? 'RunNote')}</span>
-                {receiptDateText}
-              </span>
-              {#if receiptTimeRangeText}<span>{receiptTimeRangeText}</span>{/if}
-            </div>
-
-            <h2 class="done-title">{completedReceipt.title}</h2>
-            <p class="done-distance" data-testid="recording-done-distance">
-              <span class="done-distance-num">{receiptDistanceParts.number}</span>{#if receiptDistanceParts.unit}{' '}<span
-                  class="figure-unit done-distance-unit">{receiptDistanceParts.unit}</span
-                >{/if}
-            </p>
-
-            <dl class="done-leaders">
-              <div class="leader-row">
-                <dt>用时</dt>
-                <dd>
-                  {receiptQueueItem?.status === 'uploaded' && receiptQueueItem.serverDurationS !== null
-                    ? formatDuration(receiptQueueItem.serverDurationS)
-                    : formatClockDuration(completedReceipt.activeDurationMs)}
-                </dd>
-              </div>
-              <div class="leader-row">
-                <dt>平均配速</dt>
-                <dd>
-                  {receiptQueueItem?.status === 'uploaded' && receiptQueueItem.serverPaceSPerKm !== null
-                    ? formatPace(receiptQueueItem.serverPaceSPerKm)
-                    : formatPreviewPace(completedReceipt.activeDurationMs, completedReceipt.previewDistanceM)}
-                </dd>
-              </div>
-              {#if receiptFastestSplit && receiptFastestSplit.paceSecondsPerKm !== null}
-                <div class="leader-row" data-testid="recording-done-fastest">
-                  <dt>最快公里</dt>
-                  <dd>{formatDuration(receiptFastestSplit.paceSecondsPerKm)} · 第 {receiptFastestSplit.label} km</dd>
-                </div>
-              {/if}
-              <div class="leader-row">
-                <dt>轨迹点</dt>
-                <dd>{completedReceipt.pointCount.toLocaleString('zh-CN')} · {completedReceipt.segmentCount} 段</dd>
-              </div>
-            </dl>
-
-            {#if completedReceipt.splits.length > 0}
-              <div class="receipt-perforation" aria-hidden="true"></div>
-              <p class="done-kicker">每公里配速（本机预览）</p>
-              <ol class="done-splits" aria-label="每公里配速预览" data-testid="recording-done-splits">
-                {#each completedReceipt.splits as row (row.index)}
-                  <li class:fastest={row.fastest} data-full-km={row.isFullKm ? 'true' : 'false'}>
-                    <span class="split-km">{row.label}</span>
-                    <span class="split-pace">
-                      {#if row.paceSecondsPerKm !== null}
-                        <strong>{formatDuration(row.paceSecondsPerKm)}</strong>{#if row.fastest}<span class="split-best"
-                            >最快</span
-                          >{/if}
-                      {:else}
-                        <span class="muted">—<span class="sr-only">（缺失）</span></span>
-                      {/if}
-                    </span>
-                    <span class="split-bar-track" aria-hidden="true">
-                      {#if row.barRatio > 0}<i style:width={`${Math.round(row.barRatio * 100)}%`}></i>{/if}
-                    </span>
-                  </li>
-                {/each}
-              </ol>
-            {/if}
-
-            <div class="receipt-perforation" aria-hidden="true"></div>
-            {#if receiptQueueItem?.status === 'uploaded'}
-              <p class="status-strip" data-tone="success" role="status" data-testid="recording-done-sync-status">
-                已同步至服务端，距离与配速已按服务端权威计算更新。
-              </p>
-            {:else if receiptQueueItem?.status === 'failed'}
-              <p class="status-strip" data-tone="error" role="alert" data-testid="recording-done-sync-status">
-                {receiptQueueItem.lastError || '上传暂未成功'}，轨迹已安全保留在本机，可稍后重试上传。
-              </p>
-            {:else}
-              <p class="status-strip" role="status" data-testid="recording-done-sync-status">
-                已保存在本机。联网后自动上传一次，距离与配速以上传后服务端计算为准。
-              </p>
-            {/if}
-            {#if receiptQueueItem?.status === 'uploaded' && receiptQueueItem.uploadedActivityId}
-              <div class="done-health-fill">
-                {#if receiptFillDone}
-                  <p class="status-strip" data-tone="success" role="status" data-testid="recording-health-fill-done">
-                    已按你的确认补全本次跑步的缺失健康指标（GPS 距离保持不变）。
-                  </p>
-                {:else}
-                  <ActivityHealthFillPreview
-                    bind:this={receiptFillPreview}
-                    activity={{
-                      id: receiptQueueItem.uploadedActivityId,
-                      activity_date: new Intl.DateTimeFormat('sv-SE', {
-                        timeZone: timezone,
-                        year: 'numeric',
-                        month: '2-digit',
-                        day: '2-digit',
-                      }).format(new Date(completedReceipt.startedAtMs)),
-                      timezone,
-                      started_at: new Date(completedReceipt.startedAtMs).toISOString(),
-                      ended_at: new Date(completedReceipt.endedAtMs).toISOString(),
-                      distance_m: receiptQueueItem.serverDistanceM ?? completedReceipt.previewDistanceM,
-                      has_route: true,
-                      calories_kcal: null,
-                      steps: null,
-                      avg_heart_rate_bpm: null,
-                      max_heart_rate_bpm: null,
-                      min_heart_rate_bpm: null,
-                      elapsed_seconds: Math.round(completedReceipt.activeDurationMs / 1000),
-                      timer_seconds: null,
-                    }}
-                    accountKey={accountId || 'default'}
-                    fetcher={view.fetch}
-                    busy={receiptFillBusy}
-                    onaccept={async (fill: ActivityMetricFill) => {
-                      if (!receiptQueueItem?.uploadedActivityId || receiptFillBusy || !completedReceipt) return;
-                      const token = ++receiptFillToken;
-                      receiptFillAbortController?.abort();
-                      const controller = new AbortController();
-                      receiptFillAbortController = controller;
-                      receiptFillBusy = true;
-                      receiptFillError = '';
-                      try {
-                        const settings = await readHealthSyncSettings(view.fetch, { signal: controller.signal });
-                        if (disposed || token !== receiptFillToken || controller.signal.aborted) return;
-                        if (!settings.enabled) {
-                          void receiptFillPreview?.refreshSyncStatus(false);
-                          receiptFillError = '云端健康数据上传已关闭，本次健康缺失指标未保存；跑步记录已正常保存。';
-                          return;
-                        }
-                        const updated = await updateActivity(
-                          receiptQueueItem.uploadedActivityId,
-                          { fill_missing_metrics: fill },
-                          view.fetch,
-                          { signal: controller.signal },
-                        );
-                        if (disposed || token !== receiptFillToken || controller.signal.aborted) return;
-                        if (updated.health_fill_skipped_reason === 'health_sync_disabled') {
-                          void receiptFillPreview?.refreshSyncStatus(false);
-                          receiptFillError = '云端健康数据上传已关闭，本次健康缺失指标未保存；跑步记录已正常保存。';
-                          return;
-                        }
-                        receiptFillDone = true;
-                        window.dispatchEvent(new CustomEvent('runnote-activities-changed'));
-                      } catch (cause) {
-                        if (
-                          disposed ||
-                          token !== receiptFillToken ||
-                          controller.signal.aborted ||
-                          (cause instanceof ActivityError && cause.code === 'ABORTED') ||
-                          (cause instanceof HealthSyncError && cause.code === 'ABORTED')
-                        ) {
-                          return;
-                        }
-                        if (
-                          (cause instanceof ActivityError || cause instanceof HealthSyncError) &&
-                          cause.status === 401
-                        ) {
-                          window.location.replace('/admin?reason=expired');
-                          return;
-                        }
-                        if (cause instanceof ActivityError && cause.code === 'HEALTH_SYNC_DISABLED') {
-                          void receiptFillPreview?.refreshSyncStatus(false);
-                          receiptFillError = '云端健康数据上传已关闭，本次健康缺失指标未保存；跑步记录已正常保存。';
-                          return;
-                        }
-                        receiptFillError = cause instanceof Error ? cause.message : '补全指标失败，请稍后重试';
-                      } finally {
-                        if (receiptFillAbortController === controller) receiptFillAbortController = null;
-                        if (!disposed && token === receiptFillToken) receiptFillBusy = false;
-                      }
-                    }}
-                  />
-                  {#if receiptFillError}
-                    <FeedbackState kind="error" title={receiptFillError} />
-                  {/if}
-                {/if}
-              </div>
-            {/if}
-          </article>
-
-          <div class="done-actions">
-            {#if receiptQueueItem?.status === 'uploaded' && receiptQueueItem.uploadedActivityId}
-              <a class="button-primary done-primary-btn" href={view.href(`/activities/${receiptQueueItem.uploadedActivityId}`)}>
-                查看活动详情
-              </a>
-            {:else if !offline && pendingUploadCount > 0}
+    </div>
+  {:else}
+    <ReceiptSurface variant="sheet" serrated punched testId="record-receipt" footer={recordColophon}>
+      {#snippet header()}
+        <PageHeader title={isDoneView ? '跑步完成' : '实时记录'} meta={recordHeaderMeta} metaLive>
+          {#snippet actions()}
+            {#if !isDoneView && !isImmersiveRecording && pendingUploadCount > 0}
               <button
                 type="button"
-                class="button-primary done-primary-btn"
-                disabled={uploadBusy}
-                onclick={() => void runUploadFlush(true)}
-              >
-                {uploadBusy ? '上传中…' : '立即上传'}
-              </button>
-            {/if}
-            <button
-              type="button"
-              class="button-secondary done-secondary-btn"
-              onclick={dismissCompletedReceipt}
-              data-testid="recording-new-run-btn"
-            >
-              再跑一次
-            </button>
-            <a class="button-secondary done-secondary-btn" href={view.href('/activities')}>返回跑步记录</a>
-          </div>
-        </div>
-
-        {#if errorMessage}
-          <div class="mt-4" data-testid="recording-error">
-            <FeedbackState kind="error" title={errorMessage} />
-          </div>
-        {/if}
-        {#if statusNotice}
-          <p class="status-strip mt-3" role="status" data-testid="recording-status-notice">{statusNotice}</p>
-        {/if}
-      </section>
-    {:else}
-      <section class="recording-panel prerun-panel" aria-labelledby="recording-heading" data-testid="recording-panel">
-        <div class="mobile-topnav">
-          <a class="topnav-back" href={view.href('/activities')}>
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg
-            >跑步记录
-          </a>
-          <h1 class="mobile-topnav-title">准备开跑</h1>
-          <div class="topnav-right">
-            {#if pendingUploadCount > 0}
-              <button
-                type="button"
-                class="topnav-queue"
-                aria-label={`待上传队列：${pendingUploadCount} 条`}
+                class="button-secondary"
+                aria-label={`跳至待上传队列（${pendingUploadCount} 条）`}
                 onclick={scrollToUploadQueue}
                 data-testid="prerun-queue-jump"
               >
                 队列 {pendingUploadCount}
               </button>
             {/if}
+            <a class="button-secondary" href={view.href('/activities')}>跑步记录</a>
+          {/snippet}
+        </PageHeader>
+      {/snippet}
+
+      <div class="recording-sheet-body">
+        {#if pendingHandoffSession || status === 'interrupted' || sessionRecoveryState === 'failed' || (!isImmersiveRecording && !isDoneView && (permissions.location === 'denied' || permissions.location === 'approximate' || !permissions.locationServicesEnabled || (capabilities.native && permissions.notification === 'denied')))}
+          <div class="recovery-stack">
+            {@render recoveryBanners()}
           </div>
-        </div>
-
-        <div class="recording-header-row">
-          <h2 id="recording-heading">当前会话</h2>
-          <div class="recording-badges">
-            <span class="rec-status-item" class:on={status === 'recording'} data-testid="recording-status-badge">
-              {statusBadgeText}
-            </span>
-            <span class="rec-status-item" class:on={gpsStatus === 'good'} data-testid="recording-gps-badge">
-              {gpsBadgeText}
-            </span>
-            <span
-              class="rec-status-item"
-              class:on={pendingUploadCount === 0 && uploadItems.length > 0}
-              data-testid="recording-upload-badge"
-            >
-              {uploadBadgeText}
-            </span>
-            {#if status === 'interrupted'}
-              <span class="rec-status-item" data-testid="recording-points-count">{pointCount} 点</span>
-            {/if}
-          </div>
-        </div>
-
-        <div class="prerun-gps" aria-label="定位状态">
-          <p class="prerun-gps-label">定位状态</p>
-          <p class="prerun-gps-figure" data-tone={preRunGpsReadout.tone} data-testid="prerun-gps-readout">
-            {preRunGpsReadout.value}{#if preRunGpsReadout.unit}{' '}<span class="figure-unit prerun-gps-unit"
-                >{preRunGpsReadout.unit}</span
-              >{/if}
-          </p>
-          <p class="prerun-gps-caption" data-tone={preRunGpsReadout.tone}>{preRunGpsReadout.caption}</p>
-        </div>
-
-        <ul class="prerun-checklist" aria-label="开跑前检查">
-          <li>
-            <span>定位方式</span>
-            <span class:check-ok={capabilities.native}>
-              {capabilities.native ? '后台前台服务 · 已就绪' : '浏览器前台定位'}
-            </span>
-          </li>
-          <li>
-            <span>网络与同步</span>
-            <span class:check-warn={offline || pendingUploadCount > 0} class:check-ok={!offline && pendingUploadCount === 0}>
-              {offline
-                ? '离线 · 结束后本机暂存'
-                : pendingUploadCount > 0
-                  ? `${pendingUploadCount} 条待上传`
-                  : '在线 · 结束后自动上传'}
-            </span>
-          </li>
-          {#if fullShowcaseAutoPublishes}
-            <li>
-              <span>可见性</span>
-              <span>完整展示 · 自动公开</span>
-            </li>
-          {/if}
-        </ul>
-
-        {#if offline}
-          <p class="status-strip mt-3" role="status" data-testid="recording-offline-note">
-            当前处于无网络/飞行模式：GPS 轨迹仍正常记录，结束后将保存在本机，恢复联网后自动上传一次。
-          </p>
+          <PerforatedDivider variant="notched" />
         {/if}
 
-        {#if fullShowcaseAutoPublishes}
-          <p class="block-hint mt-3" data-testid="recording-showcase-privacy-note">
-            提示：当前账号已开启完整展示模式，结束保存并上传后的运动记录与完整轨迹将按展示规则自动可见。
-          </p>
-        {/if}
-
-        {#if !capabilities.native}
-          <p class="block-hint mt-3" data-testid="recording-web-notice">
-            当前为浏览器前台定位模式，切后台或锁屏可能暂停定位；需要后台持续记录请使用 RunNote Android 客户端。
-          </p>
-        {/if}
-
-        <div class="recording-title-field mt-4">
-          <label for="recording-title-input">跑步标题（可选）</label>
-          <input
-            id="recording-title-input"
-            type="text"
-            class="text-field"
-            maxlength="120"
-            placeholder="留空则按日期与地点自动命名"
-            bind:value={runTitle}
-            disabled={actionBusy}
-          />
-        </div>
-
-        <div class="recording-controls mt-4" role="group" aria-label="记录控制">
-          <button
-            type="button"
-            class="button-primary recording-main-btn prerun-start-btn"
-            disabled={actionBusy ||
-              handoffBusy ||
-              !mounted ||
-              !!pendingHandoffSession ||
-              startBlockedByPermissions ||
-              startBlockedByRecovery}
-            onclick={() => void handleStart(false)}
-            data-testid="recording-start-btn"
+        {#if isImmersiveRecording}
+          <section
+            class="desktop-live-panel"
+            class:is-paused={status === 'paused'}
+            aria-labelledby="recording-heading"
+            data-testid="recording-panel"
           >
-            {actionBusy
-              ? '正在启动…'
-              : sessionRecoveryState === 'pending'
-                ? '正在恢复会话…'
-                : sessionRecoveryState === 'failed'
-                  ? '会话状态未就绪'
-                  : '开始跑步'}
-          </button>
-        </div>
+            <div class="ledger-head-row" data-testid="recording-status-row">
+              <div class="ledger-head-title">
+                <p class="section-eyebrow" aria-hidden="true">LIVE TELEMETRY · 实时遥测</p>
+                <h2 id="recording-heading">
+                  {runTitle.trim() || (status === 'paused' ? '实时记录（已暂停）' : '实时记录中')}
+                </h2>
+              </div>
+              <div class="recording-badges">
+                <span class="live-dot-wrap">
+                  <span class="rec-dot" class:is-live={status === 'recording'} aria-hidden="true"></span>
+                  <Stamp
+                    variant="badge"
+                    tone={status === 'recording' ? 'primary' : 'warning'}
+                    value={statusBadgeText}
+                    testId="recording-status-badge"
+                  />
+                </span>
+                <span class="rec-status-item" class:on={gpsStatus === 'good'} data-testid="recording-gps-badge">
+                  {gpsBadgeText}
+                </span>
+                {#if offline}
+                  <Stamp variant="badge" tone="warning" value="离线" testId="recording-top-offline" />
+                {/if}
+                <span
+                  class="rec-status-item"
+                  class:on={pendingUploadCount === 0 && uploadItems.length > 0}
+                  data-testid="recording-upload-badge"
+                >
+                  {uploadBadgeText}
+                </span>
+              </div>
+            </div>
 
-        {#if errorMessage}
-          <div class="mt-4" data-testid="recording-error">
-            <FeedbackState kind="error" title={errorMessage} />
-          </div>
-        {/if}
-
-        {#if statusNotice}
-          <p class="status-strip mt-3" role="status" data-testid="recording-status-notice">{statusNotice}</p>
-        {/if}
-      </section>
-    {/if}
-
-    {#if !(isImmersiveRecording && isMobileViewport)}
-      <section class="section-rule upload-queue-section" aria-labelledby="upload-queue-heading" data-testid="recording-upload-queue">
-        <div class="block-title-row">
-          <h2 id="upload-queue-heading">本地上传队列</h2>
-          {#if pendingUploadCount > 0}
-            <button
-              type="button"
-              class="button-secondary"
-              disabled={uploadBusy || offline}
-              onclick={() => void runUploadFlush(true)}
-              data-testid="upload-queue-retry-all"
-            >
-              {uploadBusy ? '上传中…' : '立即上传'}
-            </button>
-          {/if}
-        </div>
-
-        {#if uploadItems.length === 0}
-          <p class="block-hint" data-testid="upload-queue-empty">暂无待上传或近期保存的实时记录。</p>
-        {:else}
-          <ul class="upload-list hairline-rows" data-testid="upload-queue-list">
-            {#each uploadItems as item (item.idempotencyKey)}
-              <li class="upload-item" data-testid="upload-queue-item" data-status={item.status}>
-                <div class="upload-item-main">
-                  <div class="upload-item-head">
-                    <strong class="upload-item-title">{item.title}</strong>
-                    <span class="upload-status-text" class:is-synced={item.status === 'uploaded'} class:is-error={item.status === 'failed'}>
-                      {formatUploadStatus(item)}
-                    </span>
-                  </div>
-                  <p class="upload-item-meta">
-                    {#if item.status === 'uploaded' && item.serverDistanceM !== null}
-                      服务端权威指标：{formatDistance(item.serverDistanceM)} · {formatDuration(item.serverDurationS)} · {formatPace(
-                        item.serverPaceSPerKm,
-                      )}
-                    {:else}
-                      {item.pointCount} 个轨迹点 · {item.segmentCount} 段 · 预览 {formatPreviewDistanceKm(
-                        item.previewDistanceM,
-                      )} · {formatClockDuration(item.activeDurationMs)}
-                    {/if}
+            <ReceiptSurface variant="well" class="live-telemetry-well">
+              <div class="live-telemetry-grid" aria-label="实时运动数据预览">
+                <div class="live-hero-block">
+                  <p class="telemetry-kicker">距离</p>
+                  <p class={`live-distance ${distanceSizeClass}`} data-testid="recording-distance">
+                    {distanceParts.number}{#if distanceParts.unit}{' '}<span class="figure-unit live-distance-unit"
+                        >{distanceParts.unit}</span
+                      >{/if}
                   </p>
-                  {#if item.lastError && item.status !== 'uploaded'}
-                    <p class="upload-item-error" role="alert">{item.lastError}</p>
-                  {/if}
+                  <div class="rec-pair desktop-pair">
+                    <div class="rec-pair-cell">
+                      <p class="telemetry-kicker">用时</p>
+                      <b class:is-compact={durationCompact} data-testid="recording-duration">{durationDisplay}</b>
+                    </div>
+                    <div class="rec-pair-cell">
+                      <p class="telemetry-kicker">平均配速</p>
+                      <b class:is-compact={durationCompact} data-testid="recording-pace">
+                        {paceParts.number}{#if paceParts.unit}{' '}<span class="figure-unit">{paceParts.unit}</span
+                          >{/if}
+                      </b>
+                    </div>
+                  </div>
                 </div>
-                <div class="upload-item-actions">
-                  {#if item.status === 'uploaded' && item.uploadedActivityId}
-                    <a class="button-secondary" href={view.href(`/activities/${item.uploadedActivityId}`)}>
-                      查看活动
+
+                <div class="live-ledger-block">
+                  <dl class="live-ledger-list">
+                    <LedgerRow
+                      as="dl"
+                      label="当前分段"
+                      value={liveSplit.lastCompletedPaceSecondsPerKm !== null
+                        ? `第 ${liveSplit.currentKm} 公里 · 上一公里 ${formatDuration(liveSplit.lastCompletedPaceSecondsPerKm)}`
+                        : `第 ${liveSplit.currentKm} 公里`}
+                      testId="recording-live-split"
+                    />
+                    <LedgerRow
+                      as="dl"
+                      label="当前海拔"
+                      value={latestElevationM !== null ? `${Math.round(latestElevationM)}` : '—'}
+                      unit={latestElevationM !== null ? 'm' : ''}
+                      missing={latestElevationM === null}
+                      testId="recording-elevation"
+                    />
+                    <LedgerRow
+                      as="dl"
+                      label="轨迹采样"
+                      value={`${pointCount} 点 · ${segmentIndex + 1} 段`}
+                      testId="recording-points-count"
+                    />
+                  </dl>
+                </div>
+              </div>
+            </ReceiptSurface>
+
+            {#if gpsStatus === 'lost' && status === 'recording'}
+              <div data-testid="recording-gps-lost">
+                <FeedbackState kind="error" title="GPS 信号暂时丢失">
+                  <p>请移至室外空旷处等待信号恢复；此前已记录的轨迹点已安全保存。</p>
+                </FeedbackState>
+              </div>
+            {/if}
+
+            {#if status === 'paused'}
+              <p class="status-strip" role="status" data-testid="recording-pause-note">
+                已暂停采集；继续后开启新轨迹段（服务端按首尾轨迹点计算总用时，长时间暂停会影响平均配速）。
+              </p>
+            {/if}
+
+            {#if offline}
+              <p class="status-strip" role="status" data-testid="recording-offline-note">
+                当前处于无网络/飞行模式：GPS 轨迹仍正常记录，结束后暂存本机，恢复联网后自动上传一次。
+              </p>
+            {/if}
+
+            {#if errorMessage}
+              <div data-testid="recording-error">
+                <FeedbackState kind="error" title={errorMessage} />
+              </div>
+            {/if}
+
+            {#if statusNotice}
+              <p class="status-strip" role="status" data-testid="recording-status-notice">{statusNotice}</p>
+            {/if}
+
+            <div class="recording-controls" role="group" aria-label="记录控制">
+              {#if status === 'recording'}
+                <button
+                  type="button"
+                  class="button-secondary recording-main-btn"
+                  disabled={actionBusy}
+                  onclick={() => void handlePause()}
+                  data-testid="recording-pause-btn"
+                >
+                  暂停
+                </button>
+                <button
+                  type="button"
+                  class="button-primary recording-main-btn"
+                  disabled={actionBusy}
+                  onclick={handleStopButtonClick}
+                  data-testid="recording-stop-btn"
+                >
+                  {actionBusy ? '正在保存…' : '结束并保存'}
+                </button>
+              {:else if status === 'paused'}
+                <button
+                  type="button"
+                  class="button-primary recording-main-btn"
+                  disabled={actionBusy}
+                  onclick={() => void handleResume()}
+                  data-testid="recording-resume-btn"
+                >
+                  继续跑步
+                </button>
+                <button
+                  type="button"
+                  class="button-secondary recording-main-btn"
+                  disabled={actionBusy}
+                  onclick={handleStopButtonClick}
+                  data-testid="recording-stop-btn"
+                >
+                  {actionBusy ? '正在保存…' : '结束并保存'}
+                </button>
+                <button
+                  type="button"
+                  class="button-secondary danger-outline"
+                  disabled={actionBusy}
+                  onclick={() => requestDiscardConfirmation({ kind: 'session' })}
+                  data-testid="recording-discard-btn"
+                >
+                  放弃本次记录
+                </button>
+              {/if}
+            </div>
+          </section>
+        {:else if isDoneView && completedReceipt}
+          <section class="done-view" aria-label="本次跑步完成小票" data-testid="recording-panel">
+            <div class="done-grid">
+              <article class="done-stub" aria-label="本次跑步小票" data-testid="recording-done-receipt">
+                <div class="done-stub-head">
+                  <p class="section-eyebrow" aria-hidden="true">RUN RECEIPT · 本次跑步小票</p>
+                  <div class="done-stub-badges">
+                    <span class="rec-status-item" data-testid="recording-status-badge">{statusBadgeText}</span>
+                    <Stamp
+                      variant="badge"
+                      tone={receiptQueueItem?.status === 'uploaded'
+                        ? 'primary'
+                        : receiptQueueItem?.status === 'failed'
+                          ? 'error'
+                          : 'warning'}
+                      value={receiptQueueItem?.status === 'uploaded'
+                        ? '已同步'
+                        : receiptQueueItem?.status === 'failed'
+                          ? '上传失败'
+                          : '本机暂存'}
+                      testId="recording-done-sync-badge"
+                    />
+                  </div>
+                </div>
+
+                <h2 class="done-title">{completedReceipt.title}</h2>
+                <p class="done-distance" data-testid="recording-done-distance">
+                  <span class="done-distance-num">{receiptDistanceParts.number}</span
+                  >{#if receiptDistanceParts.unit}{' '}<span class="figure-unit done-distance-unit"
+                      >{receiptDistanceParts.unit}</span
+                    >{/if}
+                </p>
+
+                <dl class="done-leaders">
+                  <LedgerRow
+                    as="dl"
+                    label="用时"
+                    value={receiptQueueItem?.status === 'uploaded' && receiptQueueItem.serverDurationS !== null
+                      ? formatDuration(receiptQueueItem.serverDurationS)
+                      : formatClockDuration(completedReceipt.activeDurationMs)}
+                  />
+                  <LedgerRow
+                    as="dl"
+                    label="平均配速"
+                    value={receiptQueueItem?.status === 'uploaded' && receiptQueueItem.serverPaceSPerKm !== null
+                      ? formatPace(receiptQueueItem.serverPaceSPerKm)
+                      : formatPreviewPace(completedReceipt.activeDurationMs, completedReceipt.previewDistanceM)}
+                  />
+                  {#if receiptFastestSplit && receiptFastestSplit.paceSecondsPerKm !== null}
+                    <LedgerRow
+                      as="dl"
+                      rowTestId="recording-done-fastest"
+                      label="最快公里"
+                      value={`${formatDuration(receiptFastestSplit.paceSecondsPerKm)} · 第 ${receiptFastestSplit.label} km`}
+                    />
+                  {/if}
+                  <LedgerRow
+                    as="dl"
+                    label="海拔"
+                    value={completedReceipt.latestElevationM !== null
+                      ? `${Math.round(completedReceipt.latestElevationM)}`
+                      : '—'}
+                    unit={completedReceipt.latestElevationM !== null ? 'm' : ''}
+                    missing={completedReceipt.latestElevationM === null}
+                  />
+                  <LedgerRow
+                    as="dl"
+                    label="轨迹点"
+                    value={`${completedReceipt.pointCount.toLocaleString('zh-CN')} · ${completedReceipt.segmentCount} 段`}
+                  />
+                </dl>
+
+                {#if completedReceipt.splits.length > 0}
+                  <PerforatedDivider variant="plain" class="done-inner-divider" />
+                  <p class="done-kicker">每公里配速（本机预览）</p>
+                  <ol class="done-splits" aria-label="每公里配速预览" data-testid="recording-done-splits">
+                    {#each completedReceipt.splits as row (row.index)}
+                      <li class:fastest={row.fastest} data-full-km={row.isFullKm ? 'true' : 'false'}>
+                        <span class="split-km">{row.label}</span>
+                        <span class="split-pace">
+                          {#if row.paceSecondsPerKm !== null}
+                            <strong>{formatDuration(row.paceSecondsPerKm)}</strong>{#if row.fastest}<span
+                                class="split-best">最快</span
+                              >{/if}
+                          {:else}
+                            <span class="muted">—<span class="sr-only">（缺失）</span></span>
+                          {/if}
+                        </span>
+                        <span class="split-bar-track" aria-hidden="true">
+                          {#if row.barRatio > 0}<i style:width={`${Math.round(row.barRatio * 100)}%`}></i>{/if}
+                        </span>
+                      </li>
+                    {/each}
+                  </ol>
+                {/if}
+              </article>
+
+              <div class="done-aside">
+                {#if receiptQueueItem?.status === 'uploaded'}
+                  <p class="status-strip" data-tone="success" role="status" data-testid="recording-done-sync-status">
+                    已同步至服务端，距离与配速已按服务端权威计算更新。
+                  </p>
+                {:else if receiptQueueItem?.status === 'failed'}
+                  <p class="status-strip" data-tone="error" role="alert" data-testid="recording-done-sync-status">
+                    {receiptQueueItem.lastError || '上传暂未成功'}，轨迹已安全保留在本机，可稍后重试上传。
+                  </p>
+                {:else}
+                  <p class="status-strip" role="status" data-testid="recording-done-sync-status">
+                    已保存在本机。联网后自动上传一次，距离与配速以上传后服务端计算为准。
+                  </p>
+                {/if}
+
+                {#if receiptQueueItem?.status === 'uploaded' && receiptQueueItem.uploadedActivityId}
+                  <div class="done-health-fill">
+                    {#if receiptFillDone}
+                      <p
+                        class="status-strip"
+                        data-tone="success"
+                        role="status"
+                        data-testid="recording-health-fill-done"
+                      >
+                        已按你的确认补全本次跑步的缺失健康指标（GPS 距离保持不变）。
+                      </p>
+                    {:else}
+                      <ActivityHealthFillPreview
+                        bind:this={receiptFillPreview}
+                        activity={{
+                          id: receiptQueueItem.uploadedActivityId,
+                          activity_date: new Intl.DateTimeFormat('sv-SE', {
+                            timeZone: timezone,
+                            year: 'numeric',
+                            month: '2-digit',
+                            day: '2-digit',
+                          }).format(new Date(completedReceipt.startedAtMs)),
+                          timezone,
+                          started_at: new Date(completedReceipt.startedAtMs).toISOString(),
+                          ended_at: new Date(completedReceipt.endedAtMs).toISOString(),
+                          distance_m: receiptQueueItem.serverDistanceM ?? completedReceipt.previewDistanceM,
+                          has_route: true,
+                          calories_kcal: null,
+                          steps: null,
+                          avg_heart_rate_bpm: null,
+                          max_heart_rate_bpm: null,
+                          min_heart_rate_bpm: null,
+                          elapsed_seconds: Math.round(completedReceipt.activeDurationMs / 1000),
+                          timer_seconds: null,
+                        }}
+                        accountKey={accountId || 'default'}
+                        fetcher={view.fetch}
+                        busy={receiptFillBusy}
+                        onaccept={async (fill: ActivityMetricFill) => {
+                          if (!receiptQueueItem?.uploadedActivityId || receiptFillBusy || !completedReceipt) return;
+                          const token = ++receiptFillToken;
+                          receiptFillAbortController?.abort();
+                          const controller = new AbortController();
+                          receiptFillAbortController = controller;
+                          receiptFillBusy = true;
+                          receiptFillError = '';
+                          try {
+                            const settings = await readHealthSyncSettings(view.fetch, { signal: controller.signal });
+                            if (disposed || token !== receiptFillToken || controller.signal.aborted) return;
+                            if (!settings.enabled) {
+                              void receiptFillPreview?.refreshSyncStatus(false);
+                              receiptFillError = '云端健康数据上传已关闭，本次健康缺失指标未保存；跑步记录已正常保存。';
+                              return;
+                            }
+                            const updated = await updateActivity(
+                              receiptQueueItem.uploadedActivityId,
+                              { fill_missing_metrics: fill },
+                              view.fetch,
+                              { signal: controller.signal },
+                            );
+                            if (disposed || token !== receiptFillToken || controller.signal.aborted) return;
+                            if (updated.health_fill_skipped_reason === 'health_sync_disabled') {
+                              void receiptFillPreview?.refreshSyncStatus(false);
+                              receiptFillError = '云端健康数据上传已关闭，本次健康缺失指标未保存；跑步记录已正常保存。';
+                              return;
+                            }
+                            receiptFillDone = true;
+                            window.dispatchEvent(new CustomEvent('runnote-activities-changed'));
+                          } catch (cause) {
+                            if (
+                              disposed ||
+                              token !== receiptFillToken ||
+                              controller.signal.aborted ||
+                              (cause instanceof ActivityError && cause.code === 'ABORTED') ||
+                              (cause instanceof HealthSyncError && cause.code === 'ABORTED')
+                            ) {
+                              return;
+                            }
+                            if (
+                              (cause instanceof ActivityError || cause instanceof HealthSyncError) &&
+                              cause.status === 401
+                            ) {
+                              window.location.replace('/admin?reason=expired');
+                              return;
+                            }
+                            if (cause instanceof ActivityError && cause.code === 'HEALTH_SYNC_DISABLED') {
+                              void receiptFillPreview?.refreshSyncStatus(false);
+                              receiptFillError = '云端健康数据上传已关闭，本次健康缺失指标未保存；跑步记录已正常保存。';
+                              return;
+                            }
+                            receiptFillError = cause instanceof Error ? cause.message : '补全指标失败，请稍后重试';
+                          } finally {
+                            if (receiptFillAbortController === controller) receiptFillAbortController = null;
+                            if (!disposed && token === receiptFillToken) receiptFillBusy = false;
+                          }
+                        }}
+                      />
+                      {#if receiptFillError}
+                        <FeedbackState kind="error" title={receiptFillError} />
+                      {/if}
+                    {/if}
+                  </div>
+                {/if}
+
+                <div class="done-actions">
+                  {#if receiptQueueItem?.status === 'uploaded' && receiptQueueItem.uploadedActivityId}
+                    <a
+                      class="button-primary done-primary-btn"
+                      href={view.href(`/activities/${receiptQueueItem.uploadedActivityId}`)}
+                    >
+                      查看活动详情
                     </a>
+                  {:else if !offline && pendingUploadCount > 0}
                     <button
                       type="button"
-                      class="button-secondary"
-                      onclick={() =>
-                        void discardUploadQueueItem(accountId, item.idempotencyKey).then(() => refreshUploadQueue())}
+                      class="button-primary done-primary-btn"
+                      disabled={uploadBusy}
+                      onclick={() => void runUploadFlush(true)}
                     >
-                      清除记录
+                      {uploadBusy ? '上传中…' : '立即上传'}
                     </button>
-                  {:else}
-                    {#if !item.permanentError}
+                  {/if}
+                  <button
+                    type="button"
+                    class="button-secondary done-secondary-btn"
+                    onclick={dismissCompletedReceipt}
+                    data-testid="recording-new-run-btn"
+                  >
+                    再跑一次
+                  </button>
+                  <a class="button-secondary done-secondary-btn" href={view.href('/activities')}>返回跑步记录</a>
+                </div>
+
+                {#if errorMessage}
+                  <div data-testid="recording-error">
+                    <FeedbackState kind="error" title={errorMessage} />
+                  </div>
+                {/if}
+                {#if statusNotice}
+                  <p class="status-strip" role="status" data-testid="recording-status-notice">{statusNotice}</p>
+                {/if}
+              </div>
+            </div>
+          </section>
+        {:else}
+          <section
+            class="recording-panel prerun-panel"
+            aria-labelledby="recording-heading"
+            data-testid="recording-panel"
+          >
+            <div class="ledger-head-row">
+              <div class="ledger-head-title">
+                <p class="section-eyebrow" aria-hidden="true">PRE-RUN CHECK · 准备开跑</p>
+                <h2 id="recording-heading">当前会话</h2>
+              </div>
+              <div class="recording-badges">
+                <Stamp variant="badge" tone={statusStampTone} value={statusBadgeText} testId="recording-status-badge" />
+                <span class="rec-status-item" class:on={gpsStatus === 'good'} data-testid="recording-gps-badge">
+                  {gpsBadgeText}
+                </span>
+                <span
+                  class="rec-status-item"
+                  class:on={pendingUploadCount === 0 && uploadItems.length > 0}
+                  data-testid="recording-upload-badge"
+                >
+                  {uploadBadgeText}
+                </span>
+                {#if status === 'interrupted'}
+                  <span class="rec-status-item" data-testid="recording-points-count">{pointCount} 点</span>
+                {/if}
+              </div>
+            </div>
+
+            <ReceiptSurface variant="well" class="prerun-gps-well">
+              <div class="prerun-gps" aria-label="定位状态">
+                <p class="prerun-gps-label">定位精度 · GPS</p>
+                <p class="prerun-gps-figure" data-tone={preRunGpsReadout.tone} data-testid="prerun-gps-readout">
+                  {preRunGpsReadout.value}{#if preRunGpsReadout.unit}{' '}<span class="figure-unit prerun-gps-unit"
+                      >{preRunGpsReadout.unit}</span
+                    >{/if}
+                </p>
+                <p class="prerun-gps-caption" data-tone={preRunGpsReadout.tone}>{preRunGpsReadout.caption}</p>
+              </div>
+            </ReceiptSurface>
+
+            <ul class="prerun-checklist" aria-label="开跑前检查">
+              <LedgerRow
+                as="li"
+                label="定位方式"
+                value={capabilities.native ? '后台前台服务 · 已就绪' : '浏览器前台定位'}
+              />
+              <LedgerRow
+                as="li"
+                label="网络与同步"
+                value={offline
+                  ? '离线 · 结束后本机暂存'
+                  : pendingUploadCount > 0
+                    ? `${pendingUploadCount} 条待上传`
+                    : '在线 · 结束后自动上传'}
+              />
+              {#if fullShowcaseAutoPublishes}
+                <LedgerRow as="li" label="可见性" value="完整展示 · 自动公开" />
+              {/if}
+            </ul>
+
+            {#if offline}
+              <p class="status-strip mt-3" role="status" data-testid="recording-offline-note">
+                当前处于无网络/飞行模式：GPS 轨迹仍正常记录，结束后将保存在本机，恢复联网后自动上传一次。
+              </p>
+            {/if}
+
+            {#if fullShowcaseAutoPublishes}
+              <p class="block-hint mt-3" data-testid="recording-showcase-privacy-note">
+                提示：当前账号已开启完整展示模式，结束保存并上传后的运动记录与完整轨迹将按展示规则自动可见。
+              </p>
+            {/if}
+
+            {#if !capabilities.native}
+              <p class="block-hint mt-3" data-testid="recording-web-notice">
+                当前为浏览器前台定位模式，切后台或锁屏可能暂停定位；需要后台持续记录请使用 RunNote Android 客户端。
+              </p>
+            {/if}
+
+            <div class="recording-title-field mt-4">
+              <label for="recording-title-input">跑步标题（可选）</label>
+              <input
+                id="recording-title-input"
+                type="text"
+                class="text-field"
+                maxlength="120"
+                placeholder="留空则按日期与地点自动命名"
+                bind:value={runTitle}
+                disabled={actionBusy}
+              />
+            </div>
+
+            <div class="recording-controls mt-4" role="group" aria-label="记录控制">
+              <button
+                type="button"
+                class="button-primary recording-main-btn prerun-start-btn"
+                disabled={actionBusy ||
+                  handoffBusy ||
+                  !mounted ||
+                  !!pendingHandoffSession ||
+                  startBlockedByPermissions ||
+                  startBlockedByRecovery}
+                onclick={() => void handleStart(false)}
+                data-testid="recording-start-btn"
+              >
+                {actionBusy
+                  ? '正在启动…'
+                  : sessionRecoveryState === 'pending'
+                    ? '正在恢复会话…'
+                    : sessionRecoveryState === 'failed'
+                      ? '会话状态未就绪'
+                      : '开始跑步'}
+              </button>
+            </div>
+
+            {#if errorMessage}
+              <div class="mt-4" data-testid="recording-error">
+                <FeedbackState kind="error" title={errorMessage} />
+              </div>
+            {/if}
+
+            {#if statusNotice}
+              <p class="status-strip mt-3" role="status" data-testid="recording-status-notice">{statusNotice}</p>
+            {/if}
+          </section>
+        {/if}
+
+        <PerforatedDivider variant="notched" />
+
+        <section
+          class="upload-queue-section"
+          aria-labelledby="upload-queue-heading"
+          data-testid="recording-upload-queue"
+        >
+          <div class="ledger-head-row">
+            <div class="ledger-head-title">
+              <p class="section-eyebrow" aria-hidden="true">UPLOAD LEDGER · 本地上传队列</p>
+              <h2 id="upload-queue-heading">本地上传队列</h2>
+            </div>
+            {#if pendingUploadCount > 0}
+              <button
+                type="button"
+                class="button-secondary"
+                disabled={uploadBusy || offline}
+                onclick={() => void runUploadFlush(true)}
+                data-testid="upload-queue-retry-all"
+              >
+                {uploadBusy ? '上传中…' : '立即上传'}
+              </button>
+            {/if}
+          </div>
+
+          {#if uploadItems.length === 0}
+            <p class="block-hint" data-testid="upload-queue-empty">暂无待上传或近期保存的实时记录。</p>
+          {:else}
+            <ul class="upload-list hairline-rows" data-testid="upload-queue-list">
+              {#each uploadItems as item (item.idempotencyKey)}
+                <li class="upload-item" data-testid="upload-queue-item" data-status={item.status}>
+                  <div class="upload-item-main">
+                    <div class="upload-item-head">
+                      <strong class="upload-item-title">{item.title}</strong>
+                      <Stamp
+                        variant="badge"
+                        tone={item.status === 'uploaded' ? 'primary' : item.status === 'failed' ? 'error' : 'warning'}
+                        value={formatUploadStatus(item)}
+                      />
+                    </div>
+                    <p class="upload-item-meta">
+                      {#if item.status === 'uploaded' && item.serverDistanceM !== null}
+                        服务端权威指标：{formatDistance(item.serverDistanceM)} · {formatDuration(item.serverDurationS)} ·
+                        {formatPace(item.serverPaceSPerKm)}
+                      {:else}
+                        {item.pointCount} 个轨迹点 · {item.segmentCount} 段 · 预览 {formatPreviewDistanceKm(
+                          item.previewDistanceM,
+                        )} · {formatClockDuration(item.activeDurationMs)}
+                      {/if}
+                    </p>
+                    {#if item.lastError && item.status !== 'uploaded'}
+                      <p class="upload-item-error" role="alert">{item.lastError}</p>
+                    {/if}
+                  </div>
+                  <div class="upload-item-actions">
+                    {#if item.status === 'uploaded' && item.uploadedActivityId}
+                      <a class="button-secondary" href={view.href(`/activities/${item.uploadedActivityId}`)}>
+                        查看活动
+                      </a>
                       <button
                         type="button"
                         class="button-secondary"
-                        disabled={uploadBusy || offline}
-                        onclick={() => void runUploadFlush(true)}
+                        onclick={() =>
+                          void discardUploadQueueItem(accountId, item.idempotencyKey).then(() => refreshUploadQueue())}
                       >
-                        重试
+                        清除记录
+                      </button>
+                    {:else}
+                      {#if !item.permanentError}
+                        <button
+                          type="button"
+                          class="button-secondary"
+                          disabled={uploadBusy || offline}
+                          onclick={() => void runUploadFlush(true)}
+                        >
+                          重试
+                        </button>
+                      {/if}
+                      <button
+                        type="button"
+                        class="button-secondary danger-outline"
+                        disabled={uploadBusy}
+                        onclick={() =>
+                          requestDiscardConfirmation({
+                            kind: 'upload',
+                            idempotencyKey: item.idempotencyKey,
+                            title: item.title,
+                          })}
+                      >
+                        丢弃
                       </button>
                     {/if}
-                    <button
-                      type="button"
-                      class="button-secondary danger-outline"
-                      disabled={uploadBusy}
-                      onclick={() =>
-                        requestDiscardConfirmation({
-                          kind: 'upload',
-                          idempotencyKey: item.idempotencyKey,
-                          title: item.title,
-                        })}
-                    >
-                      丢弃
-                    </button>
-                  {/if}
-                </div>
-              </li>
-            {/each}
-          </ul>
+                  </div>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+
+          <details class="block-details mt-3">
+            <summary>后台定位、隐私与指标说明</summary>
+            <p>
+              实时显示的距离与运动段用时仅供跑步过程参考；上传后由服务端 PostGIS GPX
+              管线权威计算里程、总用时（按首尾轨迹点间隔计算，包含暂停时长）与平均配速（里程不跨越暂停断点）。
+            </p>
+            <p>
+              每次记录生成唯一幂等键（Idempotency-Key）并与当前账号绑定，断网或瞬时失败后按退避计时自动重试，服务端去重且校验账号一致，不会产生重复或错归活动。
+            </p>
+            <p>
+              Android
+              端仅在主动记录且授予精确位置权限时运行位置前台服务（锁屏通知隐藏具体里程/时长），不申请后台常驻定位权限；上传活动默认标记为
+              private，若当前站点/账号启用了完整展示模式则会自动进入公开展示；退出登录或切换账号会自动中止在途上传并清理本机未上传轨迹。
+            </p>
+          </details>
+        </section>
+      </div>
+    </ReceiptSurface>
+  {/if}
+
+  <dialog
+    bind:this={finishDialog}
+    class="recording-dialog receipt-dialog"
+    aria-labelledby="finish-dialog-title"
+    onclose={restoreDialogFocus}
+    data-testid="recording-finish-dialog"
+  >
+    <div class="receipt-dialog-cap">
+      <span class="receipt-dialog-eyebrow">FINISH RECEIPT · 结束核对</span>
+      <Stamp variant="badge" tone="primary" value="待保存" />
+    </div>
+    <div class="receipt-dialog-body">
+      <h3 id="finish-dialog-title">确认结束并保存这次跑步？</h3>
+      <dl class="dialog-ledger">
+        <LedgerRow as="dl" label="预览距离" value={formatPreviewDistanceKm(previewDistanceM)} />
+        <LedgerRow as="dl" label="用时" value={formatClockDuration(displayedDurationMs)} />
+        <LedgerRow as="dl" label="轨迹点" value={`${pointCount} 点 · ${segmentIndex + 1} 段`} />
+      </dl>
+      <PerforatedDivider variant="plain" class="dialog-divider" />
+      <p class="dialog-copy">
+        结束并保存后将写入本地上传队列{offline ? '，恢复网络后自动上传' : '并自动上传'}。
+      </p>
+      <div class="dialog-actions">
+        <button type="button" class="button-secondary" onclick={cancelFinishDialog}>继续暂停</button>
+        <button
+          type="button"
+          class="button-primary"
+          onclick={confirmFinishDialog}
+          data-testid="recording-finish-confirm-btn"
+        >
+          确认结束并保存
+        </button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog
+    bind:this={discardDialog}
+    class="recording-dialog receipt-dialog"
+    aria-labelledby="discard-dialog-title"
+    onclose={restoreDialogFocus}
+    data-testid="recording-discard-dialog"
+  >
+    <div class="receipt-dialog-cap">
+      <span class="receipt-dialog-eyebrow">DISCARD CONFIRM · 清除确认</span>
+      <Stamp variant="badge" tone="error" value="不可撤销" />
+    </div>
+    <div class="receipt-dialog-body">
+      <h3 id="discard-dialog-title">确认安全丢弃</h3>
+      <dl class="dialog-ledger">
+        {#if pendingDiscardTarget?.kind === 'upload'}
+          <LedgerRow as="dl" wrap label="待丢弃记录" value={pendingDiscardTarget.title} />
+        {:else}
+          <LedgerRow as="dl" label="已捕获轨迹点" value={`${pendingHandoffSession?.pointCount ?? pointCount} 点`} />
+          <LedgerRow
+            as="dl"
+            label="预览距离"
+            value={formatPreviewDistanceKm(pendingHandoffSession?.previewDistanceM ?? previewDistanceM)}
+          />
         {/if}
+      </dl>
+      <PerforatedDivider variant="plain" class="dialog-divider" />
+      <p class="dialog-copy">
+        {#if pendingDiscardTarget?.kind === 'upload'}
+          确定要从本地队列丢弃“{pendingDiscardTarget.title}”吗？丢弃后该条未上传轨迹将无法恢复。
+        {:else}
+          确定要放弃当前未保存的跑步记录吗？已捕获的 {pendingHandoffSession?.pointCount ?? pointCount} 个轨迹点将被永久清除。
+        {/if}
+      </p>
+      <div class="dialog-actions">
+        <button type="button" class="button-secondary" onclick={cancelDiscard}>取消</button>
+        <button
+          type="button"
+          class="delete-confirm"
+          onclick={() => void confirmDiscard()}
+          data-testid="recording-discard-confirm-btn"
+        >
+          确认丢弃
+        </button>
+      </div>
+    </div>
+  </dialog>
 
-        <details class="block-details mt-3">
-          <summary>后台定位、隐私与指标说明</summary>
-          <p>
-            实时显示的距离与运动段用时仅供跑步过程参考；上传后由服务端 PostGIS GPX
-            管线权威计算里程、总用时（按首尾轨迹点间隔计算，包含暂停时长）与平均配速（里程不跨越暂停断点）。
-          </p>
-          <p>
-            每次记录生成唯一幂等键（Idempotency-Key）并与当前账号绑定，断网或瞬时失败后按退避计时自动重试，服务端去重且校验账号一致，不会产生重复或错归活动。
-          </p>
-          <p>
-            Android
-            端仅在主动记录且授予精确位置权限时运行位置前台服务（锁屏通知隐藏具体里程/时长），不申请后台常驻定位权限；上传活动默认标记为
-            private，若当前站点/账号启用了完整展示模式则会自动进入公开展示；退出登录或切换账号会自动中止在途上传并清理本机未上传轨迹。
-          </p>
-        </details>
-      </section>
-    {/if}
-  </div>
+  <dialog
+    bind:this={leaveDialog}
+    class="recording-dialog receipt-dialog"
+    aria-labelledby="leave-dialog-title"
+    onclose={restoreDialogFocus}
+    data-testid="recording-leave-dialog"
+  >
+    <div class="receipt-dialog-cap">
+      <span class="receipt-dialog-eyebrow">ACTIVE SESSION · 进行中</span>
+      <Stamp variant="badge" tone="warning" value={statusBadgeText} />
+    </div>
+    <div class="receipt-dialog-body">
+      <h3 id="leave-dialog-title">当前有进行中的跑步记录</h3>
+      <dl class="dialog-ledger">
+        <LedgerRow as="dl" label="预览距离" value={formatPreviewDistanceKm(previewDistanceM)} />
+        <LedgerRow as="dl" label="用时" value={formatClockDuration(displayedDurationMs)} />
+      </dl>
+      <PerforatedDivider variant="plain" class="dialog-divider" />
+      <p class="dialog-copy">
+        {#if capabilities.native}
+          离开此页面后，Android 前台定位服务仍会在后台继续记录；你可随时通过状态栏通知或返回“实时记录”页查看。
+        {:else}
+          浏览器模式下离开当前页面将暂停实时定位采集（已捕获轨迹会保留待恢复）。确定离开吗？
+        {/if}
+      </p>
+      <div class="dialog-actions">
+        <button type="button" class="button-secondary" onclick={cancelLeavePage}>留在记录页</button>
+        <button
+          type="button"
+          class="button-primary"
+          onclick={confirmLeavePage}
+          data-testid="recording-leave-confirm-btn"
+        >
+          确认离开
+        </button>
+      </div>
+    </div>
+  </dialog>
 </div>
-
-<dialog
-  bind:this={finishDialog}
-  class="recording-dialog"
-  data-glass-overlay
-  aria-labelledby="finish-dialog-title"
-  data-testid="recording-finish-dialog"
->
-  <h3 id="finish-dialog-title">确认结束并保存这次跑步？</h3>
-  <p class="dialog-copy">
-    当前已记录 {formatPreviewDistanceKm(previewDistanceM)} · 用时 {formatClockDuration(displayedDurationMs)}（{pointCount}
-    个轨迹点）。结束并保存后将写入本地上传队列{offline ? '，恢复网络后自动上传' : '并自动上传'}。
-  </p>
-  <div class="dialog-actions">
-    <button type="button" class="button-secondary" onclick={cancelFinishDialog}>继续暂停</button>
-    <button
-      type="button"
-      class="button-primary"
-      onclick={confirmFinishDialog}
-      data-testid="recording-finish-confirm-btn"
-    >
-      确认结束并保存
-    </button>
-  </div>
-</dialog>
-
-<dialog
-  bind:this={discardDialog}
-  class="recording-dialog"
-  data-glass-overlay
-  aria-labelledby="discard-dialog-title"
-  data-testid="recording-discard-dialog"
->
-  <h3 id="discard-dialog-title">确认安全丢弃</h3>
-  <p class="dialog-copy">
-    {#if pendingDiscardTarget?.kind === 'upload'}
-      确定要从本地队列丢弃“{pendingDiscardTarget.title}”吗？丢弃后该条未上传轨迹将无法恢复。
-    {:else}
-      确定要放弃当前未保存的跑步记录吗？已捕获的 {pendingHandoffSession?.pointCount ?? pointCount} 个轨迹点将被永久清除。
-    {/if}
-  </p>
-  <div class="dialog-actions">
-    <button type="button" class="button-secondary" onclick={cancelDiscard}>取消</button>
-    <button
-      type="button"
-      class="delete-confirm"
-      onclick={() => void confirmDiscard()}
-      data-testid="recording-discard-confirm-btn"
-    >
-      确认丢弃
-    </button>
-  </div>
-</dialog>
-
-<dialog
-  bind:this={leaveDialog}
-  class="recording-dialog"
-  data-glass-overlay
-  aria-labelledby="leave-dialog-title"
-  data-testid="recording-leave-dialog"
->
-  <h3 id="leave-dialog-title">当前有进行中的跑步记录</h3>
-  <p class="dialog-copy">
-    {#if capabilities.native}
-      离开此页面后，Android 前台定位服务仍会在后台继续记录；你可随时通过状态栏通知或返回“实时记录”页查看。
-    {:else}
-      浏览器模式下离开当前页面将暂停实时定位采集（已捕获轨迹会保留待恢复）。确定离开吗？
-    {/if}
-  </p>
-  <div class="dialog-actions">
-    <button type="button" class="button-secondary" onclick={cancelLeavePage}>留在记录页</button>
-    <button type="button" class="button-primary" onclick={confirmLeavePage} data-testid="recording-leave-confirm-btn">
-      确认离开
-    </button>
-  </div>
-</dialog>
 
 <style>
   .recording-workspace {
@@ -3448,38 +3711,68 @@
     flex: 1;
     min-width: 0;
   }
+  .recording-workspace :global(.receipt-body) {
+    padding-top: clamp(1rem, 2.2vw, 1.75rem);
+  }
+  .recording-sheet-body {
+    display: grid;
+    gap: 0;
+    min-width: 0;
+  }
+  .recovery-stack {
+    display: grid;
+    gap: var(--space-4);
+    min-width: 0;
+  }
   .recording-body {
     display: grid;
-    gap: var(--space-8);
-    margin-top: var(--space-6);
+    gap: var(--space-6);
     min-width: 0;
   }
-  .mobile-topnav {
-    display: none;
-  }
-  .recording-panel {
+  .recording-panel,
+  .desktop-live-panel {
     display: flex;
     flex-direction: column;
+    gap: var(--space-4);
     min-width: 0;
   }
-  .recording-header-row {
+  .ledger-head-row {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
+    align-items: flex-end;
     justify-content: space-between;
     gap: var(--space-3);
-    padding-top: var(--space-4);
-    border-top: 2px solid var(--rule);
-    margin-bottom: var(--space-4);
+    padding-bottom: var(--space-3);
+    border-bottom: 2px solid var(--rule);
   }
-  .recording-header-row h2 {
+  .ledger-head-title {
+    min-width: 0;
+  }
+  .section-eyebrow {
+    margin: 0 0 var(--space-1);
+    color: var(--primary);
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    font-weight: var(--weight-bold);
+    letter-spacing: var(--tracking-caps);
+    line-height: var(--line-height-solid);
+  }
+  .ledger-head-title h2 {
+    margin: 0;
     font-size: var(--text-section);
     font-weight: var(--weight-semibold);
+    line-height: var(--line-height-title);
   }
   .recording-badges {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     gap: var(--space-3);
+  }
+  .live-dot-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
   }
   .rec-status-item {
     display: inline-flex;
@@ -3506,20 +3799,29 @@
   .rec-status-item.on::before {
     background: var(--primary);
   }
-  .prerun-gps {
-    padding: var(--space-4) 0 var(--space-6);
+  :global(.prerun-gps-well) {
+    min-width: 0;
   }
-  .prerun-gps-label {
-    font-size: var(--text-small);
+  .prerun-gps {
+    padding: var(--space-1) 0;
+  }
+  .prerun-gps-label,
+  .telemetry-kicker {
+    margin: 0;
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    font-weight: var(--weight-semibold);
+    letter-spacing: var(--tracking-caps);
     color: var(--muted-foreground);
   }
   .prerun-gps-figure {
-    margin-top: var(--space-1);
+    margin-top: var(--space-2);
     font-size: var(--text-figure);
     font-weight: var(--weight-bold);
     line-height: var(--line-height-solid);
     letter-spacing: var(--tracking-tight);
     font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
   }
   .prerun-gps-figure[data-tone='err'] {
     color: var(--error);
@@ -3546,27 +3848,8 @@
     list-style: none;
     margin: 0;
     padding: 0;
-    border-top: 2px solid var(--rule);
-  }
-  .prerun-checklist li {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: var(--space-3);
-    align-items: center;
-    min-height: 3.25rem;
-    padding-block: var(--space-2);
+    border-top: 1px solid var(--border);
     border-bottom: 1px solid var(--border);
-    font-size: var(--text-small);
-  }
-  .prerun-checklist li span:last-child {
-    font-weight: var(--weight-semibold);
-    text-align: right;
-  }
-  .check-ok {
-    color: var(--success);
-  }
-  .check-warn {
-    color: var(--warning);
   }
   .recording-title-field {
     display: grid;
@@ -3597,18 +3880,67 @@
   }
   .recovery-stats {
     margin-top: var(--space-2);
+    font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
     font-weight: var(--weight-medium);
   }
 
-  /* Immersive outdoor recording & paused surface (brand.md §6.9) */
+  /* Desktop live telemetry well inside ReceiptSurface */
+  .live-telemetry-grid {
+    display: grid;
+    gap: var(--space-6);
+    align-items: end;
+    min-width: 0;
+  }
+  .live-hero-block {
+    min-width: 0;
+  }
+  .live-distance {
+    margin: var(--space-2) 0 0;
+    font-family: var(--font-mono);
+    font-size: var(--text-figure);
+    font-weight: var(--weight-bold);
+    line-height: var(--line-height-rec);
+    letter-spacing: var(--tracking-tight);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .live-distance.is-long {
+    font-size: var(--text-title);
+  }
+  .live-distance.is-xlong {
+    font-size: var(--text-stat);
+  }
+  .live-distance-unit {
+    font-size: var(--text-section);
+  }
+  .desktop-pair {
+    margin-top: var(--space-4);
+    border-top-color: var(--rule);
+  }
+  .desktop-pair .rec-pair-cell + .rec-pair-cell {
+    border-left-color: var(--border);
+  }
+  .desktop-pair .rec-pair-cell b {
+    font-family: var(--font-mono);
+    font-size: var(--text-stat);
+  }
+  .live-ledger-block {
+    min-width: 0;
+  }
+  .live-ledger-list {
+    margin: 0;
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    padding-block: var(--space-1);
+  }
+
+  /* Mobile immersive outdoor recording & paused surface (brand.md §6.9) */
   .rec-immersive {
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
-    padding: var(--space-6);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sheet);
+    padding: 0;
     background: var(--rec-bg);
     color: var(--rec-ink);
   }
@@ -3649,17 +3981,12 @@
   .rec-st-offline {
     color: var(--warning);
   }
-  .rec-desktop-upload {
-    margin-left: auto;
-    font-size: var(--text-caption);
-    font-weight: var(--weight-medium);
-    opacity: 0.78;
-  }
   .rec-top-link,
   .rec-discard-top {
     display: inline-flex;
     align-items: center;
     gap: 0.25rem;
+    min-width: 2.75rem;
     min-height: 2.75rem;
     padding: 0 var(--space-2);
     border: 0;
@@ -3784,10 +4111,10 @@
     margin-top: var(--space-3);
   }
   .rec-controls {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
     gap: var(--space-3);
-    margin-top: var(--space-4);
+    margin-top: auto;
+    padding-top: var(--space-2);
   }
   .btn-rec {
     width: 100%;
@@ -3836,7 +4163,7 @@
     z-index: 1;
   }
 
-  /* Post-run completion receipt (brand.md §2, §6.8, prototypes/mobile.html done) */
+  /* Post-run completion receipt inside outer ReceiptSurface */
   .done-view {
     display: grid;
     gap: var(--space-6);
@@ -3846,33 +4173,27 @@
     display: grid;
     gap: var(--space-6);
     align-items: start;
+    min-width: 0;
   }
-  .done-sheet {
-    --perforation-ground: var(--desk);
+  .done-stub {
+    min-width: 0;
   }
-  .done-brand {
-    display: inline-flex;
+  .done-stub-head {
+    display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 0.45rem;
+    justify-content: space-between;
+    gap: var(--space-2);
+    margin-bottom: var(--space-3);
   }
-  .done-mark {
-    display: inline-grid;
-    place-items: center;
-    width: 1.25rem;
-    height: 1.25rem;
-    border-radius: 0.3125rem;
-    background: var(--receipt-ink);
-    color: var(--receipt);
-    font-family: var(--font-body);
-    font-size: var(--text-caption);
-    font-weight: var(--weight-bold);
-    line-height: var(--line-height-solid);
-  }
-  :global(:root[data-theme='dark']) .done-mark {
-    background: var(--primary);
-    color: var(--primary-foreground);
+  .done-stub-badges {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
   }
   .done-title {
+    margin: 0;
     font-size: var(--text-section);
     font-weight: var(--weight-bold);
     line-height: var(--line-height-title);
@@ -3890,6 +4211,7 @@
     font-weight: var(--weight-bold);
     line-height: var(--line-height-solid);
     letter-spacing: var(--tracking-tight);
+    overflow-wrap: anywhere;
   }
   .done-distance-unit {
     font-size: var(--text-section);
@@ -3897,21 +4219,12 @@
   .done-leaders {
     display: grid;
     margin: 0;
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    padding-block: var(--space-1);
   }
-  .done-leaders .leader-row {
-    padding: 0.45rem 0;
-  }
-  .done-leaders dt {
-    font-size: var(--text-small);
-    color: var(--muted-foreground);
-  }
-  .done-leaders dd {
-    margin: 0;
-    font-size: var(--text-small);
-    font-weight: var(--weight-bold);
-    font-variant-numeric: tabular-nums;
-    text-align: right;
-    white-space: nowrap;
+  .done-stub :global(.done-inner-divider) {
+    margin-block: var(--space-5);
   }
   .done-kicker {
     margin-bottom: var(--space-2);
@@ -3928,7 +4241,7 @@
   }
   .done-splits li {
     display: grid;
-    grid-template-columns: 2.5rem 5rem minmax(0, 1fr);
+    grid-template-columns: 2.25rem 4.75rem minmax(0, 1fr);
     gap: var(--space-2);
     align-items: center;
     padding: 0.3rem 0;
@@ -3966,6 +4279,11 @@
     background: var(--receipt-mark);
     opacity: 1;
   }
+  .done-aside {
+    display: grid;
+    gap: var(--space-4);
+    min-width: 0;
+  }
   .done-actions {
     display: grid;
     gap: var(--space-3);
@@ -3980,10 +4298,7 @@
   .upload-queue-section {
     display: grid;
     gap: var(--space-3);
-  }
-  .upload-queue-section h2 {
-    font-size: var(--text-section);
-    font-weight: var(--weight-semibold);
+    min-width: 0;
   }
   .upload-list {
     display: grid;
@@ -3998,6 +4313,7 @@
     justify-content: space-between;
     gap: var(--space-3);
     padding: var(--space-3) 0;
+    min-width: 0;
   }
   .upload-item-main {
     min-width: 0;
@@ -4006,25 +4322,14 @@
   .upload-item-head {
     display: flex;
     flex-wrap: wrap;
-    align-items: baseline;
+    align-items: center;
     gap: var(--space-2);
   }
   .upload-item-title {
     font-size: var(--text-body);
     font-weight: var(--weight-semibold);
     color: var(--foreground);
-  }
-  .upload-status-text {
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    font-weight: var(--weight-semibold);
-    color: var(--warning);
-  }
-  .upload-status-text.is-synced {
-    color: var(--success);
-  }
-  .upload-status-text.is-error {
-    color: var(--error);
+    overflow-wrap: anywhere;
   }
   .upload-item-meta {
     margin-top: var(--space-1);
@@ -4032,6 +4337,7 @@
     font-size: var(--text-caption);
     color: var(--muted-foreground);
     font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
   }
   .upload-item-error {
     margin-top: var(--space-1);
@@ -4043,32 +4349,100 @@
     flex-wrap: wrap;
     gap: var(--space-2);
   }
+  .block-details > summary {
+    min-height: 2.75rem;
+    padding-block: var(--space-2);
+    cursor: pointer;
+    font-size: var(--text-small);
+    font-weight: var(--weight-semibold);
+  }
+  .block-details > summary:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
 
-  /* Centered safe-area native modals */
+  .receipt-colophon {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+    min-width: 0;
+  }
+  .receipt-colophon :global(.colophon-rule) {
+    margin-block: 0;
+  }
+  .colophon-meta {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--space-1) var(--space-4);
+    color: var(--muted-foreground);
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    font-weight: var(--weight-bold);
+    letter-spacing: var(--tracking-caps);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Receipt-like centered safe-area native confirmation dialogs (no glass) */
   .recording-dialog {
     max-width: min(26rem, calc(100vw - 2rem - var(--safe-left) - var(--safe-right)));
     max-height: calc(100dvh - 2rem - var(--safe-top) - var(--safe-bottom));
     width: 100%;
     margin: auto;
-    padding: var(--space-6);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-control);
-    background: var(--surface);
+    padding: 0;
+    border: 1px solid var(--receipt-edge);
+    border-radius: var(--radius-receipt-sheet);
+    background: var(--paper);
     color: var(--foreground);
+    box-shadow: var(--shadow-sheet);
     overflow-y: auto;
   }
   .recording-dialog::backdrop {
     background: var(--surface-backdrop);
   }
+  .receipt-dialog-cap {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-5);
+    border-bottom: 1px solid var(--receipt-cap-border);
+    background: var(--receipt-cap-bg);
+    color: var(--receipt-cap-ink);
+  }
+  .receipt-dialog-cap :global(.receipt-stamp.badge) {
+    background: var(--paper);
+  }
+  .receipt-dialog-eyebrow {
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    font-weight: var(--weight-bold);
+    letter-spacing: var(--tracking-caps);
+  }
+  .receipt-dialog-body {
+    padding: var(--space-5);
+  }
   .recording-dialog h3 {
+    margin: 0;
     font-size: var(--text-card);
     font-weight: var(--weight-semibold);
+    line-height: var(--line-height-heading);
+  }
+  .dialog-ledger {
+    margin: var(--space-3) 0 0;
+    border-top: 1px solid var(--border);
+    padding-top: var(--space-1);
+  }
+  .receipt-dialog-body :global(.dialog-divider) {
+    margin-block: var(--space-3);
   }
   .dialog-copy {
-    margin-top: var(--space-2);
+    margin: 0;
     font-size: var(--text-small);
     line-height: var(--line-height-body);
     color: var(--muted-foreground);
+    overflow-wrap: anywhere;
   }
   .dialog-actions {
     display: flex;
@@ -4080,107 +4454,83 @@
   .dialog-actions :is(button, a) {
     min-height: 2.75rem;
   }
+  .recording-dialog .button-primary {
+    padding: 0.5rem 1rem;
+    border: 1px solid var(--primary);
+    border-radius: var(--radius-control);
+    background: var(--primary);
+    color: var(--primary-foreground);
+    font-size: var(--text-small);
+    font-weight: var(--weight-semibold);
+  }
+  .recording-dialog .button-secondary {
+    padding: 0.5rem 0.875rem;
+    border: 1px solid var(--control-border);
+    border-radius: var(--radius-control);
+    background: transparent;
+    color: var(--foreground);
+    font-size: var(--text-small);
+    font-weight: var(--weight-semibold);
+  }
+  .recording-dialog .delete-confirm {
+    min-height: 2.75rem;
+    padding: 0.5rem 1rem;
+    border: 1px solid var(--error);
+    border-radius: var(--radius-control);
+    background: var(--error);
+    color: var(--glass-danger-foreground);
+    font-size: var(--text-small);
+    font-weight: var(--weight-semibold);
+  }
 
   @media (min-width: 768px) {
     .recording-main-btn {
       flex: 0 1 auto;
     }
+    .live-telemetry-grid {
+      grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+      gap: var(--space-6);
+    }
     .done-grid {
-      grid-template-columns: minmax(0, 26rem) minmax(0, 1fr);
+      grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
       gap: var(--space-8);
+    }
+  }
+  @media (min-width: 1024px) {
+    .done-stub {
+      padding-right: var(--space-6);
+      border-right: 1px dashed var(--perforation-line);
     }
   }
 
   @media (max-width: 799px) {
-    .desktop-record-header {
-      display: none;
-    }
-    .recording-body {
-      margin-top: 0;
-      gap: var(--space-6);
-    }
     .recording-body.is-immersive {
       flex: 1;
       display: flex;
       flex-direction: column;
       gap: var(--space-2);
     }
-    .mobile-topnav {
-      display: grid;
-      grid-template-columns: minmax(4.5rem, auto) minmax(0, 1fr) minmax(4.5rem, auto);
-      align-items: center;
-      gap: var(--space-2);
-      min-height: 3rem;
-      margin-bottom: var(--space-2);
-    }
-    .mobile-topnav h1,
-    .mobile-topnav-title {
-      text-align: center;
-      font-size: var(--text-card);
-      font-weight: var(--weight-semibold);
-      line-height: var(--line-height-heading);
-    }
-    .topnav-back {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.2rem;
-      min-height: 2.75rem;
-      font-size: var(--text-small);
-      font-weight: var(--weight-medium);
-      color: var(--muted-foreground);
-      white-space: nowrap;
-    }
-    .topnav-right {
-      display: flex;
-      justify-content: flex-end;
-    }
-    .topnav-queue {
-      min-height: 2.75rem;
-      padding: 0 var(--space-2);
-      border: 0;
-      background: transparent;
-      color: var(--warning);
-      font-size: var(--text-small);
-      font-weight: var(--weight-bold);
-      white-space: nowrap;
-    }
-    .topnav-status {
-      justify-self: end;
-      font-family: var(--font-mono);
-      font-size: var(--text-caption);
-      color: var(--muted-foreground);
-    }
-    .recording-header-row {
-      padding-top: 0;
-      border-top: 0;
-      margin-bottom: var(--space-2);
-    }
-    .recording-header-row h2 {
-      display: none;
-    }
     .prerun-gps {
-      padding: var(--space-3) 0 var(--space-4);
+      padding: var(--space-1) 0;
     }
     .prerun-panel .recording-controls {
       position: sticky;
       bottom: calc(var(--space-2) + var(--bottom-chrome));
       z-index: 2;
-      margin-inline: calc(-1 * var(--space-2));
-      padding: var(--space-2);
-      background: color-mix(in srgb, var(--background) 92%, transparent);
-      -webkit-backdrop-filter: blur(12px);
-      backdrop-filter: blur(12px);
+      margin-inline: calc(-1 * var(--receipt-sheet-pad, 1rem));
+      padding: var(--space-3) var(--receipt-sheet-pad, 1rem) var(--space-2);
+      border-top: 1px solid var(--border);
+      background: var(--paper);
     }
     .prerun-panel:has(input:focus) .recording-controls {
       position: static;
+      margin-inline: 0;
+      padding: 0;
+      border-top: 0;
+      background: transparent;
     }
     .rec-immersive {
       flex: 1;
-      padding: 0;
-      border: 0;
-      border-radius: 0;
-      background: transparent;
-      gap: var(--space-2);
     }
     .rec-main {
       flex: 1;
@@ -4190,22 +4540,17 @@
       justify-content: flex-start;
       padding-top: var(--space-2);
     }
-    .rec-controls {
-      display: grid;
-      gap: var(--space-3);
-      margin-top: auto;
-      padding-top: var(--space-2);
+    .receipt-dialog-cap {
+      padding: var(--space-3) var(--space-4);
     }
-    .recording-dialog {
+    .receipt-dialog-body {
       padding: var(--space-4);
     }
   }
 
-  @media (max-width: 799px) and (prefers-reduced-transparency: reduce), (max-width: 799px) and (forced-colors: active) {
-    .prerun-panel .recording-controls {
-      background: var(--background);
-      -webkit-backdrop-filter: none;
-      backdrop-filter: none;
+  @media (max-width: 359px) {
+    .done-distance-num {
+      font-size: var(--text-title);
     }
   }
 
@@ -4249,6 +4594,42 @@
     }
     .rec-controls {
       gap: var(--space-2);
+    }
+  }
+
+  @media (forced-colors: active) {
+    .recording-dialog {
+      border-color: CanvasText;
+      background: Canvas;
+      color: CanvasText;
+      box-shadow: none;
+    }
+    .receipt-dialog-cap {
+      border-bottom-color: CanvasText;
+      background: Canvas;
+      color: CanvasText;
+    }
+    .recording-dialog .delete-confirm {
+      forced-color-adjust: none;
+      border-color: ButtonText;
+      background: ButtonFace;
+      color: ButtonText;
+    }
+    .btn-rec {
+      border: 2px solid ButtonText;
+      background: ButtonFace;
+      color: ButtonText;
+    }
+    .btn-rec-hold {
+      border-color: ButtonText;
+    }
+    .rec-lock-btn {
+      border-color: ButtonText;
+    }
+    .rec-lock-btn.is-locked {
+      background: Highlight;
+      color: HighlightText;
+      border-color: Highlight;
     }
   }
 </style>
