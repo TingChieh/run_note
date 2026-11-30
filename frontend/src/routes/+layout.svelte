@@ -13,6 +13,8 @@
   import MobileAccountLinks from '#lib/components/MobileAccountLinks.svelte';
   import { exploreSectionFor, isRecordingRoute } from '#lib/navigation.ts';
   import PageHeader from '#lib/components/PageHeader.svelte';
+  import PerforatedDivider from '#lib/components/PerforatedDivider.svelte';
+  import ReceiptSurface from '#lib/components/ReceiptSurface.svelte';
   import SettingsTabs from '#lib/components/SettingsTabs.svelte';
   import { provideSettingsHeader } from '#lib/settings-header.svelte.ts';
   import FeedbackState from '#lib/components/FeedbackState.svelte';
@@ -69,6 +71,7 @@
   let shallowNavigation = $state(false);
   const settingsHeader = provideSettingsHeader();
   const settingsKind = $derived.by(() => {
+    if (page.status >= 400) return null;
     const path = page.url.pathname.replace(/^\/workspace/, '').replace(/\/$/, '');
     return path === '/settings'
       ? 'account'
@@ -82,6 +85,7 @@
               ? 'users'
               : null;
   });
+  const receiptSettings = $derived(settingsKind !== null && settingsKind !== 'users');
   const settingsMeta: Record<
     'account' | 'shoes' | 'preferences' | 'site' | 'users',
     { title: string; description?: string }
@@ -92,6 +96,32 @@
     site: { title: '站点设置', description: '管理站点名称、标语、默认外观和图标。' },
     users: { title: '用户管理', description: '管理账号、登录权限和独立个人展示链接。' },
   };
+  const settingsHeaderMeta = $derived.by(() => {
+    if (!receiptSettings || !settingsKind) return undefined;
+    if (settingsHeader.meta) return settingsHeader.meta;
+    const handle = page.data.user?.username ? `@${page.data.user.username}` : '';
+    if (settingsKind === 'account') {
+      const scope =
+        viewContext(page.url.pathname, page.data.user?.is_admin === true).kind === 'workspace'
+          ? '个人工作区'
+          : page.data.user?.is_admin
+            ? '站主管理'
+            : '个人设置';
+      return [handle, scope].filter(Boolean).join(' · ') || undefined;
+    }
+    if (settingsKind === 'shoes') return '装备档案 · 跑鞋里程与提醒';
+    if (settingsKind === 'preferences') return [handle, '跑量目标与隐私模块'].filter(Boolean).join(' · ');
+    return undefined;
+  });
+  const settingsColophonLabel = $derived.by(() => {
+    if (!receiptSettings || !settingsKind) return '';
+    const handle = page.data.user?.username ? `@${page.data.user.username}` : '';
+    if (settingsKind === 'account') return ['账户总览', handle].filter(Boolean).join(' · ');
+    if (settingsKind === 'shoes') return ['跑鞋档案', settingsHeader.meta].filter(Boolean).join(' · ');
+    if (settingsKind === 'preferences') return ['目标与隐私', handle].filter(Boolean).join(' · ');
+    if (settingsKind === 'site') return ['站点设置', site.title].filter(Boolean).join(' · ');
+    return '';
+  });
   let lastBadgeUserId: string | null = null;
   let lastIsolatedRecordingUserId: string | null = null;
   let lastIsolatedRecordingClaim: ClaimAccountResult | null = null;
@@ -727,39 +757,92 @@
       {/if}
       {#if !(identityBlocked && privateView)}
         {#if routeLoading}<div data-testid="navigation-skeleton"><PageSkeleton /></div>{/if}
-        {#if settingsKind}<div
-            class="editorial-page settings-header-shell"
+        {#if receiptSettings && settingsKind}
+          {#snippet settingsAction()}
+            {#if settingsHeader.action}
+              <button
+                id={settingsHeader.action.id}
+                type="button"
+                class={settingsHeader.action.variant === 'primary' ? 'button-primary' : 'button-secondary'}
+                disabled={settingsHeader.action.disabled}
+                onclick={settingsHeader.action.onclick}>{settingsHeader.action.label}</button
+              >
+            {/if}
+          {/snippet}
+          {#snippet settingsColophon()}
+            <div class="receipt-colophon" data-testid="settings-colophon">
+              <PerforatedDivider variant="plain" class="colophon-rule" />
+              <div class="colophon-meta">
+                <span>设置档案</span>
+                <span>{settingsColophonLabel}</span>
+              </div>
+            </div>
+          {/snippet}
+          <div
+            class="editorial-page receipt-settings settings-header-shell"
             hidden={routeLoading || (checking && privateView)}
             inert={routeLoading || (checking && privateView)}
           >
-            <PageHeader title={settingsMeta[settingsKind].title} description={settingsMeta[settingsKind].description}>
-              {#snippet actions()}{#if settingsHeader.action}<button
-                    id={settingsHeader.action.id}
-                    type="button"
-                    class={settingsHeader.action.variant === 'primary' ? 'button-primary' : 'button-secondary'}
-                    disabled={settingsHeader.action.disabled}
-                    onclick={settingsHeader.action.onclick}>{settingsHeader.action.label}</button
-                  >{/if}{/snippet}
-              {#snippet footer()}<SettingsTabs current={settingsKind} />{/snippet}
-            </PageHeader>
-          </div>{/if}
-        {#if exploreSection}<div hidden={routeLoading} inert={routeLoading}>
-            <ExploreTabs current={exploreSection} />
-          </div>{/if}
-        <!-- Preserve file inputs and drafts across successful focus/session checks. -->
-        {#key page.url.pathname}<div
-            class="page-reveal"
-            class:quiet-swap={quietSwap}
-            class:page-enter-up={pageDirection === 1}
-            class:page-enter-down={pageDirection === -1}
-            hidden={routeLoading || (checking && privateView)}
-            inert={routeLoading || (checking && privateView)}
-          >
-            {@render children()}
-          </div>{/key}
-        {#if settingsKind === 'account' && page.data.user && !checking}<div hidden={routeLoading} inert={routeLoading}>
-            <MobileAccountLinks user={page.data.user} {busy} {mounted} onlogout={logout} />
-          </div>{/if}
+            <ReceiptSurface variant="sheet" serrated punched testId="settings-receipt" footer={settingsColophon}>
+              {#snippet header()}
+                <PageHeader
+                  title={settingsMeta[settingsKind].title}
+                  meta={settingsHeaderMeta}
+                  description={settingsMeta[settingsKind].description}
+                  actions={settingsHeader.action ? settingsAction : undefined}
+                >
+                  {#snippet footer()}<SettingsTabs current={settingsKind} />{/snippet}
+                </PageHeader>
+              {/snippet}
+              <!-- Preserve file inputs and drafts across successful focus/session checks. -->
+              {#key page.url.pathname}<div
+                  class="page-reveal"
+                  class:quiet-swap={quietSwap}
+                  class:page-enter-up={pageDirection === 1}
+                  class:page-enter-down={pageDirection === -1}
+                >
+                  {@render children()}
+                </div>{/key}
+              {#if settingsKind === 'account' && page.data.user && !checking}
+                <div class="mobile-account-slot">
+                  <PerforatedDivider variant="notched" />
+                  <MobileAccountLinks user={page.data.user} {busy} {mounted} onlogout={logout} />
+                </div>
+              {/if}
+            </ReceiptSurface>
+          </div>
+        {:else}
+          {#if settingsKind}<div
+              class="editorial-page settings-header-shell"
+              hidden={routeLoading || (checking && privateView)}
+              inert={routeLoading || (checking && privateView)}
+            >
+              <PageHeader title={settingsMeta[settingsKind].title} description={settingsMeta[settingsKind].description}>
+                {#snippet actions()}{#if settingsHeader.action}<button
+                      id={settingsHeader.action.id}
+                      type="button"
+                      class={settingsHeader.action.variant === 'primary' ? 'button-primary' : 'button-secondary'}
+                      disabled={settingsHeader.action.disabled}
+                      onclick={settingsHeader.action.onclick}>{settingsHeader.action.label}</button
+                    >{/if}{/snippet}
+                {#snippet footer()}<SettingsTabs current={settingsKind} />{/snippet}
+              </PageHeader>
+            </div>{/if}
+          {#if exploreSection}<div hidden={routeLoading} inert={routeLoading}>
+              <ExploreTabs current={exploreSection} />
+            </div>{/if}
+          <!-- Preserve file inputs and drafts across successful focus/session checks. -->
+          {#key page.url.pathname}<div
+              class="page-reveal"
+              class:quiet-swap={quietSwap}
+              class:page-enter-up={pageDirection === 1}
+              class:page-enter-down={pageDirection === -1}
+              hidden={routeLoading || (checking && privateView)}
+              inert={routeLoading || (checking && privateView)}
+            >
+              {@render children()}
+            </div>{/key}
+        {/if}
       {/if}
     </main>
     <footer class="app-footer">

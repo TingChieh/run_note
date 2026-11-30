@@ -1,6 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import FeedbackState from '#lib/components/FeedbackState.svelte';
+  import LedgerRow from '#lib/components/LedgerRow.svelte';
+  import ReceiptSurface from '#lib/components/ReceiptSurface.svelte';
+  import Stamp from '#lib/components/Stamp.svelte';
   import {
     buildCacheNamespace,
     clearPrivateOfflineCache,
@@ -126,47 +129,47 @@
 
 <section
   id="offline-cache"
-  class="settings-editorial-group wide-body"
+  class="settings-editorial-group wide-body group-after-perforation"
   aria-labelledby="offline-cache-title"
   data-testid="companion-cache-panel"
 >
   <div class="settings-editorial-lead">
     <h2 id="offline-cache-title">离线缓存与增量同步</h2>
     <p class="block-hint">使用本机 IndexedDB 按账号隔离缓存汇总、跑步记录与足迹元数据，服务端始终为数据权威。</p>
-    <span
-      class="settings-status-label cache-status"
-      class:on={syncStatus === 'synced' || cachedActivities > 0}
-      data-testid="cache-sync-badge"
-    >
-      {syncing
-        ? '同步中…'
-        : syncStatus === 'offline'
-          ? '离线模式'
-          : syncStatus === 'partial' || syncMeta?.pendingCursor
-            ? '待继续同步'
-            : syncMeta?.lastSyncedAt
-              ? '已缓存'
-              : '未同步'}
-    </span>
+    <div class="cache-status">
+      <Stamp
+        variant="badge"
+        tone={syncStatus === 'offline'
+          ? 'warning'
+          : syncStatus === 'synced' || cachedActivities > 0
+            ? 'primary'
+            : 'muted'}
+        value={syncing
+          ? '同步中…'
+          : syncStatus === 'offline'
+            ? '离线模式'
+            : syncStatus === 'partial' || syncMeta?.pendingCursor
+              ? '待继续同步'
+              : syncMeta?.lastSyncedAt
+                ? '已缓存'
+                : '未同步'}
+        testId="cache-sync-badge"
+      />
+    </div>
   </div>
 
   <div class="settings-editorial-body">
-    <dl class="cache-meta-grid" data-testid="cache-meta-grid">
-      <div>
-        <dt>最近同步</dt>
-        <dd data-testid="cache-last-synced">{lastSyncedLabel}</dd>
+    <ReceiptSurface variant="well" class="cache-well">
+      <div class="cache-meta-grid" data-testid="cache-meta-grid">
+        <LedgerRow label="最近同步" value={lastSyncedLabel} testId="cache-last-synced" />
+        <LedgerRow
+          label="服务端数据版本"
+          value={syncMeta?.dataVersion !== null && syncMeta?.dataVersion !== undefined ? `v${syncMeta.dataVersion}` : '—'}
+          testId="cache-data-version"
+        />
+        <LedgerRow label="已缓存内容" value={cachedSectionsLabel} testId="cache-sections" />
       </div>
-      <div>
-        <dt>服务端数据版本</dt>
-        <dd class="mono-val" data-testid="cache-data-version">
-          {syncMeta?.dataVersion !== null && syncMeta?.dataVersion !== undefined ? `v${syncMeta.dataVersion}` : '—'}
-        </dd>
-      </div>
-      <div>
-        <dt>已缓存内容</dt>
-        <dd data-testid="cache-sections">{cachedSectionsLabel}</dd>
-      </div>
-    </dl>
+    </ReceiptSurface>
 
     <div class="cache-actions">
       <button
@@ -208,39 +211,27 @@
 </section>
 
 <style>
+  .group-after-perforation {
+    border-top: 0;
+    padding-top: 0;
+  }
   .cache-status {
     margin-top: var(--space-2);
   }
   .cache-meta-grid {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--space-4);
-    padding: var(--space-3) 0;
-    border-top: 1px solid var(--border);
-    border-bottom: 1px solid var(--border);
+    gap: var(--space-1);
+    min-width: 0;
   }
-  .cache-meta-grid dt {
-    font-size: var(--text-caption);
-    color: var(--muted-foreground);
-  }
-  .cache-meta-grid dd {
-    margin-top: var(--space-1);
-    font-size: var(--text-small);
-    font-weight: var(--weight-semibold);
-    font-variant-numeric: tabular-nums;
-  }
-  .cache-meta-grid .mono-val {
+  .cache-meta-grid :global(.ledger-value) {
     font-family: var(--font-mono);
+    font-size: var(--text-small);
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   .cache-actions {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-3);
-  }
-  @media (max-width: 639px) {
-    .cache-meta-grid {
-      grid-template-columns: 1fr;
-      gap: var(--space-3);
-    }
   }
 </style>

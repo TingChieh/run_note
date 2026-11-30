@@ -5,7 +5,10 @@
   import { pageTitle } from '#lib/site.ts';
   import { useViewContext } from '#lib/view-context.ts';
   import FeedbackState from '#lib/components/FeedbackState.svelte';
+  import PerforatedDivider from '#lib/components/PerforatedDivider.svelte';
+  import ReceiptSurface from '#lib/components/ReceiptSurface.svelte';
   import SaveBar from '#lib/components/SaveBar.svelte';
+  import Stamp from '#lib/components/Stamp.svelte';
   import CompanionHealthPanel from '#lib/components/CompanionHealthPanel.svelte';
   import CompanionCachePanel from '#lib/components/CompanionCachePanel.svelte';
   import { ActivityError } from '#lib/api/activities.ts';
@@ -224,10 +227,10 @@
 
 <svelte:head><title>{pageTitle('目标与隐私', page.data.site)}</title></svelte:head>
 {#if view.manage && page.data.user}
-  <div class="editorial-page settings-page">
+  <div class="settings-page">
     <section
       id="goals"
-      class="settings-editorial-group section-rule"
+      class="settings-editorial-group group-first"
       aria-labelledby="goals-title"
       aria-busy={goalsLoading || goalsSaving}
     >
@@ -241,30 +244,34 @@
             <button type="button" class="button-secondary mt-3" onclick={() => void loadGoals()}>重试读取目标</button>
           </FeedbackState>
         {:else}
-          <form onsubmit={submitGoals} class="goal-fields-grid" novalidate>
-            {#each GOAL_PERIODS as item (item.key)}
-              <div class="goal-input-card goal-field-item">
-                <label class="block-field" for={`pref-goal-${item.key}`}>
-                  {item.label}
-                  <span class="input-suffix">
-                    <input
-                      id={`pref-goal-${item.key}`}
-                      class="text-field goal-num-input"
-                      inputmode="decimal"
-                      placeholder="未设置"
-                      bind:value={goalInputs[item.key]}
-                      disabled={goalsLoading || goalsSaving}
-                      aria-invalid={goalsInvalidField === item.key ? 'true' : undefined}
-                      aria-describedby={goalsInvalidField === item.key ? 'pref-goals-error' : undefined}
-                    />
-                    <span class="input-suffix-unit" aria-hidden="true">km</span>
-                  </span>
-                </label>
-                <p class="saved-caption">
-                  已保存：{savedGoals[item.key] === null ? '未设置' : `${savedGoals[item.key]} km`}
-                </p>
+          <form onsubmit={submitGoals} class="goals-form" novalidate>
+            <ReceiptSurface variant="well" class="goals-well">
+              <div class="goal-fields-grid">
+                {#each GOAL_PERIODS as item (item.key)}
+                  <div class="goal-input-card goal-field-item">
+                    <label class="block-field" for={`pref-goal-${item.key}`}>
+                      {item.label}
+                      <span class="input-suffix">
+                        <input
+                          id={`pref-goal-${item.key}`}
+                          class="text-field goal-num-input"
+                          inputmode="decimal"
+                          placeholder="未设置"
+                          bind:value={goalInputs[item.key]}
+                          disabled={goalsLoading || goalsSaving}
+                          aria-invalid={goalsInvalidField === item.key ? 'true' : undefined}
+                          aria-describedby={goalsInvalidField === item.key ? 'pref-goals-error' : undefined}
+                        />
+                        <span class="input-suffix-unit" aria-hidden="true">km</span>
+                      </span>
+                    </label>
+                    <p class="saved-caption">
+                      已保存：{savedGoals[item.key] === null ? '未设置' : `${savedGoals[item.key]} km`}
+                    </p>
+                  </div>
+                {/each}
               </div>
-            {/each}
+            </ReceiptSurface>
             <div class="goal-submit-row">
               <button type="submit" class="button-primary" disabled={goalsLoading || goalsSaving || !goalsDirty}>
                 {goalsSaving ? '正在保存目标…' : '保存跑量目标'}
@@ -281,10 +288,12 @@
       </div>
     </section>
 
+    <PerforatedDivider variant="notched" />
+
     <form
       id="privacy-form"
       onsubmit={savePrivacy}
-      class="settings-editorial-group"
+      class="settings-editorial-group group-after-perforation"
       aria-labelledby="privacy-title"
       aria-busy={privacyBusy}
     >
@@ -301,9 +310,11 @@
                 由站主在用户管理中控制。开启后访客可浏览个人展示页的全部记录与完整轨迹；跑鞋、私人备注与身心健康永不公开。
               </p>
             </div>
-            <span class="settings-status-label" class:on={page.data.user.showcase_enabled}>
-              {page.data.user.showcase_enabled ? '已开启' : '未开启'}
-            </span>
+            <Stamp
+              variant="badge"
+              tone={page.data.user.showcase_enabled ? 'primary' : 'muted'}
+              value={page.data.user.showcase_enabled ? '已开启' : '未开启'}
+            />
           </div>
           {#if page.data.user.showcase_enabled}
             <div>
@@ -332,7 +343,14 @@
               <span class="rn-switch-track" aria-hidden="true"><span class="rn-switch-static"></span></span>
             </button>
           </div>
-          <p class="settings-status-label" class:on={baseline.enabled}>已保存：{baseline.enabled ? '已开启' : '已关闭'}</p>
+          <div>
+            <Stamp
+              variant="badge"
+              tone={baseline.enabled ? 'primary' : 'muted'}
+              top="已保存"
+              value={baseline.enabled ? '已开启' : '已关闭'}
+            />
+          </div>
           <details class="block-details">
             <summary>展示与隐私说明</summary>
             <p>
@@ -387,6 +405,8 @@
       </div>
     </form>
 
+    <PerforatedDivider variant="notched" />
+
     <CompanionHealthPanel
       accountKey={page.data.user.id}
       timezone={page.data.user.timezone}
@@ -395,6 +415,8 @@
         window.location.replace('/admin?reason=expired');
       }}
     />
+
+    <PerforatedDivider variant="notched" />
 
     <CompanionCachePanel
       userId={page.data.user.id}
@@ -405,7 +427,9 @@
       }}
     />
 
-    <section id="data" class="settings-editorial-group wide-body" aria-labelledby="data-title">
+    <PerforatedDivider variant="notched" />
+
+    <section id="data" class="settings-editorial-group wide-body group-after-perforation" aria-labelledby="data-title">
       <div class="settings-editorial-lead">
         <h2 id="data-title">数据与记录入口</h2>
       </div>
@@ -461,8 +485,20 @@
 <style>
   .settings-page {
     display: grid;
-    margin-top: var(--space-6);
     min-width: 0;
+  }
+  .group-first,
+  .group-after-perforation {
+    border-top: 0;
+    padding-top: 0;
+  }
+  .goals-form {
+    display: grid;
+    gap: var(--space-4);
+    min-width: 0;
+  }
+  .goals-form :global(.goals-well) {
+    padding: var(--space-4);
   }
   .goal-fields-grid {
     display: grid;
