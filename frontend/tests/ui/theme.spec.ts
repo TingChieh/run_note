@@ -113,8 +113,8 @@ test('device theme applies to the first page and switches live without losing a 
   await page.goto('/admin');
   await dark(page);
   await expect(page.getByRole('button', { name: '登录', exact: true })).toBeEnabled();
-  expect((await appearance(page.locator('.auth-card'))).background).toBeLessThan(0.1);
-  expect((await appearance(page.locator('.auth-card'))).contrast).toBeGreaterThanOrEqual(4.5);
+  expect((await appearance(page.locator('[data-testid="admin-auth-receipt"] .receipt-paper'))).background).toBeLessThan(0.1);
+  expect((await appearance(page.locator('[data-testid="admin-auth-receipt"] .receipt-paper'))).contrast).toBeGreaterThanOrEqual(4.5);
   await page.getByLabel('邮箱', { exact: true }).fill('draft@example.com');
   await page.emulateMedia({ colorScheme: 'light' });
   await expect.poll(async () => (await appearance(page.locator('.sport-theme'))).background).toBeGreaterThan(0.8);

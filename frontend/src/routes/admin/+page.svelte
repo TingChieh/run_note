@@ -102,8 +102,14 @@
   .admin-status-ledger {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1) var(--space-8);
     margin: 0;
     min-width: 0;
+  }
+  @media (min-width: 768px) {
+    .admin-status-ledger {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
   .admin-hub-page :global(.admin-hub-divider) {
     margin-block: var(--space-2);
