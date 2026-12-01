@@ -2,7 +2,18 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { loginRunner } from '../fixtures/activities.ts';
 
 // Synthetic API (tests/fixtures/ui-wellbeing.mjs): in-memory, cleared whenever the owner signs in. Account timezone Asia/Shanghai.
-const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+// One pinned "now" for the browser, the synthetic journal and this file's own date maths. Noon on the 28th: the history calendar
+// has past days to choose (future ones are disabled), and yesterday or a few days back fall in the month it shows.
+const NOW = Date.parse('2026-11-28T12:00:00+08:00');
+const clockUrl = `http://127.0.0.1:${process.env.UI_API_PORT ?? 8191}/__ui/wellbeing-clock`;
+test.beforeEach(async ({ page, request }) => {
+  await page.clock.install({ time: NOW });
+  expect((await request.put(clockUrl, { data: { time: new Date(NOW).toISOString() } })).ok()).toBe(true);
+});
+test.afterEach(async ({ request }) => {
+  expect((await request.put(clockUrl, { data: { time: null } })).ok()).toBe(true);
+});
+const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(NOW);
 const noOverflow = (page: Page) => expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 async function open(page: Page, path = '/wellbeing') {
   await loginRunner(page);
@@ -60,6 +71,12 @@ async function seed(page: Page, days: number) {
     }
   }, days);
 }
+
+test('the page, the synthetic journal and these tests all read the pinned day', async ({ page }) => {
+  await open(page);
+  await expect(page.getByTestId('wellbeing-editor')).toHaveAttribute('data-day', today());
+  expect(await page.evaluate(async (day) => (await (await fetch(`/api/v1/me/wellbeing/days/${day}`)).json()).data.today, today())).toBe(today());
+});
 
 test('anonymous visitors are sent to the sign-in page, never shown the diary', async ({ page }) => {
   const response = await page.goto('/wellbeing');
@@ -598,7 +615,7 @@ test('a dose asks only for its time of day: the day is the one being edited, the
   await form.getByLabel('药物名称').fill('示例药物');
   await form.getByLabel(/^吃了几/).fill('1');
   await field.fill('23:59');
-  const nowHm = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date());
+  const nowHm = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(NOW);
   if (nowHm < '23:59') {
     await form.getByRole('button', { name: '保存服药' }).click();
     await expect(page.getByTestId('wellbeing-event-error')).toContainText('不能晚于现在');
@@ -655,7 +672,7 @@ test('the time picker is a small popover with an hour column and a minute column
   await expect(popover.locator('.preview')).toContainText('00');
   await expect(popover.locator('.preview')).toContainText('07');
   // Times after now are greyed out and cannot be chosen today.
-  const nowH = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Shanghai', hour: '2-digit', hourCycle: 'h23' }).format(new Date()));
+  const nowH = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Shanghai', hour: '2-digit', hourCycle: 'h23' }).format(NOW));
   if (nowH < 23) {
     await expect(popover.locator('[data-hour="23"]')).toBeDisabled();
   }
@@ -804,7 +821,7 @@ test('the calendar picker has no hint line under it', async ({ page }) => {
 test('back-filling a dose on a past day asks for the time only and records it on that day', async ({ page }) => {
   await open(page);
   await page.getByTestId('wellbeing-tab-history').click();
-  const past = new Date(Date.now() - 2 * 86400000).toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' });
+  const past = new Date(NOW - 2 * 86400000).toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' });
   if (await page.locator(`[data-testid="wellbeing-day"][data-date="${past}"]`).count() === 0) await page.getByRole('button', { name: '上个月' }).click();
   await page.locator(`[data-testid="wellbeing-day"][data-date="${past}"]`).click();
   await expect(page.getByTestId('wellbeing-editor')).toHaveAttribute('data-day', past);
@@ -828,7 +845,7 @@ test('history: calendar marks, back-filling a past day, and deleting only the st
   await page.getByTestId('wellbeing-tab-history').click();
   await expect(page.getByTestId('wellbeing-history')).toBeVisible();
   await expect(page.getByText('选择一个日期查看或补录')).toBeVisible();
-  const past = new Date(Date.now() - 2 * 86400000).toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' });
+  const past = new Date(NOW - 2 * 86400000).toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' });
   const day = page.locator(`[data-testid="wellbeing-day"][data-date="${past}"]`);
   if (await day.count() === 0) await page.getByRole('button', { name: '上个月' }).click();
   await page.locator(`[data-testid="wellbeing-day"][data-date="${past}"]`).click();
@@ -871,7 +888,7 @@ test('history: no separate date picker, and the calendar stays in view while the
   await expect(page.getByTestId('wellbeing-history')).toBeVisible();
   await expect(page.getByText('补录或查看某一天')).toHaveCount(0); // the calendar already does this
   await expect(page.getByTestId('wellbeing-history').locator('input[type="date"], .date-trigger')).toHaveCount(0);
-  const past = new Date(Date.now() - 2 * 86400000).toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' });
+  const past = new Date(NOW - 2 * 86400000).toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' });
   if (await page.locator(`[data-testid="wellbeing-day"][data-date="${past}"]`).count() === 0) await page.getByRole('button', { name: '上个月' }).click();
   await page.locator(`[data-testid="wellbeing-day"][data-date="${past}"]`).click();
   await expect(page.getByTestId('wellbeing-editor')).toHaveAttribute('data-day', past);
@@ -965,7 +982,7 @@ test('history: choosing a later day comes in from the right, an earlier day from
 test('history: future days cannot be chosen', async ({ page }) => {
   await open(page);
   await page.getByTestId('wellbeing-tab-history').click();
-  const tomorrow = new Date(Date.now() + 86400000).toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' });
+  const tomorrow = new Date(NOW + 86400000).toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' });
   const cell = page.locator(`[data-testid="wellbeing-day"][data-date="${tomorrow}"]`);
   if (await cell.count()) await expect(cell).toBeDisabled();
   await expect(page.getByRole('button', { name: '下个月' })).toBeDisabled();
@@ -1476,7 +1493,7 @@ test('summary: a custom range of several months shows one month at a time and tu
   await open(page);
   await seed(page, 91);
   await page.getByTestId('wellbeing-tab-report').click();
-  const day = (offset: number) => new Date(Date.now() - offset * 86400000).toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' });
+  const day = (offset: number) => new Date(NOW - offset * 86400000).toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' });
   await page.getByRole('group', { name: '总结范围' }).getByRole('button', { name: '自定义' }).click();
   // A 91-day range always touches at least three calendar months, unlike 61 days.
   await page.getByLabel('开始日期', { exact: true }).fill(day(90));
@@ -1516,7 +1533,7 @@ test('summary: the range is drawn as one calendar per month it touches', async (
   await page.getByRole('button', { name: '近 30 天' }).click();
   const chart = page.getByTestId('wellbeing-report-timeline');
   await expect(chart.getByTestId('wellbeing-report-day')).toHaveCount(30);
-  const spanned = new Set(Array.from({ length: 30 }, (_, i) => new Date(Date.now() - i * 86400000).toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' }).slice(0, 7))).size;
+  const spanned = new Set(Array.from({ length: 30 }, (_, i) => new Date(NOW - i * 86400000).toLocaleDateString('en-CA', { timeZone: 'Asia/Shanghai' }).slice(0, 7))).size;
   await expect(chart.locator('.month')).toHaveCount(spanned);
   // Weeks start on Monday, like the history calendar.
   await expect(chart.locator('.weekday').first()).toHaveText('一');
