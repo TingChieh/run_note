@@ -117,12 +117,14 @@
 </section>
 
 <style>
+  /* A ruled cell of the receipt like the journal widgets; the plot itself sits in a recessed well. */
   .well-chart {
     min-width: 0;
     padding: var(--space-6);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-card);
-    background: var(--surface);
+    border: 1px solid var(--receipt-edge);
+    border-top: 2px solid var(--rule);
+    border-radius: 0 0 var(--radius-sheet) var(--radius-sheet);
+    background: transparent;
   }
   h3 {
     font-size: var(--text-section);
@@ -139,6 +141,8 @@
     width: 100%;
     height: 14rem;
     margin-top: var(--space-4);
+    border-radius: var(--radius-well);
+    background: var(--receipt-well);
   }
   .chart.hidden {
     display: none;
@@ -214,6 +218,14 @@
     }
     .chart.tall {
       height: 15rem;
+    }
+  }
+  @media (forced-colors: active) {
+    .well-chart:not(.embedded) {
+      border-color: CanvasText;
+    }
+    .chart {
+      border: 1px solid CanvasText;
     }
   }
 </style>

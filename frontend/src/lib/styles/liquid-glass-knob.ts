@@ -20,6 +20,8 @@ export function attachKnobGlass(
   };
   const decoration = span('rn-slider-decoration');
   decoration.setAttribute('aria-hidden', 'true');
+  // The knob floats above the ring it turns: an explicit glass overlay, so a receipt page keeps its lens (brand.md §8.1).
+  decoration.setAttribute('data-glass-overlay', '');
   const layer = span('rn-slider-lens'),
     shadow = span('rn-slider-shadow'),
     thumb = span('rn-slider-thumb');

@@ -1,8 +1,8 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { TONES, type ToneKey } from './wellbeing-tones.ts';
-  // The frame of one journal widget, built like the home page's metric cards: a flat surface card with the card radius, a solid round icon badge
-  // (the measure's own colour, dark glyph), the name, and the content below. `subtitle` (the direction of the scale) is read aloud only, not shown. The × returns the answer to "未填写".
+  // The frame of one journal widget, a ruled cell of the receipt (brand.md §6): an ink rule on top, hairline sides, no fill of its own, a printed
+  // ring in the measure's own colour around the glyph, the name, and the content below. `subtitle` (the direction of the scale) is read aloud only, not shown. The × returns the answer to "未填写".
   let {
     metric,
     title,
@@ -84,9 +84,10 @@
     gap: var(--space-3);
     min-width: 0;
     padding: 1.5rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-card);
-    background: var(--surface);
+    border: 1px solid var(--receipt-edge);
+    border-top: 2px solid var(--rule);
+    border-radius: 0 0 var(--radius-sheet) var(--radius-sheet);
+    background: transparent;
   }
   /* A card stretched to its row's height shares the spare room between its rows; the header stays at the top so every card's name lines up. */
   header {
@@ -96,16 +97,17 @@
     gap: var(--space-3);
     min-width: 0;
   }
-  /* Same recipe as the metric icons on the home page: a solid colour disc with a dark glyph. */
+  /* A printed ring rather than a filled disc: the measure's colour as a 2px outline with a faint wash, the glyph in ink. */
   .badge {
     display: grid;
     place-items: center;
     flex: none;
     width: 3rem;
     height: 3rem;
+    border: 2px solid var(--tone);
     border-radius: 50%;
-    background: color-mix(in srgb, var(--tone) 62%, white);
-    color: var(--sport-ink, #20332b);
+    background: color-mix(in srgb, var(--tone) 12%, transparent);
+    color: var(--foreground);
   }
   .text {
     display: grid;
@@ -127,9 +129,9 @@
     width: 2.25rem;
     height: 2.25rem;
     padding: 0;
-    border: 1px solid var(--border);
+    border: 1px solid var(--control-border);
     border-radius: 50%;
-    background: var(--surface);
+    background: var(--paper);
     color: var(--muted-foreground);
     cursor: pointer;
   }
@@ -150,7 +152,6 @@
   }
   .tile.dashed {
     border-style: dashed;
-    background: transparent;
   }
   .tile.span {
     grid-column: 1 / -1;
@@ -180,6 +181,15 @@
     .badge {
       width: 2.5rem;
       height: 2.5rem;
+    }
+  }
+  @media (forced-colors: active) {
+    .tile {
+      border-color: CanvasText;
+    }
+    .badge {
+      border-color: CanvasText;
+      background: Canvas;
     }
   }
 </style>

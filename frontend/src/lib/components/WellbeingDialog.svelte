@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   // The journal's pop-up: a native modal dialog that springs up and retracts. The page keeps the content it shows until the retract is over.
+  // It is an overlay above the receipt, so its controls keep Liquid Glass ([data-glass-overlay], brand.md §8.1).
   let {
     open,
     labelledby,
@@ -19,6 +20,7 @@
 <dialog
   bind:this={dialog}
   class="well-dialog"
+  data-glass-overlay
   aria-labelledby={labelledby}
   onclose={() => onclose()}
   oncancel={(event) => {

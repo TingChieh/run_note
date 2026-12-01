@@ -450,9 +450,10 @@
     gap: var(--space-4);
     min-width: 0;
     padding: var(--space-6);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-card);
-    background: var(--surface);
+    border: 1px solid var(--receipt-edge);
+    border-top: 2px solid var(--rule);
+    border-radius: 0 0 var(--radius-sheet) var(--radius-sheet);
+    background: transparent;
   }
   h3 {
     font-size: var(--text-section);
@@ -664,8 +665,8 @@
     height: 40rem;
     overflow: hidden;
     border: 1px solid var(--border);
-    border-radius: var(--radius-card);
-    background: color-mix(in srgb, var(--muted) 35%, var(--surface));
+    border-radius: var(--radius-well);
+    background: var(--receipt-well);
   }
   /* Height by the room the panel has: under a phone's width its content stacks (tall); wide enough for two columns it is shorter; beside the circle it is as tall as the circle or calendar, never less than this. */
   @container (min-width: 35rem) {
@@ -1093,6 +1094,11 @@
   @media (max-width: 767px) {
     .timeline {
       padding: var(--space-4);
+    }
+  }
+  @media (forced-colors: active) {
+    .timeline {
+      border-color: CanvasText;
     }
   }
 </style>

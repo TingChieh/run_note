@@ -4,6 +4,7 @@
   import { attachMenuGlass } from '#lib/styles/menu-glass.ts';
   import { glassOptics, readGlassSettings, watchGlassSettings } from '#lib/styles/liquid-glass-settings.ts';
   // `glass` (opt-in): while the bar floats over other content it is liquid glass; once it rests at the end of its form, with nothing underneath, it is a plain card.
+  // Floating, it is also marked [data-glass-overlay], so on an Editorial Receipt page its buttons keep glass only while it is an overlay.
   let {
     form,
     dirty,
@@ -82,6 +83,7 @@
       class:docked={glass && !floating}
       class:floating={glass && floating}
       data-glass={glass ? (floating ? 'floating' : 'docked') : undefined}
+      data-glass-overlay={glass && floating ? '' : undefined}
       role="region"
       aria-label="保存设置"
     >

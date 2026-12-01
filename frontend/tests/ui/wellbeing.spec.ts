@@ -2444,14 +2444,15 @@ test('glass on a rigid backdrop pauses its filter while the page scrolls and com
   await page.setViewportSize({ width: 390, height: 600 });
   await open(page);
   await slider(page, '精力').fill('6');
-  const tile = scale(page, '精力');
-  const layer = tile.locator('button.clear .rn-glass-layer');
+  // On the receipt the widgets print flat; the glass on a rigid backdrop is the save bar floating over the form (data-glass-rigid).
+  const layer = page.locator('.save-bar[data-glass="floating"] .button-primary .rn-glass-layer');
   const filter = () => layer.evaluate(el => getComputedStyle(el).backdropFilter);
   await expect(layer).toHaveCount(1);
   await expect.poll(filter, 'idle: the filter is on').not.toBe('none');
   await page.mouse.wheel(0, 120);
-  await expect.poll(() => page.locator('.sport-theme').evaluate(el => el.classList.contains('rn-scrolling'))).toBe(true);
-  expect(await filter(), 'scrolling: paused').toBe('none');
+  // The pause lasts 150 ms after the last scroll event, so the class and the filter are read together, in one step.
+  const whileScrolling = () => layer.evaluate(el => el.closest('.sport-theme')!.classList.contains('rn-scrolling') ? getComputedStyle(el).backdropFilter : 'not scrolling');
+  await expect.poll(whileScrolling, 'scrolling: paused').toBe('none');
   await expect.poll(() => page.locator('.sport-theme').evaluate(el => el.classList.contains('rn-scrolling'))).toBe(false);
   expect(await filter(), 'settled: back on').not.toBe('none');
 });

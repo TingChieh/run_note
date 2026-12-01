@@ -447,7 +447,8 @@ export function liquidGlass(root: HTMLElement) {
           childList: true,
           subtree: true,
           attributes: true,
-          attributeFilter: ['disabled', 'aria-disabled'],
+          // data-glass-overlay can toggle (the wellbeing save bar is an overlay only while it floats).
+          attributeFilter: ['disabled', 'aria-disabled', 'data-glass-overlay'],
         });
         const releaseAll = () => controls.forEach((control) => control.release());
         const relayout = () => {
