@@ -360,7 +360,8 @@ test('Receipt-first 流式生成、工具调用、停止、失败重试与防重
   await expect(page.locator('article[data-status="cancelled"] .receipt-stamp')).toHaveText('已停止生成');
   await expect(page.locator('article[data-status="cancelled"]')).toContainText('最近四周你一共跑了');
   await expect(page.getByRole('button', { name: '发送', exact: true })).toBeVisible();
-  expect(cancels).toBe(1);
+  // The cancel POST follows a CSRF read, so it can land just after the stamp renders; still exactly one.
+  await expect.poll(() => cancels).toBe(1);
   await capture(page, 'state-ai-stopped-1440-light');
 
   // Provider failure offers one explicit retry; the retry streams to completion.
