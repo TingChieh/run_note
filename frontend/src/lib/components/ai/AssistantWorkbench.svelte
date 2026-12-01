@@ -109,6 +109,14 @@
   let threadBottom = $state<HTMLDivElement | undefined>();
   let composerHeight = $state(0);
 
+  // The docked composer covers the bottom of the viewport, so keyboard focus scrolling and scrollIntoView must
+  // stop above it: html scroll-padding-bottom (see the :global rule below) reads this height from the root.
+  $effect(() => {
+    const root = document.documentElement;
+    root.style.setProperty('--ai-composer-dock', `${composerHeight}px`);
+    return () => root.style.removeProperty('--ai-composer-dock');
+  });
+
   let disposed = false;
   let contextToken = 0;
   let listToken = 0;
@@ -679,6 +687,7 @@
             duration_ms: step.durationMs ?? 0,
             degraded: step.degraded ?? false,
             truncated: step.truncated ?? false,
+            ok: step.ok !== false,
           }));
           if (event.data.is_truncated) {
             truncatedMsgIds = { ...truncatedMsgIds, [event.data.message_id]: true };
@@ -799,12 +808,14 @@
     }
   }
 
-  function toolLedger(entry: Record<string, unknown>): { label: string; value: string } {
+  function toolLedger(entry: Record<string, unknown>): { label: string; value: string; failed: boolean } {
     const name = typeof entry.tool === 'string' ? entry.tool : '';
     const base = TOOL_LABELS[name] ?? '查询运动数据';
     const suffix = entry.degraded === true ? '（降级）' : entry.truncated === true ? '（已截断）' : '';
-    const value = typeof entry.duration_ms === 'number' ? `${entry.duration_ms} ms` : '完成';
-    return { label: `${base}${suffix}`, value };
+    // Stored summaries mark a failed call with error_code; a just-finished stream carries the live ok flag.
+    const failed = entry.ok === false || (typeof entry.error_code === 'string' && entry.error_code !== '');
+    const value = failed ? '失败' : typeof entry.duration_ms === 'number' ? `${entry.duration_ms} ms` : '完成';
+    return { label: `${base}${suffix}`, value, failed };
   }
 
   function liveToolValue(step: LiveToolStep): string {
@@ -1125,12 +1136,22 @@
                         {/if}
                       </div>
                     {:else if msg.tool_calls_summary.length > 0}
+                      {@const rows = msg.tool_calls_summary.map(toolLedger)}
+                      {@const failedCount = rows.filter((row) => row.failed).length}
                       <details class="tool-summary">
-                        <summary>已查询 {msg.tool_calls_summary.length} 项权威数据</summary>
+                        <summary
+                          >已查询 {rows.length} 项权威数据{#if failedCount}<span class="tool-failed-count"
+                              >（{failedCount} 项失败）</span
+                            >{/if}</summary
+                        >
                         <ul class="tool-ledger">
-                          {#each msg.tool_calls_summary as entry, eIdx (eIdx)}
-                            {@const row = toolLedger(entry)}
-                            <LedgerRow as="li" label={row.label} value={row.value} />
+                          {#each rows as row, eIdx (eIdx)}
+                            <LedgerRow
+                              as="li"
+                              label={row.label}
+                              value={row.value}
+                              rowTestId={row.failed ? 'ai-tool-summary-failed' : undefined}
+                            />
                           {/each}
                         </ul>
                       </details>
@@ -1170,7 +1191,7 @@
               </article>
             {/each}
           {/if}
-          <div class="thread-end" bind:this={threadBottom} style:--composer-dock={`${composerHeight}px`}></div>
+          <div bind:this={threadBottom}></div>
         </div>
       {/if}
 
@@ -1722,9 +1743,23 @@
   .tool-summary summary {
     display: inline-flex;
     align-items: center;
+    gap: var(--space-1);
     min-height: 2.75rem;
     cursor: pointer;
     font-weight: var(--weight-semibold);
+  }
+  /* inline-flex drops the native disclosure marker; print a closed/open caret instead (hidden from readers,
+     which already announce the details expanded state). */
+  .tool-summary summary::before {
+    content: '▸' / '';
+    font-family: var(--font-mono);
+  }
+  .tool-summary[open] summary::before {
+    content: '▾' / '';
+  }
+  .tool-failed-count,
+  .tool-ledger :global([data-testid$='-failed'] .ledger-value) {
+    color: var(--error);
   }
   .tool-summary summary:focus-visible {
     outline: 2px solid var(--ring);
@@ -1784,9 +1819,18 @@
     z-index: 2;
     padding-bottom: var(--space-3);
   }
-  /* Auto-scroll lands the newest turn above the docked composer instead of underneath it. */
-  .thread-end {
-    scroll-margin-bottom: calc(var(--composer-dock, 0px) + var(--space-4));
+  /* Tab focus, auto-scroll and scrollIntoView stop above the docked composer (and the phone tab bar), never under it.
+     These extend the shell's own root scroll-padding-bottom rules in app.css by the measured composer height. */
+  :global(html:has(.receipt-ai .composer.docked)) {
+    scroll-padding-bottom: calc(var(--ai-composer-dock, 0px) + var(--space-4) + var(--safe-bottom));
+  }
+  @media (max-width: 799px) {
+    :global(html:has(.app-shell[data-tabbar]):has(.receipt-ai .composer.docked)) {
+      scroll-padding-bottom: calc(
+        var(--ai-composer-dock, 0px) + var(--mobile-tabbar-height) + var(--space-2) * 2 + var(--space-4) +
+          var(--safe-bottom)
+      );
+    }
   }
   .composer-input {
     width: 100%;

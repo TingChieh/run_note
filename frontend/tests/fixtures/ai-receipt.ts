@@ -72,7 +72,10 @@ export const RICH_MESSAGES = [
   message(4, 'assistant', 3, {
     status: 'cancelled',
     content: '下周可以先安排三次轻松跑，',
-    tool_calls_summary: [{ tool: 'get_streaks_and_goals', duration_ms: 31, degraded: true, truncated: false }],
+    tool_calls_summary: [
+      { tool: 'get_streaks_and_goals', duration_ms: 31, degraded: true, truncated: false },
+      { tool: 'compare_periods', duration_ms: 40, degraded: false, truncated: false, error_code: 'AI_TOOL_FAILED' },
+    ],
   }),
   message(5, 'user', 4, { content: '再试一次。' }),
   message(6, 'assistant', 5, { status: 'failed', content: null, error_code: 'AI_PROVIDER_ERROR' }),

@@ -265,6 +265,7 @@
     use:glass
     {id}
     popover="auto"
+    data-glass-overlay
     class="rn-glass-menu anchored-panel conv-action-menu"
     role="menu"
     tabindex="-1"

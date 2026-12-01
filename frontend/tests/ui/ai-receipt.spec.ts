@@ -148,6 +148,15 @@ async function surfaces(page: Page) {
       contentGlass: [
         ...document.querySelectorAll('.receipt-ai :is(.rn-glass-control, .liquid-glass, .rn-glass-layer)'),
       ].filter((el) => !el.closest('[data-glass-overlay]')).length,
+      // Any glass class (menus, frosted fallbacks, lens layers) or real backdrop blur on the receipt must sit in an overlay.
+      strayGlass: [...document.querySelectorAll('.receipt-ai *')]
+        .filter((el) => !el.closest('[data-glass-overlay]'))
+        .filter(
+          (el) =>
+            /(^|\s)(rn-glass[\w-]*|liquid-glass|rn-frosted-glass)(\s|$)/.test(el.getAttribute('class') ?? '') ||
+            getComputedStyle(el).backdropFilter !== 'none',
+        )
+        .map((el) => el.getAttribute('class') ?? el.tagName),
     };
   });
 }
@@ -175,6 +184,7 @@ test('Receipt-first 纸面、票头、玻璃边界、轮次区分、工具账目
     expect(surface.headerBlur).toBe('none');
     expect(surface.paperBlur).toBe('none');
     expect(surface.contentGlass).toBe(0);
+    expect(surface.strayGlass).toEqual([]);
     for (const label of await receipt.locator('.section-eyebrow').allInnerTexts())
       expect(label.trim()).not.toMatch(/^\d{2}\s*·/);
 
@@ -212,7 +222,20 @@ test('Receipt-first 纸面、票头、玻璃边界、轮次区分、工具账目
     await expect(rows).toHaveCount(2);
     await expect(rows.nth(0)).toContainText('分析跑量与配速趋势');
     await expect(rows.nth(0)).toContainText('24 ms');
-    await expect(page.locator('article[data-status="cancelled"] .tool-ledger .ledger-row')).toContainText('（降级）');
+    const cancelledRows = page.locator('article[data-status="cancelled"] .tool-ledger .ledger-row');
+    await expect(cancelledRows.first()).toContainText('（降级）');
+    // A failed call stays a failure after completion: summary count, red 失败 value, no duration posing as success.
+    const cancelledSummary = page.locator('article[data-status="cancelled"] details.tool-summary > summary');
+    await expect(cancelledSummary).toHaveText('已查询 2 项权威数据（1 项失败）');
+    await expect(page.locator('article[data-status="cancelled"]').getByTestId('ai-tool-summary-failed')).toHaveText(
+      /对比两个时期的跑步数据\s*失败/,
+    );
+    await expect(
+      page.locator('article[data-status="cancelled"]').getByTestId('ai-tool-summary-failed'),
+    ).not.toContainText('ms');
+    // The disclosure keeps a visible caret after inline-flex removes the native marker, and it flips when open.
+    expect(await summary.evaluate((el) => getComputedStyle(el, '::before').content)).toContain('▾');
+    expect(await cancelledSummary.evaluate((el) => getComputedStyle(el, '::before').content)).toContain('▸');
     await capture(page, `state-ai-tools-1440-${theme}`);
   }
 
@@ -364,9 +387,43 @@ test('Receipt-first 流式生成、工具调用、停止、失败重试与防重
   await capture(page, 'state-ai-error-1440-light');
   await failure.getByRole('button', { name: '重新提问', exact: true }).click();
   await expect.poll(() => postCount(page)).toBe(3);
-  await push(page, meta(3, 23) + sse('delta', { text: '重试成功：节奏稳定，下周保持轻松跑。' }) + done(3, 'succeeded'));
+  await push(
+    page,
+    meta(3, 23) +
+      sse('tool_start', { tool: 'get_running_summary', label: '查询跑步汇总数据' }) +
+      sse('tool_end', { tool: 'get_running_summary', label: '查询跑步汇总数据', duration_ms: 18, ok: true }) +
+      sse('tool_start', { tool: 'compare_periods', label: '对比两个时期的跑步数据' }) +
+      sse('tool_end', {
+        tool: 'compare_periods',
+        label: '对比两个时期的跑步数据',
+        duration_ms: 40,
+        degraded: true,
+        ok: false,
+      }) +
+      sse('delta', { text: '重试成功：节奏稳定，下周保持轻松跑。' }) +
+      done(3, 'succeeded'),
+  );
   await endStream(page);
   await expect(page.getByText('重试成功：节奏稳定，下周保持轻松跑。')).toBeVisible();
+  // After done the failed (and degraded) call is still reported as 失败, not as "（降级）40 ms".
+  const retried = page.locator('article[data-role="assistant"]').last();
+  await expect(retried.locator('details.tool-summary > summary')).toHaveText('已查询 2 项权威数据（1 项失败）');
+  await retried.locator('details.tool-summary > summary').click();
+  await expect(retried.getByTestId('ai-tool-summary-failed')).toHaveText(/对比两个时期的跑步数据（降级）\s*失败/);
+  await expect(retried.getByTestId('ai-tool-summary-failed')).not.toContainText('40 ms');
+  await expect(retried.locator('.tool-ledger .ledger-row').first()).toContainText('18 ms');
+  expect(
+    await retried
+      .getByTestId('ai-tool-summary-failed')
+      .locator('.ledger-value')
+      .evaluate((el) => getComputedStyle(el).color),
+  ).not.toBe(
+    await retried
+      .locator('.tool-ledger .ledger-row')
+      .first()
+      .locator('.ledger-value')
+      .evaluate((el) => getComputedStyle(el).color),
+  );
   await expect(failure).toHaveCount(0);
   await expect(page.getByTestId('ai-quota-pill')).toContainText('今日剩余');
   expect(await postCount(page)).toBe(3);
@@ -628,3 +685,119 @@ async function installRichAssistantLists(page: Page) {
     });
   });
 }
+
+test('Receipt-first 键盘 Tab 聚焦消息区元素时不被吸底输入区或底部 Tab 栏遮挡', async ({ page }) => {
+  test.setTimeout(120_000);
+  const errors = watchErrors(page);
+  await installActivities(page);
+  await loginRunner(page);
+  await installRichAssistant(page);
+  for (const [width, height] of [
+    [320, 568],
+    [390, 844],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce', forcedColors: 'none' });
+    await page.goto('/ai');
+    await openRichConversation(page);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    // Walk the real Tab order from 隐私与同意 into the thread; every focused thread element must clear the dock.
+    await page.getByRole('button', { name: '隐私与同意', exact: true }).focus();
+    const code = page.getByRole('region', { name: /代码块/ });
+    let reachedCode = false;
+    const visited: string[] = [];
+    for (let step = 0; step < 40 && !reachedCode; step++) {
+      await page.keyboard.press('Tab');
+      // Wait two frames for focus scrolling; settle() would blur the element under test.
+      await page.evaluate(
+        () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
+      );
+      visited.push(
+        await page.evaluate(() => {
+          const el = document.activeElement as HTMLElement | null;
+          return el
+            ? `${el.tagName}.${el.className}:${(el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 16)}`
+            : 'none';
+        }),
+      );
+      const state = await page.evaluate(() => {
+        const el = document.activeElement as HTMLElement | null;
+        const dock = document.querySelector('[data-testid="ai-composer"]')!.getBoundingClientRect();
+        const tabbar = document.querySelector('nav[aria-label="底部导航"]')?.getBoundingClientRect();
+        if (!el || !el.closest('[role="log"]')) return null;
+        const box = el.getBoundingClientRect();
+        const probe = document.elementFromPoint(
+          box.left + Math.min(box.width / 2, 24),
+          Math.max(box.top + 4, Math.min(box.bottom - 4, box.top + box.height / 2)),
+        );
+        return {
+          name: el.getAttribute('aria-label') ?? el.textContent?.trim().slice(0, 24) ?? el.tagName,
+          bottom: box.bottom,
+          top: box.top,
+          dockTop: dock.top,
+          tabbarTop: tabbar?.top ?? Infinity,
+          hit: !!probe && (el === probe || el.contains(probe)),
+          isCode: el.matches('[role="region"][aria-label*="代码块"]'),
+        };
+      });
+      if (!state) continue;
+      expect(state.bottom, `${state.name} at ${width}x${height} hides under the composer`).toBeLessThanOrEqual(
+        state.dockTop - 2,
+      );
+      expect(state.bottom).toBeLessThanOrEqual(state.tabbarTop);
+      expect(state.top).toBeGreaterThanOrEqual(0);
+      expect(state.hit, `${state.name} is covered at ${width}x${height}`).toBe(true);
+      reachedCode = state.isCode;
+    }
+    expect(reachedCode, `code block reached by Tab at ${width}x${height}: ${visited.join(' → ')}`).toBe(true);
+    await expect(code).toBeFocused();
+    expect(await code.evaluate((el) => getComputedStyle(el).outlineStyle)).not.toBe('none');
+    const focusedBox = (await code.boundingBox())!;
+    const composerBox = (await page.getByTestId('ai-composer').boundingBox())!;
+    expect(focusedBox.y + focusedBox.height).toBeLessThanOrEqual(composerBox.y - 2);
+    await capture(page, `state-ai-focus-code-${width}-light`);
+  }
+  expect(errors).toEqual([]);
+});
+
+test('Receipt-first 会话操作菜单是玻璃浮层，打开时票据内容区无越界玻璃', async ({ page }) => {
+  const errors = watchErrors(page);
+  await installActivities(page);
+  await loginRunner(page);
+  await installRichAssistant(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  for (const mode of ['light', 'dark', 'forced'] as const) {
+    await page.emulateMedia({
+      colorScheme: mode === 'dark' ? 'dark' : 'light',
+      reducedMotion: 'reduce',
+      forcedColors: mode === 'forced' ? 'active' : 'none',
+    });
+    await page.evaluate((t) => localStorage.setItem('runnote-theme', t), mode === 'dark' ? 'dark' : 'light');
+    await page.goto('/ai');
+    await openRichConversation(page);
+    const trigger = page.getByRole('button', { name: '会话操作：四周训练复盘与配速代码', exact: true });
+    await trigger.click();
+    const menu = page.getByRole('menu', { name: '会话操作：四周训练复盘与配速代码' });
+    await expect(menu).toBeVisible();
+    await expect(menu).toHaveAttribute('data-glass-overlay', '');
+    await expect(menu.getByRole('menuitem', { name: '重命名', exact: true })).toBeVisible();
+    const surface = await surfaces(page);
+    expect(surface.contentGlass).toBe(0);
+    expect(surface.strayGlass).toEqual([]);
+    // The menu itself is the overlay: its glass layers all live inside it.
+    expect(
+      await page.evaluate(() =>
+        [...document.querySelectorAll('.conv-action-menu [class*="rn-glass"], .conv-action-menu.rn-glass-menu')].every(
+          (el) => el.closest('[data-glass-overlay]'),
+        ),
+      ),
+    ).toBe(true);
+    for (const item of await menu.getByRole('menuitem').all())
+      expect((await item.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await capture(page, `state-ai-menu-1440-${mode}`);
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+    await expect(trigger).toBeFocused();
+  }
+  expect(errors).toEqual([]);
+});
