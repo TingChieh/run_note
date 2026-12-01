@@ -358,6 +358,14 @@ createServer(async (req, res) => {
   }
   if (url.pathname.endsWith('/auth/register')) return send(null,403,'本站不开放注册');
   if (url.pathname === '/api/health') return send({ status: 'ok' });
+  // Test control, outside /api/ so the SSR proxy can never reach it: the wellbeing spec moves the journal's clock with the pinned browser clock.
+  if (url.pathname === '/__ui/wellbeing-clock' && req.method === 'PUT') {
+    let raw = ''; for await (const chunk of req) raw += chunk;
+    const { time } = JSON.parse(raw || '{}');
+    if (time !== null && !Number.isFinite(Date.parse(time))) return send(null, 422, '时间无效');
+    wellbeing.setClock(time);
+    return send({ time });
+  }
   if (url.pathname.endsWith('/auth/csrf')) return send({ csrf_token: 'ui-csrf' });
   if (url.pathname.endsWith('/auth/login')) {
     let body = ''; for await (const chunk of req) body += chunk;

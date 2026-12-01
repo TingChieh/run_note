@@ -12,9 +12,12 @@ export function createWellbeing(getUser) {
   /** @type {{medication_id: string, pills: number}[]} */ let ledger = [];
   /** @type {any[]} */ let names = [];
   let tick = 0;
+  // The UI tests pin the browser clock; they move this one with it so "today", future-date checks and paces agree (0 = real time).
+  let clockOffset = 0;
+  const now = () => Date.now() + clockOffset;
   const zone = () => getUser().timezone;
-  const day = (/** @type {Date | string} */ value) => new Intl.DateTimeFormat('en-CA', { timeZone: zone(), year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(value));
-  const stamp = () => new Date(Date.now() + ++tick).toISOString();
+  const day = (/** @type {Date | string | number} */ value) => new Intl.DateTimeFormat('en-CA', { timeZone: zone(), year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(value));
+  const stamp = () => new Date(now() + ++tick).toISOString();
   const mean = (/** @type {number[]} */ values) => values.length ? Math.round(values.reduce((a, b) => a + b, 0) / values.length * 10) / 10 : null;
   const addDays = (/** @type {string} */ date, /** @type {number} */ n) => new Date(Date.parse(`${date}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
   const dosesOn = (/** @type {string} */ date) => doses.filter(d => d.entry_date === date).sort((a, b) => Date.parse(a.taken_at) - Date.parse(b.taken_at));
@@ -22,7 +25,7 @@ export function createWellbeing(getUser) {
   const DOSE_FIELDS = new Set(['medication_name', 'medication_id', 'pills', 'dose_amount', 'dose_unit', 'taken_at', 'regimen', 'note']);
   const SYMPTOM_FIELDS = new Set(['entry_date', 'dose_id', 'symptom', 'severity', 'onset_at', 'duration_minutes', 'affects_daily_life']);
   /** @param {string} date */
-  const view = date => ({ date, today: day(new Date()), timezone: zone(), entry: entries.get(date) ?? null, doses: dosesOn(date), symptoms: symptoms.filter(s => s.entry_date === date) });
+  const view = date => ({ date, today: day(now()), timezone: zone(), entry: entries.get(date) ?? null, doses: dosesOn(date), symptoms: symptoms.filter(s => s.entry_date === date) });
   const stats = (/** @type {any[]} */ rows) => {
     const names = [...new Set(rows.map(r => r.symptom))];
     return names.map(name => {
@@ -51,7 +54,7 @@ export function createWellbeing(getUser) {
     if (write && req.headers['x-csrf-token'] !== 'ui-csrf') return json(403, null, 'CSRF_FAILED', '请求来源或CSRF令牌不合法');
     /** @type {any} */ let body = null;
     if (write && req.method !== 'DELETE') { let raw = ''; for await (const chunk of req) raw += chunk; body = JSON.parse(raw || '{}'); }
-    const today = day(new Date());
+    const today = day(now());
     /** @type {any} */
     let m;
 
@@ -190,7 +193,7 @@ export function createWellbeing(getUser) {
       let created = 0, existing = 0, future = 0;
       for (let d = body.start_date; d <= body.end_date; d = addDays(d, 1)) for (const t of body.times) {
         const at = new Date(`${d}T${t}:00+08:00`).toISOString();
-        if (Date.parse(at) > Date.now() + 600000) future++;
+        if (Date.parse(at) > now() + 600000) future++;
         else if (doses.some(x => x.medication_id === med.id && x.taken_at === at)) existing++;
         else { doses.push(makeDose(med, { note: body.note }, at, pills)); created++; }
       }
@@ -199,7 +202,7 @@ export function createWellbeing(getUser) {
     if (path === '/doses' && req.method === 'POST') {
       if (Object.keys(body).some(key => !DOSE_FIELDS.has(key))) return json(422, null, 'VALIDATION_ERROR', '请求参数不合法');
       if (!body.medication_name?.trim() || !Number.isFinite(Date.parse(body.taken_at)) || (body.pills == null && body.dose_amount == null) || (body.pills != null && !(body.pills > 0))) return json(422, null, 'VALIDATION_ERROR', '请求参数不合法');
-      if (Date.parse(body.taken_at) > Date.now() + 600000) return json(422, null, 'FUTURE_TIME', '时间不能晚于现在');
+      if (Date.parse(body.taken_at) > now() + 600000) return json(422, null, 'FUTURE_TIME', '时间不能晚于现在');
       const med = resolve(body);
       if (!med) return json(404, null, 'RESOURCE_NOT_FOUND', '记录不存在');
       const dose = makeDose(med, body, body.taken_at, body.pills ?? null);
@@ -280,5 +283,7 @@ export function createWellbeing(getUser) {
     }
     return json(404, null, 'RESOURCE_NOT_FOUND', '资源不存在');
   }
-  return { handle, reset() { entries = new Map(); doses = []; symptoms = []; meds = []; names = []; ledger = []; } };
+  /** @param {string | null} time an ISO instant the clock reads from now on, or null for real time */
+  const setClock = time => { clockOffset = time === null ? 0 : Date.parse(time) - Date.now(); };
+  return { handle, setClock, reset() { entries = new Map(); doses = []; symptoms = []; meds = []; names = []; ledger = []; } };
 }
