@@ -32,6 +32,26 @@ async function settle(page: Page) {
   await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
 }
 
+async function closeDialogByEscape(page: Page, dialog: ReturnType<Page['getByRole']>) {
+  const handle = await dialog.elementHandle();
+  expect(handle).not.toBeNull();
+  try {
+    await handle!.evaluate((el) => {
+      (el as HTMLElement & { __closed?: Promise<void> }).__closed = new Promise<void>((resolve) => {
+        el.addEventListener('close', () => resolve(), { once: true });
+      });
+    });
+    await page.keyboard.press('Escape');
+    await handle!.evaluate(async (el) => {
+      await (el as HTMLElement & { __closed?: Promise<void> }).__closed;
+      delete (el as HTMLElement & { __closed?: Promise<void> }).__closed;
+    });
+  } finally {
+    await handle!.dispose();
+  }
+  await expect(dialog).not.toBeVisible();
+}
+
 async function capture(page: Page, name: string, fullPage = false) {
   const outDir = process.env.RUNNOTE_ADMIN_SCREENSHOTS;
   if (!outDir) return;
@@ -645,16 +665,16 @@ test('角色权限隔离、403 无权访问、强制色、键盘焦点、44px �
   await expect(page.getByRole('region', { name: '批量管理用户' })).toBeVisible();
   await assertAllInteractiveTargets(page, '.selection-toolbar', '/admin/users selection-toolbar 390x844');
   await page.getByRole('button', { name: '删除所选', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: /永久删除/ })).toBeVisible();
+  const deleteDialog = page.getByRole('dialog', { name: /永久删除/ });
+  await expect(deleteDialog).toBeVisible();
   await assertAllInteractiveTargets(page, 'dialog[open]', '/admin/users delete-dialog 390x844');
-  await page.keyboard.press('Escape');
+  await closeDialogByEscape(page, deleteDialog);
 
   await page.getByRole('button', { name: '新增用户', exact: true }).click();
   const createDialog = page.getByRole('dialog', { name: '新增用户', exact: true });
   await expect(createDialog).toBeVisible();
   await assertAllInteractiveTargets(page, 'dialog[open]', '/admin/users create-dialog 390x844');
-  await page.keyboard.press('Escape');
-  await expect(createDialog).not.toBeVisible();
+  await closeDialogByEscape(page, createDialog);
 
   const memberRow = page
     .getByRole('row')
@@ -666,8 +686,7 @@ test('角色权限隔离、403 无权访问、强制色、键盘焦点、44px �
   await assertAllInteractiveTargets(page, 'dialog[open]', '/admin/users reset-dialog 390x844');
   await settle(page);
   await capture(page, 'state-admin-users-reset-390-light');
-  await page.keyboard.press('Escape');
-  await expect(resetDialog).not.toBeVisible();
+  await closeDialogByEscape(page, resetDialog);
   await expect(resetTrigger).toBeFocused();
 
   const searchInput = page.getByLabel('邮箱或用户名', { exact: true });
