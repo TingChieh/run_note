@@ -5,6 +5,7 @@ export default defineConfig({
   testDir: './tests/ui',
   testMatch: [
     'admin-unified-design.spec.ts',
+    'admin-receipt.spec.ts',
     'mobile-public-header.spec.ts',
     'admin-readonly-activities.spec.ts',
     'admin-users.spec.ts',

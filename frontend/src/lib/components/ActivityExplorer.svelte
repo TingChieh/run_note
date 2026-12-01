@@ -629,7 +629,7 @@
   }
   .explorer-route {
     position: relative;
-    min-height: calc(var(--route-map-height) + 2.125rem);
+    min-height: calc(var(--route-map-height) + 3.625rem);
   }
   .route-empty {
     min-height: var(--route-map-height);

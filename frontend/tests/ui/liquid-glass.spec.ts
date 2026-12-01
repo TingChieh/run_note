@@ -282,7 +282,8 @@ test('non-Blink fallback stays frosted: 16px base plus the optical blur (its def
     Object.defineProperty(navigator, 'userAgent', { value: 'Mozilla/5.0 Firefox/150.0', configurable: true });
   });
   await page.goto('/admin');
-  const layer = page.getByRole('button', { name: '登录', exact: true }).locator('.rn-glass-layer');
+  // The receipt auth card prints flat; the public header theme control stays on the glass interaction layer.
+  const layer = page.locator('.public-header .theme-toggle .rn-glass-layer');
   await expect(layer).toHaveCSS('backdrop-filter', `blur(${16 + DEFAULT_GLASS_SETTINGS.blur}px) saturate(1.6)`);
   await expect(page.locator('body > svg defs filter')).toHaveCount(0);
   await page.getByRole('button', { name: '玻璃调节', exact: true }).click();
@@ -291,14 +292,15 @@ test('non-Blink fallback stays frosted: 16px base plus the optical blur (its def
 });
 
 test('official button surface squishes independently of its native hit area', async ({ page }) => {
-  await page.goto('/admin');
-  const submit = page.getByRole('button', { name: '登录', exact: true });
+  await loginRunner(page);
+  await page.goto('/admin/users');
+  await page.getByRole('button', { name: '新增用户', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '新增用户', exact: true });
+  const submit = dialog.getByRole('button', { name: '创建用户', exact: true });
   const surface = submit.locator(':scope > .rn-glass-surface');
   await expect(surface).toHaveAttribute('aria-hidden', 'true');
   const shadow = surface.locator('.rn-glass-shadow');
-  // The auth card fades in with a sub-pixel translate (.page-reveal); the hit area is only
-  // comparable once that entrance has settled, otherwise the first measurement is a mid-animation
-  // frame and the exact equality below races the animation (it did on slower Linux runners).
+  // The dialog entrance animates; wait until animations settle before measuring the hit box.
   await page.evaluate(async () => { await Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => {}))); });
   const box = (await submit.boundingBox())!;
   const rest = await shadow.evaluate(el => el.getBoundingClientRect().width);
@@ -320,14 +322,18 @@ test('official button surface squishes independently of its native hit area', as
 });
 
 test('native buttons refract their backdrop and retain keyboard form behaviour', async ({ page }) => {
-  await page.goto('/admin');
-  const submit = page.getByRole('button', { name: '登录', exact: true });
+  await loginRunner(page);
+  await page.goto('/admin/users');
+  await page.getByRole('button', { name: '新增用户', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '新增用户', exact: true });
+  await expect(dialog).toHaveAttribute('data-glass-overlay', '');
+  const submit = dialog.getByRole('button', { name: '创建用户', exact: true });
   await expect.poll(() => submit.locator('.rn-glass-layer').evaluate(el => getComputedStyle(el).backdropFilter)).toMatch(/url\("?#lg/);
   await expect(page.locator('body > svg defs feDisplacementMap').first()).toBeAttached();
   expect(await submit.evaluate(el => getComputedStyle(el).filter)).toBe('none');
   await submit.focus(); await expect(submit).toBeFocused();
   await page.keyboard.press('Enter');
-  expect(await page.getByLabel('邮箱', { exact: true }).evaluate(el => (el as HTMLInputElement).validity.valueMissing)).toBe(true);
+  expect(await dialog.getByLabel('邮箱', { exact: true }).evaluate(el => (el as HTMLInputElement).validity.valueMissing)).toBe(true);
   await page.emulateMedia({ forcedColors: 'active' });
   await expect.poll(() => submit.evaluate(el => getComputedStyle(el).backdropFilter)).toBe('none');
   await expect(page.locator('body > svg defs filter')).toHaveCount(0);
@@ -442,7 +448,7 @@ test('development tuner previews live optics, remembers choices and restores def
   await expect(panel).toBeVisible();
   await expect(panel.locator('.preview-stage')).toHaveCSS('background-image', /glass-debug-background.*\.webp/);
   await expect(panel.locator('.rn-glass-copy')).toHaveCount(3);
-  const submit = page.getByRole('button', { name: '登录', exact: true });
+  const submit = page.locator('.public-header .theme-toggle');
   const appearance = () => submit.evaluate(el => ({
     opacity: getComputedStyle(el.closest('.sport-theme')!).getPropertyValue('--glass-opacity'),
     fill: getComputedStyle(el.querySelector('.rn-glass-tint')!).backgroundColor,
@@ -492,7 +498,7 @@ test('development preview handles corrupt or blocked storage and respects reduce
   await expect.poll(() => page.locator('.sport-theme').evaluate(el => Number(getComputedStyle(el).getPropertyValue('--glass-opacity')))).toBeCloseTo(.05);
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }] });
-  const submit = page.getByRole('button', { name: '登录', exact: true });
+  const submit = page.locator('.public-header .theme-toggle');
   await expect.poll(() => submit.evaluate(el => getComputedStyle(el).backdropFilter)).toBe('none');
   await panel.getByRole('slider', { name: '折射强度', exact: true }).fill('32');
   await expect(page.locator('body > svg defs filter')).toHaveCount(0);
