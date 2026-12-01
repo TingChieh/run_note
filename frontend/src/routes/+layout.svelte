@@ -85,7 +85,7 @@
               ? 'users'
               : null;
   });
-  const receiptSettings = $derived(settingsKind !== null && settingsKind !== 'users');
+  const receiptSettings = $derived(settingsKind !== null);
   const settingsMeta: Record<
     'account' | 'shoes' | 'preferences' | 'site' | 'users',
     { title: string; description?: string }
@@ -111,6 +111,7 @@
     }
     if (settingsKind === 'shoes') return '装备档案 · 跑鞋里程与提醒';
     if (settingsKind === 'preferences') return [handle, '跑量目标与隐私模块'].filter(Boolean).join(' · ');
+    if (settingsKind === 'users') return '站主管理 · 账号与展示权限';
     return undefined;
   });
   const settingsColophonLabel = $derived.by(() => {
@@ -120,6 +121,7 @@
     if (settingsKind === 'shoes') return ['跑鞋档案', settingsHeader.meta].filter(Boolean).join(' · ');
     if (settingsKind === 'preferences') return ['目标与隐私', handle].filter(Boolean).join(' · ');
     if (settingsKind === 'site') return ['站点设置', site.title].filter(Boolean).join(' · ');
+    if (settingsKind === 'users') return ['用户管理', settingsHeader.meta || handle].filter(Boolean).join(' · ');
     return '';
   });
   let lastBadgeUserId: string | null = null;
@@ -812,22 +814,6 @@
             </ReceiptSurface>
           </div>
         {:else}
-          {#if settingsKind}<div
-              class="editorial-page settings-header-shell"
-              hidden={routeLoading || (checking && privateView)}
-              inert={routeLoading || (checking && privateView)}
-            >
-              <PageHeader title={settingsMeta[settingsKind].title} description={settingsMeta[settingsKind].description}>
-                {#snippet actions()}{#if settingsHeader.action}<button
-                      id={settingsHeader.action.id}
-                      type="button"
-                      class={settingsHeader.action.variant === 'primary' ? 'button-primary' : 'button-secondary'}
-                      disabled={settingsHeader.action.disabled}
-                      onclick={settingsHeader.action.onclick}>{settingsHeader.action.label}</button
-                    >{/if}{/snippet}
-                {#snippet footer()}<SettingsTabs current={settingsKind} />{/snippet}
-              </PageHeader>
-            </div>{/if}
           {#if exploreSection}<div hidden={routeLoading} inert={routeLoading}>
               <ExploreTabs current={exploreSection} />
             </div>{/if}

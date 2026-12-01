@@ -1,0 +1,597 @@
+import { expect, test, type Page } from '@playwright/test';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { loginRunner } from '../fixtures/activities.ts';
+
+// ---- Receipt-first admin (item 194 slice 11) ----
+// Synthetic API only (tests/fixtures/ui-api.mjs); isolated accounts created per test.
+
+const csrf = { Origin: 'http://127.0.0.1:5191', 'X-CSRF-Token': 'ui-csrf' };
+const VIEWPORTS = [
+  [1440, 900],
+  [768, 1024],
+  [390, 844],
+  [320, 568],
+] as const;
+
+async function setTheme(page: Page, theme: 'light' | 'dark') {
+  await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce', forcedColors: 'none' });
+  await page.evaluate((t) => {
+    localStorage.setItem('runnote-theme', t);
+    document.documentElement.dataset.themePreference = t;
+    document.documentElement.dataset.theme = t;
+    window.dispatchEvent(new Event('runnote-theme-change'));
+  }, theme);
+}
+
+async function settle(page: Page) {
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.evaluate(() =>
+    Promise.all(document.getAnimations().map((animation) => animation.finished.catch(() => undefined))),
+  );
+  await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+}
+
+async function capture(page: Page, name: string, fullPage = false) {
+  const outDir = process.env.RUNNOTE_ADMIN_SCREENSHOTS;
+  if (!outDir) return;
+  mkdirSync(outDir, { recursive: true });
+  await page.screenshot({ path: join(outDir, `${name}.png`), fullPage, animations: 'disabled' });
+}
+
+function watchErrors(page: Page) {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (m) => {
+    if (m.type() !== 'error') return;
+    if (m.location().url.startsWith('https://tiles.openfreemap.org/')) return;
+    errors.push(m.text());
+  });
+  return errors;
+}
+
+const noOverflow = (page: Page) =>
+  page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+
+async function provision(
+  page: Page,
+  options: {
+    username: string;
+    display_name: string;
+    timezone?: string;
+    is_active?: boolean;
+    showcase_enabled?: boolean;
+    email?: string;
+  },
+) {
+  const response = await page.request.post('/api/v1/admin/users', {
+    headers: csrf,
+    data: {
+      email: options.email ?? `${options.username}@example.com`,
+      username: options.username,
+      display_name: options.display_name,
+      timezone: options.timezone ?? 'Asia/Shanghai',
+      password: 'Synthetic-only-password',
+      is_active: options.is_active ?? true,
+      showcase_enabled: options.showcase_enabled ?? false,
+    },
+  });
+  expect(response.status()).toBe(201);
+  return (await response.json()).data;
+}
+
+async function scanSurfaces(page: Page, rootSelector: string, receiptTestId: string) {
+  await expect
+    .poll(() => page.evaluate(() => document.querySelectorAll('.rn-glass-surface').length))
+    .toBeGreaterThan(0);
+  await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+  return page.evaluate(
+    ({ rootSel, testId }) => {
+      const shell = document.querySelector('.sport-theme.app-shell, .sport-theme.public-shell');
+      const paper = document.querySelector(`[data-testid="${testId}"] .receipt-paper`);
+      const header = document.querySelector(`${rootSel} .page-header`);
+      return {
+        deskBg: shell ? getComputedStyle(shell).backgroundColor : '',
+        paperBg: paper ? getComputedStyle(paper).backgroundColor : '',
+        headerBg: header ? getComputedStyle(header).backgroundColor : '',
+        headerBlur: header ? getComputedStyle(header).backdropFilter : '',
+        paperBlur: paper ? getComputedStyle(paper).backdropFilter : '',
+        strayGlass: [...document.querySelectorAll(`${rootSel} *`)]
+          .filter((el) => !el.closest('[data-glass-overlay]'))
+          .filter(
+            (el) =>
+              /(^|\s)(rn-glass[\w-]*|liquid-glass|rn-frosted-glass)(\s|$)/.test(el.getAttribute('class') ?? '') ||
+              getComputedStyle(el).backdropFilter !== 'none',
+          )
+          .map((el) => el.getAttribute('class') ?? el.tagName),
+      };
+    },
+    { rootSel: rootSelector, testId: receiptTestId },
+  );
+}
+
+test('Receipt-first 管理页在四种视口与深浅主题下完整、可读且不横向溢出', async ({ page }) => {
+  test.setTimeout(300_000);
+  const errors = watchErrors(page);
+  await page.route('https://tiles.openfreemap.org/**', (route) => route.abort());
+
+  // 1. Unauthenticated /admin sign-in sheet
+  await page.goto('/admin');
+  await expect(page.getByTestId('admin-auth-receipt')).toBeVisible();
+  await expect(page.getByRole('button', { name: '登录', exact: true })).toBeEnabled();
+  for (const [w, h] of VIEWPORTS) {
+    for (const theme of ['light', 'dark'] as const) {
+      await page.setViewportSize({ width: w, height: h });
+      await setTheme(page, theme);
+      await settle(page);
+      await expect(page.getByRole('heading', { level: 1, name: '登录', exact: true })).toBeVisible();
+      await expect.poll(() => noOverflow(page), `/admin login overflow at ${w}x${h} ${theme}`).toBe(true);
+      await capture(page, `after-admin-login-${w}-${theme}`);
+    }
+  }
+
+  // 2. Authenticated /admin hub + seed realistic accounts for /admin/users & read-only inspection
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await loginRunner(page);
+  const suffix = Date.now().toString(36);
+  const subject = await provision(page, {
+    username: `readonly_after_${suffix}`,
+    display_name: '林晨',
+    timezone: 'Asia/Shanghai',
+    is_active: true,
+    showcase_enabled: true,
+  });
+  await provision(page, {
+    username: `paused_after_${suffix}`,
+    display_name: '周远',
+    timezone: 'UTC',
+    is_active: false,
+    showcase_enabled: false,
+  });
+
+  await page.goto('/admin');
+  await expect(page.getByTestId('admin-hub-receipt')).toBeVisible();
+  for (const [w, h] of VIEWPORTS) {
+    for (const theme of ['light', 'dark'] as const) {
+      await page.setViewportSize({ width: w, height: h });
+      await setTheme(page, theme);
+      await settle(page);
+      await expect(page.getByRole('heading', { level: 1, name: '站点管理', exact: true })).toBeVisible();
+      await expect.poll(() => noOverflow(page), `/admin hub overflow at ${w}x${h} ${theme}`).toBe(true);
+      await capture(page, `after-admin-hub-${w}-${theme}`);
+    }
+  }
+
+  // 3. /admin/users
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/admin/users');
+  await expect(page.getByTestId('settings-receipt')).toBeVisible();
+  await expect(page.getByRole('rowheader', { name: new RegExp(`@readonly_after_${suffix} `) })).toBeVisible();
+  for (const [w, h] of VIEWPORTS) {
+    for (const theme of ['light', 'dark'] as const) {
+      await page.setViewportSize({ width: w, height: h });
+      await setTheme(page, theme);
+      await settle(page);
+      await expect(page.getByRole('heading', { level: 1, name: '用户管理', exact: true })).toBeVisible();
+      await expect.poll(() => noOverflow(page), `/admin/users overflow at ${w}x${h} ${theme}`).toBe(true);
+      await capture(page, `after-admin-users-${w}-${theme}`);
+      if (w === 1440) await capture(page, `after-admin-users-${w}-${theme}-full`, true);
+    }
+  }
+
+  // 4. /admin/users/[id]/activities (list)
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/admin/users/${subject.id}/activities`);
+  await expect(page.getByTestId('admin-readonly-receipt')).toBeVisible();
+  await expect(page.getByText('合成河畔晨跑')).toBeVisible();
+  for (const [w, h] of [
+    [1440, 900],
+    [390, 844],
+  ] as const) {
+    for (const theme of ['light', 'dark'] as const) {
+      await page.setViewportSize({ width: w, height: h });
+      await setTheme(page, theme);
+      await settle(page);
+      await expect.poll(() => noOverflow(page), `/admin/users/[id]/activities overflow at ${w} ${theme}`).toBe(true);
+      await capture(page, `after-admin-readonly-${w}-${theme}`);
+    }
+  }
+
+  // 5. /admin/users/[id]/activities/[activityId] (detail)
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await setTheme(page, 'light');
+  await page.goto(`/admin/users/${subject.id}/activities/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa`);
+  await expect(page.getByTestId('route-map-ready')).toBeVisible({ timeout: 20000 });
+  for (const [w, h] of [
+    [1440, 900],
+    [390, 844],
+  ] as const) {
+    for (const theme of ['light', 'dark'] as const) {
+      await page.setViewportSize({ width: w, height: h });
+      await setTheme(page, theme);
+      await settle(page);
+      await expect.poll(() => noOverflow(page), `/admin readonly detail overflow at ${w} ${theme}`).toBe(true);
+      await capture(page, `after-admin-readonly-detail-${w}-${theme}`);
+    }
+  }
+
+  expect(errors).toEqual([]);
+});
+
+test('Receipt-first 纸面结构、票头、印章与严格玻璃边界（仅浮层带玻璃）', async ({ page }) => {
+  test.setTimeout(180_000);
+  const errors = watchErrors(page);
+  await page.route('https://tiles.openfreemap.org/**', (route) => route.abort());
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  // Unauthenticated /admin login sheet
+  await page.goto('/admin');
+  for (const theme of ['light', 'dark'] as const) {
+    await setTheme(page, theme);
+    await settle(page);
+    const receipt = page.getByTestId('admin-auth-receipt');
+    await expect(receipt.locator('.page-header h1')).toHaveText('登录');
+    await expect(receipt.locator('.serrated-edge')).toBeVisible();
+    await expect(page.getByTestId('admin-auth-colophon').locator('.receipt-stamp')).toHaveText('受管账号');
+    const surface = await scanSurfaces(page, '.receipt-admin', 'admin-auth-receipt');
+    expect(surface.deskBg).not.toBe(surface.paperBg);
+    expect(surface.headerBg).not.toBe(surface.paperBg);
+    expect(surface.headerBlur).toBe('none');
+    expect(surface.paperBlur).toBe('none');
+    expect(surface.strayGlass).toEqual([]);
+  }
+
+  // Authenticated /admin hub
+  await loginRunner(page);
+  const subject = await provision(page, {
+    username: `readonly_struct_${Date.now().toString(36)}`,
+    display_name: '结构核对用户',
+    is_active: true,
+    showcase_enabled: false,
+  });
+  await page.goto('/admin');
+  for (const theme of ['light', 'dark'] as const) {
+    await setTheme(page, theme);
+    await settle(page);
+    const receipt = page.getByTestId('admin-hub-receipt');
+    await expect(receipt.locator('.binder-holes')).toBeVisible();
+    await expect(receipt.locator('.serrated-edge')).toBeVisible();
+    await expect(receipt.locator('.ledger-row')).toHaveCount(4);
+    await expect(receipt.locator('.receipt-stamp')).toHaveText('站主');
+    const surface = await scanSurfaces(page, '.receipt-admin', 'admin-hub-receipt');
+    expect(surface.deskBg).not.toBe(surface.paperBg);
+    expect(surface.headerBg).not.toBe(surface.paperBg);
+    expect(surface.headerBlur).toBe('none');
+    expect(surface.paperBlur).toBe('none');
+    expect(surface.strayGlass).toEqual([]);
+  }
+
+  // /admin/users sheet + [data-glass-overlay] dialogs
+  await page.goto('/admin/users');
+  await expect(page.getByRole('rowheader', { name: /· 站主/ })).toBeVisible();
+  for (const theme of ['light', 'dark'] as const) {
+    await setTheme(page, theme);
+    await settle(page);
+    const receipt = page.getByTestId('settings-receipt');
+    await expect(receipt.locator('.page-header h1')).toHaveText('用户管理');
+    await expect(receipt.locator('.page-header .page-meta')).toContainText('站主管理 · 共');
+    await expect(receipt.locator('.binder-holes')).toBeVisible();
+    await expect(receipt.locator('.serrated-edge')).toBeVisible();
+    await expect(page.getByTestId('settings-colophon')).toContainText('用户管理');
+    const surface = await scanSurfaces(page, '.receipt-settings', 'settings-receipt');
+    expect(surface.deskBg).not.toBe(surface.paperBg);
+    expect(surface.headerBg).not.toBe(surface.paperBg);
+    expect(surface.headerBlur).toBe('none');
+    expect(surface.paperBlur).toBe('none');
+    expect(surface.strayGlass).toEqual([]);
+  }
+  // All three dialogs carry explicit data-glass-overlay
+  await page.getByRole('button', { name: '新增用户', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: '新增用户', exact: true })).toHaveAttribute('data-glass-overlay', '');
+  await page.keyboard.press('Escape');
+
+  const row = page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: /结构核对用户/ }) });
+  await row.getByRole('button', { name: '重置密码 结构核对用户', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: '重置用户密码', exact: true })).toHaveAttribute(
+    'data-glass-overlay',
+    '',
+  );
+  await page.keyboard.press('Escape');
+
+  await row.getByRole('checkbox').check();
+  await page.getByRole('button', { name: '删除所选', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: /永久删除 1 个用户/ })).toHaveAttribute('data-glass-overlay', '');
+  await page.keyboard.press('Escape');
+
+  // /admin/users/[id]/activities detail (map controls stay [data-glass-overlay], paper has zero stray glass)
+  await page.goto(`/admin/users/${subject.id}/activities/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa`);
+  await expect(page.getByTestId('route-map-ready')).toBeVisible({ timeout: 20000 });
+  const detailSurface = await scanSurfaces(page, '.receipt-admin', 'admin-readonly-receipt');
+  expect(detailSurface.deskBg).not.toBe(detailSurface.paperBg);
+  expect(detailSurface.headerBg).not.toBe(detailSurface.paperBg);
+  expect(detailSurface.headerBlur).toBe('none');
+  expect(detailSurface.paperBlur).toBe('none');
+  expect(detailSurface.strayGlass).toEqual([]);
+
+  expect(errors).toEqual([]);
+});
+
+test('筛选、分页、无重复请求、空/加载/错误重试与破坏性确认状态', async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await loginRunner(page);
+  await setTheme(page, 'light');
+
+  // 1. Single initial load (no duplicate GET /api/v1/admin/users)
+  let initialLoads = 0;
+  const countListener = (req: { method: () => string; url: () => string }) => {
+    if (req.method() === 'GET' && new URL(req.url()).pathname === '/api/v1/admin/users') initialLoads++;
+  };
+  page.on('request', countListener);
+  await page.goto('/admin/users');
+  await expect(page.getByRole('rowheader', { name: /· 站主/ })).toBeVisible();
+  await settle(page);
+  expect(initialLoads).toBe(1);
+  page.off('request', countListener);
+
+  // 2. Pagination (page 1 -> page 2 -> page 1) with synthetic 25-account response
+  const mkUser = (i: number) => ({
+    id: `20000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+    email: `page_user_${i}@example.com`,
+    username: `page_user_${i}`,
+    display_name: `分页用户 ${i}`,
+    timezone: 'Asia/Shanghai',
+    bio: '',
+    created_at: '2026-10-16T00:00:00Z',
+    profile_is_public: false,
+    is_admin: false,
+    is_active: i % 2 === 0,
+    showcase_enabled: false,
+    together_allowed: false,
+    together_enabled: false,
+    wellbeing_allowed: true,
+    wellbeing_enabled: true,
+  });
+  const syntheticAll = Array.from({ length: 25 }, (_, i) => mkUser(i + 1));
+  await page.route('**/api/v1/admin/users?*', (route) => {
+    const url = new URL(route.request().url());
+    const offset = Number(url.searchParams.get('offset') ?? 0);
+    const limit = Number(url.searchParams.get('limit') ?? 20);
+    const search = (url.searchParams.get('search') ?? '').toLowerCase();
+    const active = url.searchParams.get('is_active');
+    const filtered = syntheticAll.filter(
+      (u) =>
+        (!search || u.email.includes(search) || u.username.includes(search)) &&
+        (active === null || u.is_active === (active === 'true')),
+    );
+    return route.fulfill({
+      json: {
+        data: { items: filtered.slice(offset, offset + limit), total: filtered.length, limit, offset },
+        error: null,
+        meta: { request_id: 'ui' },
+      },
+    });
+  });
+  await page.goto('/admin/users');
+  const pager = page.getByRole('navigation', { name: '用户分页' });
+  await expect(pager).toContainText('第 1 / 2 页');
+  await expect(pager.getByRole('button', { name: '上一页', exact: true })).toBeDisabled();
+  await expect(pager.getByRole('button', { name: '下一页', exact: true })).toBeEnabled();
+  await expect(page.getByTestId('admin-users-count')).toHaveText('共 25 位');
+
+  await pager.getByRole('button', { name: '下一页', exact: true }).click();
+  await expect(pager).toContainText('第 2 / 2 页');
+  await expect(page.getByRole('rowheader', { name: /@page_user_25 / })).toBeVisible();
+  await expect(pager.getByRole('button', { name: '上一页', exact: true })).toBeEnabled();
+  await expect(pager.getByRole('button', { name: '下一页', exact: true })).toBeDisabled();
+
+  // Filter by status resets to page 1
+  await page.getByRole('group', { name: '登录状态' }).getByRole('button', { name: '已禁用', exact: true }).click();
+  await expect(page.getByTestId('admin-users-count')).toHaveText('共 13 位');
+  await expect(pager).toContainText('第 1 / 1 页');
+
+  // Destructive confirm dialog screenshots (light & dark)
+  await page.getByRole('row').nth(1).getByRole('checkbox').check();
+  await page.getByRole('button', { name: '删除所选', exact: true }).click();
+  const deleteDialog = page.getByRole('dialog', { name: '永久删除 1 个用户？', exact: true });
+  await expect(deleteDialog).toBeVisible();
+  await expect(deleteDialog.locator('.receipt-stamp')).toHaveText('不可恢复');
+  await settle(page);
+  await capture(page, 'state-admin-users-delete-1440-light');
+  await setTheme(page, 'dark');
+  await settle(page);
+  await capture(page, 'state-admin-users-delete-1440-dark');
+  await page.keyboard.press('Escape');
+  await setTheme(page, 'light');
+
+  // Editor dialog screenshot
+  await page.getByRole('button', { name: '新增用户', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: '新增用户', exact: true })).toBeVisible();
+  await settle(page);
+  await capture(page, 'state-admin-users-editor-1440-light');
+  await page.keyboard.press('Escape');
+  await page.unroute('**/api/v1/admin/users?*');
+
+  // 3. Empty state
+  await page.route('**/api/v1/admin/users?*', (route) =>
+    route.fulfill({
+      json: { data: { items: [], total: 0, limit: 20, offset: 0 }, error: null, meta: { request_id: 'ui' } },
+    }),
+  );
+  await page.goto('/admin/users');
+  await expect(page.getByText('没有符合条件的用户。')).toBeVisible();
+  await settle(page);
+  await capture(page, 'state-admin-users-empty-1440-light');
+  await page.unroute('**/api/v1/admin/users?*');
+
+  // 4. Loading state (held > 250ms)
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(
+    '**/api/v1/admin/users?*',
+    async (route) => {
+      await held;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  await page.goto('/admin/users');
+  await expect(page.getByText('正在读取用户…')).toBeVisible();
+  await settle(page);
+  await capture(page, 'state-admin-users-loading-1440-light');
+  release();
+  await expect(page.getByRole('rowheader', { name: /· 站主/ })).toBeVisible();
+  await page.unroute('**/api/v1/admin/users?*');
+
+  // 5. Error + retry recovery on /admin/users
+  await page.route(
+    '**/api/v1/admin/users?*',
+    (route) =>
+      route.fulfill({
+        status: 503,
+        json: { data: null, error: { code: 'UNAVAILABLE', message: '用户服务暂时不可用' }, meta: { request_id: 'ui' } },
+      }),
+    { times: 1 },
+  );
+  await page.goto('/admin/users');
+  await expect(page.getByRole('alert')).toContainText('用户服务暂时不可用');
+  await settle(page);
+  await capture(page, 'state-admin-users-error-1440-light');
+  await page.getByRole('button', { name: '重新读取用户', exact: true }).click();
+  await expect(page.getByRole('rowheader', { name: /· 站主/ })).toBeVisible();
+
+  // 6. Error + retry recovery on /admin/users/[id]/activities
+  const subject = await provision(page, {
+    username: `readonly_retry_${Date.now().toString(36)}`,
+    display_name: '重试核对用户',
+  });
+  await page.route(
+    `**/api/v1/admin/users/${subject.id}`,
+    (route) =>
+      route.fulfill({
+        status: 503,
+        json: { data: null, error: { code: 'UNAVAILABLE', message: '无法读取用户信息' }, meta: { request_id: 'ui' } },
+      }),
+    { times: 1 },
+  );
+  await page.goto(`/admin/users/${subject.id}/activities`);
+  await expect(page.getByRole('alert')).toContainText('无法读取用户信息');
+  await page.getByRole('button', { name: '重试', exact: true }).click();
+  await expect(page.getByText('合成河畔晨跑')).toBeVisible();
+});
+
+test('角色权限隔离、403 无权访问、强制色、键盘焦点、44px 目标与 320px 极端值', async ({ page, browser }) => {
+  test.setTimeout(180_000);
+  await loginRunner(page);
+  const suffix = Date.now().toString(36);
+
+  // 1. Ordinary member role-gated visibility & 403 permission denied
+  const member = await provision(page, {
+    username: `member_gate_${suffix}`,
+    display_name: '普通成员核对',
+    is_active: true,
+    showcase_enabled: false,
+  });
+  const memberCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const memberPage = await memberCtx.newPage();
+  try {
+    await memberPage.goto('/admin');
+    await memberPage.getByLabel('邮箱', { exact: true }).fill(`member_gate_${suffix}@example.com`);
+    await memberPage.getByLabel('密码', { exact: true }).fill('Synthetic-only-password');
+    await memberPage.getByRole('button', { name: '登录', exact: true }).click();
+    await expect(memberPage).toHaveURL(/\/workspace\/dashboard$/);
+
+    await memberPage.goto('/admin');
+    await setTheme(memberPage, 'light');
+    await settle(memberPage);
+    await expect(memberPage.getByRole('heading', { level: 1, name: '我的工作区', exact: true })).toBeVisible();
+    await expect(memberPage.getByTestId('admin-hub-receipt').locator('.receipt-stamp')).toHaveText('个人账号');
+    await expect(memberPage.getByRole('navigation', { name: '管理入口' }).getByRole('link')).toHaveCount(3);
+    await expect(memberPage.getByRole('link', { name: '用户管理', exact: true })).toHaveCount(0);
+    await capture(memberPage, 'state-admin-hub-member-1440-light');
+
+    const forbiddenUsers = await memberPage.goto('/admin/users');
+    expect(forbiddenUsers?.status()).toBe(403);
+    await expect(memberPage.getByRole('heading', { level: 1, name: '无权访问', exact: true })).toBeVisible();
+    await expect(memberPage.getByTestId('error-page')).toContainText('当前账号没有权限查看此页面');
+    await settle(memberPage);
+    await capture(memberPage, 'state-admin-forbidden-1440-light');
+
+    const forbiddenReadonly = await memberPage.goto(`/admin/users/${member.id}/activities`);
+    expect(forbiddenReadonly?.status()).toBe(403);
+  } finally {
+    await memberCtx.close();
+  }
+
+  // 2. Forced-colors across admin login, hub, users, readonly
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' });
+  await page.goto('/admin');
+  await expect(page.getByTestId('admin-hub-receipt')).toBeVisible();
+  expect(await noOverflow(page)).toBe(true);
+
+  await page.goto('/admin/users');
+  await expect(page.getByTestId('settings-receipt')).toBeVisible();
+  await expect(page.getByRole('rowheader', { name: /· 站主/ })).toBeVisible();
+  expect(await noOverflow(page)).toBe(true);
+  await settle(page);
+  await capture(page, 'state-admin-users-forced-colors-1440');
+
+  const anonCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const anonPage = await anonCtx.newPage();
+  try {
+    await anonPage.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' });
+    await anonPage.goto('/admin');
+    await expect(anonPage.getByTestId('admin-auth-receipt')).toBeVisible();
+    expect(await noOverflow(anonPage)).toBe(true);
+    await settle(anonPage);
+    await capture(anonPage, 'state-admin-login-forced-colors-1440');
+  } finally {
+    await anonCtx.close();
+  }
+
+  // 3. Keyboard focus-visible rings, details summary disclosure, and >=44px targets at 390x844
+  await page.emulateMedia({ forcedColors: 'none', colorScheme: 'light', reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/admin/users');
+  await expect(page.getByRole('rowheader', { name: /· 站主/ })).toBeVisible();
+  for (const button of await page
+    .locator('.user-state-tabs > button, .user-pager button, .user-actions a, .user-actions button')
+    .all()) {
+    const box = (await button.boundingBox())!;
+    expect(box.height, 'interactive target >= 44px').toBeGreaterThanOrEqual(44);
+  }
+  const firstTab = page.locator('.user-state-tabs > button').first();
+  await firstTab.focus();
+  expect(await firstTab.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('solid');
+  expect(await firstTab.evaluate((el) => parseFloat(getComputedStyle(el).outlineWidth))).toBeGreaterThanOrEqual(2);
+
+  const noteDetails = page.locator('details.user-note');
+  const noteSummary = noteDetails.locator('> summary');
+  expect(await noteSummary.evaluate((el) => getComputedStyle(el).display)).toBe('list-item');
+  await noteSummary.focus();
+  await page.keyboard.press('Enter');
+  await expect(noteDetails).toHaveAttribute('open', '');
+  await page.keyboard.press('Space');
+  await expect(noteDetails).not.toHaveAttribute('open', '');
+
+  // 4. Extreme long values at 320x568 with zero document overflow
+  const extremeUsername = `ext_${suffix}`;
+  await provision(page, {
+    username: extremeUsername,
+    display_name: 'LongNoSpaceAdminBoundaryCheckRunnerName320pxVerification1234567890',
+    email: `very.long.synthetic.admin.user.overflow.boundary.${suffix}@sub.example.com`,
+    timezone: 'America/Argentina/ComodRivadavia',
+    is_active: true,
+    showcase_enabled: true,
+  });
+  await page.setViewportSize({ width: 320, height: 568 });
+  await setTheme(page, 'light');
+  await page.goto('/admin/users');
+  await page.getByLabel('邮箱或用户名', { exact: true }).fill(extremeUsername);
+  await page.getByRole('button', { name: '搜索', exact: true }).click();
+  await expect(page.getByRole('rowheader', { name: new RegExp(`@${extremeUsername} `) })).toBeVisible();
+  await settle(page);
+  expect(await noOverflow(page), '320px extreme /admin/users document overflow').toBe(true);
+  await capture(page, 'state-admin-users-extreme-320-light', true);
+});

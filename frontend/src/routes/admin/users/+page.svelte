@@ -6,6 +6,10 @@
   import { invalidateAll } from '$app/navigation';
   import { useSettingsHeader } from '#lib/settings-header.svelte.ts';
   import FeedbackState from '#lib/components/FeedbackState.svelte';
+  import LedgerRow from '#lib/components/LedgerRow.svelte';
+  import PerforatedDivider from '#lib/components/PerforatedDivider.svelte';
+  import ReceiptSurface from '#lib/components/ReceiptSurface.svelte';
+  import Stamp from '#lib/components/Stamp.svelte';
   import {
     AdminUserError,
     createAdminUser,
@@ -52,8 +56,10 @@
           onclick: () => void edit(null),
         }
       : null;
+    header.meta = administrator ? (users ? `站主管理 · 共 ${users.total} 位` : '站主管理 · 账号与展示权限') : '';
     return () => {
       header.action = null;
+      header.meta = '';
     };
   });
   let editor: HTMLDialogElement, confirmation: HTMLDialogElement, deletion: HTMLDialogElement;
@@ -72,6 +78,10 @@
     requestToken = 0;
   const publicWarning =
     '公开后，所有历史及未来记录、完整轨迹和精确起终点均可被访客浏览。邮箱、私人备注和源文件仍不公开。';
+
+  function formatCreatedDate(value: string): string {
+    return value.length >= 10 ? value.slice(0, 10) : value;
+  }
 
   function failed(cause: unknown) {
     if (cause instanceof AdminUserError && cause.status === 401) {
@@ -316,9 +326,9 @@
 </script>
 
 <svelte:head><title>{pageTitle('用户管理', page.data.site)}</title></svelte:head>
-<div class="editorial-page admin-users-page">
+<div class="admin-users-page">
   {#if !administrator}
-    <div class="mt-6"><FeedbackState kind="error" title="仅站主可管理用户。" /></div>
+    <FeedbackState kind="error" title="仅站主可管理用户。" />
   {:else}
     <div class="users-stack">
       <section class="user-toolbar" aria-label="筛选用户">
@@ -341,7 +351,7 @@
               onclick={() => setState(option.value)}>{option.label}</button
             >{/each}
         </div>
-        <span class="toolbar-count">共 {users?.total ?? 0} 位</span>
+        <span class="toolbar-count" data-testid="admin-users-count">共 {users?.total ?? 0} 位</span>
       </section>
       {#if notice}<FeedbackState kind="success" title={notice} />{/if}
       {#if error}<FeedbackState kind="error" title={error}
@@ -403,11 +413,15 @@
                         <span class="user-avatar" aria-hidden="true"
                           >{Array.from(user.display_name || user.username)[0]}</span
                         >
-                        <div class="min-w-0">
-                          <span class="block font-semibold">{user.display_name}{user.is_admin ? ' · 站主' : ''}</span
-                          ><span class="block font-mono text-sm text-muted-foreground">@{user.username}</span><span
-                            class="block break-all text-sm text-muted-foreground">{user.email}</span
-                          >
+                        <div class="user-identity">
+                          <span class="user-name-line"
+                            ><span class="user-display-name">{user.display_name}</span>{#if user.is_admin}<span
+                                class="user-owner-mark"
+                              >
+                                · <Stamp variant="badge" tone="mark" value="站主" /></span
+                              >{/if}</span
+                          ><span class="user-handle">@{user.username}</span><span class="user-email">{user.email}</span
+                          ><span class="user-meta">{formatCreatedDate(user.created_at)} · {user.timezone}</span>
                         </div>
                       </div></th
                     >
@@ -478,7 +492,7 @@
                           onclick={() => edit(user)}
                           aria-label={`编辑 ${user.display_name}`}>编辑</button
                         >
-                        {#if user.is_admin}<span class="text-sm text-muted-foreground">受保护账号</span>{:else}
+                        {#if user.is_admin}<Stamp variant="badge" tone="muted" value="受保护账号" />{:else}
                           <button
                             type="button"
                             class="button-secondary button-compact"
@@ -509,7 +523,7 @@
             </table>
           </div>
           <nav aria-label="用户分页" class="user-pager">
-            <span class="font-mono"
+            <span class="pager-status"
               >第 {Math.floor(users.offset / users.limit) + 1} / {Math.max(1, Math.ceil(users.total / users.limit))} 页</span
             ><button
               type="button"
@@ -523,6 +537,7 @@
               onclick={() => load(users!.offset + users!.limit)}>下一页</button
             >
           </nav>
+          <PerforatedDivider variant="plain" class="users-note-divider" />
           <details class="block-details user-note">
             <summary>管理说明</summary>
             <p>
@@ -537,6 +552,7 @@
 
 <dialog
   bind:this={editor}
+  data-glass-overlay
   aria-labelledby="user-editor-title"
   onclose={restoreFocus}
   oncancel={(event) => {
@@ -544,7 +560,10 @@
   }}
 >
   <form onsubmit={save} class="user-form" aria-busy={busy}>
-    <h2 id="user-editor-title" class="text-xl font-semibold">{mode === 'create' ? '新增用户' : '编辑用户'}</h2>
+    <div class="dialog-head">
+      <h2 id="user-editor-title">{mode === 'create' ? '新增用户' : '编辑用户'}</h2>
+      <Stamp variant="badge" tone="muted" value={mode === 'create' ? '新建账号' : '编辑资料'} />
+    </div>
     <label
       >邮箱<input
         class="text-field"
@@ -567,7 +586,7 @@
         aria-describedby="account-name-help"
       /></label
     >
-    <p id="account-name-help" class="text-sm text-muted-foreground">
+    <p id="account-name-help" class="dialog-hint">
       3–30 个小写字母、数字或下划线，创建后固定，作为展示链接地址的一部分公开。
     </p>
     <label>昵称<input class="text-field" required maxlength="80" bind:value={displayName} disabled={busy} /></label>
@@ -589,13 +608,13 @@
       <label class="checkbox-field"
         ><input type="checkbox" bind:checked={published} disabled={busy || !active} />公开该用户的全部内容</label
       >
-      <p class="text-sm text-muted-foreground">{publicWarning}</p>
+      <p class="dialog-hint">{publicWarning}</p>
     {:else}<label
         >个人简介<textarea class="text-field" rows="3" maxlength="500" bind:value={bio} disabled={busy}
         ></textarea></label
       >{/if}
     {#if dialogError}<FeedbackState kind="error" title={dialogError} />{/if}
-    <div class="flex flex-wrap gap-3">
+    <div class="dialog-actions">
       <button type="submit" class="rounded bg-primary px-4 py-2 text-primary-foreground" disabled={busy}
         >{busy ? '保存中…' : mode === 'create' ? '创建用户' : '保存资料'}</button
       ><button type="button" class="button-secondary" disabled={busy} onclick={() => editor.close()}>取消</button>
@@ -604,6 +623,7 @@
 </dialog>
 <dialog
   bind:this={confirmation}
+  data-glass-overlay
   aria-labelledby="user-confirm-title"
   onclose={restoreFocus}
   oncancel={(event) => {
@@ -611,20 +631,28 @@
   }}
 >
   <form onsubmit={execute} class="user-form" aria-busy={busy}>
-    <h2 id="user-confirm-title" class="text-xl font-semibold">
-      {action === 'password'
-        ? '重置用户密码'
-        : action === 'active'
-          ? selected?.is_active
-            ? '禁用用户'
-            : '启用用户'
-          : selected?.showcase_enabled
-            ? '关闭个人展示'
-            : '开启个人展示'}
-    </h2>
-    {#if selected}<p>操作账号：{selected.display_name}（@{selected.username}）</p>{/if}
+    <div class="dialog-head">
+      <h2 id="user-confirm-title">
+        {action === 'password'
+          ? '重置用户密码'
+          : action === 'active'
+            ? selected?.is_active
+              ? '禁用用户'
+              : '启用用户'
+            : selected?.showcase_enabled
+              ? '关闭个人展示'
+              : '开启个人展示'}
+      </h2>
+      <Stamp variant="badge" tone="warning" value="高影响操作" />
+    </div>
+    {#if selected}
+      <ReceiptSurface variant="well" class="dialog-subject-well">
+        <p class="dialog-subject">操作账号：{selected.display_name}（@{selected.username}）</p>
+        <LedgerRow label="邮箱" value={selected.email} wrap />
+      </ReceiptSurface>
+    {/if}
     {#if action === 'password'}
-      <p class="text-sm text-muted-foreground">设置新密码后，该用户的全部登录会话将立即退出。</p>
+      <p class="dialog-hint">设置新密码后，该用户的全部登录会话将立即退出。</p>
       <label
         >新密码<input
           class="text-field"
@@ -649,16 +677,16 @@
           disabled={busy}
         /></label
       >
-    {:else if action === 'active'}<p>
+    {:else if action === 'active'}<p class="dialog-copy">
         {selected?.is_active
           ? '禁用会保留数据，立即退出全部设备，并停止个人展示及旧摘要分享。'
           : '启用后可重新登录；旧会话和公开展示不会自动恢复。'}
       </p>
-    {:else}<p>
+    {:else}<p class="dialog-copy">
         {selected?.showcase_enabled ? '关闭后访客无法访问此用户的完整展示页；本人仍可登录工作区。' : publicWarning}
       </p>{/if}
     {#if dialogError}<FeedbackState kind="error" title={dialogError} />{/if}
-    <div class="flex flex-wrap gap-3">
+    <div class="dialog-actions">
       <button type="submit" class="delete-confirm rounded bg-primary px-4 py-2 text-primary-foreground" disabled={busy}
         >{busy ? '处理中…' : action === 'password' ? '确认重置密码' : '确认操作'}</button
       ><button type="button" class="button-secondary" disabled={busy} onclick={() => confirmation.close()}>取消</button>
@@ -667,6 +695,7 @@
 </dialog>
 <dialog
   bind:this={deletion}
+  data-glass-overlay
   aria-labelledby="user-delete-title"
   aria-describedby="user-delete-hint"
   onclose={restoreFocus}
@@ -675,14 +704,21 @@
   }}
 >
   <form onsubmit={removeChosen} class="user-form" aria-busy={busy}>
-    <h2 id="user-delete-title" class="text-xl font-semibold">永久删除 {removing.length} 个用户？</h2>
-    <p id="user-delete-hint">将永久删除这些账号及其全部运动记录、轨迹、原始文件、AI 报告和分享链接，无法恢复。</p>
-    <ul class="delete-list">
-      {#each removing as user (user.id)}<li>{user.display_name}（@{user.username}）</li>{/each}
-    </ul>
+    <div class="dialog-head">
+      <h2 id="user-delete-title">永久删除 {removing.length} 个用户？</h2>
+      <Stamp variant="badge" tone="error" value="不可恢复" />
+    </div>
+    <p id="user-delete-hint" class="dialog-copy">
+      将永久删除这些账号及其全部运动记录、轨迹、原始文件、AI 报告和分享链接，无法恢复。
+    </p>
+    <ReceiptSurface variant="well" class="delete-list-well">
+      <ul class="delete-list">
+        {#each removing as user (user.id)}<li>{user.display_name}（@{user.username}）</li>{/each}
+      </ul>
+    </ReceiptSurface>
     <label>输入“删除”以确认<input class="text-field" autocomplete="off" bind:value={removal} disabled={busy} /></label>
     {#if dialogError}<FeedbackState kind="error" title={dialogError} />{/if}
-    <div class="flex flex-wrap gap-3">
+    <div class="dialog-actions">
       <button type="submit" class="delete-confirm delete-submit" disabled={busy || removal !== '删除'}
         >{busy ? '删除中…' : '永久删除'}</button
       ><button type="button" class="button-secondary" disabled={busy} onclick={() => deletion.close()}>取消</button>
@@ -696,9 +732,16 @@
   }
   .users-stack {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-6);
-    margin-top: var(--space-6);
     min-width: 0;
+  }
+  .toolbar-count {
+    font-family: var(--font-mono);
+    font-size: var(--text-small);
+    font-variant-numeric: tabular-nums;
+    color: var(--muted-foreground);
+    white-space: nowrap;
   }
   .user-state-tabs {
     border-bottom: 1px solid var(--border);
@@ -707,7 +750,8 @@
     margin-bottom: -1px;
   }
   .users-table-section {
-    padding-top: var(--space-2);
+    padding-top: var(--space-3);
+    min-width: 0;
   }
   /* The switch/row controls paint a few pixels past the last row; the padding (taken back by the margin) keeps that ink inside the box, so a sideways-only scroller never grows a vertical scrollbar. */
   .table-scroll {
@@ -723,7 +767,7 @@
   }
   th,
   td {
-    padding: var(--space-3) var(--space-4);
+    padding: var(--space-3) var(--space-3);
     border-bottom: 1px solid var(--border);
     vertical-align: middle;
   }
@@ -737,8 +781,10 @@
   }
   thead th {
     padding-block: var(--space-2);
+    border-bottom: 1px dashed var(--perforation-line);
+    font-family: var(--font-mono);
     font-size: var(--text-caption);
-    font-weight: var(--weight-medium);
+    font-weight: var(--weight-semibold);
     color: var(--muted-foreground);
     white-space: nowrap;
   }
@@ -748,8 +794,8 @@
   /* The switch lens paints an opaque copy of its ground: give it the hovered row's colour so no halo shows. */
   @media (hover: hover) {
     tbody tr:hover {
-      --switch-ground: color-mix(in srgb, var(--muted) 60%, var(--background));
-      background: color-mix(in srgb, var(--muted) 60%, transparent);
+      --switch-ground: var(--receipt-well);
+      background: var(--receipt-well);
     }
   }
   tbody tr:last-child th,
@@ -757,31 +803,71 @@
     border-bottom: 0;
   }
   tbody th {
-    min-width: 14rem;
+    min-width: 13.5rem;
     font-weight: inherit;
   }
   .user-cell {
     display: flex;
     align-items: center;
     gap: var(--space-3);
+    min-width: 0;
   }
   .user-avatar {
     display: grid;
     place-items: center;
     flex: none;
-    width: 2.5rem;
-    height: 2.5rem;
+    width: 2.25rem;
+    height: 2.25rem;
     border-radius: 50%;
-    border: 1px solid var(--border);
-    background: var(--recap-well);
+    border: 1px solid var(--receipt-edge);
+    background: var(--receipt-well);
     color: var(--foreground);
+    font-family: var(--font-mono);
+    font-size: var(--text-small);
     font-weight: var(--weight-bold);
+  }
+  .user-identity {
+    display: grid;
+    gap: 0.125rem;
+    min-width: 0;
+  }
+  .user-name-line {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1);
+    min-width: 0;
+  }
+  .user-display-name {
+    font-weight: var(--weight-semibold);
+    overflow-wrap: anywhere;
+  }
+  .user-owner-mark {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    color: var(--muted-foreground);
+    font-size: var(--text-caption);
+  }
+  .user-handle,
+  .user-meta {
+    display: block;
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    font-variant-numeric: tabular-nums;
+    color: var(--muted-foreground);
+  }
+  .user-email {
+    display: block;
+    font-size: var(--text-small);
+    color: var(--muted-foreground);
+    overflow-wrap: anywhere;
   }
   .user-actions {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-2);
-    min-width: 24rem;
+    min-width: 22rem;
     align-items: center;
   }
   dialog {
@@ -789,11 +875,13 @@
     width: min(36rem, calc(100vw - var(--space-8)));
     max-height: calc(100dvh - var(--space-8));
     overflow-y: auto;
-    border: 1px solid var(--border);
+    border: 1px solid var(--receipt-edge);
+    border-top: 2px solid var(--rule);
     border-radius: var(--radius-card);
     padding: var(--space-6);
     color: var(--foreground);
-    background: var(--surface);
+    background: var(--paper);
+    box-shadow: var(--shadow-popover);
   }
   dialog::backdrop {
     background: var(--surface-backdrop);
@@ -809,6 +897,42 @@
     border-color: var(--control-accent);
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--control-accent) 20%, transparent);
   }
+  .dialog-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-3);
+    min-width: 0;
+  }
+  .dialog-head h2 {
+    margin: 0;
+    font-size: var(--text-section);
+    font-weight: var(--weight-semibold);
+    line-height: var(--line-height-heading);
+    letter-spacing: 0;
+  }
+  .dialog-subject {
+    margin: 0 0 var(--space-1);
+    font-size: var(--text-small);
+    font-weight: var(--weight-semibold);
+    color: var(--foreground);
+  }
+  .dialog-hint,
+  .dialog-copy {
+    margin: 0;
+    font-size: var(--text-small);
+    line-height: var(--line-height-body);
+    color: var(--muted-foreground);
+  }
+  .dialog-copy {
+    color: var(--foreground);
+  }
+  .dialog-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+  }
   .user-form {
     display: grid;
     gap: var(--space-4);
@@ -816,15 +940,17 @@
   .user-form label:not(.checkbox-field) {
     display: grid;
     gap: var(--space-2);
+    font-size: var(--text-small);
+    font-weight: var(--weight-medium);
   }
-
   .checkbox-field {
     display: flex;
     align-items: center;
     gap: var(--space-3);
+    min-height: 2.75rem;
   }
   .select-cell {
-    width: 3rem;
+    width: 2.5rem;
   }
   .select-cell input {
     width: 1.25rem;
@@ -838,14 +964,18 @@
     padding: var(--space-3) var(--space-4);
     margin-bottom: var(--space-4);
     border: 1px solid var(--control-border);
-    border-radius: var(--radius-control);
-    background: var(--surface);
+    border-left: 3px solid var(--primary);
+    border-radius: var(--radius-sheet);
+    background: var(--receipt-well);
   }
   .selected-count {
     flex: 1;
-    color: var(--muted-foreground);
+    color: var(--foreground);
     white-space: nowrap;
+    font-family: var(--font-mono);
     font-size: var(--text-small);
+    font-weight: var(--weight-semibold);
+    font-variant-numeric: tabular-nums;
   }
   .delete-button,
   .delete-submit {
@@ -856,6 +986,7 @@
     font-weight: var(--weight-semibold);
     color: var(--error);
     border: 1px solid var(--error-border);
+    background: var(--error-soft);
   }
   .delete-submit:disabled,
   .delete-button:disabled {
@@ -864,11 +995,52 @@
   .delete-list {
     max-height: 12rem;
     overflow-y: auto;
+    margin: 0;
     padding-left: var(--space-6);
     list-style: disc;
+    font-size: var(--text-small);
+    line-height: var(--line-height-body);
+  }
+  .pager-status {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
   }
   .admin-users-page :global(.user-pager) {
     padding-top: var(--space-4);
-    border-top: 1px solid var(--border);
+    border-top: 1px dashed var(--perforation-line);
+  }
+  .admin-users-page :global(.users-note-divider) {
+    margin-block: var(--space-6) var(--space-4);
+  }
+  @media (max-width: 639px) {
+    .admin-users-page :global(.toolbar-search) {
+      flex: 1 1 100%;
+      max-width: none;
+    }
+  }
+  @media (forced-colors: active) {
+    dialog {
+      border-color: CanvasText;
+      box-shadow: none;
+    }
+    .selection-toolbar {
+      border-color: CanvasText;
+    }
+    .admin-users-page :global(.rn-switch-track::before) {
+      border: 1.5px solid CanvasText;
+    }
+    .admin-users-page :global(.rn-switch[aria-checked='true'] .rn-switch-track::before) {
+      forced-color-adjust: none;
+      border-color: Highlight;
+      background: Highlight;
+    }
+    .admin-users-page :global(.rn-switch-track > .rn-switch-static) {
+      border: 1.5px solid CanvasText;
+      background: Canvas;
+    }
+    .admin-users-page :global(.rn-switch:disabled .rn-switch-track::before),
+    .admin-users-page :global(.rn-switch:disabled .rn-switch-track > .rn-switch-static) {
+      border-color: GrayText;
+    }
   }
 </style>

@@ -87,10 +87,13 @@ for (const width of [375, 390, 1440]) {
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      const paperBounds = (await page.locator('[data-testid="admin-hub-receipt"] .receipt-paper').boundingBox())!;
       const cardBounds = (await card.boundingBox())!;
       const heroBounds = (await page.locator('.page-header').boundingBox())!;
-      expect(cardBounds.x).toBe(heroBounds.x);
-      expect(cardBounds.width).toBe(heroBounds.width);
+      expect(paperBounds.x).toBe(heroBounds.x);
+      expect(paperBounds.width).toBe(heroBounds.width);
+      expect(cardBounds.x).toBeGreaterThan(paperBounds.x);
+      expect(Math.abs((cardBounds.x - paperBounds.x) - (paperBounds.x + paperBounds.width - (cardBounds.x + cardBounds.width)))).toBeLessThanOrEqual(1);
       await page.screenshot({ path: `test-results/admin-unified-${width}-${theme}.png`, fullPage: true });
 
       const firstLink = card.getByRole('link', { name: entries[0].name, exact: true });

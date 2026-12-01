@@ -1044,9 +1044,9 @@ test('Receipt-first settings surfaces, desk/paper contrast, zero body glass, ext
       expect(surfaces.bodyGlassCount).toBe(0);
     }
 
-    // /admin/users remains outside ReceiptSurface.
+    // /admin/users now shares the unified ReceiptSurface shell with the other settings tabs.
     await page.goto('/admin/users');
-    await expect(page.getByTestId('settings-receipt')).toHaveCount(0);
+    await expect(page.getByTestId('settings-receipt')).toBeVisible();
     await expect(page.locator('table tbody tr').first()).toBeVisible();
   }
 

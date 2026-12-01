@@ -3084,8 +3084,8 @@
     color: var(--foreground);
   }
   .sport-theme.app-shell:has([data-recording-done]),
-  .sport-theme.app-shell:has(:is(.receipt-dashboard, .receipt-activities, .receipt-detail, .receipt-footprints, .receipt-exploration, .receipt-records, .receipt-recap, .receipt-story, .receipt-settings, .receipt-routes, .receipt-route-detail, .receipt-record, .receipt-together, .receipt-ai, .receipt-wellbeing)),
-  .sport-theme.public-shell:has(:is(.receipt-dashboard, .receipt-activities, .receipt-detail, .receipt-footprints, .receipt-exploration, .receipt-records, .receipt-recap, .receipt-story, .receipt-settings, .receipt-routes, .receipt-route-detail, .receipt-record, .receipt-together, .receipt-ai, .receipt-wellbeing)) {
+  .sport-theme.app-shell:has(:is(.receipt-dashboard, .receipt-activities, .receipt-detail, .receipt-footprints, .receipt-exploration, .receipt-records, .receipt-recap, .receipt-story, .receipt-settings, .receipt-routes, .receipt-route-detail, .receipt-record, .receipt-together, .receipt-ai, .receipt-wellbeing, .receipt-admin)),
+  .sport-theme.public-shell:has(:is(.receipt-dashboard, .receipt-activities, .receipt-detail, .receipt-footprints, .receipt-exploration, .receipt-records, .receipt-recap, .receipt-story, .receipt-settings, .receipt-routes, .receipt-route-detail, .receipt-record, .receipt-together, .receipt-ai, .receipt-wellbeing, .receipt-admin)) {
     background: var(--desk);
   }
   /* Mobile outdoor recording & post-run receipt shell surfaces (brand.md §6.9, §8). */
@@ -3112,7 +3112,7 @@
     }
   }
   /* Receipt-first sheet ticket cap: high-saturation brand yellow (light) / deep carbon (dark), flush at sheet top. */
-  .sport-theme :is(.receipt-dashboard .page-header, .receipt-activities .page-header, .receipt-footprints .page-header, .receipt-exploration .page-header, .receipt-records .page-header, .receipt-settings .page-header, .receipt-routes .page-header, .receipt-route-detail .page-header, .receipt-record .page-header, .receipt-together .page-header, .receipt-ai .page-header, .receipt-wellbeing .page-header, .receipt-detail .receipt-header.detail-cap, .receipt-recap .receipt-header.recap-cap, .receipt-story .receipt-header.story-cap) {
+  .sport-theme :is(.receipt-dashboard .page-header, .receipt-activities .page-header, .receipt-footprints .page-header, .receipt-exploration .page-header, .receipt-records .page-header, .receipt-settings .page-header, .receipt-routes .page-header, .receipt-route-detail .page-header, .receipt-record .page-header, .receipt-together .page-header, .receipt-ai .page-header, .receipt-wellbeing .page-header, .receipt-admin .page-header, .receipt-detail .receipt-header.detail-cap, .receipt-recap .receipt-header.recap-cap, .receipt-story .receipt-header.story-cap) {
     margin: 0;
     padding: clamp(0.875rem, 1.6vw, 1.25rem) var(--receipt-sheet-pad, clamp(1rem, 2.8vw, 2.5rem));
     border-bottom: 1px solid var(--receipt-cap-border);
@@ -3120,10 +3120,10 @@
     background: var(--receipt-cap-bg);
     color: var(--receipt-cap-ink);
   }
-  .sport-theme :is(.receipt-dashboard, .receipt-activities, .receipt-footprints, .receipt-exploration, .receipt-records, .receipt-settings, .receipt-routes, .receipt-route-detail, .receipt-record, .receipt-together, .receipt-ai, .receipt-wellbeing) .page-header > div:first-child {
+  .sport-theme :is(.receipt-dashboard, .receipt-activities, .receipt-footprints, .receipt-exploration, .receipt-records, .receipt-settings, .receipt-routes, .receipt-route-detail, .receipt-record, .receipt-together, .receipt-ai, .receipt-wellbeing, .receipt-admin) .page-header > div:first-child {
     flex: 1 1 8.5rem;
   }
-  .sport-theme :is(.receipt-dashboard, .receipt-activities, .receipt-footprints, .receipt-exploration, .receipt-records, .receipt-settings, .receipt-routes, .receipt-route-detail, .receipt-record, .receipt-together, .receipt-ai, .receipt-wellbeing) .page-header :is(.page-meta, .page-description) {
+  .sport-theme :is(.receipt-dashboard, .receipt-activities, .receipt-footprints, .receipt-exploration, .receipt-records, .receipt-settings, .receipt-routes, .receipt-route-detail, .receipt-record, .receipt-together, .receipt-ai, .receipt-wellbeing, .receipt-admin) .page-header :is(.page-meta, .page-description) {
     color: var(--receipt-cap-muted);
   }
   .sport-theme .receipt-settings .page-header {
@@ -3144,16 +3144,16 @@
   .sport-theme .receipt-settings .rn-switch {
     --switch-ground: var(--paper);
   }
-  .receipt-settings .receipt-colophon {
+  :is(.receipt-settings, .receipt-admin) .receipt-colophon {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-3);
     min-width: 0;
   }
-  .receipt-settings .receipt-colophon .colophon-rule {
+  :is(.receipt-settings, .receipt-admin) .receipt-colophon .colophon-rule {
     margin-block: 0;
   }
-  .receipt-settings .colophon-meta {
+  :is(.receipt-settings, .receipt-admin) .colophon-meta {
     display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
@@ -3165,29 +3165,29 @@
     letter-spacing: var(--tracking-caps);
     font-variant-numeric: tabular-nums;
   }
-  .sport-theme :is(.receipt-dashboard .page-header, .receipt-activities .page-header, .receipt-footprints .page-header, .receipt-exploration .page-header, .receipt-records .page-header, .receipt-settings .page-header, .receipt-routes .page-header, .receipt-route-detail .page-header, .receipt-record .page-header, .receipt-together .page-header, .receipt-ai .page-header, .receipt-wellbeing .page-header, .receipt-detail .receipt-header.detail-cap, .receipt-recap .receipt-header.recap-cap, .receipt-story .receipt-header.story-cap) .button-secondary:where(:not([data-glass-overlay] *)) {
+  .sport-theme :is(.receipt-dashboard .page-header, .receipt-activities .page-header, .receipt-footprints .page-header, .receipt-exploration .page-header, .receipt-records .page-header, .receipt-settings .page-header, .receipt-routes .page-header, .receipt-route-detail .page-header, .receipt-record .page-header, .receipt-together .page-header, .receipt-ai .page-header, .receipt-wellbeing .page-header, .receipt-admin .page-header, .receipt-detail .receipt-header.detail-cap, .receipt-recap .receipt-header.recap-cap, .receipt-story .receipt-header.story-cap) .button-secondary:where(:not([data-glass-overlay] *)) {
     border-color: color-mix(in srgb, var(--receipt-cap-ink) 38%, transparent);
     background: color-mix(in srgb, var(--paper) 26%, transparent);
     color: var(--receipt-cap-ink);
   }
-  :where(:root[data-theme='dark']) .sport-theme :is(.receipt-dashboard .page-header, .receipt-activities .page-header, .receipt-footprints .page-header, .receipt-exploration .page-header, .receipt-records .page-header, .receipt-settings .page-header, .receipt-routes .page-header, .receipt-route-detail .page-header, .receipt-record .page-header, .receipt-together .page-header, .receipt-ai .page-header, .receipt-wellbeing .page-header, .receipt-detail .receipt-header.detail-cap, .receipt-recap .receipt-header.recap-cap, .receipt-story .receipt-header.story-cap) .button-secondary:where(:not([data-glass-overlay] *)) {
+  :where(:root[data-theme='dark']) .sport-theme :is(.receipt-dashboard .page-header, .receipt-activities .page-header, .receipt-footprints .page-header, .receipt-exploration .page-header, .receipt-records .page-header, .receipt-settings .page-header, .receipt-routes .page-header, .receipt-route-detail .page-header, .receipt-record .page-header, .receipt-together .page-header, .receipt-ai .page-header, .receipt-wellbeing .page-header, .receipt-admin .page-header, .receipt-detail .receipt-header.detail-cap, .receipt-recap .receipt-header.recap-cap, .receipt-story .receipt-header.story-cap) .button-secondary:where(:not([data-glass-overlay] *)) {
     border-color: var(--control-border);
     background: color-mix(in srgb, var(--paper) 55%, transparent);
     color: var(--receipt-cap-ink);
   }
   @media (hover: hover) {
-    .sport-theme :is(.receipt-dashboard .page-header, .receipt-activities .page-header, .receipt-footprints .page-header, .receipt-exploration .page-header, .receipt-records .page-header, .receipt-settings .page-header, .receipt-routes .page-header, .receipt-route-detail .page-header, .receipt-record .page-header, .receipt-together .page-header, .receipt-ai .page-header, .receipt-wellbeing .page-header, .receipt-detail .receipt-header.detail-cap, .receipt-recap .receipt-header.recap-cap, .receipt-story .receipt-header.story-cap) .button-secondary:where(:not([data-glass-overlay] *)):not(:disabled):hover {
+    .sport-theme :is(.receipt-dashboard .page-header, .receipt-activities .page-header, .receipt-footprints .page-header, .receipt-exploration .page-header, .receipt-records .page-header, .receipt-settings .page-header, .receipt-routes .page-header, .receipt-route-detail .page-header, .receipt-record .page-header, .receipt-together .page-header, .receipt-ai .page-header, .receipt-wellbeing .page-header, .receipt-admin .page-header, .receipt-detail .receipt-header.detail-cap, .receipt-recap .receipt-header.recap-cap, .receipt-story .receipt-header.story-cap) .button-secondary:where(:not([data-glass-overlay] *)):not(:disabled):hover {
       background: color-mix(in srgb, var(--receipt-cap-ink) 12%, transparent);
       color: var(--receipt-cap-ink);
     }
   }
-  .sport-theme :is(.receipt-dashboard .page-header, .receipt-activities .page-header, .receipt-footprints .page-header, .receipt-exploration .page-header, .receipt-records .page-header, .receipt-settings .page-header, .receipt-routes .page-header, .receipt-route-detail .page-header, .receipt-record .page-header, .receipt-together .page-header, .receipt-ai .page-header, .receipt-wellbeing .page-header, .receipt-detail .receipt-header.detail-cap, .receipt-recap .receipt-header.recap-cap, .receipt-story .receipt-header.story-cap) .button-secondary:where(:not([data-glass-overlay] *)):is([aria-expanded='true'], [aria-pressed='true']) {
+  .sport-theme :is(.receipt-dashboard .page-header, .receipt-activities .page-header, .receipt-footprints .page-header, .receipt-exploration .page-header, .receipt-records .page-header, .receipt-settings .page-header, .receipt-routes .page-header, .receipt-route-detail .page-header, .receipt-record .page-header, .receipt-together .page-header, .receipt-ai .page-header, .receipt-wellbeing .page-header, .receipt-admin .page-header, .receipt-detail .receipt-header.detail-cap, .receipt-recap .receipt-header.recap-cap, .receipt-story .receipt-header.story-cap) .button-secondary:where(:not([data-glass-overlay] *)):is([aria-expanded='true'], [aria-pressed='true']) {
     border-color: var(--receipt-cap-ink);
     background: var(--receipt-cap-ink);
     color: var(--receipt-cap-bg);
   }
   @media (hover: hover) {
-    .sport-theme :is(.receipt-dashboard .page-header, .receipt-activities .page-header, .receipt-footprints .page-header, .receipt-exploration .page-header, .receipt-records .page-header, .receipt-settings .page-header, .receipt-routes .page-header, .receipt-route-detail .page-header, .receipt-record .page-header, .receipt-together .page-header, .receipt-ai .page-header, .receipt-wellbeing .page-header, .receipt-detail .receipt-header.detail-cap, .receipt-recap .receipt-header.recap-cap, .receipt-story .receipt-header.story-cap) .button-secondary:where(:not([data-glass-overlay] *)):is([aria-expanded='true'], [aria-pressed='true']):not(:disabled):hover {
+    .sport-theme :is(.receipt-dashboard .page-header, .receipt-activities .page-header, .receipt-footprints .page-header, .receipt-exploration .page-header, .receipt-records .page-header, .receipt-settings .page-header, .receipt-routes .page-header, .receipt-route-detail .page-header, .receipt-record .page-header, .receipt-together .page-header, .receipt-ai .page-header, .receipt-wellbeing .page-header, .receipt-admin .page-header, .receipt-detail .receipt-header.detail-cap, .receipt-recap .receipt-header.recap-cap, .receipt-story .receipt-header.story-cap) .button-secondary:where(:not([data-glass-overlay] *)):is([aria-expanded='true'], [aria-pressed='true']):not(:disabled):hover {
       background: color-mix(in srgb, var(--receipt-cap-ink) 88%, var(--receipt-cap-bg));
       color: var(--receipt-cap-bg);
     }
@@ -3201,8 +3201,8 @@
       background: Canvas;
       color: CanvasText;
     }
-    .sport-theme :is(.receipt-dashboard .page-header, .receipt-activities .page-header, .receipt-footprints .page-header, .receipt-exploration .page-header, .receipt-records .page-header, .receipt-settings .page-header, .receipt-routes .page-header, .receipt-route-detail .page-header, .receipt-record .page-header, .receipt-together .page-header, .receipt-ai .page-header, .receipt-wellbeing .page-header, .receipt-detail .receipt-header.detail-cap, .receipt-recap .receipt-header.recap-cap, .receipt-story .receipt-header.story-cap) .button-secondary:where(:not([data-glass-overlay] *)):is([aria-expanded='true'], [aria-pressed='true']),
-    .sport-theme :is(.receipt-dashboard .page-header, .receipt-activities .page-header, .receipt-footprints .page-header, .receipt-exploration .page-header, .receipt-records .page-header, .receipt-settings .page-header, .receipt-routes .page-header, .receipt-route-detail .page-header, .receipt-record .page-header, .receipt-together .page-header, .receipt-ai .page-header, .receipt-wellbeing .page-header, .receipt-detail .receipt-header.detail-cap, .receipt-recap .receipt-header.recap-cap, .receipt-story .receipt-header.story-cap) .button-secondary:where(:not([data-glass-overlay] *)):is([aria-expanded='true'], [aria-pressed='true']):not(:disabled):hover {
+    .sport-theme :is(.receipt-dashboard .page-header, .receipt-activities .page-header, .receipt-footprints .page-header, .receipt-exploration .page-header, .receipt-records .page-header, .receipt-settings .page-header, .receipt-routes .page-header, .receipt-route-detail .page-header, .receipt-record .page-header, .receipt-together .page-header, .receipt-ai .page-header, .receipt-wellbeing .page-header, .receipt-admin .page-header, .receipt-detail .receipt-header.detail-cap, .receipt-recap .receipt-header.recap-cap, .receipt-story .receipt-header.story-cap) .button-secondary:where(:not([data-glass-overlay] *)):is([aria-expanded='true'], [aria-pressed='true']),
+    .sport-theme :is(.receipt-dashboard .page-header, .receipt-activities .page-header, .receipt-footprints .page-header, .receipt-exploration .page-header, .receipt-records .page-header, .receipt-settings .page-header, .receipt-routes .page-header, .receipt-route-detail .page-header, .receipt-record .page-header, .receipt-together .page-header, .receipt-ai .page-header, .receipt-wellbeing .page-header, .receipt-admin .page-header, .receipt-detail .receipt-header.detail-cap, .receipt-recap .receipt-header.recap-cap, .receipt-story .receipt-header.story-cap) .button-secondary:where(:not([data-glass-overlay] *)):is([aria-expanded='true'], [aria-pressed='true']):not(:disabled):hover {
       forced-color-adjust: none;
       border-color: Highlight;
       background-color: Highlight !important;

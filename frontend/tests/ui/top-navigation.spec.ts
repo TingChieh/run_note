@@ -1061,7 +1061,7 @@ test.describe('page chrome per appearance', () => {
       return {
         headerAlpha: header.length === 4 ? header[3] : 1,
         header: header.slice(0, 3),
-        tint: probe('--header-tint').slice(0, 3),
+        tint: probe('--receipt-cap-bg').slice(0, 3),
         logo: probe('--sport-brand'),
         logoChroma: chroma(probe('--sport-brand')),
         navChroma: chroma(probe('--sport-nav-active')),
@@ -1075,7 +1075,7 @@ test.describe('page chrome per appearance', () => {
     await installActivities(page);
     await loginRunner(page);
     await page.setViewportSize({ width: 1440, height: 900 });
-    // /settings moved to the Receipt-first ticket cap (--receipt-cap-bg); /admin/users retains --header-tint + section tabs.
+    // All settings/admin tabs now sit in the Receipt-first ticket cap (--receipt-cap-bg) with section tabs.
     await page.goto('/admin/users');
     await expect(page.locator('.page-header')).toBeVisible();
     await expect(page.locator('.underline-tabs.settings-tabs-sections')).toBeVisible();
