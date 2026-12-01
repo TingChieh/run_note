@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { ConsentView } from '#lib/api/ai-assistant.ts';
   import FeedbackState from '../FeedbackState.svelte';
+  import Stamp from '../Stamp.svelte';
 
   let {
     consent,
@@ -35,9 +36,11 @@
 <section class="consent-card" class:compact aria-labelledby={headingId} data-testid="ai-consent-card">
   <div class="consent-head">
     <h2 id={headingId}>{consent.consented ? '数据使用与隐私授权' : '启用前请确认数据使用说明'}</h2>
-    <span class="consent-badge" class:active={consent.consented}>
-      {consent.consented ? '已同意' : '待同意'}
-    </span>
+    <Stamp
+      variant="badge"
+      tone={consent.consented ? 'primary' : 'warning'}
+      value={consent.consented ? '已同意' : '待同意'}
+    />
   </div>
 
   <div class="consent-grid">
@@ -90,17 +93,13 @@
 </section>
 
 <style>
+  /* Receipt-first: a ruled section on the receipt sheet (no boxed card); the two lists are ledger columns. */
   .consent-card {
     display: grid;
     gap: var(--space-4);
-    padding: var(--space-6);
-    border: 1px solid var(--border);
+    min-width: 0;
+    padding-top: var(--space-4);
     border-top: 2px solid var(--rule);
-    border-radius: var(--radius-sheet);
-    background: var(--paper);
-  }
-  .consent-card.compact {
-    padding: var(--space-4);
   }
   .consent-head {
     display: flex;
@@ -122,48 +121,31 @@
     color: var(--foreground);
     margin-bottom: var(--space-2);
   }
-  .consent-badge {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    color: var(--warning);
-    font-size: var(--text-small);
-    font-weight: var(--weight-semibold);
-  }
-  .consent-badge::before {
-    content: '';
-    width: 0.5rem;
-    height: 0.5rem;
-    border-radius: 50%;
-    background: currentColor;
-    flex: none;
-  }
-  .consent-badge.active {
-    color: var(--success);
-  }
   .consent-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--space-3);
+    gap: var(--space-4) var(--space-6);
   }
   @media (max-width: 767px) {
-    .consent-card {
-      padding: var(--space-4);
-    }
     .consent-grid {
       grid-template-columns: minmax(0, 1fr);
     }
   }
   .consent-box {
-    padding: var(--space-4);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sheet);
-    background: var(--background);
+    min-width: 0;
     font-size: var(--text-small);
     line-height: var(--line-height-body);
   }
   .consent-never {
-    background: var(--recap-well);
+    padding-left: var(--space-6);
+    border-left: 1px dashed var(--leader-line);
+  }
+  @media (max-width: 767px) {
+    .consent-never {
+      padding: var(--space-4) 0 0;
+      border-left: 0;
+      border-top: 1px dashed var(--leader-line);
+    }
   }
   ul {
     margin: 0;
@@ -180,7 +162,7 @@
     padding: var(--space-3) var(--space-4);
     border: 1px solid var(--control-border);
     border-radius: var(--radius-control);
-    background: var(--background);
+    background: transparent;
     font-size: var(--text-small);
     line-height: var(--line-height-body);
     cursor: pointer;

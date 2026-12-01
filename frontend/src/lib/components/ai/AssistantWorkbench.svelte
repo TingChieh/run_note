@@ -23,6 +23,8 @@
   import { createComposerImeGuard } from '#lib/ai/composer-ime.ts';
   import FeedbackState from '../FeedbackState.svelte';
   import PageSkeleton from '../PageSkeleton.svelte';
+  import LedgerRow from '../LedgerRow.svelte';
+  import Stamp from '../Stamp.svelte';
   import AssistantConsentCard from './AssistantConsentCard.svelte';
   import AssistantMarkdown from './AssistantMarkdown.svelte';
   import AssistantBlocks from './AssistantBlocks.svelte';
@@ -105,6 +107,7 @@
   let consentDialog = $state<HTMLDialogElement | undefined>();
   let composerInput = $state<HTMLTextAreaElement | undefined>();
   let threadBottom = $state<HTMLDivElement | undefined>();
+  let composerHeight = $state(0);
 
   let disposed = false;
   let contextToken = 0;
@@ -796,12 +799,18 @@
     }
   }
 
-  function toolDisplayLabel(entry: Record<string, unknown>): string {
+  function toolLedger(entry: Record<string, unknown>): { label: string; value: string } {
     const name = typeof entry.tool === 'string' ? entry.tool : '';
     const base = TOOL_LABELS[name] ?? '查询运动数据';
-    const ms = typeof entry.duration_ms === 'number' ? ` ${entry.duration_ms}ms` : '';
     const suffix = entry.degraded === true ? '（降级）' : entry.truncated === true ? '（已截断）' : '';
-    return `${base}${ms}${suffix}`;
+    const value = typeof entry.duration_ms === 'number' ? `${entry.duration_ms} ms` : '完成';
+    return { label: `${base}${suffix}`, value };
+  }
+
+  function liveToolValue(step: LiveToolStep): string {
+    if (!step.done) return '查询中…';
+    if (step.ok === false) return '失败';
+    return step.durationMs !== undefined ? `${step.durationMs} ms` : '完成';
   }
 
   onMount(() => {
@@ -918,22 +927,21 @@
 {/snippet}
 
 {#if contextLoading}
-  <div class="section-rule"><PageSkeleton title="正在加载 AI 助手…" /></div>
+  <div class="workbench-state"><PageSkeleton title="正在加载 AI 助手…" /></div>
 {:else if contextError && !context}
-  <div class="section-rule">
+  <div class="workbench-state">
     <FeedbackState kind="error" title={contextError}>
       <button type="button" class="button-secondary" onclick={() => void loadContext(false)}>重试读取</button>
     </FeedbackState>
   </div>
 {:else if context}
-  <div
-    class="section-rule assistant-layout"
-    class:sidebar-collapsed={sidebarCollapsed}
-    data-testid="ai-assistant-workbench"
-  >
+  <div class="assistant-layout" class:sidebar-collapsed={sidebarCollapsed} data-testid="ai-assistant-workbench">
     <aside bind:this={sidebarEl} class="history-sidebar" aria-label="历史会话">
       <div class="sidebar-header">
-        <h2>历史会话</h2>
+        <div class="heading-stack">
+          <p class="section-eyebrow" aria-hidden="true">HISTORY · 会话账簿</p>
+          <h2>历史会话</h2>
+        </div>
         <button
           type="button"
           class="button-secondary button-compact"
@@ -950,7 +958,16 @@
 
     <section class="chat-shell" aria-label="AI 跑步助手对话">
       <div class="chat-toolbar">
-        <div class="toolbar-left">
+        <div class="heading-stack chat-heading">
+          <p class="section-eyebrow" aria-hidden="true">CONVERSATION · 当前会话</p>
+          <h2 class="chat-title">{activeConversation?.title || '新会话'}</h2>
+          <p class="quota-line" data-testid="ai-quota-pill">
+            今日剩余 {context.quota.remaining_messages_today}/{context.quota.daily_message_limit} 次 · 额度 {formatTokens(
+              context.quota.remaining_tokens_today,
+            )}
+          </p>
+        </div>
+        <div class="toolbar-actions">
           <button
             type="button"
             class="button-secondary button-compact mobile-history-btn"
@@ -980,18 +997,9 @@
           >
             新建会话
           </button>
-          <span class="chat-title">{activeConversation?.title || '新会话'}</span>
-        </div>
-
-        <div class="toolbar-right">
-          <span class="quota-pill" data-testid="ai-quota-pill">
-            今日剩余 {context.quota.remaining_messages_today}/{context.quota.daily_message_limit} 次 · 额度 {formatTokens(
-              context.quota.remaining_tokens_today,
-            )}
-          </span>
           <button
             type="button"
-            class="button-secondary button-compact"
+            class="button-secondary button-compact consent-btn"
             onclick={() => {
               consentDialogOpen = true;
               consentDialog?.showModal();
@@ -1078,6 +1086,16 @@
                 data-role={msg.role}
                 data-status={msg.status}
               >
+                <p class="msg-meta">
+                  <span class="msg-role">{msg.role === 'user' ? '你' : 'AI 助手'}</span>
+                  {#if msg.role === 'assistant' && msg.status === 'streaming'}
+                    <span class="msg-time">生成中</span>
+                  {:else}
+                    <time class="msg-time" datetime={msg.finished_at ?? msg.created_at}
+                      >{formatTime(msg.finished_at ?? msg.created_at)}</time
+                    >
+                  {/if}
+                </p>
                 {#if msg.role === 'user'}
                   <div class="user-bubble">
                     <p>{msg.content ?? ''}</p>
@@ -1090,14 +1108,18 @@
                           <span class="progress-stage">{streamStatus}</span>
                         {/if}
                         {#if liveTools.length > 0}
-                          <ul class="tool-chips">
+                          <ul class="tool-ledger" aria-label="数据查询进度">
                             {#each liveTools as step, sIdx (`${step.tool}-${sIdx}`)}
-                              <li class:done={step.done} class:degraded={step.degraded || step.ok === false}>
-                                {step.done ? (step.ok === false ? '×' : '✓') : '…'}
-                                {step.label}
-                                {#if step.done && step.durationMs !== undefined}
-                                  {step.durationMs}ms{/if}
-                              </li>
+                              <LedgerRow
+                                as="li"
+                                label={`${step.label}${step.degraded ? '（降级）' : ''}`}
+                                value={liveToolValue(step)}
+                                rowTestId={step.done
+                                  ? step.ok === false
+                                    ? 'ai-tool-failed'
+                                    : 'ai-tool-done'
+                                  : 'ai-tool-running'}
+                              />
                             {/each}
                           </ul>
                         {/if}
@@ -1105,9 +1127,10 @@
                     {:else if msg.tool_calls_summary.length > 0}
                       <details class="tool-summary">
                         <summary>已查询 {msg.tool_calls_summary.length} 项权威数据</summary>
-                        <ul>
-                          {#each msg.tool_calls_summary as entry}
-                            <li>{toolDisplayLabel(entry)}</li>
+                        <ul class="tool-ledger">
+                          {#each msg.tool_calls_summary as entry, eIdx (eIdx)}
+                            {@const row = toolLedger(entry)}
+                            <LedgerRow as="li" label={row.label} value={row.value} />
                           {/each}
                         </ul>
                       </details>
@@ -1125,29 +1148,29 @@
                       <p class="msg-meta-note">已停止生成，本次未产生文本内容。</p>
                     {/if}
 
-                    <div class="msg-badges">
-                      {#if msg.status === 'cancelled'}
-                        <span class="msg-tag warn">已停止生成</span>
-                      {/if}
-                      {#if msg.status === 'failed'}
-                        <span class="msg-tag err">生成未完成{msg.error_code ? `（${msg.error_code}）` : ''}</span>
-                      {/if}
-                      {#if truncatedMsgIds[msg.id]}
-                        <span class="msg-tag warn">内容较长，已按上限截断</span>
-                      {/if}
-                      {#if msg.is_stale}
-                        <span class="msg-tag muted">此后运动数据有更新</span>
-                      {/if}
-                      {#if msg.finished_at && msg.status === 'succeeded'}
-                        <span class="msg-time">{formatTime(msg.finished_at)}</span>
-                      {/if}
-                    </div>
+                    {#if msg.status === 'cancelled' || msg.status === 'failed' || truncatedMsgIds[msg.id] || msg.is_stale}
+                      <div class="msg-badges">
+                        {#if msg.status === 'cancelled'}
+                          <Stamp variant="badge" tone="warning" value="已停止生成" />
+                        {/if}
+                        {#if msg.status === 'failed'}
+                          <Stamp variant="badge" tone="error" value="生成未完成" />
+                          {#if msg.error_code}<span class="msg-code">{msg.error_code}</span>{/if}
+                        {/if}
+                        {#if truncatedMsgIds[msg.id]}
+                          <Stamp variant="badge" tone="warning" value="内容较长，已按上限截断" />
+                        {/if}
+                        {#if msg.is_stale}
+                          <Stamp variant="badge" tone="muted" value="此后运动数据有更新" />
+                        {/if}
+                      </div>
+                    {/if}
                   </div>
                 {/if}
               </article>
             {/each}
           {/if}
-          <div bind:this={threadBottom}></div>
+          <div class="thread-end" bind:this={threadBottom} style:--composer-dock={`${composerHeight}px`}></div>
         </div>
       {/if}
 
@@ -1163,51 +1186,53 @@
         />
       {/if}
 
-      {#if sendError}
-        <div class="error-strip" data-testid="ai-send-error">
-          <FeedbackState kind="error" title={sendError}>
-            <div class="error-actions">
-              {#if pendingRetry}
-                <button
-                  type="button"
-                  class="button-secondary button-compact"
-                  disabled={streaming}
-                  onclick={() => void openConversation(pendingRetry!.conversationId)}
-                >
-                  同步最新记录
-                </button>
-                <button
-                  type="button"
-                  class="button-secondary button-compact"
-                  disabled={!canSend}
-                  onclick={() => void sendMessage(undefined, pendingRetry!)}
-                >
-                  按原请求重试（防重复）
-                </button>
-              {:else if lastFailedPrompt && canSend}
-                <button
-                  type="button"
-                  class="button-secondary button-compact"
-                  onclick={() => {
-                    const retryText = lastFailedPrompt;
-                    if (retryText) void sendMessage(retryText);
-                  }}
-                >
-                  重新提问
-                </button>
-              {/if}
-            </div>
-          </FeedbackState>
-        </div>
-      {/if}
-
       <form
         class="composer"
+        class:docked={context.consent.consented}
+        data-testid="ai-composer"
+        bind:offsetHeight={composerHeight}
         onsubmit={(event) => {
           event.preventDefault();
           void sendMessage();
         }}
       >
+        {#if sendError}
+          <div class="error-strip" data-testid="ai-send-error">
+            <FeedbackState kind="error" title={sendError}>
+              <div class="error-actions">
+                {#if pendingRetry}
+                  <button
+                    type="button"
+                    class="button-secondary button-compact"
+                    disabled={streaming}
+                    onclick={() => void openConversation(pendingRetry!.conversationId)}
+                  >
+                    同步最新记录
+                  </button>
+                  <button
+                    type="button"
+                    class="button-secondary button-compact"
+                    disabled={!canSend}
+                    onclick={() => void sendMessage(undefined, pendingRetry!)}
+                  >
+                    按原请求重试（防重复）
+                  </button>
+                {:else if lastFailedPrompt && canSend}
+                  <button
+                    type="button"
+                    class="button-secondary button-compact"
+                    onclick={() => {
+                      const retryText = lastFailedPrompt;
+                      if (retryText) void sendMessage(retryText);
+                    }}
+                  >
+                    重新提问
+                  </button>
+                {/if}
+              </div>
+            </FeedbackState>
+          </div>
+        {/if}
         <label class="sr-only" for="ai-composer-input">向 AI 助手提问</label>
         <textarea
           bind:this={composerInput}
@@ -1228,7 +1253,7 @@
             {#if draft.length > 3200}
               {draft.length} / 4000 字
             {:else if context.model}
-              模型：{context.model} · 仅发送脱敏汇总，不含标题、备注、轨迹与健康数据
+              <span class="hint-model">模型：{context.model} · </span>仅发送脱敏汇总，不含标题、备注、轨迹与健康数据
             {:else}
               仅发送脱敏汇总，不含标题、备注、轨迹与健康数据
             {/if}
@@ -1313,9 +1338,14 @@
 {/if}
 
 <style>
+  /* Receipt-first assistant (brand.md §4, §8.1): the workbench sits on the page's receipt sheet, so it draws
+     no outer card; history is a ledger column, turns are printed lines, and only dialogs/menus keep glass. */
+  .workbench-state {
+    min-width: 0;
+  }
   .assistant-layout {
     display: grid;
-    grid-template-columns: 18rem minmax(0, 1fr);
+    grid-template-columns: 17.5rem minmax(0, 1fr);
     gap: var(--space-6);
     align-items: start;
     min-width: 0;
@@ -1326,12 +1356,25 @@
   .assistant-layout.sidebar-collapsed .history-sidebar {
     display: none;
   }
+  .section-eyebrow {
+    margin: 0;
+    color: var(--primary);
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    font-weight: var(--weight-bold);
+    letter-spacing: var(--tracking-caps);
+  }
+  .heading-stack {
+    display: grid;
+    gap: var(--space-1);
+    min-width: 0;
+  }
   .history-sidebar {
     display: grid;
     gap: var(--space-3);
     min-width: 0;
     padding-right: var(--space-6);
-    border-right: 1px solid var(--border);
+    border-right: 1px dashed var(--leader-line);
     max-height: calc(100dvh - 8rem);
     overflow-y: auto;
     position: sticky;
@@ -1339,11 +1382,14 @@
   }
   .sidebar-header {
     display: flex;
-    align-items: center;
+    align-items: flex-end;
     justify-content: space-between;
     gap: var(--space-2);
+    padding-bottom: var(--space-3);
+    border-bottom: 2px solid var(--rule);
   }
-  .sidebar-header h2 {
+  .sidebar-header h2,
+  .chat-title {
     margin: 0;
     font-size: var(--text-card);
     font-weight: var(--weight-semibold);
@@ -1373,14 +1419,13 @@
     list-style: none;
     display: grid;
     gap: 0;
-    border-top: 1px solid var(--border);
   }
   .conv-item {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     gap: var(--space-1);
-    padding: var(--space-1) var(--space-1) var(--space-1) var(--space-2);
+    padding: var(--space-1) 0 var(--space-1) var(--space-2);
     border: 0;
     border-bottom: 1px solid var(--border);
     border-left: 3px solid transparent;
@@ -1397,12 +1442,12 @@
   }
   @media (hover: hover) {
     .conv-item:not(.active):not(:has(.rename-form)):hover {
-      background: var(--recap-well);
+      background: var(--receipt-well);
     }
   }
   .conv-item.active {
     border-left-color: var(--primary);
-    background: var(--recap-well);
+    background: var(--receipt-well);
   }
   .conv-open {
     display: grid;
@@ -1431,7 +1476,7 @@
   }
   .conv-open:focus-visible {
     outline: 2px solid var(--ring);
-    outline-offset: 2px;
+    outline-offset: -2px;
   }
   .conv-title {
     font-size: var(--text-small);
@@ -1463,6 +1508,8 @@
   .earlier-bar {
     display: flex;
     justify-content: center;
+    padding-bottom: var(--space-3);
+    border-bottom: 1px dashed var(--leader-line);
   }
 
   .chat-shell {
@@ -1474,14 +1521,29 @@
   .chat-toolbar {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
+    align-items: flex-end;
     justify-content: space-between;
-    gap: var(--space-2) var(--space-3);
+    gap: var(--space-3);
     padding-bottom: var(--space-3);
-    border-bottom: 1px solid var(--border);
+    border-bottom: 2px solid var(--rule);
   }
-  .toolbar-left,
-  .toolbar-right {
+  .chat-heading {
+    flex: 1 1 14rem;
+  }
+  .chat-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .quota-line {
+    margin: 0;
+    color: var(--muted-foreground);
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+  .toolbar-actions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -1492,21 +1554,6 @@
   .mobile-history-btn,
   .mobile-new-btn {
     display: none;
-  }
-  .chat-title {
-    font-size: var(--text-card);
-    font-weight: var(--weight-semibold);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    min-width: 0;
-    max-width: min(24rem, 100%);
-  }
-  .quota-pill {
-    color: var(--muted-foreground);
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    font-variant-numeric: tabular-nums;
   }
   .unavailable-banner {
     display: flex;
@@ -1527,9 +1574,10 @@
   .thread {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-4);
+    gap: var(--space-6);
     min-width: 0;
     min-height: 16rem;
+    align-content: start;
   }
   .empty-stage {
     display: grid;
@@ -1543,28 +1591,36 @@
     line-height: var(--line-height-heading);
     letter-spacing: 0;
   }
+  /* Quick prompts read as a printed menu: hairline rows, no boxed tiles. */
   .prompt-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--space-3);
+    column-gap: var(--space-6);
+    border-top: 1px solid var(--border);
   }
   .prompt-pill {
     display: grid;
     gap: var(--space-1);
+    min-height: 3.5rem;
+    align-content: center;
     text-align: left;
-    padding: var(--space-3) var(--space-4);
-    border: 1px solid var(--control-border);
-    border-radius: var(--radius-control);
-    background: var(--paper);
+    padding: var(--space-3) var(--space-2);
+    border: 0;
+    border-bottom: 1px dashed var(--leader-line);
+    border-radius: 0;
+    background: transparent;
     color: var(--foreground);
     cursor: pointer;
-    transition:
-      border-color var(--transition-control),
-      background-color var(--transition-control);
+    transition: background-color var(--transition-control);
   }
-  .prompt-pill:hover:enabled {
-    border-color: var(--primary);
-    background: var(--recap-well);
+  @media (hover: hover) {
+    .prompt-pill:hover:enabled {
+      background: var(--receipt-well);
+    }
+  }
+  .prompt-pill:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
   }
   .prompt-pill:disabled {
     opacity: 0.5;
@@ -1581,21 +1637,42 @@
     line-height: var(--line-height-body);
   }
 
+  /* Turns: a mono role/time line, then the user's slip (right, well tint) or the assistant's printout (flush left). */
   .msg {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2);
     min-width: 0;
   }
   .msg-user {
     justify-items: end;
   }
+  .msg-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-2);
+    margin: 0;
+    font-size: var(--text-caption);
+  }
+  .msg-role {
+    color: var(--foreground);
+    font-weight: var(--weight-bold);
+  }
+  .msg-assistant .msg-role {
+    color: var(--primary);
+  }
+  .msg-time {
+    color: var(--muted-foreground);
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
   .user-bubble {
     max-width: min(44rem, 100%);
     padding: var(--space-3) var(--space-4);
+    border-right: 3px solid var(--primary);
     border-radius: var(--radius-sheet);
-    background: var(--recap-well);
-    border: 1px solid var(--border);
-    border-left: 3px solid var(--primary);
+    background: var(--receipt-well);
     color: var(--foreground);
     font-size: var(--text-body);
     line-height: var(--line-height-body);
@@ -1610,18 +1687,16 @@
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-3);
     min-width: 0;
-    padding: var(--space-4);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sheet);
-    background: var(--paper);
+    padding-left: var(--space-4);
+    border-left: 1px dashed var(--leader-line);
   }
   .progress-strip {
     display: grid;
-    gap: var(--space-2);
+    gap: var(--space-1);
     padding: var(--space-2) var(--space-3);
     border-left: 3px solid var(--primary);
     border-radius: 0;
-    background: var(--recap-well);
+    background: var(--receipt-well);
     font-size: var(--text-small);
     color: var(--muted-foreground);
   }
@@ -1629,47 +1704,35 @@
     font-weight: var(--weight-medium);
     color: var(--foreground);
   }
-  .tool-chips {
+  .tool-ledger {
     margin: 0;
     padding: 0;
     list-style: none;
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
+    display: grid;
+    min-width: 0;
   }
-  .tool-chips li {
-    padding: 0.15rem 0.5rem;
-    border-radius: var(--radius-sheet);
-    border: 1px solid var(--border);
-    background: var(--background);
+  .tool-ledger :global(.ledger-value) {
     font-family: var(--font-mono);
     font-size: var(--text-caption);
-    font-variant-numeric: tabular-nums;
-  }
-  .tool-chips li.done {
-    border-color: var(--success-border);
-    color: var(--success);
-  }
-  .tool-chips li.degraded {
-    border-color: var(--warning-border);
-    color: var(--warning);
   }
   .tool-summary {
     font-size: var(--text-caption);
     color: var(--muted-foreground);
   }
   .tool-summary summary {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
     cursor: pointer;
-    font-weight: var(--weight-medium);
+    font-weight: var(--weight-semibold);
   }
-  .tool-summary ul {
-    margin: var(--space-2) 0 0;
-    padding-left: var(--space-4);
-    list-style: disc;
-    display: grid;
-    gap: 0.15rem;
-    font-family: var(--font-mono);
-    font-variant-numeric: tabular-nums;
+  .tool-summary summary:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  .tool-summary .tool-ledger {
+    padding: 0 0 var(--space-2) var(--space-3);
+    border-left: 3px solid var(--border);
   }
   .streaming-placeholder,
   .msg-meta-note {
@@ -1682,30 +1745,17 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
+    min-width: 0;
   }
-  .msg-tag {
-    padding: 0.1rem 0.45rem;
-    border-radius: var(--radius-sheet);
-    font-size: var(--text-caption);
-    font-weight: var(--weight-medium);
+  .msg-badges :global(.receipt-stamp.badge) {
+    max-width: 100%;
+    white-space: normal;
   }
-  .msg-tag.warn {
-    background: var(--warning-soft);
-    color: var(--warning);
-  }
-  .msg-tag.err {
-    background: var(--error-soft);
+  .msg-code {
     color: var(--error);
-  }
-  .msg-tag.muted {
-    background: var(--recap-well);
-    color: var(--muted-foreground);
-  }
-  .msg-time {
-    color: var(--muted-foreground);
     font-family: var(--font-mono);
     font-size: var(--text-caption);
-    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
   }
 
   .error-strip {
@@ -1718,11 +1768,25 @@
     gap: var(--space-2);
   }
 
+  /* The composer stays reachable while long histories scroll: it docks to the viewport bottom
+     (above the phone tab bar via --bottom-chrome) on the paper colour, never on glass. */
   .composer {
     display: grid;
     gap: var(--space-2);
     padding-top: var(--space-3);
-    border-top: 1px solid var(--border);
+    padding-bottom: var(--space-2);
+    border-top: 2px solid var(--rule);
+    background: var(--paper);
+  }
+  .composer.docked {
+    position: sticky;
+    bottom: var(--bottom-chrome, 0px);
+    z-index: 2;
+    padding-bottom: var(--space-3);
+  }
+  /* Auto-scroll lands the newest turn above the docked composer instead of underneath it. */
+  .thread-end {
+    scroll-margin-bottom: calc(var(--composer-dock, 0px) + var(--space-4));
   }
   .composer-input {
     width: 100%;
@@ -1741,6 +1805,8 @@
     gap: var(--space-2);
   }
   .composer-hint {
+    flex: 1 1 12rem;
+    min-width: 0;
     color: var(--muted-foreground);
     font-size: var(--text-caption);
     line-height: var(--line-height-body);
@@ -1748,6 +1814,7 @@
   .composer-actions {
     display: flex;
     gap: var(--space-2);
+    margin-left: auto;
   }
   .stop-btn {
     border-color: var(--error-border);
@@ -1815,11 +1882,61 @@
     .prompt-grid {
       grid-template-columns: minmax(0, 1fr);
     }
-    .chat-title {
-      max-width: 100%;
-    }
     .assistant-body {
-      padding: var(--space-3);
+      padding-left: var(--space-3);
+    }
+    .user-bubble {
+      max-width: calc(100% - var(--space-6));
+    }
+    /* Phones dock a compact composer: input and send share a row, the privacy line sits underneath. */
+    .composer {
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-areas:
+        'error error'
+        'input actions'
+        'hint hint';
+      align-items: end;
+      column-gap: var(--space-2);
+      row-gap: var(--space-1);
+      padding-top: var(--space-2);
+    }
+    .composer-bar {
+      display: contents;
+    }
+    .composer-input {
+      grid-area: input;
+      height: 2.75rem;
+      min-height: 2.75rem;
+      padding: var(--space-2) var(--space-3);
+      resize: none;
+    }
+    .composer-input:focus,
+    .composer-input:not(:placeholder-shown) {
+      height: 6rem;
+    }
+    .composer-actions {
+      grid-area: actions;
+    }
+    .composer-hint {
+      grid-area: hint;
+    }
+    .error-strip {
+      grid-area: error;
+    }
+    .hint-model {
+      display: none;
+    }
+  }
+  @media (forced-colors: active) {
+    .user-bubble,
+    .progress-strip {
+      border: 1px solid CanvasText;
+    }
+    .conv-item.active {
+      border-left-color: Highlight;
+    }
+    .composer {
+      background: Canvas;
     }
   }
 </style>

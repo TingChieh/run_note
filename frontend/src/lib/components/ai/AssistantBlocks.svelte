@@ -850,6 +850,8 @@
     gap: var(--space-3);
     min-width: 0;
   }
+  /* Receipt-first (brand.md §4, §6.8): each structured answer prints into a recessed receipt well on the
+     sheet; tiles inside are ledger rows split by hairlines, never a second layer of boxed cards. */
   .block-card {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -858,9 +860,10 @@
     max-width: 100%;
     overflow-x: clip;
     padding: var(--space-4);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sheet);
-    background: var(--background);
+    border: 0;
+    border-top: 2px solid var(--rule);
+    border-radius: 0 0 var(--radius-sheet) var(--radius-sheet);
+    background: var(--receipt-well);
   }
   @media (max-width: 479px) {
     .block-card :global(.metrics.compact) {
@@ -874,7 +877,7 @@
     justify-content: space-between;
     gap: var(--space-2);
     padding-bottom: var(--space-2);
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px dashed var(--leader-line);
   }
   .block-head h4 {
     margin: 0;
@@ -902,7 +905,7 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: var(--space-3);
     padding-top: var(--space-3);
-    border-top: 1px solid var(--border);
+    border-top: 1px dashed var(--leader-line);
   }
   .device-strip > div {
     display: grid;
@@ -914,6 +917,7 @@
     font-size: var(--text-caption);
   }
   .device-strip dd {
+    font-family: var(--font-mono);
     font-size: var(--text-body);
     font-weight: var(--weight-semibold);
     font-variant-numeric: tabular-nums;
@@ -956,10 +960,9 @@
   .compare-col {
     display: grid;
     gap: var(--space-1);
-    padding: var(--space-3);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sheet);
-    background: var(--paper);
+    min-width: 0;
+    padding: var(--space-3) 0 0;
+    border-top: 1px solid var(--border);
   }
   .compare-label {
     margin: 0;
@@ -968,6 +971,7 @@
   }
   .compare-stat {
     margin: 0;
+    font-family: var(--font-mono);
     font-size: var(--text-section);
     font-weight: var(--weight-bold);
     font-variant-numeric: tabular-nums;
@@ -978,10 +982,7 @@
     gap: var(--space-2);
   }
   .delta-chip {
-    padding: 0.2rem 0.55rem;
-    border-radius: var(--radius-sheet);
-    border: 1px solid var(--border);
-    background: var(--paper);
+    padding: 0;
     font-family: var(--font-mono);
     font-size: var(--text-caption);
     font-weight: var(--weight-medium);
@@ -1000,18 +1001,20 @@
   .pb-tile {
     display: grid;
     gap: var(--space-1);
-    padding: var(--space-3);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sheet);
-    background: var(--paper);
+    min-width: 0;
+    padding: var(--space-3) 0 0;
+    border-top: 1px solid var(--border);
   }
   .pb-cat {
+    font-family: var(--font-mono);
     font-size: var(--text-caption);
-    font-weight: var(--weight-semibold);
+    font-weight: var(--weight-bold);
+    letter-spacing: var(--tracking-caps);
     color: var(--primary);
   }
   .pb-pace {
     margin: 0;
+    font-family: var(--font-mono);
     font-size: var(--text-section);
     font-weight: var(--weight-bold);
     font-variant-numeric: tabular-nums;
@@ -1073,12 +1076,12 @@
   .streak-item {
     display: grid;
     gap: 0.15rem;
-    padding: var(--space-2) var(--space-3);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sheet);
-    background: var(--paper);
+    min-width: 0;
+    padding: var(--space-2) 0 0;
+    border-top: 1px solid var(--border);
   }
   .streak-item strong {
+    font-family: var(--font-mono);
     font-size: var(--text-card);
     font-weight: var(--weight-bold);
     font-variant-numeric: tabular-nums;
@@ -1104,7 +1107,7 @@
   .goal-bar {
     height: 0.25rem;
     border-radius: 0;
-    background: var(--recap-well);
+    background: var(--border);
     overflow: hidden;
   }
   .goal-bar > span {
@@ -1126,14 +1129,21 @@
   .fallback-activity-card {
     display: grid;
     gap: var(--space-1);
-    padding: var(--space-3);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sheet);
-    background: var(--paper);
+    min-height: 3.5rem;
+    padding: var(--space-3) var(--space-2);
+    border: 0;
+    border-bottom: 1px solid var(--border);
+    border-radius: 0;
     color: var(--foreground);
   }
-  .fallback-activity-card:hover {
-    border-color: var(--primary);
+  @media (hover: hover) {
+    .fallback-activity-card:hover {
+      background: var(--paper);
+    }
+  }
+  .fallback-activity-card:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
   }
   .fallback-head {
     display: flex;
@@ -1178,14 +1188,13 @@
     flex-wrap: wrap;
     gap: var(--space-2);
   }
+  .place-chips {
+    column-gap: var(--space-4);
+  }
   .place-chips li {
     display: inline-flex;
-    align-items: center;
+    align-items: baseline;
     gap: var(--space-2);
-    padding: 0.2rem 0.55rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sheet);
-    background: var(--paper);
     font-size: var(--text-small);
   }
   .place-chips b {
@@ -1196,10 +1205,9 @@
   .route-group-item {
     display: grid;
     gap: var(--space-1);
-    padding: var(--space-3);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sheet);
-    background: var(--paper);
+    min-width: 0;
+    padding: var(--space-3) 0 0;
+    border-top: 1px solid var(--border);
   }
   .route-group-top {
     display: flex;
@@ -1233,5 +1241,11 @@
   .group-runs a {
     color: var(--primary);
     text-decoration: underline;
+  }
+  @media (forced-colors: active) {
+    .block-card {
+      border: 1px solid CanvasText;
+      border-top-width: 2px;
+    }
   }
 </style>
