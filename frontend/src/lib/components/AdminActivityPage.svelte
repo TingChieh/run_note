@@ -401,6 +401,10 @@
   }
   .readonly-details summary,
   .readonly-details-inner summary {
+    display: list-item;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    padding-block: 0.6875rem;
     cursor: pointer;
     color: var(--primary);
     font-size: var(--text-small);

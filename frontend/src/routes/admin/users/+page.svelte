@@ -382,16 +382,18 @@
               <caption class="sr-only">账号资料、登录状态和公开展示状态</caption><thead
                 ><tr
                   ><th scope="col" class="select-cell"
-                    >{#if selectable.length}<input
-                        id="select-page"
-                        type="checkbox"
-                        aria-label="全选本页"
-                        checked={allChosen}
-                        indeterminate={chosen.length > 0 && !allChosen}
-                        disabled={busy}
-                        onchange={(event) =>
-                          (chosen = event.currentTarget.checked ? selectable.map((user) => user.id) : [])}
-                      />{:else}<span class="sr-only">选择</span>{/if}</th
+                    >{#if selectable.length}<label class="select-hit"
+                        ><input
+                          id="select-page"
+                          type="checkbox"
+                          aria-label="全选本页"
+                          checked={allChosen}
+                          indeterminate={chosen.length > 0 && !allChosen}
+                          disabled={busy}
+                          onchange={(event) =>
+                            (chosen = event.currentTarget.checked ? selectable.map((user) => user.id) : [])}
+                        /></label
+                      >{:else}<span class="sr-only">选择</span>{/if}</th
                   ><th scope="col">用户</th><th scope="col">登录状态</th><th scope="col">个人展示</th><th scope="col"
                     >身心健康</th
                   ><th scope="col">一起跑步</th><th scope="col">操作</th></tr
@@ -400,13 +402,15 @@
               <tbody class="stagger"
                 >{#each users.items as user (user.id)}<tr>
                     <td class="select-cell"
-                      >{#if !user.is_admin}<input
-                          type="checkbox"
-                          aria-label={`选择 ${user.display_name} @${user.username}`}
-                          checked={chosen.includes(user.id)}
-                          disabled={busy}
-                          onchange={(event) => choose(user.id, event.currentTarget.checked)}
-                        />{/if}</td
+                      >{#if !user.is_admin}<label class="select-hit"
+                          ><input
+                            type="checkbox"
+                            aria-label={`选择 ${user.display_name} @${user.username}`}
+                            checked={chosen.includes(user.id)}
+                            disabled={busy}
+                            onchange={(event) => choose(user.id, event.currentTarget.checked)}
+                          /></label
+                        >{/if}</td
                     >
                     <th scope="row"
                       ><div class="user-cell">
@@ -933,6 +937,10 @@
     flex-wrap: wrap;
     gap: var(--space-3);
   }
+  .dialog-actions :is(button, a) {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
   .user-form {
     display: grid;
     gap: var(--space-4);
@@ -950,11 +958,29 @@
     min-height: 2.75rem;
   }
   .select-cell {
-    width: 2.5rem;
+    width: 2.75rem;
+    padding-block: var(--space-1);
   }
-  .select-cell input {
+  .select-hit {
+    display: inline-grid;
+    place-items: center;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    cursor: pointer;
+  }
+  .select-hit input {
     width: 1.25rem;
     height: 1.25rem;
+    margin: 0;
+  }
+  .admin-users-page :global(.button-secondary.button-compact) {
+    min-width: 2.75rem;
+  }
+  .user-note > summary {
+    display: list-item;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    padding-block: 0.6875rem;
   }
   .selection-toolbar {
     display: flex;

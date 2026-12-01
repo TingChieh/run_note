@@ -187,36 +187,53 @@ test('coarse pointers do not stack a custom menu on the native select', async ({
   expect(await card.evaluate((element) => getComputedStyle(element).transform)).toBe('none');
 });
 
+const hasOverflowClipMarginFallback = () =>
+  [...document.styleSheets].some((sheet) => {
+    const visit = (rules: CSSRuleList): boolean => {
+      for (const rule of rules) {
+        if (rule instanceof CSSSupportsRule && visit(rule.cssRules)) return true;
+        if (rule.cssText.includes('overflow-clip-margin') && rule.cssText.includes('overflow: visible')) return true;
+      }
+      return false;
+    };
+    try {
+      return visit(sheet.cssRules);
+    } catch {
+      return false;
+    }
+  });
+
 test('engines without overflow-clip-margin let the glass rim paint', async ({ page, browserName }) => {
   test.skip(browserName !== 'webkit', 'the fallback is for engines that lack overflow-clip-margin');
   await loginRunner(page);
   await page.goto('/admin/users');
   await page.getByRole('button', { name: '新增用户', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '新增用户', exact: true });
-  const layer = dialog.getByRole('button', { name: '创建用户', exact: true }).locator('.rn-glass-layer');
+  const submit = dialog.getByRole('button', { name: '创建用户', exact: true });
+  const surface = submit.locator(':scope > .rn-glass-surface');
+  const layer = surface.locator('.rn-glass-layer');
   // The non-refracting fallback is a 16px base plus the optical blur, whose default is a setting (not a literal).
   await expect(layer).toHaveCSS('backdrop-filter', `blur(${16 + DEFAULT_GLASS_SETTINGS.blur}px) saturate(1.6)`);
-  const surface = page.locator('.rn-glass-surface').first();
   await expect(surface).toBeAttached();
   const supported = await page.evaluate(() => CSS.supports('overflow-clip-margin: 1px'));
-  const fallback = await page.evaluate(() =>
-    [...document.styleSheets].some((sheet) => {
-      const visit = (rules: CSSRuleList): boolean => {
-        for (const rule of rules) {
-          if (rule instanceof CSSSupportsRule && visit(rule.cssRules)) return true;
-          if (rule.cssText.includes('overflow-clip-margin') && rule.cssText.includes('overflow: visible')) return true;
-        }
-        return false;
-      };
-      try {
-        return visit(sheet.cssRules);
-      } catch {
-        return false;
-      }
-    }),
-  );
-  expect(fallback).toBe(true);
+  expect(await page.evaluate(hasOverflowClipMarginFallback)).toBe(true);
   if (!supported) await expect(surface).toHaveCSS('overflow', 'visible');
+});
+
+test('create-user overlay submit button owns its glass surface and keeps the overflow-clip-margin fallback stylesheet rule', async ({
+  page,
+}) => {
+  await loginRunner(page);
+  await page.goto('/admin/users');
+  await page.getByRole('button', { name: '新增用户', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '新增用户', exact: true });
+  await expect(dialog).toHaveAttribute('data-glass-overlay', '');
+  const submit = dialog.getByRole('button', { name: '创建用户', exact: true });
+  const surface = submit.locator(':scope > .rn-glass-surface');
+  const layer = surface.locator('.rn-glass-layer');
+  await expect(surface).toBeAttached();
+  await expect.poll(() => layer.evaluate((el) => getComputedStyle(el).backdropFilter)).toMatch(/url\("?#lg|blur\(/);
+  expect(await page.evaluate(hasOverflowClipMarginFallback)).toBe(true);
 });
 
 test('goal titles stay on one line and the progress bar drops the native chrome', async ({

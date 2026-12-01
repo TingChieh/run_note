@@ -41,11 +41,13 @@
           <h2 id="admin-title">{hubTitle}</h2>
           <Stamp variant="badge" tone={isAdmin ? 'primary' : 'muted'} value={isAdmin ? '站主' : '个人账号'} />
         </div>
-        <p class="admin-hub-status">
-          {isAdmin ? '已以站主身份登录。' : '已登录个人账号。'}{currentUser.showcase_enabled
-            ? '个人展示已开启，全部运动记录和完整轨迹均会公开展示；私人备注和源文件不公开。'
-            : '个人展示尚未开启，本人仍可在工作区管理数据。'}
-        </p>
+        <nav aria-label="管理入口" class="admin-hub-nav">
+          <a class="button-secondary admin-hub-link" href="/workspace/activities">导入与管理记录</a>
+          <a class="button-secondary admin-hub-link" href="/workspace/dashboard">目标与数据汇总</a>
+          <a class="button-secondary admin-hub-link" href="/workspace/settings">账户设置</a>
+          {#if isAdmin}<a class="button-secondary admin-hub-link" href="/admin/users">用户管理</a>{/if}
+        </nav>
+        <PerforatedDivider variant="plain" class="admin-hub-divider" />
         <ReceiptSurface variant="well" class="admin-status-well">
           <dl class="admin-status-ledger">
             <LedgerRow as="dl" label="账号" value={`@${currentUser.username}`} wrap />
@@ -54,13 +56,11 @@
             <LedgerRow as="dl" label="时区" value={currentUser.timezone} wrap />
           </dl>
         </ReceiptSurface>
-        <PerforatedDivider variant="plain" class="admin-hub-divider" />
-        <nav aria-label="管理入口" class="admin-hub-nav">
-          <a class="button-secondary admin-hub-link" href="/workspace/activities">导入与管理记录</a>
-          <a class="button-secondary admin-hub-link" href="/workspace/dashboard">目标与数据汇总</a>
-          <a class="button-secondary admin-hub-link" href="/workspace/settings">账户设置</a>
-          {#if isAdmin}<a class="button-secondary admin-hub-link" href="/admin/users">用户管理</a>{/if}
-        </nav>
+        <p class="admin-hub-status">
+          {isAdmin ? '已以站主身份登录。' : '已登录个人账号。'}{currentUser.showcase_enabled
+            ? '个人展示已开启，全部运动记录和完整轨迹均会公开展示；私人备注和源文件不公开。'
+            : '个人展示尚未开启，本人仍可在工作区管理数据。'}
+        </p>
       </section>
     </ReceiptSurface>
   </div>
@@ -117,7 +117,7 @@
   .admin-hub-nav {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-3);
+    gap: var(--space-2);
     min-width: 0;
   }
   .admin-hub-link {
@@ -127,6 +127,7 @@
   @media (min-width: 640px) {
     .admin-hub-nav {
       grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space-3);
     }
   }
   @media (min-width: 1024px) {
