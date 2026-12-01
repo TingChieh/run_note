@@ -282,7 +282,7 @@
     <BasemapPicker preference={basemapPreference} style={basemapStyle} status={basemapStatus} />
     {@render controls?.()}
   </div>
-  <div class="absolute bottom-3 left-3">
+  <div class="map-locate">
     <button
       type="button"
       onclick={recenter}
@@ -310,8 +310,8 @@
     {:else if !loaded && !hasRendered}<div class="map-status">
         <FeedbackState kind="loading" title="正在绘制路线…" />
       </div>{/if}
-    {#if basemapStatus === 'failed'}<div class="map-status map-basemap">
-        <span>底图暂不可用，轨迹仍可查看。</span><button
+    {#if basemapStatus === 'failed'}<div class="map-status map-basemap" role="status">
+        <span class="map-basemap-copy">底图暂不可用，轨迹仍可查看。</span><button
           type="button"
           onclick={loadBasemap}
           class="basemap-retry font-medium text-primary underline">重试底图</button
@@ -366,6 +366,12 @@
   .embedded {
     margin-top: 1rem;
   }
+  .map-locate {
+    position: absolute;
+    left: var(--space-3);
+    bottom: var(--space-3);
+    z-index: 2;
+  }
   .locate-button {
     width: 2.75rem;
     padding: 0;
@@ -373,22 +379,32 @@
   .map-status {
     position: absolute;
     inset: 3.5rem 1rem auto;
+    z-index: 2;
     background: var(--surface);
     border-radius: 0.5rem;
   }
   .map-basemap {
-    inset: auto 1rem 2rem;
+    inset: auto 2.75rem var(--space-3) 4rem;
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
-    gap: 0 var(--space-2);
+    gap: var(--space-2);
     width: fit-content;
-    max-width: calc(100% - 2rem);
+    max-width: calc(100% - 6.75rem);
     padding: 0.375rem 0.5rem;
     font-size: var(--text-caption);
+    line-height: var(--line-height-title);
   }
   .map-basemap:has(.basemap-retry) {
     padding-block: 0;
+  }
+  .map-basemap .basemap-retry {
+    padding-inline: 0.375rem;
+  }
+  .map-basemap-copy {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding-block: var(--space-1);
   }
   .route-map {
     height: var(--route-map-height, clamp(18rem, 50svh, 32rem));
@@ -404,6 +420,7 @@
   }
   .basemap-retry {
     display: inline-flex;
+    flex-shrink: 0;
     align-items: center;
     justify-content: center;
     min-width: 2.75rem;
@@ -411,6 +428,7 @@
     padding: 0;
     border-radius: var(--radius-control);
     cursor: pointer;
+    white-space: nowrap;
     text-underline-offset: 0.2em;
   }
   .route-privacy-details > summary {

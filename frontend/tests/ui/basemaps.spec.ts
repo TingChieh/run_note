@@ -212,3 +212,62 @@ test('locate button flies back to the whole route after the map is moved away', 
   expect(back[1]).toBeCloseTo(fitted[1], 2); expect(back[2]).toBe(0); expect(back[3]).toBe(0);
   await expect(page.getByLabel('路线起点')).toBeVisible();
 });
+
+test('embedded dashboard RouteMap keeps retry, recenter and notice disjoint and hit-testable at 320px and 390px on basemap failure', async ({ page }) => {
+  await installActivities(page); const state = await installBasemaps(page); state.fail = true;
+  await loginRunner(page);
+  await page.goto('/workspace/dashboard');
+  const region = page.getByRole('region', { name: '运动足迹', exact: true });
+  await region.scrollIntoViewIfNeeded();
+  await expect(region.getByTestId('route-map-ready')).toBeVisible({ timeout: 20000 });
+  const retry = region.getByRole('button', { name: '重试底图', exact: true });
+  await expect(retry).toBeVisible({ timeout: 20000 });
+  for (const [w, h] of [[320, 568], [390, 844]] as const) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.evaluate(() => new Promise<void>(r => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+    const issues = await page.evaluate(() => {
+      const root = document.querySelector<HTMLElement>('.explorer-route');
+      if (!root) return ['missing .explorer-route'];
+      root.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+      const recenter = root.querySelector<HTMLElement>('button[aria-label="回到路线"]');
+      const notice = root.querySelector<HTMLElement>('.map-basemap');
+      const copy = root.querySelector<HTMLElement>('.map-basemap-copy');
+      const retryBtn = root.querySelector<HTMLElement>('button.basemap-retry');
+      if (!recenter || !notice || !copy || !retryBtn) return ['missing embedded basemap controls'];
+      const errs: string[] = [];
+      for (const [name, el] of [['recenter', recenter], ['notice', notice], ['copy', copy], ['retry', retryBtn]] as const) {
+        if (getComputedStyle(el).pointerEvents === 'none') errs.push(`${name} uses pointer-events: none`);
+      }
+      const rRec = recenter.getBoundingClientRect();
+      const rNot = notice.getBoundingClientRect();
+      const rCop = copy.getBoundingClientRect();
+      const rRet = retryBtn.getBoundingClientRect();
+      if (rRec.width < 44 || rRec.height < 44) errs.push(`recenter ${rRec.width.toFixed(1)}x${rRec.height.toFixed(1)}`);
+      if (rRet.width < 44 || rRet.height < 44) errs.push(`retry ${rRet.width.toFixed(1)}x${rRet.height.toFixed(1)}`);
+      const overlap = (a: DOMRect, b: DOMRect) => {
+        const iw = Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left));
+        const ih = Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+        return iw > 0.5 && ih > 0.5 ? `${iw.toFixed(1)}x${ih.toFixed(1)}` : '';
+      };
+      for (const [label, a, b] of [
+        ['recenter/notice', rRec, rNot],
+        ['recenter/retry', rRec, rRet],
+        ['copy/retry', rCop, rRet],
+      ] as const) {
+        const hit = overlap(a, b);
+        if (hit) errs.push(`${label} overlap ${hit}`);
+      }
+      for (const [name, el] of [['recenter', recenter], ['retry', retryBtn], ['copy', copy]] as const) {
+        el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+        const rect = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+        if (!hit || !el.contains(hit)) errs.push(`${name} center hit ${hit?.tagName ?? 'null'}.${hit?.className ?? ''}`);
+      }
+      return errs;
+    });
+    expect(issues, `embedded dashboard RouteMap at ${w}x${h}`).toEqual([]);
+  }
+  state.fail = false;
+  await retry.click();
+  await basemapReady(page, 'positron');
+});

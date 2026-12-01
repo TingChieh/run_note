@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { loginRunner } from '../fixtures/activities.ts';
+import { installActivities, loginRunner } from '../fixtures/activities.ts';
 
 // ---- Receipt-first admin (item 194 slice 11) ----
 // Synthetic API only (tests/fixtures/ui-api.mjs); isolated accounts created per test.
@@ -72,6 +72,72 @@ function watchErrors(page: Page) {
 
 const noOverflow = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+
+async function assertDisjointAndHitTestable(
+  page: Page,
+  scopeSelector: string,
+  specs: Array<{
+    name: string;
+    selector: string;
+    require44?: boolean;
+    hitTest?: boolean;
+  }>,
+  disjointPairs: Array<[string, string]>,
+  contextLabel: string,
+) {
+  const result = await page.evaluate(
+    ({ scopeSel, items, pairs }) => {
+      const scope = document.querySelector<HTMLElement>(scopeSel);
+      if (!scope) return { errors: [`missing scope ${scopeSel}`] };
+      scope.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+      const errors: string[] = [];
+      const found = new Map<string, { el: HTMLElement; rect: DOMRect }>();
+      for (const item of items) {
+        const el = scope.querySelector<HTMLElement>(item.selector);
+        if (!el) {
+          errors.push(`missing ${item.name} (${item.selector})`);
+          continue;
+        }
+        const rect = el.getBoundingClientRect();
+        found.set(item.name, { el, rect });
+        const pe = getComputedStyle(el).pointerEvents;
+        if (pe === 'none') errors.push(`${item.name} has pointer-events: none`);
+        if (item.require44 && (rect.width < 44 || rect.height < 44)) {
+          errors.push(`${item.name} size ${rect.width.toFixed(1)}x${rect.height.toFixed(1)} < 44x44`);
+        }
+      }
+      for (const [aName, bName] of pairs) {
+        const a = found.get(aName);
+        const b = found.get(bName);
+        if (!a || !b) continue;
+        const iw = Math.max(0, Math.min(a.rect.right, b.rect.right) - Math.max(a.rect.left, b.rect.left));
+        const ih = Math.max(0, Math.min(a.rect.bottom, b.rect.bottom) - Math.max(a.rect.top, b.rect.top));
+        if (iw > 0.5 && ih > 0.5) {
+          errors.push(`${aName} overlaps ${bName} by ${iw.toFixed(1)}x${ih.toFixed(1)}px`);
+        }
+      }
+      for (const item of items) {
+        if (!item.hitTest) continue;
+        const entry = found.get(item.name);
+        if (!entry) continue;
+        entry.el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+        const rect = entry.el.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        const hit = document.elementFromPoint(cx, cy);
+        if (!hit || !entry.el.contains(hit)) {
+          const hitDesc = hit
+            ? `${hit.tagName.toLowerCase()}.${[...hit.classList].join('.')}[${(hit.getAttribute('aria-label') || hit.textContent || '').trim().slice(0, 24)}]`
+            : 'null';
+          errors.push(`${item.name} center (${cx.toFixed(1)},${cy.toFixed(1)}) hit ${hitDesc}`);
+        }
+      }
+      return { errors };
+    },
+    { scopeSel: scopeSelector, items: specs, pairs: disjointPairs },
+  );
+  expect(result.errors, `${contextLabel} disjoint & hit-test`).toEqual([]);
+}
 
 /**
  * Checks every visible interactive element inside `rootSelector` meets the >= 44x44 CSS px touch target requirement.
@@ -741,6 +807,21 @@ test('角色权限隔离、403 无权访问、强制色、键盘焦点、44px �
       expect(box.height, `${label} summary height >= 44px at ${w}x${h}`).toBeGreaterThanOrEqual(44);
       expect(box.width, `${label} summary width >= 44px at ${w}x${h}`).toBeGreaterThanOrEqual(44);
     }
+    await assertDisjointAndHitTestable(
+      page,
+      '.readonly-map-well',
+      [
+        { name: 'recenter', selector: 'button[aria-label="回到路线"]', require44: true, hitTest: true },
+        { name: 'retry', selector: 'button.basemap-retry', require44: true, hitTest: true },
+        { name: 'privacy', selector: 'details.route-privacy-details > summary', require44: true, hitTest: true },
+      ],
+      [
+        ['recenter', 'retry'],
+        ['recenter', 'privacy'],
+        ['retry', 'privacy'],
+      ],
+      `/admin readonly detail RouteMap ${w}x${h}`,
+    );
   }
   await retryBasemap.focus();
   await expect(retryBasemap).toBeFocused();
@@ -772,4 +853,64 @@ test('角色权限隔离、403 无权访问、强制色、键盘焦点、44px �
   await settle(page);
   expect(await noOverflow(page), '320px extreme /admin/users document overflow').toBe(true);
   await capture(page, 'state-admin-users-extreme-320-light', true);
+});
+
+test('共享嵌入态 RouteMap 在 320px 与 390px 底图失败时无重叠且中心命中各自控件', async ({ page }) => {
+  test.setTimeout(120_000);
+  const errors = watchErrors(page);
+  await installActivities(page);
+  await page.route('https://tiles.openfreemap.org/**', (route) => route.abort());
+  await loginRunner(page);
+
+  await page.goto('/workspace/dashboard');
+  const explorerRegion = page.getByRole('region', { name: '运动足迹', exact: true });
+  await explorerRegion.scrollIntoViewIfNeeded();
+  await expect(explorerRegion.getByTestId('route-map-ready')).toBeVisible({ timeout: 20000 });
+  await expect(explorerRegion.getByRole('button', { name: '重试底图', exact: true })).toBeVisible({ timeout: 20000 });
+
+  for (const [w, h] of [
+    [320, 568],
+    [390, 844],
+  ] as const) {
+    for (const theme of ['light', 'dark'] as const) {
+      await page.setViewportSize({ width: w, height: h });
+      await setTheme(page, theme);
+      await settle(page);
+      expect(await noOverflow(page), `/workspace/dashboard embedded RouteMap overflow at ${w}x${h} ${theme}`).toBe(
+        true,
+      );
+      await assertDisjointAndHitTestable(
+        page,
+        '.explorer-route',
+        [
+          { name: 'recenter', selector: 'button[aria-label="回到路线"]', require44: true, hitTest: true },
+          { name: 'notice', selector: '.map-basemap', hitTest: false },
+          { name: 'noticeCopy', selector: '.map-basemap-copy', hitTest: true },
+          { name: 'retry', selector: 'button.basemap-retry', require44: true, hitTest: true },
+          { name: 'privacy', selector: 'details.route-privacy-details > summary', require44: true, hitTest: true },
+          { name: 'prevArrow', selector: 'button.record-previous', require44: true, hitTest: false },
+          { name: 'nextArrow', selector: 'button.record-next', require44: true, hitTest: false },
+          { name: 'attrib', selector: '.maplibregl-ctrl-attrib', hitTest: false },
+        ],
+        [
+          ['recenter', 'notice'],
+          ['recenter', 'retry'],
+          ['noticeCopy', 'retry'],
+          ['notice', 'prevArrow'],
+          ['notice', 'nextArrow'],
+          ['notice', 'attrib'],
+          ['recenter', 'privacy'],
+          ['notice', 'privacy'],
+        ],
+        `/workspace/dashboard embedded RouteMap ${w}x${h} ${theme}`,
+      );
+      await explorerRegion
+        .locator('.explorer-route')
+        .evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }));
+      await settle(page);
+      await capture(page, `state-embedded-routemap-basemap-failed-${w}-${theme}`);
+    }
+  }
+
+  expect(errors).toEqual([]);
 });
