@@ -654,12 +654,17 @@ test('角色权限隔离、403 无权访问、强制色、键盘焦点、44px �
   await page.keyboard.press('Escape');
 
   await page.getByRole('button', { name: '新增用户', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: '新增用户', exact: true })).toBeVisible();
+  const createDialog = page.getByRole('dialog', { name: '新增用户', exact: true });
+  await expect(createDialog).toBeVisible();
   await assertAllInteractiveTargets(page, 'dialog[open]', '/admin/users create-dialog 390x844');
   await page.keyboard.press('Escape');
+  await expect(createDialog).not.toBeVisible();
 
+  await page.getByLabel('邮箱或用户名', { exact: true }).focus();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
   const firstTab = page.locator('.user-state-tabs > button').first();
-  await firstTab.focus();
+  await expect(firstTab).toBeFocused();
   expect(await firstTab.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('solid');
   expect(await firstTab.evaluate((el) => parseFloat(getComputedStyle(el).outlineWidth))).toBeGreaterThanOrEqual(2);
 
