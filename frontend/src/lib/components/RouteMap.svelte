@@ -314,7 +314,7 @@
         <span>底图暂不可用，轨迹仍可查看。</span><button
           type="button"
           onclick={loadBasemap}
-          class="font-medium text-primary underline">重试底图</button
+          class="basemap-retry font-medium text-primary underline">重试底图</button
         >
       </div>
     {:else if basemapStatus === 'loading'}<p role="status" class="map-status map-basemap">正在加载底图…</p>{/if}
@@ -330,7 +330,7 @@
       <span>底图暂不可用，轨迹仍可查看。</span><button
         type="button"
         onclick={loadBasemap}
-        class="font-medium text-primary underline">重试底图</button
+        class="basemap-retry font-medium text-primary underline">重试底图</button
       >
     </div>
   {:else if basemapStatus === 'loading'}<p role="status" class="mt-3 text-sm">正在加载底图…</p>{/if}
@@ -378,9 +378,17 @@
   }
   .map-basemap {
     inset: auto 1rem 2rem;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 var(--space-2);
     width: fit-content;
+    max-width: calc(100% - 2rem);
     padding: 0.375rem 0.5rem;
     font-size: var(--text-caption);
+  }
+  .map-basemap:has(.basemap-retry) {
+    padding-block: 0;
   }
   .route-map {
     height: var(--route-map-height, clamp(18rem, 50svh, 32rem));
@@ -388,11 +396,30 @@
   .basemap-feedback {
     display: flex;
     flex-wrap: wrap;
-    align-items: baseline;
-    gap: var(--space-3);
-    margin-top: var(--space-3);
+    align-items: center;
+    gap: 0 var(--space-3);
+    margin-top: var(--space-2);
     color: var(--muted-foreground);
     font-size: var(--text-small);
+  }
+  .basemap-retry {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    padding: 0;
+    border-radius: var(--radius-control);
+    cursor: pointer;
+    text-underline-offset: 0.2em;
+  }
+  .route-privacy-details > summary {
+    display: list-item;
+    box-sizing: border-box;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    padding-block: var(--space-3);
+    cursor: pointer;
   }
   .spacious .route-map {
     height: 32.5rem;

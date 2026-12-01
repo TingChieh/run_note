@@ -56,10 +56,9 @@ const noOverflow = (page: Page) =>
 /**
  * Checks every visible interactive element inside `rootSelector` meets the >= 44x44 CSS px touch target requirement.
  * - Native checkboxes inside `.select-hit` / `.checkbox-field` are measured by their enclosing `<label>` hit wrapper.
- * - Explicit exemptions (shared third-party / cross-slice map internals outside `/admin` scope):
+ * - Explicit exemptions (third-party / visually-hidden native controls):
  *   1. MapLibre internal zoom/attribution controls (`.maplibregl-ctrl-group`, `.maplibregl-ctrl-attrib`).
  *   2. `BasemapPicker`'s 1px visually-hidden native `<select aria-label="底图样式">` (backed by the visible `图层` button, which is still checked).
- *   3. Shared `RouteMap` inline fallback controls (`重试底图` button and `地图与隐私说明` summary).
  */
 async function assertAllInteractiveTargets(page: Page, rootSelector: string, contextLabel: string) {
   const failures = await page.evaluate(
@@ -71,13 +70,6 @@ async function assertAllInteractiveTargets(page: Page, rootSelector: string, con
       for (const node of nodes) {
         if (node.closest('.maplibregl-ctrl-group, .maplibregl-ctrl-attrib')) continue;
         if (node.matches('select[aria-label="底图样式"]')) continue;
-        if (
-          node.closest('.readonly-map-well') &&
-          ((node.tagName === 'BUTTON' && node.textContent?.trim() === '重试底图') ||
-            (node.tagName === 'SUMMARY' && node.textContent?.trim() === '地图与隐私说明'))
-        ) {
-          continue;
-        }
         const style = getComputedStyle(node);
         if (style.display === 'none' || style.visibility === 'hidden') continue;
         if (node.classList.contains('sr-only')) continue;
@@ -87,7 +79,7 @@ async function assertAllInteractiveTargets(page: Page, rootSelector: string, con
             : node;
         const rect = target.getBoundingClientRect();
         if (rect.width === 0 && rect.height === 0) continue;
-        if (rect.width < 43.5 || rect.height < 43.5) {
+        if (rect.width < 44 || rect.height < 44) {
           const label = (
             node.getAttribute('aria-label') ||
             node.textContent?.trim() ||
@@ -238,6 +230,7 @@ test('Receipt-first 管理页在四种视口与深浅主题下完整、可读且
   for (const [w, h] of [
     [1440, 900],
     [390, 844],
+    [320, 568],
   ] as const) {
     for (const theme of ['light', 'dark'] as const) {
       await page.setViewportSize({ width: w, height: h });
@@ -253,9 +246,11 @@ test('Receipt-first 管理页在四种视口与深浅主题下完整、可读且
   await setTheme(page, 'light');
   await page.goto(`/admin/users/${subject.id}/activities/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa`);
   await expect(page.getByTestId('route-map-ready')).toBeVisible({ timeout: 20000 });
+  await expect(page.getByRole('button', { name: '重试底图', exact: true })).toBeVisible({ timeout: 20000 });
   for (const [w, h] of [
     [1440, 900],
     [390, 844],
+    [320, 568],
   ] as const) {
     for (const theme of ['light', 'dark'] as const) {
       await page.setViewportSize({ width: w, height: h });
@@ -263,6 +258,7 @@ test('Receipt-first 管理页在四种视口与深浅主题下完整、可读且
       await settle(page);
       await expect.poll(() => noOverflow(page), `/admin readonly detail overflow at ${w} ${theme}`).toBe(true);
       await capture(page, `after-admin-readonly-detail-${w}-${theme}`);
+      if (w <= 390) await capture(page, `after-admin-readonly-detail-${w}-${theme}-full`, true);
     }
   }
 
@@ -660,6 +656,16 @@ test('角色权限隔离、403 无权访问、强制色、键盘焦点、44px �
   await page.keyboard.press('Escape');
   await expect(createDialog).not.toBeVisible();
 
+  const memberRow = page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: /普通成员核对/ }) });
+  await memberRow.getByRole('button', { name: '重置密码 普通成员核对', exact: true }).click();
+  const resetDialog = page.getByRole('dialog', { name: '重置用户密码', exact: true });
+  await expect(resetDialog).toBeVisible();
+  await assertAllInteractiveTargets(page, 'dialog[open]', '/admin/users reset-dialog 390x844');
+  await settle(page);
+  await capture(page, 'state-admin-users-reset-390-light');
+  await page.keyboard.press('Escape');
+  await expect(resetDialog).not.toBeVisible();
+
   await page.getByLabel('邮箱或用户名', { exact: true }).focus();
   await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
@@ -677,7 +683,7 @@ test('角色权限隔离、403 无权访问、强制色、键盘焦点、44px �
   await page.keyboard.press('Space');
   await expect(noteDetails).not.toHaveAttribute('open', '');
 
-  // 3d. /admin/users/[id]/activities list & detail targets (including 数据质量与指标说明 and 心率数据表 summaries)
+  // 3d. /admin/users/[id]/activities list & detail targets (including RouteMap retry/privacy and disclosure summaries) at 390x844 and 320x568
   const readonlySubject = await provision(page, {
     username: `readonly_targets_${suffix}`,
     display_name: '触控核对用户',
@@ -689,14 +695,38 @@ test('角色权限隔离、403 无权访问、强制色、键盘焦点、44px �
   await assertAllInteractiveTargets(page, '[data-testid="admin-readonly-receipt"]', '/admin readonly list 390x844');
   await page.goto(`/admin/users/${readonlySubject.id}/activities/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa`);
   await expect(page.getByTestId('route-map-ready')).toBeVisible({ timeout: 20000 });
-  await assertAllInteractiveTargets(page, '[data-testid="admin-readonly-receipt"]', '/admin readonly detail 390x844');
-  for (const label of ['数据质量与指标说明', '心率数据表']) {
-    const summary = page.locator('summary', { hasText: label });
-    expect(await summary.evaluate((el) => getComputedStyle(el).display)).toBe('list-item');
-    const box = (await summary.boundingBox())!;
-    expect(box.height, `${label} summary height >= 44px`).toBeGreaterThanOrEqual(44);
-    expect(box.width, `${label} summary width >= 44px`).toBeGreaterThanOrEqual(44);
+  const retryBasemap = page.getByRole('button', { name: '重试底图', exact: true });
+  await expect(retryBasemap).toBeVisible({ timeout: 20000 });
+  for (const [w, h] of [
+    [390, 844],
+    [320, 568],
+  ] as const) {
+    await page.setViewportSize({ width: w, height: h });
+    await settle(page);
+    expect(await noOverflow(page), `/admin readonly detail overflow at ${w}x${h}`).toBe(true);
+    await assertAllInteractiveTargets(
+      page,
+      '[data-testid="admin-readonly-receipt"]',
+      `/admin readonly detail ${w}x${h}`,
+    );
+    for (const label of ['地图与隐私说明', '数据质量与指标说明', '心率数据表']) {
+      const summary = page.locator('summary', { hasText: label });
+      expect(await summary.evaluate((el) => getComputedStyle(el).display)).toBe('list-item');
+      const box = (await summary.boundingBox())!;
+      expect(box.height, `${label} summary height >= 44px at ${w}x${h}`).toBeGreaterThanOrEqual(44);
+      expect(box.width, `${label} summary width >= 44px at ${w}x${h}`).toBeGreaterThanOrEqual(44);
+    }
   }
+  await retryBasemap.focus();
+  await expect(retryBasemap).toBeFocused();
+  const privacyDetails = page.locator('details.route-privacy-details');
+  const privacySummary = privacyDetails.locator('> summary');
+  await privacySummary.focus();
+  await expect(privacySummary).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(privacyDetails).toHaveAttribute('open', '');
+  await page.keyboard.press('Space');
+  await expect(privacyDetails).not.toHaveAttribute('open', '');
 
   // 4. Extreme long values at 320x568 with zero document overflow
   const extremeUsername = `ext_${suffix}`;
