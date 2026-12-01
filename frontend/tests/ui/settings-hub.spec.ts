@@ -1061,30 +1061,28 @@ test('Receipt-first settings surfaces, desk/paper contrast, zero body glass, ext
   await expect(prefDetails).not.toHaveAttribute('open', '');
 
   // 3. Multi-viewport x light/dark overflow + screenshot sweep (1440x900, 768x1024, 390x844, 320x568).
-  for (const theme of ['light', 'dark'] as const) {
-    await page.evaluate((value) => localStorage.setItem('runnote-theme', value), theme);
-    for (const [slug, route] of [
-      ['settings', '/settings'],
-      ['preferences', '/settings/preferences'],
-      ['shoes', '/settings/shoes'],
-      ['site', '/settings/site'],
-    ] as const) {
-      await page.setViewportSize({ width: 1440, height: 900 });
-      await page.goto(route);
-      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-      await expect(page.getByTestId('settings-receipt')).toBeVisible();
-      if (slug === 'settings') await expect(page.getByTestId('hub-shoes')).toContainText('双使用中');
-      if (slug === 'preferences') await expect(page.getByLabel('每周目标')).toHaveValue('40');
-      if (slug === 'shoes') await expect(page.getByRole('link', { name: /长距离训练鞋/ })).toBeVisible();
-      if (slug === 'site') await expect(page.getByTestId('version-info')).toBeVisible();
-      for (const viewport of [
-        { width: 1440, height: 900 },
-        { width: 768, height: 1024 },
-        { width: 390, height: 844 },
-        { width: 320, height: 568 },
-      ]) {
-        await page.setViewportSize(viewport);
-        await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  for (const viewport of [
+    { width: 1440, height: 900 },
+    { width: 768, height: 1024 },
+    { width: 390, height: 844 },
+    { width: 320, height: 568 },
+  ]) {
+    for (const theme of ['light', 'dark'] as const) {
+      await page.setViewportSize(viewport);
+      await page.evaluate((value) => localStorage.setItem('runnote-theme', value), theme);
+      for (const [slug, route] of [
+        ['settings', '/settings'],
+        ['preferences', '/settings/preferences'],
+        ['shoes', '/settings/shoes'],
+        ['site', '/settings/site'],
+      ] as const) {
+        await page.goto(route);
+        await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+        await expect(page.getByTestId('settings-receipt')).toBeVisible();
+        if (slug === 'settings') await expect(page.getByTestId('hub-shoes')).toContainText('双使用中');
+        if (slug === 'preferences') await expect(page.getByLabel('每周目标')).toHaveValue('40');
+        if (slug === 'shoes') await expect(page.getByRole('link', { name: /长距离训练鞋/ })).toBeVisible();
+        if (slug === 'site') await expect(page.getByTestId('version-info')).toBeVisible();
         expect(
           await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
           `${route} overflow at ${viewport.width}x${viewport.height} ${theme}`,

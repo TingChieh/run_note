@@ -84,13 +84,11 @@ test.describe('signed-in site owner', () => {
   });
 
   test('targets are at least 44px, the bar fits and nothing overflows at 320, 390 and 768', async ({ page }) => {
-    for (const path of ['/', '/activities', '/footprints', '/routes', '/records', '/settings']) {
-      await page.setViewportSize({ width: 390, height: 844 });
-      await page.goto(path);
-      await ready(page);
-      for (const width of [320, 390, 768]) {
-        await page.setViewportSize({ width, height: 844 });
-        await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    for (const width of [320, 390, 768]) {
+      await page.setViewportSize({ width, height: 844 });
+      for (const path of ['/', '/activities', '/footprints', '/routes', '/records', '/settings']) {
+        await page.goto(path);
+        await ready(page);
         await noOverflow(page);
         const metrics = await page.getByTestId('mobile-tabbar').evaluate((bar) => ({
           bar: bar.getBoundingClientRect().toJSON() as DOMRect,
@@ -429,24 +427,23 @@ test.describe('signed-in site owner', () => {
     const errors = collectErrors(page);
     for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
-      for (const path of ['/', '/footprints', '/settings']) {
-        await page.setViewportSize({ width: 390, height: 844 });
-        await page.goto(path);
-        await ready(page);
-        await expect(page.locator('html')).toHaveAttribute('data-theme', scheme);
-        const name = path === '/' ? 'today' : path.slice(1);
-        for (const [width, height] of [
-          [390, 844],
-          [768, 1024],
-          [1440, 900],
-        ] as const) {
-          await page.setViewportSize({ width, height });
+      for (const [width, height] of [
+        [390, 844],
+        [768, 1024],
+        [1440, 900],
+      ] as const) {
+        await page.setViewportSize({ width, height });
+        for (const path of ['/', '/footprints', '/settings']) {
+          await page.goto(path);
+          await ready(page);
+          await expect(page.locator('html')).toHaveAttribute('data-theme', scheme);
           await page.evaluate(async () => {
             await document.fonts.ready;
             await Promise.all(document.getAnimations().map((animation) => animation.finished.catch(() => undefined)));
             await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
           });
           await noOverflow(page);
+          const name = path === '/' ? 'today' : path.slice(1);
           await page.screenshot({ path: test.info().outputPath(`mobile-shell-${name}-${width}-${scheme}.png`) });
         }
       }

@@ -597,37 +597,61 @@ test('history strip pages to the end and back without reduced motion', async ({ 
   const next = region.locator('.strip-next');
   await expect(region.getByRole('button', { name: '选择运动 运动 1', exact: true })).toBeVisible();
   const left = () => strip.evaluate((el) => el.scrollLeft);
-  const settled = async () =>
+  const settled = async (options?: { from?: number }) =>
     strip.evaluate(
-      (el) =>
-        new Promise<number>((resolve) => {
+      (el, from) =>
+        new Promise<number>((resolve, reject) => {
           let last = el.scrollLeft;
           let stableFrames = 0;
+          let moved = from === undefined || Math.abs(last - from) >= 1;
           const started = performance.now();
           let done = false;
+          let rafId = 0;
+          const cleanup = () => {
+            done = true;
+            cancelAnimationFrame(rafId);
+            el.removeEventListener('scroll', onScroll);
+            el.removeEventListener('scrollend', onScrollEnd);
+          };
           const finish = () => {
             if (done) return;
-            done = true;
-            el.removeEventListener('scrollend', onScrollEnd);
+            cleanup();
             resolve(el.scrollLeft);
           };
-          const onScrollEnd = () => finish();
-          el.addEventListener('scrollend', onScrollEnd, { once: true });
+          const onScroll = () => {
+            if (from === undefined || Math.abs(el.scrollLeft - from) >= 1) moved = true;
+            stableFrames = 0;
+          };
+          const onScrollEnd = () => {
+            if (from === undefined || moved || Math.abs(el.scrollLeft - from) >= 1) finish();
+          };
+          el.addEventListener('scroll', onScroll, { passive: true });
+          el.addEventListener('scrollend', onScrollEnd);
           const tick = () => {
             if (done) return;
             const current = el.scrollLeft;
-            if (Math.abs(current - last) < 1) {
+            if (from !== undefined && Math.abs(current - from) >= 1) moved = true;
+            if (moved && Math.abs(current - last) < 1) {
               stableFrames += 1;
               if (stableFrames >= 4) return finish();
             } else {
               last = current;
               stableFrames = 0;
             }
-            if (performance.now() - started >= 4000) return finish();
-            requestAnimationFrame(tick);
+            if (performance.now() - started >= 4000) {
+              cleanup();
+              reject(
+                new Error(
+                  `Scroll did not settle within 4000ms (from=${from ?? 'any'}, scrollLeft=${current}, moved=${moved})`,
+                ),
+              );
+              return;
+            }
+            rafId = requestAnimationFrame(tick);
           };
-          requestAnimationFrame(tick);
+          rafId = requestAnimationFrame(tick);
         }),
+      options?.from,
     );
   for (const [width, height] of [
     [1280, 800],
@@ -648,14 +672,14 @@ test('history strip pages to the end and back without reduced motion', async ({ 
       Math.max(...widths) - Math.min(...widths),
       `${width} strip width changed while scrolling`,
     ).toBeLessThanOrEqual(1);
-    expect(await settled(), `${width} first page`).toBeGreaterThan(200);
+    expect(await settled({ from: 0 }), `${width} first page`).toBeGreaterThan(200);
     await region.locator('.strip-frame').screenshot({ path: testInfo.outputPath(`smooth-strip-${width}-paged.png`) });
     for (let attempt = 0; attempt < 12; attempt += 1) {
       const before = await left();
       const room = await strip.evaluate((el) => el.scrollWidth - el.clientWidth - el.scrollLeft);
       if (room <= 8) break;
       await next.click();
-      expect(await settled(), `${width} page ${attempt}`).toBeGreaterThan(before + 40);
+      expect(await settled({ from: before }), `${width} page ${attempt}`).toBeGreaterThan(before + 40);
     }
     expect(
       await strip.evaluate((el) => el.scrollWidth - el.clientWidth - el.scrollLeft),
@@ -668,7 +692,7 @@ test('history strip pages to the end and back without reduced motion', async ({ 
       const before = await left();
       if (before <= 8) break;
       await prev.click();
-      expect(await settled(), `${width} back ${attempt}`).toBeLessThan(before - 40);
+      expect(await settled({ from: before }), `${width} back ${attempt}`).toBeLessThan(before - 40);
     }
     expect(await left(), `${width} returned`).toBeLessThan(8);
     await expect(prev).toBeDisabled();
