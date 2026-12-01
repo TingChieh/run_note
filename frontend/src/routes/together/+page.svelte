@@ -276,7 +276,8 @@
           <p>
             <a
               class="button-secondary"
-              href={page.data.user.is_admin ? '/settings/preferences' : '/workspace/settings/preferences'}>去设置里加入</a
+              href={page.data.user.is_admin ? '/settings/preferences' : '/workspace/settings/preferences'}
+              >去设置里加入</a
             >
           </p>{:else}<p>还没有人加入</p>{/if}
       </section>{:else}
