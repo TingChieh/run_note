@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { loginRunner } from '../fixtures/activities.ts';
 
 const id = '34567890-1234-4567-8899-012345678901';
 const pagePath = `/activities/${id}`;
@@ -10,10 +11,8 @@ const png = Buffer.from(
 );
 
 async function signIn(page: Page) {
-  await page.goto('/admin?next=' + encodeURIComponent(pagePath));
-  await page.getByLabel('邮箱', { exact: true }).fill('runner@example.com');
-  await page.getByLabel('密码', { exact: true }).fill('Synthetic-ui-password-2026');
-  await page.getByRole('button', { name: '登录', exact: true }).click();
+  await loginRunner(page);
+  await page.goto(pagePath);
   await expect(page).toHaveURL((url) => url.pathname === pagePath);
 }
 

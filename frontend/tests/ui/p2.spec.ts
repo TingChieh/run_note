@@ -29,7 +29,7 @@ test('admin login native validation, password visibility, busy and failure retry
   await page.getByRole('button',{name:'登录',exact:true}).click();await expect(page).toHaveURL(/\/$/);
 });
 test('settings separates draft from saved public state and saves with retry',async({page})=>{
-  await loginRunner(page);await responsive(page,'settings');
+  await loginRunner(page);await page.goto('/settings');await responsive(page,'settings');
   await page.getByLabel('昵称',{exact:true}).fill('新的跑者');
   await expect(page.getByText('有未保存的更改',{exact:true})).toBeVisible();
   await page.getByRole('button',{name:'保存个人资料',exact:true}).click();

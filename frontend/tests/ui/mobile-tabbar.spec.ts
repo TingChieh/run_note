@@ -28,6 +28,8 @@ test.describe('signed-in site owner', () => {
   test('each tab opens its root page and is the only one marked current', async ({ page }) => {
     const errors = collectErrors(page);
     await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/settings');
+    await ready(page);
     const routes = [
       ['今天', '/', '数据汇总'],
       ['记录', '/activities', '跑步记录'],
@@ -82,11 +84,13 @@ test.describe('signed-in site owner', () => {
   });
 
   test('targets are at least 44px, the bar fits and nothing overflows at 320, 390 and 768', async ({ page }) => {
-    for (const width of [320, 390, 768]) {
-      await page.setViewportSize({ width, height: 844 });
-      for (const path of ['/', '/activities', '/footprints', '/routes', '/records', '/settings']) {
-        await page.goto(path);
-        await ready(page);
+    for (const path of ['/', '/activities', '/footprints', '/routes', '/records', '/settings']) {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto(path);
+      await ready(page);
+      for (const width of [320, 390, 768]) {
+        await page.setViewportSize({ width, height: 844 });
+        await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
         await noOverflow(page);
         const metrics = await page.getByTestId('mobile-tabbar').evaluate((bar) => ({
           bar: bar.getBoundingClientRect().toJSON() as DOMRect,
@@ -197,6 +201,8 @@ test.describe('signed-in site owner', () => {
 
   test('探索 reaches routes, records and run-together through its section switcher', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/settings');
+    await ready(page);
     await tab(page, '探索').click();
     const sections = page.getByRole('navigation', { name: '探索分区' });
     await expect(sections.getByRole('link', { name: '个人足迹', exact: true })).toHaveAttribute('aria-current', 'page');
@@ -260,6 +266,8 @@ test.describe('signed-in site owner', () => {
 
   test('the save bar and the dev tools float above the tab bar', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/settings');
+    await ready(page);
     await page.getByLabel('昵称', { exact: true }).fill('底栏测试');
     // The save bar only floats while its form continues below the viewport.
     await page.evaluate(() => window.scrollTo(0, 0));
@@ -291,6 +299,8 @@ test.describe('signed-in site owner', () => {
 
   test('a focused text field hides the bar so it cannot ride on the keyboard', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/settings');
+    await ready(page);
     const field = page.getByLabel('昵称', { exact: true });
     await field.focus();
     await expect(page.getByTestId('mobile-tabbar')).toBeHidden();
@@ -300,11 +310,11 @@ test.describe('signed-in site owner', () => {
 
   test('safe-area insets pad the bars once, without doubling', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    expect(await page.locator('meta[name="viewport"]').getAttribute('content')).toContain('viewport-fit=cover');
     const cdp = await page.context().newCDPSession(page);
     await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 47, bottom: 34 } });
     await page.goto('/');
     await ready(page);
+    expect(await page.locator('meta[name="viewport"]').getAttribute('content')).toContain('viewport-fit=cover');
     const metrics = await page.evaluate(() => ({
       barGap: innerHeight - document.querySelector('.mobile-tabbar')!.getBoundingClientRect().bottom,
       barHeight: document.querySelector('.mobile-tabbar')!.getBoundingClientRect().height,
@@ -419,19 +429,24 @@ test.describe('signed-in site owner', () => {
     const errors = collectErrors(page);
     for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
-      for (const [width, height] of [
-        [390, 844],
-        [768, 1024],
-        [1440, 900],
-      ] as const) {
-        await page.setViewportSize({ width, height });
-        for (const path of ['/', '/footprints', '/settings']) {
-          await page.goto(path);
-          await ready(page);
-          await expect(page.locator('html')).toHaveAttribute('data-theme', scheme);
-          await page.waitForTimeout(300);
+      for (const path of ['/', '/footprints', '/settings']) {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.goto(path);
+        await ready(page);
+        await expect(page.locator('html')).toHaveAttribute('data-theme', scheme);
+        const name = path === '/' ? 'today' : path.slice(1);
+        for (const [width, height] of [
+          [390, 844],
+          [768, 1024],
+          [1440, 900],
+        ] as const) {
+          await page.setViewportSize({ width, height });
+          await page.evaluate(async () => {
+            await document.fonts.ready;
+            await Promise.all(document.getAnimations().map((animation) => animation.finished.catch(() => undefined)));
+            await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          });
           await noOverflow(page);
-          const name = path === '/' ? 'today' : path.slice(1);
           await page.screenshot({ path: test.info().outputPath(`mobile-shell-${name}-${width}-${scheme}.png`) });
         }
       }

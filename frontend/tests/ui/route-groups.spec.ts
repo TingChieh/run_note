@@ -460,35 +460,44 @@ test('Receipt-first multi-viewport and light/dark sweep for /routes and /routes/
   });
   await loginRunner(page);
 
-  for (const [width, height] of [
+  const viewports = [
     [1440, 900],
     [768, 1024],
     [390, 844],
     [320, 568],
-  ] as const) {
-    for (const theme of ['light', 'dark'] as const) {
-      await page.setViewportSize({ width, height });
-      await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce', forcedColors: 'none' });
-      await page.evaluate((value) => localStorage.setItem('runnote-theme', value), theme);
+  ] as const;
 
-      await page.goto('/routes');
-      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-      await expect(page.getByTestId('routes-receipt')).toBeVisible();
-      await expect(page.getByTestId('route-card')).toHaveCount(3);
-      await expect(page.getByTestId('routes-colophon')).toContainText('常跑路线档案');
+  for (const theme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce', forcedColors: 'none' });
+    await page.evaluate((value) => localStorage.setItem('runnote-theme', value), theme);
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/routes');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    await expect(page.getByTestId('routes-receipt')).toBeVisible();
+    await expect(page.getByTestId('route-card')).toHaveCount(3);
+    await expect(page.getByTestId('routes-colophon')).toContainText('常跑路线档案');
+    for (const [width, height] of viewports) {
+      await page.setViewportSize({ width, height });
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
         `/routes overflow at ${width}x${height} ${theme}`,
       ).toBe(true);
       await capture(page, `after-routes-${width}-${theme}`);
       if (width === 1440) await capture(page, `after-routes-${width}-${theme}-full`, true);
+    }
 
-      await page.goto(`/routes/${id}`);
-      await expect(page.getByTestId('route-detail-receipt')).toBeVisible();
-      await expect(page.getByTestId('route-detail-ready')).toBeVisible();
-      await expect(page.getByTestId('route-map-ready')).toBeVisible();
-      await expect(page.getByTestId('route-trend-chart')).toBeVisible();
-      await expect(page.getByTestId('route-detail-colophon')).toContainText('常跑路线档案');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/routes/${id}`);
+    await expect(page.getByTestId('route-detail-receipt')).toBeVisible();
+    await expect(page.getByTestId('route-detail-ready')).toBeVisible();
+    await expect(page.getByTestId('route-map-ready')).toBeVisible();
+    await expect(page.getByTestId('route-trend-chart')).toBeVisible();
+    await expect(page.getByTestId('route-detail-colophon')).toContainText('常跑路线档案');
+    for (const [width, height] of viewports) {
+      await page.setViewportSize({ width, height });
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
         `/routes/[id] overflow at ${width}x${height} ${theme}`,

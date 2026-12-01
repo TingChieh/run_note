@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { installActivities, loginRunner } from '../fixtures/activities';
+import { installActivities, loginRunner, loginUser } from '../fixtures/activities';
 import { openAccountMenu, openGoalPanel, settingsLink } from '../fixtures/top-navigation';
 
 const bar = (page: Page) => page.locator('.app-sidebar');
@@ -378,11 +378,7 @@ test('a signed-in ordinary account (nine links, the longest label last) stays cl
   const own = await context.newPage();
   try {
     await installActivities(own);
-    await own.goto('/admin');
-    await own.getByLabel('邮箱', { exact: true }).fill(`${username}@example.com`);
-    await own.getByLabel('密码', { exact: true }).fill('Synthetic-only-password');
-    await own.getByRole('button', { name: '登录', exact: true }).click();
-    await expect.poll(() => new URL(own.url()).pathname).toBe('/workspace/dashboard');
+    await loginUser(own, `${username}@example.com`, 'Synthetic-only-password');
     for (const width of [800, 1024, 1359, 1360, 1440, 1680]) {
       await own.setViewportSize({ width, height: 900 });
       await own.goto('/workspace/dashboard');

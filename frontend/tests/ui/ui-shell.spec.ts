@@ -1,11 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
+import { loginRunner } from '../fixtures/activities';
 import { openAccountMenu, openGoalPanel, settingsLink } from '../fixtures/top-navigation';
 async function login(page: Page) {
-  await page.goto('/admin?next=%2Fsettings');
-  await expect(page.locator('header')).toHaveAttribute('data-auth-ready', 'true');
-  await page.getByLabel('邮箱', { exact: true }).fill('runner@example.com');
-  await page.getByLabel('密码', { exact: true }).fill('Synthetic-ui-password-2026');
-  await page.getByRole('button', { name: '登录', exact: true }).click();
+  await loginRunner(page);
+  await page.goto('/settings');
   await expect(page).toHaveURL(/\/settings$/, { timeout: 15_000 });
   await expect(page.locator('header')).toHaveAttribute('data-auth-ready', 'true');
 }

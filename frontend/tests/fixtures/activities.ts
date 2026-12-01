@@ -23,15 +23,26 @@ export function syntheticReplay(mode: 'real' | 'simulated' = 'real') {
     segments: [segment(0, 0, 121, 0, 0, 121.48), segment(1, 600, 20, 720, 1800, 121.4875)],
   };
 }
+export function uiOrigin() {
+  return `http://127.0.0.1:${process.env.UI_WEB_PORT ?? 5191}`;
+}
+export async function loginUser(page: Page, email: string, password: string) {
+  const origin = uiOrigin();
+  const response = await page.request.post(`${origin}/api/v1/auth/login`, {
+    headers: { Origin: origin },
+    data: { email, password },
+  });
+  expect(response.ok()).toBe(true);
+  // Park the page on the same origin without loading SvelteKit/Vite so immediate localStorage/sessionStorage/fetch setup works.
+  await page.route(
+    `${origin}/__ui_origin`,
+    (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html>' }),
+    { times: 1 },
+  );
+  await page.goto(`${origin}/__ui_origin`, { waitUntil: 'commit' });
+}
 export async function loginRunner(page: Page) {
-  await page.goto('/admin?next=%2Fsettings');
-  await expect(page.getByRole('button', { name: '登录', exact: true })).toBeEnabled();
-  await page.getByLabel('邮箱', { exact: true }).fill('runner@example.com');
-  await page.getByLabel('密码', { exact: true }).fill('Synthetic-ui-password-2026');
-  await page.getByRole('button', { name: '登录', exact: true }).click();
-  // The redirect compiles the settings route first on a cold dev server; and the next goto() must not abort the hydration that follows it.
-  await expect(page).toHaveURL(/\/settings$/, { timeout: 15_000 });
-  await expect(page.locator('header')).toHaveAttribute('data-auth-ready', 'true');
+  await loginUser(page, 'runner@example.com', 'Synthetic-ui-password-2026');
 }
 export async function installActivities(page: Page) {
   const state = {
@@ -61,7 +72,7 @@ export async function installActivities(page: Page) {
     if (path.endsWith('/shares') && req.method() === 'GET') return send({ items: state.links });
     if (path.endsWith('/shares') && req.method() === 'POST') {
       const link: Share = { link_id: '33333333-3333-4333-8333-333333333333', created_at: '2026-10-13T02:00:00Z', expires_at: null, revoked_at: null, status: 'active' };
-      state.links = [link]; return send({ link_id: link.link_id, share_url: 'http://127.0.0.1:5191/shared/synthetic-token', expires_at: null });
+      state.links = [link]; return send({ link_id: link.link_id, share_url: `${uiOrigin()}/shared/synthetic-token`, expires_at: null });
     }
     if (req.method() === 'DELETE') { state.links = state.links.map(link => ({ ...link, status: 'revoked', revoked_at: '2026-10-13T02:01:00Z' })); return send({}); }
     const item = state.records.find(record => path.endsWith(record.id));

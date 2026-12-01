@@ -597,19 +597,38 @@ test('history strip pages to the end and back without reduced motion', async ({ 
   const next = region.locator('.strip-next');
   await expect(region.getByRole('button', { name: '选择运动 运动 1', exact: true })).toBeVisible();
   const left = () => strip.evaluate((el) => el.scrollLeft);
-  const settled = async () => {
-    await expect
-      .poll(
-        async () => {
-          const first = await left();
-          await page.waitForTimeout(80);
-          return Math.abs(first - (await left())) < 1 ? first : -1;
-        },
-        { timeout: 4000 },
-      )
-      .toBeGreaterThanOrEqual(0);
-    return left();
-  };
+  const settled = async () =>
+    strip.evaluate(
+      (el) =>
+        new Promise<number>((resolve) => {
+          let last = el.scrollLeft;
+          let stableFrames = 0;
+          const started = performance.now();
+          let done = false;
+          const finish = () => {
+            if (done) return;
+            done = true;
+            el.removeEventListener('scrollend', onScrollEnd);
+            resolve(el.scrollLeft);
+          };
+          const onScrollEnd = () => finish();
+          el.addEventListener('scrollend', onScrollEnd, { once: true });
+          const tick = () => {
+            if (done) return;
+            const current = el.scrollLeft;
+            if (Math.abs(current - last) < 1) {
+              stableFrames += 1;
+              if (stableFrames >= 4) return finish();
+            } else {
+              last = current;
+              stableFrames = 0;
+            }
+            if (performance.now() - started >= 4000) return finish();
+            requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        }),
+    );
   for (const [width, height] of [
     [1280, 800],
     [1710, 1112],

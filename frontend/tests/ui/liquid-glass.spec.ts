@@ -118,6 +118,7 @@ test('pressing a glass preview button deforms its sampled backdrop and restores 
 
 test('select menus animate both ways and a second trigger click dismisses without reopening', async ({ page }) => {
   await loginRunner(page);
+  await page.goto('/settings');
   await openGoalPanel(page);
   const select = page.locator('.app-sidebar select').first();
   await expect(select).toHaveClass(/rn-liquid-select/);
@@ -140,6 +141,7 @@ test('select menus animate both ways and a second trigger click dismisses withou
 
 test('liquid navigation follows hover then returns to the current route along the x axis', async ({ page }) => {
   await loginRunner(page);
+  await page.goto('/settings');
   const nav = page.getByRole('navigation', { name: '主要导航' });
   const indicator = nav.locator('.rn-moving-outline');
   // Settings is not in the navigation: its current-page marker is the avatar's ring, and the lens stays idle.

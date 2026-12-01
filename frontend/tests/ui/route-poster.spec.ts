@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { sampleActivity, loginRunner } from '../fixtures/activities';
+import { sampleActivity, loginRunner, uiOrigin } from '../fixtures/activities';
 import { expectPosterDialogFits, fitViewports } from '../fixtures/poster-fit';
 
 async function installPoster(page: Page, count = 251) {
@@ -470,7 +470,7 @@ test('signed-in accounts can only share their own records', async ({page, browse
   await installPoster(page,3); await loginRunner(page);
   const username = `ui_poster_${Date.now().toString(36)}`;
   const created = await page.request.post('/api/v1/admin/users', {
-    headers: { Origin: 'http://127.0.0.1:5191', 'X-CSRF-Token': 'ui-csrf' },
+    headers: { Origin: uiOrigin(), 'X-CSRF-Token': 'ui-csrf' },
     data: { email: `${username}@example.com`, username, display_name: '合成跑者', timezone: 'Asia/Shanghai', password: 'Synthetic-only-password', is_active: true, showcase_enabled: true },
   });
   expect(created.status()).toBe(201);

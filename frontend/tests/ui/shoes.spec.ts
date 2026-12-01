@@ -1,14 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
 import { join } from 'node:path';
+import { loginRunner } from '../fixtures/activities.ts';
 
 const activity = '34567890-1234-4567-8899-012345678901';
 const sampleShoe = '45d68910-3d3d-4c10-8e13-ea016883ff41';
 
 async function signIn(page: Page, path: string) {
-  await page.goto('/admin?next=' + encodeURIComponent(path));
-  await page.getByLabel('邮箱', { exact: true }).fill('runner@example.com');
-  await page.getByLabel('密码', { exact: true }).fill('Synthetic-ui-password-2026');
-  await page.getByRole('button', { name: '登录', exact: true }).click();
+  await loginRunner(page);
+  await page.goto(path);
   await expect(page).toHaveURL((url) => url.pathname === path);
   await expect(page.locator('header').first()).toHaveAttribute('data-auth-ready', 'true');
 }

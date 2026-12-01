@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { installActivities, loginRunner, sampleActivity, openImport } from '../fixtures/activities.ts';
+import { installActivities, loginRunner, sampleActivity, openImport, uiOrigin } from '../fixtures/activities.ts';
 
 async function create(page: Page, username: string, published = false) {
   await page.getByRole('button', { name: '新增用户', exact: true }).click();
@@ -77,7 +77,7 @@ test('new account dialog keeps drafts after conflict and supports Escape and nar
 
 async function provision(page: Page, username: string, published: boolean) {
   const response = await page.request.post('/api/v1/admin/users', {
-    headers: { Origin: 'http://127.0.0.1:5191', 'X-CSRF-Token': 'ui-csrf' },
+    headers: { Origin: uiOrigin(), 'X-CSRF-Token': 'ui-csrf' },
     data: { email: `${username}@example.com`, username, display_name: `跑者 ${username}`, timezone: 'Asia/Shanghai', password: 'Synthetic-only-password', is_active: true, showcase_enabled: published },
   });
   expect(response.status()).toBe(201);
