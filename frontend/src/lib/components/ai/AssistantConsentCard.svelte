@@ -68,7 +68,9 @@
   {#if consent.consented}
     <div class="consent-footer">
       <p class="consent-meta">
-        协议版本：{consent.consent_version ?? consent.required_version} · 同意时间：{formatTime(consent.consented_at)}。撤回后历史会话仍可只读查看，新提问将暂停直至重新同意。
+        协议版本：{consent.consent_version ?? consent.required_version} · 同意时间：{formatTime(
+          consent.consented_at,
+        )}。撤回后历史会话仍可只读查看，新提问将暂停直至重新同意。
       </p>
       <button type="button" class="button-secondary consent-revoke" disabled={busy} onclick={onrevoke}>
         {busy ? '正在撤回…' : '撤回数据使用同意'}

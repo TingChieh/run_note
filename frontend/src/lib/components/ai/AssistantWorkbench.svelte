@@ -154,7 +154,12 @@
 
   function formatTime(iso: string): string {
     try {
-      return new Date(iso).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+      return new Date(iso).toLocaleString('zh-CN', {
+        month: 'numeric',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
     } catch {
       return iso;
     }
@@ -182,7 +187,8 @@
       const value = await readAssistantContext(fetcher);
       if (!disposed && token === contextToken) context = value;
     } catch (cause) {
-      if (!disposed && token === contextToken && !silent) contextError = errorMessage(cause, '暂时无法读取 AI 助手状态');
+      if (!disposed && token === contextToken && !silent)
+        contextError = errorMessage(cause, '暂时无法读取 AI 助手状态');
     } finally {
       if (!disposed && token === contextToken && !silent) contextLoading = false;
     }
@@ -708,7 +714,9 @@
         pendingRetry = { conversationId: convId, content: text, key: requestKey };
         sendError = '流式响应意外提前结束，结果尚未确认。可同步最新会话记录，或按原请求标识重试。';
         sendErrorCode = 'STREAM_INTERRUPTED';
-        updateAssistant((msg) => (msg.status === 'streaming' ? { ...msg, status: 'failed', error_code: 'STREAM_INTERRUPTED' } : msg));
+        updateAssistant((msg) =>
+          msg.status === 'streaming' ? { ...msg, status: 'failed', error_code: 'STREAM_INTERRUPTED' } : msg,
+        );
       } else {
         void loadConversations(0);
       }
@@ -728,7 +736,12 @@
           pendingRetry = { conversationId: convId, content: text, key: requestKey };
         } else if (code === 'AI_PROVIDER_ERROR' || code === 'AI_TIMEOUT' || code === 'AI_OUTPUT_INVALID') {
           lastFailedPrompt = text;
-        } else if (code === 'AI_IN_PROGRESS' || code === 'AI_RATE_LIMITED' || code === 'AI_QUOTA_EXCEEDED' || code === 'AI_BUDGET_EXHAUSTED') {
+        } else if (
+          code === 'AI_IN_PROGRESS' ||
+          code === 'AI_RATE_LIMITED' ||
+          code === 'AI_QUOTA_EXCEEDED' ||
+          code === 'AI_BUDGET_EXHAUSTED'
+        ) {
           // Preserve unsent draft when rejected before running.
           if (!replay && !messages.some((m) => m.id === assistantMsgId && m.content)) {
             draft = text;
@@ -826,7 +839,9 @@
     <FeedbackState kind="loading" title="正在读取会话…" />
   {:else if listError}
     <FeedbackState kind="error" title={listError}>
-      <button type="button" class="button-secondary button-compact" onclick={() => void loadConversations(0)}>重试</button>
+      <button type="button" class="button-secondary button-compact" onclick={() => void loadConversations(0)}
+        >重试</button
+      >
     </FeedbackState>
   {:else if conversations && conversations.items.length === 0}
     <p class="sidebar-empty">暂无历史会话，点击快捷提问或下方输入框即可开始。</p>
@@ -860,7 +875,12 @@
               />
               <div class="rename-actions">
                 <button type="submit" class="button-secondary button-compact" disabled={convBusy}>保存</button>
-                <button type="button" class="button-secondary button-compact" disabled={convBusy} onclick={() => cancelRename(conv.id)}>取消</button>
+                <button
+                  type="button"
+                  class="button-secondary button-compact"
+                  disabled={convBusy}
+                  onclick={() => cancelRename(conv.id)}>取消</button
+                >
               </div>
             </form>
           {:else}
@@ -906,7 +926,11 @@
     </FeedbackState>
   </div>
 {:else if context}
-  <div class="section-rule assistant-layout" class:sidebar-collapsed={sidebarCollapsed} data-testid="ai-assistant-workbench">
+  <div
+    class="section-rule assistant-layout"
+    class:sidebar-collapsed={sidebarCollapsed}
+    data-testid="ai-assistant-workbench"
+  >
     <aside bind:this={sidebarEl} class="history-sidebar" aria-label="历史会话">
       <div class="sidebar-header">
         <h2>历史会话</h2>
@@ -914,7 +938,9 @@
           type="button"
           class="button-secondary button-compact"
           aria-expanded={!sidebarCollapsed}
-          onclick={() => { sidebarCollapsed = true; }}
+          onclick={() => {
+            sidebarCollapsed = true;
+          }}
         >
           收起
         </button>
@@ -939,12 +965,19 @@
             <button
               type="button"
               class="button-secondary button-compact desktop-expand-btn"
-              onclick={() => { sidebarCollapsed = false; }}
+              onclick={() => {
+                sidebarCollapsed = false;
+              }}
             >
               展开历史
             </button>
           {/if}
-          <button type="button" class="button-secondary button-compact mobile-new-btn" disabled={streaming} onclick={startNewConversation}>
+          <button
+            type="button"
+            class="button-secondary button-compact mobile-new-btn"
+            disabled={streaming}
+            onclick={startNewConversation}
+          >
             新建会话
           </button>
           <span class="chat-title">{activeConversation?.title || '新会话'}</span>
@@ -952,8 +985,9 @@
 
         <div class="toolbar-right">
           <span class="quota-pill" data-testid="ai-quota-pill">
-            今日剩余 {context.quota.remaining_messages_today}/{context.quota.daily_message_limit} 次
-            · 额度 {formatTokens(context.quota.remaining_tokens_today)}
+            今日剩余 {context.quota.remaining_messages_today}/{context.quota.daily_message_limit} 次 · 额度 {formatTokens(
+              context.quota.remaining_tokens_today,
+            )}
           </span>
           <button
             type="button"
@@ -973,7 +1007,12 @@
       {/if}
 
       {#if unavailableReason}
-        <div class="status-strip unavailable-banner" data-tone="warning" role="note" data-testid="ai-unavailable-banner">
+        <div
+          class="status-strip unavailable-banner"
+          data-tone="warning"
+          role="note"
+          data-testid="ai-unavailable-banner"
+        >
           <p>{unavailableReason}</p>
           <div class="unavailable-links">
             <a class="button-secondary button-compact" href={view.href('/dashboard')}>数据汇总</a>
@@ -1006,7 +1045,10 @@
                   <button
                     type="button"
                     class="prompt-pill"
-                    disabled={streaming || !context.configured || !context.enabled || context.quota.site_budget_exhausted}
+                    disabled={streaming ||
+                      !context.configured ||
+                      !context.enabled ||
+                      context.quota.site_budget_exhausted}
                     onclick={() => handleQuickPrompt(item.prompt)}
                   >
                     <span class="prompt-label">{item.label}</span>
@@ -1029,7 +1071,13 @@
               </div>
             {/if}
             {#each messages as msg (msg.id)}
-              <article class="msg" class:msg-user={msg.role === 'user'} class:msg-assistant={msg.role === 'assistant'} data-role={msg.role} data-status={msg.status}>
+              <article
+                class="msg"
+                class:msg-user={msg.role === 'user'}
+                class:msg-assistant={msg.role === 'assistant'}
+                data-role={msg.role}
+                data-status={msg.status}
+              >
                 {#if msg.role === 'user'}
                   <div class="user-bubble">
                     <p>{msg.content ?? ''}</p>
@@ -1045,8 +1093,10 @@
                           <ul class="tool-chips">
                             {#each liveTools as step, sIdx (`${step.tool}-${sIdx}`)}
                               <li class:done={step.done} class:degraded={step.degraded || step.ok === false}>
-                                {step.done ? (step.ok === false ? '×' : '✓') : '…'} {step.label}
-                                {#if step.done && step.durationMs !== undefined} {step.durationMs}ms{/if}
+                                {step.done ? (step.ok === false ? '×' : '✓') : '…'}
+                                {step.label}
+                                {#if step.done && step.durationMs !== undefined}
+                                  {step.durationMs}ms{/if}
                               </li>
                             {/each}
                           </ul>
@@ -1172,8 +1222,7 @@
           disabled={!canSend && !streaming}
           oncompositionstart={() => imeGuard.onCompositionStart()}
           oncompositionend={() => imeGuard.onCompositionEnd()}
-          onkeydown={handleComposerKeydown}
-        ></textarea>
+          onkeydown={handleComposerKeydown}></textarea>
         <div class="composer-bar">
           <span class="composer-hint">
             {#if draft.length > 3200}
@@ -1209,7 +1258,9 @@
     class="sheet-dialog"
     data-glass-overlay
     aria-labelledby="mobile-history-title"
-    onclose={() => { historyDialogOpen = false; }}
+    onclose={() => {
+      historyDialogOpen = false;
+    }}
   >
     <div class="dialog-head">
       <h2 id="mobile-history-title">历史会话</h2>
@@ -1227,7 +1278,9 @@
     class="sheet-dialog consent-dialog"
     data-glass-overlay
     aria-labelledby="consent-dialog-title"
-    onclose={() => { consentDialogOpen = false; }}
+    onclose={() => {
+      consentDialogOpen = false;
+    }}
   >
     <div class="dialog-head">
       <h2 id="consent-dialog-title">隐私与数据使用同意</h2>
@@ -1237,8 +1290,8 @@
         onclick={() => {
           consentDialogOpen = false;
           consentDialog?.close();
-        }}
-      >关闭</button>
+        }}>关闭</button
+      >
     </div>
     <div class="dialog-body">
       {#if consentDialogOpen}
@@ -1253,9 +1306,7 @@
         />
       {/if}
       {#if page.data.user}
-        <p class="dialog-foot-note">
-          当前对话与会话历史仅归属当前登录账号，不会对外展示。
-        </p>
+        <p class="dialog-foot-note">当前对话与会话历史仅归属当前登录账号，不会对外展示。</p>
       {/if}
     </div>
   </dialog>
@@ -1507,7 +1558,9 @@
     background: var(--paper);
     color: var(--foreground);
     cursor: pointer;
-    transition: border-color var(--transition-control), background-color var(--transition-control);
+    transition:
+      border-color var(--transition-control),
+      background-color var(--transition-control);
   }
   .prompt-pill:hover:enabled {
     border-color: var(--primary);

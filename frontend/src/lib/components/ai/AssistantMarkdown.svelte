@@ -48,7 +48,12 @@
       </blockquote>
     {:else if block.type === 'code'}
       <!-- svelte-ignore a11y_no_noninteractive_tabindex (Scrollable code block needs keyboard access.) -->
-      <div class="md-code-wrap" tabindex="0" role="region" aria-label={block.lang ? `${block.lang} 代码块，可横向滚动` : '代码块，可横向滚动'}>
+      <div
+        class="md-code-wrap"
+        tabindex="0"
+        role="region"
+        aria-label={block.lang ? `${block.lang} 代码块，可横向滚动` : '代码块，可横向滚动'}
+      >
         <pre><code>{block.code}</code></pre>
       </div>
     {:else if block.type === 'table'}
