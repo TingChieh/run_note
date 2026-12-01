@@ -2444,14 +2444,19 @@ test('glass on a rigid backdrop pauses its filter while the page scrolls and com
   await page.setViewportSize({ width: 390, height: 600 });
   await open(page);
   await slider(page, '精力').fill('6');
-  const tile = scale(page, '精力');
-  const layer = tile.locator('button.clear .rn-glass-layer');
+  // On the receipt the widgets print flat; the glass on a rigid backdrop is the save bar floating over the form (data-glass-rigid).
+  const layer = page.locator('.save-bar[data-glass="floating"] .button-primary .rn-glass-layer');
   const filter = () => layer.evaluate(el => getComputedStyle(el).backdropFilter);
   await expect(layer).toHaveCount(1);
   await expect.poll(filter, 'idle: the filter is on').not.toBe('none');
+  // The pause lasts only 150 ms after the last scroll event, so the page itself records the filter the moment the class goes on.
+  await layer.evaluate(el => {
+    const root = el.closest('.sport-theme')!, w = window as unknown as { __rigidPaused?: string };
+    const watch = new MutationObserver(() => { if (root.classList.contains('rn-scrolling')) { w.__rigidPaused = getComputedStyle(el).backdropFilter; watch.disconnect(); } });
+    watch.observe(root, { attributes: true, attributeFilter: ['class'] });
+  });
   await page.mouse.wheel(0, 120);
-  await expect.poll(() => page.locator('.sport-theme').evaluate(el => el.classList.contains('rn-scrolling'))).toBe(true);
-  expect(await filter(), 'scrolling: paused').toBe('none');
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __rigidPaused?: string }).__rigidPaused ?? 'not scrolling yet'), 'scrolling: paused').toBe('none');
   await expect.poll(() => page.locator('.sport-theme').evaluate(el => el.classList.contains('rn-scrolling'))).toBe(false);
   expect(await filter(), 'settled: back on').not.toBe('none');
 });
