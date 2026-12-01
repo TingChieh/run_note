@@ -597,18 +597,105 @@ test('history strip pages to the end and back without reduced motion', async ({ 
   const next = region.locator('.strip-next');
   await expect(region.getByRole('button', { name: '选择运动 运动 1', exact: true })).toBeVisible();
   const left = () => strip.evaluate((el) => el.scrollLeft);
-  const settled = async () => {
-    await expect
-      .poll(
-        async () => {
-          const first = await left();
-          await page.waitForTimeout(80);
-          return Math.abs(first - (await left())) < 1 ? first : -1;
-        },
-        { timeout: 4000 },
-      )
-      .toBeGreaterThanOrEqual(0);
-    return left();
+  const watchScroll = async () => {
+    const handle = await strip.evaluateHandle((el) => {
+      let sawScroll = false;
+      let scrolling = false;
+      let scrollEndCount = 0;
+      let lastScrollEndLeft = el.scrollLeft;
+      const waiters = new Set<() => void>();
+      const notify = () => {
+        for (const wake of waiters) wake();
+      };
+      const onScroll = () => {
+        sawScroll = true;
+        scrolling = true;
+      };
+      const onScrollEnd = () => {
+        scrolling = false;
+        scrollEndCount += 1;
+        lastScrollEndLeft = el.scrollLeft;
+        notify();
+      };
+      el.addEventListener('scroll', onScroll, { passive: true });
+      el.addEventListener('scrollend', onScrollEnd);
+      const cleanup = () => {
+        el.removeEventListener('scroll', onScroll);
+        el.removeEventListener('scrollend', onScrollEnd);
+        waiters.clear();
+      };
+      const waitForEnd = (from: number | null, target: 'start' | 'end' | null) =>
+        new Promise<number>((resolve, reject) => {
+          let settled = false;
+          const matchesTarget = () => {
+            if (target === 'start') return el.scrollLeft <= 8;
+            if (target === 'end') return el.scrollWidth - el.clientWidth - el.scrollLeft <= 8;
+            return true;
+          };
+          const movedFromStart = () => from === null || sawScroll || Math.abs(el.scrollLeft - from) >= 1;
+          const isComplete = () =>
+            scrollEndCount > 0 &&
+            !scrolling &&
+            Math.abs(el.scrollLeft - lastScrollEndLeft) < 0.5 &&
+            movedFromStart() &&
+            matchesTarget();
+          const finish = () => {
+            if (settled) return;
+            settled = true;
+            window.clearTimeout(timer);
+            waiters.delete(check);
+            resolve(el.scrollLeft);
+          };
+          const check = () => {
+            if (isComplete()) finish();
+          };
+          const timer = window.setTimeout(() => {
+            if (settled) return;
+            settled = true;
+            waiters.delete(check);
+            reject(
+              new Error(
+                `Scroll did not finish with scrollend within 4000ms (from=${from ?? 'any'}, target=${target ?? 'any'}, scrollLeft=${el.scrollLeft}, lastScrollEndLeft=${lastScrollEndLeft}, scrollEndCount=${scrollEndCount}, sawScroll=${sawScroll}, scrolling=${scrolling})`,
+              ),
+            );
+          }, 4000);
+          if (isComplete()) {
+            finish();
+            return;
+          }
+          waiters.add(check);
+        });
+      return { waitForEnd, cleanup };
+    });
+    let disposed = false;
+    const dispose = async () => {
+      if (disposed) return;
+      disposed = true;
+      await handle.evaluate((tracker) => tracker.cleanup()).catch(() => {});
+      await handle.dispose();
+    };
+    return {
+      waitForEnd: async (options?: { from?: number; target?: 'start' | 'end' }) => {
+        try {
+          return await handle.evaluate((tracker, { from, target }) => tracker.waitForEnd(from, target), {
+            from: options?.from ?? null,
+            target: options?.target ?? null,
+          });
+        } finally {
+          await dispose();
+        }
+      },
+      dispose,
+    };
+  };
+  const afterScroll = async (action: () => Promise<void>, options?: { from?: number; target?: 'start' | 'end' }) => {
+    const tracker = await watchScroll();
+    try {
+      await action();
+      return await tracker.waitForEnd(options);
+    } finally {
+      await tracker.dispose();
+    }
   };
   for (const [width, height] of [
     [1280, 800],
@@ -618,25 +705,34 @@ test('history strip pages to the end and back without reduced motion', async ({ 
     await strip.evaluate((el) => {
       el.scrollLeft = 0;
     });
-    expect(await settled(), `${width} start`).toBeLessThan(8);
+    await expect(prev).toBeDisabled();
+    await expect(next).toBeEnabled();
+    const startLeft = await left();
+    expect(startLeft, `${width} start`).toBeLessThan(8);
     const widths = [await strip.evaluate((el) => el.clientWidth)];
-    await next.click();
-    for (let sample = 0; sample < 15; sample += 1) {
-      widths.push(await strip.evaluate((el) => el.clientWidth));
-      await page.waitForTimeout(40);
-    }
+    const firstPage = await afterScroll(
+      async () => {
+        await next.click();
+        for (let sample = 0; sample < 15; sample += 1) {
+          widths.push(await strip.evaluate((el) => el.clientWidth));
+          await page.waitForTimeout(40);
+        }
+      },
+      { from: startLeft },
+    );
     expect(
       Math.max(...widths) - Math.min(...widths),
       `${width} strip width changed while scrolling`,
     ).toBeLessThanOrEqual(1);
-    expect(await settled(), `${width} first page`).toBeGreaterThan(200);
+    expect(firstPage, `${width} first page`).toBeGreaterThan(200);
     await region.locator('.strip-frame').screenshot({ path: testInfo.outputPath(`smooth-strip-${width}-paged.png`) });
     for (let attempt = 0; attempt < 12; attempt += 1) {
       const before = await left();
       const room = await strip.evaluate((el) => el.scrollWidth - el.clientWidth - el.scrollLeft);
       if (room <= 8) break;
-      await next.click();
-      expect(await settled(), `${width} page ${attempt}`).toBeGreaterThan(before + 40);
+      expect(await afterScroll(() => next.click(), { from: before }), `${width} page ${attempt}`).toBeGreaterThan(
+        before + 40,
+      );
     }
     expect(
       await strip.evaluate((el) => el.scrollWidth - el.clientWidth - el.scrollLeft),
@@ -648,19 +744,32 @@ test('history strip pages to the end and back without reduced motion', async ({ 
     for (let attempt = 0; attempt < 12; attempt += 1) {
       const before = await left();
       if (before <= 8) break;
-      await prev.click();
-      expect(await settled(), `${width} back ${attempt}`).toBeLessThan(before - 40);
+      expect(await afterScroll(() => prev.click(), { from: before }), `${width} back ${attempt}`).toBeLessThan(
+        before - 40,
+      );
     }
     expect(await left(), `${width} returned`).toBeLessThan(8);
     await expect(prev).toBeDisabled();
     await expect(next).toBeEnabled();
     const room = () => strip.evaluate((el) => el.scrollWidth - el.clientWidth - el.scrollLeft);
-    await pageWhile(next, async () => (await room()) <= 8);
-    expect(await settled(), `${width} rapid clicks leave the start`).toBeGreaterThan(200);
+    const rapidStart = await left();
+    expect(
+      await afterScroll(() => pageWhile(next, async () => (await room()) <= 8), {
+        from: rapidStart,
+        target: 'end',
+      }),
+      `${width} rapid clicks leave the start`,
+    ).toBeGreaterThan(200);
     expect(await room(), `${width} rapid clicks reach the end`).toBeLessThanOrEqual(8);
     await expect(next).toBeDisabled();
-    await pageWhile(prev, async () => (await left()) <= 8);
-    expect(await settled(), `${width} rapid clicks return`).toBeLessThan(8);
+    const rapidEnd = await left();
+    expect(
+      await afterScroll(() => pageWhile(prev, async () => (await left()) <= 8), {
+        from: rapidEnd,
+        target: 'start',
+      }),
+      `${width} rapid clicks return`,
+    ).toBeLessThan(8);
     await expect(prev).toBeDisabled();
   }
 });

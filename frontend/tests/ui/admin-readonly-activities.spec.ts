@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
-import { loginRunner } from '../fixtures/activities.ts';
+import { loginRunner, uiOrigin } from '../fixtures/activities.ts';
+
+const csrf = { Origin: uiOrigin(), 'X-CSRF-Token': 'ui-csrf' };
 
 for (const width of [1440, 390]) {
   test(`管理员只读查看其他用户记录 (${width}px)`, async ({ page }) => {
@@ -7,7 +9,7 @@ for (const width of [1440, 390]) {
     await loginRunner(page);
     const username = `readonly_${width}`;
     const created = await page.request.post('/api/v1/admin/users', {
-      headers: { Origin: 'http://127.0.0.1:5191', 'X-CSRF-Token': 'ui-csrf' },
+      headers: csrf,
       data: {
         email: `${username}@example.com`,
         username,
@@ -75,7 +77,7 @@ test('普通用户不能访问管理员只读页或通过本人详情跳转', as
   const email = 'readonly_ordinary@example.com';
   const password = 'Synthetic-only-password';
   const created = await page.request.post('/api/v1/admin/users', {
-    headers: { Origin: 'http://127.0.0.1:5191', 'X-CSRF-Token': 'ui-csrf' },
+    headers: csrf,
     data: {
       email,
       username: 'readonly_ordinary',

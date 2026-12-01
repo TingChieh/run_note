@@ -140,6 +140,7 @@ test('successful imports update the persistent sidebar distance while keeping a 
     return route.fulfill({ json: { data: { distance_m: state.uploadCount ? '8000' : '5000' }, error: null } });
   });
   await loginRunner(page);
+  await page.goto('/settings');
   const goal = await openGoalPanel(page);
   await expect(goal.locator('.goal-distance strong')).toHaveText('5 km');
   await goal.getByRole('button', { name: '设置', exact: true }).click();

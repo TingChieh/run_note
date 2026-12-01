@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
-import { loginRunner } from '../fixtures/activities.ts';
+import { loginRunner, uiOrigin } from '../fixtures/activities.ts';
 
-const csrf = { Origin: 'http://127.0.0.1:5191', 'X-CSRF-Token': 'ui-csrf' };
+const csrf = { Origin: uiOrigin(), 'X-CSRF-Token': 'ui-csrf' };
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
 
 test.afterEach(async ({ page }) => {

@@ -4,8 +4,10 @@ import { randomUUID } from 'node:crypto';
 import { createWellbeing } from './ui-wellbeing.mjs';
 import { createShoes } from './ui-shoes.mjs';
 import { createAIAssistant } from './ui-ai-assistant.mjs';
+/** @type {() => Record<string, any>} */
+const defaultUser = () => ({ id: '00000000-0000-4000-8000-000000000001', email: 'runner.with.a.long.email.address@example.com', username: 'runner', username_changed_at: null, avatar_url: null, display_name: '晨跑者', timezone: 'Asia/Shanghai', created_at: '2026-01-01T00:00:00Z', bio: '', profile_is_public: false, is_admin: true, is_active: true, showcase_enabled: true, together_allowed: false, together_enabled: false, wellbeing_allowed: true, wellbeing_enabled: true });
 /** @type {Record<string, any>} */
-const user = { id: '00000000-0000-4000-8000-000000000001', email: 'runner.with.a.long.email.address@example.com', username: 'runner', username_changed_at: null, display_name: '晨跑者', timezone: 'Asia/Shanghai', created_at: '2026-01-01T00:00:00Z', bio: '', profile_is_public: false, is_admin: true, is_active: true, showcase_enabled: true, together_allowed: false, together_enabled: false, wellbeing_allowed: true, wellbeing_enabled: true };
+const user = defaultUser();
 /** @type {Record<string, any>[]} */
 const accounts = [{ ...user, password: 'Synthetic-ui-password-2026' }];
 const sessions = new Map([['ui-runner', user.id]]);
@@ -23,13 +25,31 @@ const aiAssistant = createAIAssistant();
 /** @type {{ enabled: boolean; days: Map<string, Record<string, any>> }} */
 const healthSync = { enabled: false, days: new Map() };
 const resetHealthSync = () => { healthSync.enabled = false; healthSync.days.clear(); };
+/** @type {() => Record<string, any>} */
+const defaultSite = () => ({ title: 'RunNote', subtitle: '跑步与足迹', footer_tagline: '记录每一步，看见你的进步。', description: '汇总你的跑步数据、活动日历与运动趋势，从这里探索记录、足迹和 AI 分析。', default_theme: 'system', favicon_url: null, logo_url: null });
 /** @type {Record<string, any>} */
-const site = { title: 'RunNote', subtitle: '跑步与足迹', footer_tagline: '记录每一步，看见你的进步。', description: '汇总你的跑步数据、活动日历与运动趋势，从这里探索记录、足迹和 AI 分析。', default_theme: 'system', favicon_url: null, logo_url: null };
+const site = defaultSite();
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
 /** @type {Map<string, Buffer>} */
 const images = new Map();
 /** @type {Map<string, Buffer>} */
 const avatars = new Map();
+const resetAll = () => {
+  Object.assign(user, defaultUser());
+  accounts.length = 0;
+  accounts.push({ ...user, password: 'Synthetic-ui-password-2026' });
+  sessions.clear();
+  sessions.set('ui-runner', user.id);
+  uiGpxImports.clear();
+  Object.assign(goals, { week: null, month: null, year: null });
+  Object.assign(site, defaultSite());
+  images.clear();
+  avatars.clear();
+  wellbeing.reset();
+  shoes.reset();
+  aiAssistant.reset();
+  resetHealthSync();
+};
 const version = () => randomUUID().replaceAll('-', '').slice(0, 16);
 const siteFields = ['title', 'subtitle', 'footer_tagline', 'description', 'default_theme'];
 /**
@@ -358,6 +378,12 @@ createServer(async (req, res) => {
   }
   if (url.pathname.endsWith('/auth/register')) return send(null,403,'本站不开放注册');
   if (url.pathname === '/api/health') return send({ status: 'ok' });
+  // Test control, outside /api/ so the SSR proxy can never reach it: explicit full state reset for shard isolation.
+  if (url.pathname === '/__ui/reset' && req.method === 'POST') {
+    resetAll();
+    wellbeing.setClock(null);
+    return send({ reset: true });
+  }
   // Test control, outside /api/ so the SSR proxy can never reach it: the wellbeing spec moves the journal's clock with the pinned browser clock.
   if (url.pathname === '/__ui/wellbeing-clock' && req.method === 'PUT') {
     let raw = ''; for await (const chunk of req) raw += chunk;
@@ -372,9 +398,10 @@ createServer(async (req, res) => {
     const payload = JSON.parse(body);
     const found = accounts.find(item => item.email === payload.email || item.is_admin && payload.email === 'runner@example.com');
     if (!found?.is_active || !found.is_admin && found.password !== payload.password) return send(null,401,'邮箱或密码不正确');
-    if (found.is_admin) { Object.assign(user, {display_name:'晨跑者',timezone:'Asia/Shanghai',bio:'',profile_is_public:false,together_allowed: false, together_enabled: false, wellbeing_allowed:true,wellbeing_enabled:true}); Object.assign(found,user); Object.assign(goals,{week:null,month:null,year:null}); wellbeing.reset(); shoes.reset(); aiAssistant.reset(); resetHealthSync(); }
-    const session = found.is_admin ? 'ui-runner' : randomUUID(); sessions.set(session, found.id);
-    res.setHeader('Set-Cookie', `run_session=${session}; Path=/; HttpOnly; SameSite=Lax`); return send({ user: clean(found) });
+    if (found.is_admin) { resetAll(); }
+    const active = found.is_admin ? accounts[0] : found;
+    const session = active.is_admin ? 'ui-runner' : randomUUID(); sessions.set(session, active.id);
+    res.setHeader('Set-Cookie', `run_session=${session}; Path=/; HttpOnly; SameSite=Lax`); return send({ user: clean(active) });
   }
   if (url.pathname.endsWith('/auth/logout')) { sessions.delete(token); res.setHeader('Set-Cookie', 'run_session=; Path=/; Max-Age=0'); return send({ logged_out: true }); }
   if (url.pathname.endsWith('/auth/session')) return signedIn ? send({ user: current.is_admin ? user : clean(current) }) : send(null, 401);

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { loginRunner } from '../fixtures/activities.ts';
+import { loginRunner, uiOrigin } from '../fixtures/activities.ts';
 import { installBasemaps } from '../fixtures/basemaps.ts';
 
 test.beforeEach(async ({ page }) => {
@@ -441,7 +441,7 @@ test('选中记录的路线在当前视图里只是个小点时，地图缩放�
 
 // ---- Receipt-first together map (item 194 slice 8) ----
 
-const csrf = { Origin: 'http://127.0.0.1:5191', 'X-CSRF-Token': 'ui-csrf' };
+const csrf = { Origin: uiOrigin(), 'X-CSRF-Token': 'ui-csrf' };
 const crew = [
   { user_id:'00000000-0000-4000-8000-000000000011',avatar_version:null,username:'crew_lin',display_name:'小林',distance_m:21400,count:3,week_m:21400,month_m:52600,year_m:812300 },
   { user_id:'00000000-0000-4000-8000-000000000012',avatar_version:null,username:'crew_jie',display_name:'阿杰',distance_m:15200,count:2,week_m:15200,month_m:61800,year_m:640100 },

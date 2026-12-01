@@ -170,12 +170,35 @@ jobs:
       - run: pnpm check
       - run: pnpm build
 
-  # Synthetic-API browser tests (no backend, no database). The runner preinstalls Chrome but lacks CJK fonts.
-  frontend-ui:
+  # Synthetic-API browser tests (no backend, no database). Sharded across 4 isolated runners
+  # (each with its own ui-api.mjs process and ports) so PR CI completes around ~10m.
+  # The runner preinstalls Chrome but lacks CJK fonts.
+  frontend-ui-shard:
+    name: frontend-ui (shard ${{ matrix.shard }}/4)
     needs: changes
     if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: 1
+            api_port: 8191
+            web_port: 5191
+          - shard: 2
+            api_port: 8192
+            web_port: 5192
+          - shard: 3
+            api_port: 8193
+            web_port: 5193
+          - shard: 4
+            api_port: 8194
+            web_port: 5194
+    env:
+      SHARD_INDEX: ${{ matrix.shard }}
+      UI_API_PORT: ${{ matrix.api_port }}
+      UI_WEB_PORT: ${{ matrix.web_port }}
     defaults:
       run:
         working-directory: frontend
@@ -201,27 +224,51 @@ jobs:
           fi
           printf '%s\n' "$zh_fonts"
       # `github` reporter adds per-failure annotations (readable without log access).
-      - run: pnpm exec playwright test --config playwright.ui.config.ts --reporter=list,github
+      - run: pnpm exec playwright test --config playwright.ui.config.ts --shard="$SHARD_INDEX/4" --reporter=list,github
       - name: Keep synthetic recap screenshots and PNGs
+        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: running-recap-visuals
+          name: running-recap-visuals-shard-${{ matrix.shard }}
           path: frontend/test-results/recap-*/*.png
+          if-no-files-found: ignore
           retention-days: 14
       - name: Keep Playwright evidence on failure
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: playwright-ui-results
+          name: playwright-ui-results-shard-${{ matrix.shard }}
           path: frontend/test-results
+          if-no-files-found: ignore
           retention-days: 7
 
-  # Parallel synthetic-API browser job for route-groups, wellbeing, and together so frontend-ui stays well under 45m.
+  # Stable aggregate check covering every frontend-ui shard (for branch protection and ops/ship.py).
+  frontend-ui:
+    name: frontend-ui
+    needs: [changes, frontend-ui-shard]
+    if: always() && needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every frontend-ui shard to pass
+        env:
+          SHARD_RESULT: ${{ needs.frontend-ui-shard.result }}
+        run: |
+          if [ "$SHARD_RESULT" != "success" ]; then
+            echo "::error::frontend-ui-shard ended with '$SHARD_RESULT'; every shard must pass."
+            exit 1
+          fi
+          echo "All 4 frontend-ui shards passed."
+
+  # Parallel synthetic-API browser job rebalanced by duration alongside the 4 frontend-ui shards.
   frontend-ui-extended:
     needs: changes
     if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 25
+    env:
+      UI_API_PORT: 8195
+      UI_WEB_PORT: 5195
     defaults:
       run:
         working-directory: frontend
@@ -253,6 +300,7 @@ jobs:
         with:
           name: playwright-ui-extended-results
           path: frontend/test-results
+          if-no-files-found: ignore
           retention-days: 7
 
   # Mobile static bundle + Android native unit tests, debug APK build, and APK permission audit (OD-6).
@@ -274,6 +322,7 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '21'
+          cache: 'gradle'
       - name: Build mobile static shell into android/public
         run: |
           pnpm --dir frontend install --frozen-lockfile

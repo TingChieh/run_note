@@ -249,13 +249,11 @@ test('capture sample with OpenFreeMap basemap or its visible fallback', async ({
   await goal.getByLabel('目标距离（km）').fill('50');
   await goal.getByRole('button', { name: '保存', exact: true }).click();
   await expect(goal).toContainText('已完成 25%');
-  await page.waitForLoadState('networkidle', { timeout: 12000 }).catch(() => {});
-  await page.waitForTimeout(700);
+  await expect(page.getByRole('status').filter({ hasText: '正在加载底图' })).toHaveCount(0, { timeout: 15000 });
   await capture(page, 'desktop-basemap');
   await page.setViewportSize({ width: 390, height: 900 });
   await ready(page);
-  await page.waitForLoadState('networkidle', { timeout: 12000 }).catch(() => {});
-  await page.waitForTimeout(700);
+  await expect(page.getByRole('status').filter({ hasText: '正在加载底图' })).toHaveCount(0, { timeout: 15000 });
   await capture(page, 'mobile-basemap');
   await capture(page, 'mobile-basemap-map', '.route-panel');
 });

@@ -17,13 +17,13 @@ verify = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(verify)
 
 # Commands in these jobs that check the code (setup steps such as installs are not compared).
-JOBS = ("backend", "frontend", "frontend-ui", "frontend-ui-extended", "infra")
+JOBS = ("backend", "frontend", "frontend-ui-shard", "frontend-ui-extended", "infra")
 CHECKS = re.compile(
     r"^(\.venv/bin/(ruff|pytest)|pnpm (test|check|build|exec playwright)|shellcheck|"
     r"backend/\.venv/bin/python -m unittest)\b"
 )
-# Output-only flags that legitimately differ between CI and a terminal.
-NOISE = re.compile(r"^(-q|-v|-rs|--junitxml=.*|--reporter=.*)$")
+# Output-only or CI-sharding flags that legitimately differ between CI and a single local run.
+NOISE = re.compile(r"^(-q|-v|-rs|--junitxml=.*|--reporter=.*|--shard=.*)$")
 
 
 def ci_commands() -> dict[str, list[str]]:

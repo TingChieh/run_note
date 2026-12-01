@@ -1,9 +1,9 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { loginRunner } from '../fixtures/activities.ts';
+import { loginRunner, loginUser, uiOrigin } from '../fixtures/activities.ts';
 
-const csrf = { Origin: 'http://127.0.0.1:5191', 'X-CSRF-Token': 'ui-csrf' };
+const csrf = { Origin: uiOrigin(), 'X-CSRF-Token': 'ui-csrf' };
 
 async function createAndSignInMember(page: Page, browser: Browser) {
   await loginRunner(page);
@@ -25,10 +25,8 @@ async function createAndSignInMember(page: Page, browser: Browser) {
   expect(created.status()).toBe(201);
   const context = await browser.newContext();
   const member = await context.newPage();
-  await member.goto('/admin?next=%2Fworkspace%2Fsettings');
-  await member.getByLabel('邮箱', { exact: true }).fill(email);
-  await member.getByLabel('密码', { exact: true }).fill(password);
-  await member.getByRole('button', { name: '登录', exact: true }).click();
+  await loginUser(member, email, password);
+  await member.goto('/workspace/settings');
   await expect(member).toHaveURL(/\/workspace\/settings$/);
   await expect(member.locator('header')).toHaveAttribute('data-auth-ready', 'true');
   return { context, member };
@@ -637,10 +635,8 @@ test('mobile settings section tabs use a 2-column underline grid for 3, 4, and 5
   const context = await browser.newContext();
   const member = await context.newPage();
   try {
-    await member.goto('/admin?next=%2Fworkspace%2Fsettings');
-    await member.getByLabel('邮箱', { exact: true }).fill(memberEmail);
-    await member.getByLabel('密码', { exact: true }).fill(memberPassword);
-    await member.getByRole('button', { name: '登录', exact: true }).click();
+    await loginUser(member, memberEmail, memberPassword);
+    await member.goto('/workspace/settings');
     await expect(member).toHaveURL(/\/workspace\/settings$/);
     await expect(member.locator('header')).toHaveAttribute('data-auth-ready', 'true');
     await member.setViewportSize({ width: 390, height: 844 });
@@ -1127,10 +1123,8 @@ test('Receipt-first settings surfaces, desk/paper contrast, zero body glass, ext
   const memberCtx = await browser.newContext();
   const member = await memberCtx.newPage();
   try {
-    await member.goto('/admin?next=%2Fworkspace%2Fsettings');
-    await member.getByLabel('邮箱', { exact: true }).fill(memberEmail);
-    await member.getByLabel('密码', { exact: true }).fill(memberPassword);
-    await member.getByRole('button', { name: '登录', exact: true }).click();
+    await loginUser(member, memberEmail, memberPassword);
+    await member.goto('/workspace/settings');
     await expect(member).toHaveURL(/\/workspace\/settings$/);
     await expect(member.locator('header')).toHaveAttribute('data-auth-ready', 'true');
     await member.setViewportSize({ width: 1440, height: 900 });
@@ -1256,10 +1250,8 @@ test('Receipt-first settings surfaces, desk/paper contrast, zero body glass, ext
   });
   extremePage.on('pageerror', (err) => pageErrors.push(err.message));
   try {
-    await extremePage.goto('/admin?next=%2Fworkspace%2Fsettings');
-    await extremePage.getByLabel('邮箱', { exact: true }).fill(extremeEmail);
-    await extremePage.getByLabel('密码', { exact: true }).fill(extremePassword);
-    await extremePage.getByRole('button', { name: '登录', exact: true }).click();
+    await loginUser(extremePage, extremeEmail, extremePassword);
+    await extremePage.goto('/workspace/settings');
     await expect(extremePage).toHaveURL(/\/workspace\/settings$/);
     await expect(extremePage.locator('header')).toHaveAttribute('data-auth-ready', 'true');
     await expect(extremePage.getByTestId('settings-receipt')).toBeVisible();

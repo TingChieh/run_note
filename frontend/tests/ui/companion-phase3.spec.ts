@@ -1061,10 +1061,19 @@ test('P1: never acknowledges/deletes native handoff when IndexedDB transaction a
   expect(gpxPostCount).toBe(1);
 });
 
+async function loginRunnerWithClaim(page: Page) {
+  await page.goto('/admin?next=%2Fsettings');
+  await page.getByLabel('邮箱', { exact: true }).fill('runner@example.com');
+  await page.getByLabel('密码', { exact: true }).fill('Synthetic-ui-password-2026');
+  await page.getByRole('button', { name: '登录', exact: true }).click();
+  await expect(page).toHaveURL(/\/settings$/);
+  await expect(page.locator('header')).toHaveAttribute('data-auth-ready', 'true');
+}
+
 test('P1: preserves native handoff when IndexedDB is unavailable and recovers when storage becomes available', async ({
   page,
 }) => {
-  await loginRunner(page);
+  await loginRunnerWithClaim(page);
   await installMockLocationRecorder(page, {
     locationPermission: 'granted',
     initialStopped: true,
@@ -4099,7 +4108,7 @@ test('P1 Round 12: cleanup before pin with same-account new generation blocks ol
   const newGenKey = 'c2222222-2222-4222-8222-222222222222';
 
   // Subcase A: old page auto-recovery after cleanup + same-account new generation established.
-  await loginRunner(page);
+  await loginRunnerWithClaim(page);
   await installMockLocationRecorder(page, {
     locationPermission: 'granted',
     initialStopped: true,

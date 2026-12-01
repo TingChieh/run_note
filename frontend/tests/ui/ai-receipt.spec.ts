@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { installActivities, loginRunner } from '../fixtures/activities.ts';
+import { installActivities, loginRunner, uiOrigin } from '../fixtures/activities.ts';
 import {
   CODE_LINE,
   RICH_CONVERSATIONS,
@@ -598,7 +598,7 @@ test('Receipt-first 普通成员在本人工作区使用同一份 AI 票据', as
   await loginRunner(page);
   const username = `ui_ai_${Date.now().toString(36)}`;
   const password = 'Synthetic-member-password-2026';
-  const csrf = { Origin: 'http://127.0.0.1:5191', 'X-CSRF-Token': 'ui-csrf' };
+  const csrf = { Origin: uiOrigin(), 'X-CSRF-Token': 'ui-csrf' };
   const created = await page.request.post('/api/v1/admin/users', {
     headers: csrf,
     data: {
