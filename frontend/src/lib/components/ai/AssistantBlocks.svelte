@@ -268,14 +268,15 @@
             </p>
           {/if}
         </section>
-
       {:else if block.type === 'trend_chart'}
         {@const trends = buildTrendsProp(block.data)}
         {@const currentMetric = trendMetrics[idx] ?? 'distance'}
         <section class="block-card" aria-label="跑步趋势图表" data-testid="block-trend-chart">
           <div class="block-head">
             <div>
-              <h4>{block.data.period === 'month' ? '月度趋势' : block.data.period === 'year' ? '年度趋势' : '每周趋势'}</h4>
+              <h4>
+                {block.data.period === 'month' ? '月度趋势' : block.data.period === 'year' ? '年度趋势' : '每周趋势'}
+              </h4>
               <span class="block-sub">{str(block.data.date_from)} 至 {str(block.data.date_to)}</span>
             </div>
             {#if trends}
@@ -283,18 +284,24 @@
                 <button
                   type="button"
                   aria-pressed={currentMetric === 'distance'}
-                  onclick={() => { trendMetrics = { ...trendMetrics, [idx]: 'distance' }; }}
-                >距离</button>
+                  onclick={() => {
+                    trendMetrics = { ...trendMetrics, [idx]: 'distance' };
+                  }}>距离</button
+                >
                 <button
                   type="button"
                   aria-pressed={currentMetric === 'duration'}
-                  onclick={() => { trendMetrics = { ...trendMetrics, [idx]: 'duration' }; }}
-                >时长</button>
+                  onclick={() => {
+                    trendMetrics = { ...trendMetrics, [idx]: 'duration' };
+                  }}>时长</button
+                >
                 <button
                   type="button"
                   aria-pressed={currentMetric === 'pace'}
-                  onclick={() => { trendMetrics = { ...trendMetrics, [idx]: 'pace' }; }}
-                >配速</button>
+                  onclick={() => {
+                    trendMetrics = { ...trendMetrics, [idx]: 'pace' };
+                  }}>配速</button
+                >
               </div>
             {/if}
           </div>
@@ -304,7 +311,13 @@
             <!-- svelte-ignore a11y_no_noninteractive_tabindex (Scrollable table needs keyboard access.) -->
             <div class="mini-table-wrap" tabindex="0" role="region" aria-label="周期趋势数据表">
               <table>
-                <thead><tr><th scope="col">开始日期</th><th scope="col">距离</th><th scope="col">次数</th><th scope="col">平均配速</th></tr></thead>
+                <thead
+                  ><tr
+                    ><th scope="col">开始日期</th><th scope="col">距离</th><th scope="col">次数</th><th scope="col"
+                      >平均配速</th
+                    ></tr
+                  ></thead
+                >
                 <tbody>
                   {#each block.data.buckets as raw}
                     {#if isObj(raw)}
@@ -323,12 +336,13 @@
             <p class="caveat-line">该时间范围内暂无趋势数据。</p>
           {/if}
         </section>
-
       {:else if block.type === 'period_card'}
         <section class="block-card" aria-label="周期报告卡片" data-testid="block-period-card">
           <div class="block-head">
             <h4>
-              {num(block.data.year) ?? ''} 年{block.data.period === 'month' && num(block.data.month) !== null ? ` ${num(block.data.month)} 月` : ''}报告
+              {num(block.data.year) ?? ''} 年{block.data.period === 'month' && num(block.data.month) !== null
+                ? ` ${num(block.data.month)} 月`
+                : ''}报告
             </h4>
             {#if block.data.is_partial}
               <span class="status-pill warn">进行中 · 截至 {str(block.data.cutoff_date, str(block.data.today))}</span>
@@ -336,7 +350,6 @@
           </div>
           <MetricSummary items={summaryItems(block.data)} appearance="receipt" compact />
         </section>
-
       {:else if block.type === 'comparison_card' && isObj(block.data.period_a) && isObj(block.data.period_b) && isObj(block.data.delta)}
         {@const a = block.data.period_a}
         {@const b = block.data.period_b}
@@ -353,25 +366,36 @@
               <p class="compare-label">{str(a.label, '本期')}</p>
               <p class="meta-cap">{str(a.date_from)} 至 {str(a.date_to)}</p>
               <p class="compare-stat">{dashboardDistance(metricVal(aSum.distance_m))}</p>
-              <p class="meta-cap">{num(aSum.activity_count) ?? 0} 次 · {num(aSum.activity_days) ?? 0} 天 · 配速 {formatPace(metricVal(aSum.avg_pace_seconds_per_km))}</p>
+              <p class="meta-cap">
+                {num(aSum.activity_count) ?? 0} 次 · {num(aSum.activity_days) ?? 0} 天 · 配速 {formatPace(
+                  metricVal(aSum.avg_pace_seconds_per_km),
+                )}
+              </p>
             </div>
             <div class="compare-col">
               <p class="compare-label">{str(b.label, '对比期')}</p>
               <p class="meta-cap">{str(b.date_from)} 至 {str(b.date_to)}</p>
               <p class="compare-stat">{dashboardDistance(metricVal(bSum.distance_m))}</p>
-              <p class="meta-cap">{num(bSum.activity_count) ?? 0} 次 · {num(bSum.activity_days) ?? 0} 天 · 配速 {formatPace(metricVal(bSum.avg_pace_seconds_per_km))}</p>
+              <p class="meta-cap">
+                {num(bSum.activity_count) ?? 0} 次 · {num(bSum.activity_days) ?? 0} 天 · 配速 {formatPace(
+                  metricVal(bSum.avg_pace_seconds_per_km),
+                )}
+              </p>
             </div>
           </div>
           <div class="delta-row">
-            <span class="delta-chip">距离：{formatSignedDistance(delta.distance_m_diff)}（{formatSignedPct(delta.distance_change_pct)}）</span>
+            <span class="delta-chip"
+              >距离：{formatSignedDistance(delta.distance_m_diff)}（{formatSignedPct(delta.distance_change_pct)}）</span
+            >
             <span class="delta-chip">次数：{formatSignedCount(delta.activity_count_diff, '次')}</span>
             <span class="delta-chip">配速：{formatSignedPace(delta.avg_pace_seconds_per_km_diff)}</span>
             {#if num(delta.avg_heart_rate_bpm_diff) !== null}
-              <span class="delta-chip">心率：{formatSignedCount(Math.round(num(delta.avg_heart_rate_bpm_diff)!), 'bpm')}</span>
+              <span class="delta-chip"
+                >心率：{formatSignedCount(Math.round(num(delta.avg_heart_rate_bpm_diff)!), 'bpm')}</span
+              >
             {/if}
           </div>
         </section>
-
       {:else if block.type === 'records_summary'}
         {@const bests = Array.isArray(block.data.personal_bests) ? block.data.personal_bests : []}
         {@const totals = isObj(block.data.totals) ? block.data.totals : null}
@@ -393,7 +417,9 @@
                     {#if best}
                       <p class="pb-pace">{formatPace(metricVal(best.avg_pace_seconds_per_km))}</p>
                       <p class="meta-cap">
-                        {str(best.activity_date)} · {formatDistance(metricVal(best.distance_m))} · {formatDuration(metricVal(best.duration_seconds))}
+                        {str(best.activity_date)} · {formatDistance(metricVal(best.distance_m))} · {formatDuration(
+                          metricVal(best.duration_seconds),
+                        )}
                       </p>
                       {#if gain !== null && gain > 0}
                         <p class="pb-gain">比首跑快 {Math.round(gain)} 秒/km</p>
@@ -411,7 +437,11 @@
           {/if}
           {#if totals}
             <p class="totals-line">
-              全历史累计 <strong>{dashboardDistance(metricVal(totals.distance_m))}</strong> · {num(totals.activity_count) ?? 0} 次 · {num(totals.activity_days) ?? 0} 天 · 平均配速 {formatPace(metricVal(totals.avg_pace_seconds_per_km))}
+              全历史累计 <strong>{dashboardDistance(metricVal(totals.distance_m))}</strong> · {num(
+                totals.activity_count,
+              ) ?? 0} 次 · {num(totals.activity_days) ?? 0} 天 · 平均配速 {formatPace(
+                metricVal(totals.avg_pace_seconds_per_km),
+              )}
             </p>
           {/if}
           {#if yearly.length > 0}
@@ -420,7 +450,13 @@
               <!-- svelte-ignore a11y_no_noninteractive_tabindex (Scrollable table needs keyboard access.) -->
               <div class="mini-table-wrap" tabindex="0" role="region" aria-label="逐年跑步汇总表">
                 <table>
-                  <thead><tr><th scope="col">年份</th><th scope="col">总里程</th><th scope="col">次数</th><th scope="col">平均配速</th></tr></thead>
+                  <thead
+                    ><tr
+                      ><th scope="col">年份</th><th scope="col">总里程</th><th scope="col">次数</th><th scope="col"
+                        >平均配速</th
+                      ></tr
+                    ></thead
+                  >
                   <tbody>
                     {#each yearly as yr}
                       {#if isObj(yr)}
@@ -438,7 +474,6 @@
             </details>
           {/if}
         </section>
-
       {:else if block.type === 'records_chart'}
         {@const monthly = buildMonthlyProp(block.data)}
         {@const currentMetric = recordsMetrics[idx] ?? 'distance'}
@@ -453,13 +488,17 @@
                 <button
                   type="button"
                   aria-pressed={currentMetric === 'distance'}
-                  onclick={() => { recordsMetrics = { ...recordsMetrics, [idx]: 'distance' }; }}
-                >里程</button>
+                  onclick={() => {
+                    recordsMetrics = { ...recordsMetrics, [idx]: 'distance' };
+                  }}>里程</button
+                >
                 <button
                   type="button"
                   aria-pressed={currentMetric === 'pace'}
-                  onclick={() => { recordsMetrics = { ...recordsMetrics, [idx]: 'pace' }; }}
-                >配速</button>
+                  onclick={() => {
+                    recordsMetrics = { ...recordsMetrics, [idx]: 'pace' };
+                  }}>配速</button
+                >
               </div>
             {/if}
           </div>
@@ -469,7 +508,6 @@
             <p class="caveat-line">暂无月度统计数据。</p>
           {/if}
         </section>
-
       {:else if block.type === 'goals_streaks_card'}
         {@const streaks = isObj(block.data.streaks) ? block.data.streaks : null}
         {@const goals = isObj(block.data.goals) ? block.data.goals : null}
@@ -510,7 +548,9 @@
                     <div class="goal-row-head">
                       <span>{goalPeriodName(period)}</span>
                       <span class="tabular">
-                        {target !== null ? `${completed.toFixed(1)} / ${target.toFixed(1)} km（${pct?.toFixed(0) ?? 0}%）` : `已完成 ${completed.toFixed(1)} km · 未设置目标`}
+                        {target !== null
+                          ? `${completed.toFixed(1)} / ${target.toFixed(1)} km（${pct?.toFixed(0) ?? 0}%）`
+                          : `已完成 ${completed.toFixed(1)} km · 未设置目标`}
                       </span>
                     </div>
                     {#if target !== null && pct !== null}
@@ -524,14 +564,15 @@
             </div>
           {/if}
         </section>
-
       {:else if block.type === 'activity_list'}
         {@const items = Array.isArray(block.data.items) ? block.data.items.filter(isObj) : []}
         {@const total = num(block.data.total) ?? items.length}
         <section class="block-card" aria-label="相关跑步记录" data-testid="block-activity-list">
           <div class="block-head">
             <h4>相关跑步记录</h4>
-            <span class="block-sub">共匹配 {total} 条{#if items.length < total}，展示前 {items.length} 条{/if}</span>
+            <span class="block-sub"
+              >共匹配 {total} 条{#if items.length < total}，展示前 {items.length} 条{/if}</span
+            >
           </div>
           {#if items.length === 0}
             <p class="caveat-line">没有找到符合条件的跑步记录。</p>
@@ -548,9 +589,13 @@
                     {:else}
                       <a class="fallback-activity-card" href={view.href(`/activities/${id}`)} data-activity-id={id}>
                         <div class="fallback-head">
-                          <strong>{str(item.activity_date)}{str(item.category) ? ` · ${str(item.category)}` : ''}</strong>
+                          <strong
+                            >{str(item.activity_date)}{str(item.category) ? ` · ${str(item.category)}` : ''}</strong
+                          >
                           {#if str(item.temporal_quality) && str(item.temporal_quality) !== 'complete'}
-                            <span class="status-pill warn">{qualityLabel(str(item.temporal_quality) as Activity['temporal_quality'])}</span>
+                            <span class="status-pill warn"
+                              >{qualityLabel(str(item.temporal_quality) as Activity['temporal_quality'])}</span
+                            >
                           {/if}
                         </div>
                         <p class="fallback-metrics">
@@ -592,13 +637,16 @@
             </div>
           {/if}
         </section>
-
       {:else if block.type === 'activity_detail_card'}
         {@const id = safeId(block.data.activity_id)}
         {@const local = id ? localActivities[id] : undefined}
         {@const preview = id ? routeStates[id] : undefined}
-        {@const provinces = Array.isArray(block.data.provinces) ? block.data.provinces.filter((v): v is string => typeof v === 'string') : []}
-        {@const cities = Array.isArray(block.data.cities) ? block.data.cities.filter((v): v is string => typeof v === 'string') : []}
+        {@const provinces = Array.isArray(block.data.provinces)
+          ? block.data.provinces.filter((v): v is string => typeof v === 'string')
+          : []}
+        {@const cities = Array.isArray(block.data.cities)
+          ? block.data.cities.filter((v): v is string => typeof v === 'string')
+          : []}
         <section class="block-card" aria-label="单次跑步指标卡片" data-testid="block-activity-detail">
           <div class="block-head">
             <div>
@@ -609,8 +657,10 @@
               </h4>
               <span class="block-sub">
                 {str(block.data.activity_date)}
-                {#if str(block.data.category)} · {str(block.data.category)}{/if}
-                {#if provinces.length || cities.length} · {[...provinces, ...cities].join(' / ')}{/if}
+                {#if str(block.data.category)}
+                  · {str(block.data.category)}{/if}
+                {#if provinces.length || cities.length}
+                  · {[...provinces, ...cities].join(' / ')}{/if}
               </span>
             </div>
             {#if id}
@@ -651,7 +701,6 @@
             {/if}
           {/if}
         </section>
-
       {:else if block.type === 'footprint_summary_card'}
         {@const isChina = block.data.scope !== 'global'}
         {@const provinces = Array.isArray(block.data.provinces) ? block.data.provinces.filter(isObj) : []}
@@ -660,12 +709,19 @@
         <section class="block-card" aria-label="跑步足迹汇总卡片" data-testid="block-footprint-summary">
           <div class="block-head">
             <div>
-              <h4>{isChina ? '中国省份足迹' : '全球跑步足迹'}{num(block.data.year) !== null ? `（${num(block.data.year)} 年）` : ''}</h4>
+              <h4>
+                {isChina ? '中国省份足迹' : '全球跑步足迹'}{num(block.data.year) !== null
+                  ? `（${num(block.data.year)} 年）`
+                  : ''}
+              </h4>
               <span class="block-sub">
                 {#if isChina}
-                  已点亮 {num(block.data.visited_province_count) ?? 0} / {num(block.data.total_provinces) ?? 34} 个省级行政区 · 已定位 {num(block.data.located_activity_count) ?? 0} / {num(block.data.activity_count) ?? 0} 次活动
+                  已点亮 {num(block.data.visited_province_count) ?? 0} / {num(block.data.total_provinces) ?? 34} 个省级行政区
+                  · 已定位 {num(block.data.located_activity_count) ?? 0} / {num(block.data.activity_count) ?? 0} 次活动
                 {:else}
-                  {num(block.data.country_count) ?? 0} 个国家/地区 · {num(block.data.region_count) ?? 0} 个省州 · {num(block.data.city_count) ?? 0} 座城市
+                  {num(block.data.country_count) ?? 0} 个国家/地区 · {num(block.data.region_count) ?? 0} 个省州 · {num(
+                    block.data.city_count,
+                  ) ?? 0} 座城市
                 {/if}
               </span>
             </div>
@@ -697,7 +753,9 @@
               type="button"
               class="button-secondary button-compact"
               aria-expanded={mapOpen}
-              onclick={() => { openFootprintMaps = { ...openFootprintMaps, [idx]: !mapOpen }; }}
+              onclick={() => {
+                openFootprintMaps = { ...openFootprintMaps, [idx]: !mapOpen };
+              }}
             >
               {mapOpen ? '收起足迹地图' : '展开本地足迹地图'}
             </button>
@@ -708,7 +766,6 @@
             </div>
           {/if}
         </section>
-
       {:else if block.type === 'route_group_list'}
         {@const groups = Array.isArray(block.data.groups) ? block.data.groups.filter(isObj) : []}
         {@const singleGroup = isObj(block.data.group) ? block.data.group : null}
@@ -724,11 +781,16 @@
           {#if singleGroup}
             <div class="route-group-item">
               <div class="route-group-top">
-                <strong>约 {formatDistance(metricVal(singleGroup.median_distance_m))} 路线 · {num(singleGroup.run_count) ?? 0} 次</strong>
+                <strong
+                  >约 {formatDistance(metricVal(singleGroup.median_distance_m))} 路线 · {num(singleGroup.run_count) ??
+                    0} 次</strong
+                >
                 <span class="meta-cap">{str(singleGroup.first_date)} – {str(singleGroup.last_date)}</span>
               </div>
               <p class="meta-cap">
-                最佳配速 {formatPace(metricVal(singleGroup.best_pace_seconds_per_km))} · 平均配速 {formatPace(metricVal(singleGroup.avg_pace_seconds_per_km))}
+                最佳配速 {formatPace(metricVal(singleGroup.best_pace_seconds_per_km))} · 平均配速 {formatPace(
+                  metricVal(singleGroup.avg_pace_seconds_per_km),
+                )}
               </p>
             </div>
             {#if runs.length > 0}
@@ -758,12 +820,16 @@
                         约 {formatDistance(metricVal(g.median_distance_m))} 路线 · {num(g.run_count) ?? 0} 次
                       </a>
                     {:else}
-                      <strong>约 {formatDistance(metricVal(g.median_distance_m))} 路线 · {num(g.run_count) ?? 0} 次</strong>
+                      <strong
+                        >约 {formatDistance(metricVal(g.median_distance_m))} 路线 · {num(g.run_count) ?? 0} 次</strong
+                      >
                     {/if}
                     <span class="meta-cap">{str(g.first_date)} – {str(g.last_date)}</span>
                   </div>
                   <p class="meta-cap">
-                    最佳配速 {formatPace(metricVal(g.best_pace_seconds_per_km))} · 平均配速 {formatPace(metricVal(g.avg_pace_seconds_per_km))} · 最佳用时 {formatDuration(metricVal(g.best_duration_seconds))}
+                    最佳配速 {formatPace(metricVal(g.best_pace_seconds_per_km))} · 平均配速 {formatPace(
+                      metricVal(g.avg_pace_seconds_per_km),
+                    )} · 最佳用时 {formatDuration(metricVal(g.best_duration_seconds))}
                   </p>
                 </div>
               {/each}
@@ -784,6 +850,8 @@
     gap: var(--space-3);
     min-width: 0;
   }
+  /* Receipt-first (brand.md §4, §6.8): each structured answer prints into a recessed receipt well on the
+     sheet; tiles inside are ledger rows split by hairlines, never a second layer of boxed cards. */
   .block-card {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -792,9 +860,10 @@
     max-width: 100%;
     overflow-x: clip;
     padding: var(--space-4);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sheet);
-    background: var(--background);
+    border: 0;
+    border-top: 2px solid var(--rule);
+    border-radius: 0 0 var(--radius-sheet) var(--radius-sheet);
+    background: var(--receipt-well);
   }
   @media (max-width: 479px) {
     .block-card :global(.metrics.compact) {
@@ -808,7 +877,7 @@
     justify-content: space-between;
     gap: var(--space-2);
     padding-bottom: var(--space-2);
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px dashed var(--leader-line);
   }
   .block-head h4 {
     margin: 0;
@@ -836,7 +905,7 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: var(--space-3);
     padding-top: var(--space-3);
-    border-top: 1px solid var(--border);
+    border-top: 1px dashed var(--leader-line);
   }
   .device-strip > div {
     display: grid;
@@ -848,6 +917,7 @@
     font-size: var(--text-caption);
   }
   .device-strip dd {
+    font-family: var(--font-mono);
     font-size: var(--text-body);
     font-weight: var(--weight-semibold);
     font-variant-numeric: tabular-nums;
@@ -890,10 +960,9 @@
   .compare-col {
     display: grid;
     gap: var(--space-1);
-    padding: var(--space-3);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sheet);
-    background: var(--paper);
+    min-width: 0;
+    padding: var(--space-3) 0 0;
+    border-top: 1px solid var(--border);
   }
   .compare-label {
     margin: 0;
@@ -902,6 +971,7 @@
   }
   .compare-stat {
     margin: 0;
+    font-family: var(--font-mono);
     font-size: var(--text-section);
     font-weight: var(--weight-bold);
     font-variant-numeric: tabular-nums;
@@ -912,10 +982,7 @@
     gap: var(--space-2);
   }
   .delta-chip {
-    padding: 0.2rem 0.55rem;
-    border-radius: var(--radius-sheet);
-    border: 1px solid var(--border);
-    background: var(--paper);
+    padding: 0;
     font-family: var(--font-mono);
     font-size: var(--text-caption);
     font-weight: var(--weight-medium);
@@ -934,18 +1001,20 @@
   .pb-tile {
     display: grid;
     gap: var(--space-1);
-    padding: var(--space-3);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sheet);
-    background: var(--paper);
+    min-width: 0;
+    padding: var(--space-3) 0 0;
+    border-top: 1px solid var(--border);
   }
   .pb-cat {
+    font-family: var(--font-mono);
     font-size: var(--text-caption);
-    font-weight: var(--weight-semibold);
+    font-weight: var(--weight-bold);
+    letter-spacing: var(--tracking-caps);
     color: var(--primary);
   }
   .pb-pace {
     margin: 0;
+    font-family: var(--font-mono);
     font-size: var(--text-section);
     font-weight: var(--weight-bold);
     font-variant-numeric: tabular-nums;
@@ -1007,12 +1076,12 @@
   .streak-item {
     display: grid;
     gap: 0.15rem;
-    padding: var(--space-2) var(--space-3);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sheet);
-    background: var(--paper);
+    min-width: 0;
+    padding: var(--space-2) 0 0;
+    border-top: 1px solid var(--border);
   }
   .streak-item strong {
+    font-family: var(--font-mono);
     font-size: var(--text-card);
     font-weight: var(--weight-bold);
     font-variant-numeric: tabular-nums;
@@ -1038,7 +1107,7 @@
   .goal-bar {
     height: 0.25rem;
     border-radius: 0;
-    background: var(--recap-well);
+    background: var(--border);
     overflow: hidden;
   }
   .goal-bar > span {
@@ -1060,14 +1129,21 @@
   .fallback-activity-card {
     display: grid;
     gap: var(--space-1);
-    padding: var(--space-3);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sheet);
-    background: var(--paper);
+    min-height: 3.5rem;
+    padding: var(--space-3) var(--space-2);
+    border: 0;
+    border-bottom: 1px solid var(--border);
+    border-radius: 0;
     color: var(--foreground);
   }
-  .fallback-activity-card:hover {
-    border-color: var(--primary);
+  @media (hover: hover) {
+    .fallback-activity-card:hover {
+      background: var(--paper);
+    }
+  }
+  .fallback-activity-card:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
   }
   .fallback-head {
     display: flex;
@@ -1112,14 +1188,13 @@
     flex-wrap: wrap;
     gap: var(--space-2);
   }
+  .place-chips {
+    column-gap: var(--space-4);
+  }
   .place-chips li {
     display: inline-flex;
-    align-items: center;
+    align-items: baseline;
     gap: var(--space-2);
-    padding: 0.2rem 0.55rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sheet);
-    background: var(--paper);
     font-size: var(--text-small);
   }
   .place-chips b {
@@ -1130,10 +1205,9 @@
   .route-group-item {
     display: grid;
     gap: var(--space-1);
-    padding: var(--space-3);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sheet);
-    background: var(--paper);
+    min-width: 0;
+    padding: var(--space-3) 0 0;
+    border-top: 1px solid var(--border);
   }
   .route-group-top {
     display: flex;
@@ -1167,5 +1241,11 @@
   .group-runs a {
     color: var(--primary);
     text-decoration: underline;
+  }
+  @media (forced-colors: active) {
+    .block-card {
+      border: 1px solid CanvasText;
+      border-top-width: 2px;
+    }
   }
 </style>

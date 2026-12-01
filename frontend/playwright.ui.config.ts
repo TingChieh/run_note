@@ -9,6 +9,7 @@ export default defineConfig({
     'admin-readonly-activities.spec.ts',
     'admin-users.spec.ts',
     'ai-assistant.spec.ts',
+    'ai-receipt.spec.ts',
     'basemaps.spec.ts',
     'ui-shell.spec.ts',
     'activities.spec.ts',

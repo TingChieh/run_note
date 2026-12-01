@@ -48,7 +48,12 @@
       </blockquote>
     {:else if block.type === 'code'}
       <!-- svelte-ignore a11y_no_noninteractive_tabindex (Scrollable code block needs keyboard access.) -->
-      <div class="md-code-wrap" tabindex="0" role="region" aria-label={block.lang ? `${block.lang} 代码块，可横向滚动` : '代码块，可横向滚动'}>
+      <div
+        class="md-code-wrap"
+        tabindex="0"
+        role="region"
+        aria-label={block.lang ? `${block.lang} 代码块，可横向滚动` : '代码块，可横向滚动'}
+      >
         <pre><code>{block.code}</code></pre>
       </div>
     {:else if block.type === 'table'}
@@ -118,20 +123,21 @@
   .md-ol {
     list-style: decimal;
   }
+  /* Receipt-first (brand.md §4): quotes are a ruled margin note; code and tables print into a recessed
+     receipt well that scrolls on its own axis so long lines never widen the page. */
   .md-quote {
     margin: 0;
-    padding: var(--space-2) var(--space-4);
+    padding: var(--space-1) var(--space-4);
     border-left: 3px solid var(--primary);
-    border-radius: 0 var(--radius-control) var(--radius-control) 0;
-    background: var(--muted);
+    border-radius: 0;
     color: var(--muted-foreground);
     font-size: var(--text-small);
   }
   .md-inline-code {
     padding: 0.08rem 0.35rem;
-    border: 1px solid var(--border);
-    border-radius: 0.35rem;
-    background: var(--muted);
+    border-radius: var(--radius-sheet);
+    background: var(--receipt-well);
+    font-family: var(--font-mono);
     font-size: var(--text-small);
     font-variant-numeric: tabular-nums;
     overflow-wrap: anywhere;
@@ -140,30 +146,38 @@
     max-width: 100%;
     overflow-x: auto;
     padding: var(--space-3) var(--space-4);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-control);
-    background: var(--background);
+    border-top: 1px dashed var(--leader-line);
+    border-bottom: 1px dashed var(--leader-line);
+    border-radius: 0;
+    background: var(--receipt-well);
     font-size: var(--text-small);
     line-height: var(--line-height-body);
   }
   .md-code-wrap pre {
     margin: 0;
     white-space: pre;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-family: var(--font-mono);
+  }
+  .md-code-wrap:focus-visible,
+  .md-table-wrap:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
   }
   .md-table-wrap {
     max-width: 100%;
     overflow-x: auto;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-control);
-    background: var(--background);
+    border-top: 2px solid var(--rule);
+    border-radius: 0;
   }
   .md-table-wrap table {
     width: 100%;
     border-collapse: collapse;
+    font-family: var(--font-mono);
     font-size: var(--text-small);
     font-variant-numeric: tabular-nums;
     text-align: left;
+    /* Keep figures like "123456.78 km" intact; the wrapper scrolls instead. */
+    overflow-wrap: normal;
   }
   .md-table-wrap th,
   .md-table-wrap td {
@@ -175,14 +189,20 @@
     border-bottom: 0;
   }
   .md-table-wrap thead th {
-    background: var(--muted);
     color: var(--muted-foreground);
+    font-size: var(--text-caption);
     font-weight: var(--weight-semibold);
     white-space: nowrap;
   }
   .md-hr {
     border: 0;
-    border-top: 1px solid var(--border);
+    border-top: 1px dashed var(--leader-line);
     margin: var(--space-1) 0;
+  }
+  @media (forced-colors: active) {
+    .md-code-wrap,
+    .md-inline-code {
+      border: 1px solid CanvasText;
+    }
   }
 </style>
