@@ -184,11 +184,23 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        include:
+          - shard: 1
+            api_port: 8191
+            web_port: 5191
+          - shard: 2
+            api_port: 8192
+            web_port: 5192
+          - shard: 3
+            api_port: 8193
+            web_port: 5193
+          - shard: 4
+            api_port: 8194
+            web_port: 5194
     env:
       SHARD_INDEX: ${{ matrix.shard }}
-      UI_API_PORT: ${{ 8190 + matrix.shard }}
-      UI_WEB_PORT: ${{ 5190 + matrix.shard }}
+      UI_API_PORT: ${{ matrix.api_port }}
+      UI_WEB_PORT: ${{ matrix.web_port }}
     defaults:
       run:
         working-directory: frontend
