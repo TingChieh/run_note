@@ -23,6 +23,7 @@ export default defineConfig({
     'footprint-card-deck.spec.ts',
     'milestones.spec.ts',
     'theme.spec.ts',
+    'together.spec.ts',
     'liquid-glass.spec.ts',
     'crossbrowser-glass.spec.ts',
     'seo-routes.spec.ts',

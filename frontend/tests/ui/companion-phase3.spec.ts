@@ -1065,6 +1065,8 @@ test('P1: preserves native handoff when IndexedDB is unavailable and recovers wh
   page,
 }) => {
   await loginRunner(page);
+  await page.goto('/settings');
+  await expect(page.locator('header')).toHaveAttribute('data-auth-ready', 'true');
   await installMockLocationRecorder(page, {
     locationPermission: 'granted',
     initialStopped: true,
@@ -4100,6 +4102,8 @@ test('P1 Round 12: cleanup before pin with same-account new generation blocks ol
 
   // Subcase A: old page auto-recovery after cleanup + same-account new generation established.
   await loginRunner(page);
+  await page.goto('/settings');
+  await expect(page.locator('header')).toHaveAttribute('data-auth-ready', 'true');
   await installMockLocationRecorder(page, {
     locationPermission: 'granted',
     initialStopped: true,
