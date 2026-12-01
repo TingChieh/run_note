@@ -656,8 +656,11 @@ test('角色权限隔离、403 无权访问、强制色、键盘焦点、44px �
   await page.keyboard.press('Escape');
   await expect(createDialog).not.toBeVisible();
 
-  const memberRow = page.getByRole('row').filter({ has: page.getByRole('rowheader', { name: /普通成员核对/ }) });
-  await memberRow.getByRole('button', { name: '重置密码 普通成员核对', exact: true }).click();
+  const memberRow = page
+    .getByRole('row')
+    .filter({ has: page.getByRole('rowheader', { name: new RegExp(`@member_gate_${suffix} `) }) });
+  const resetTrigger = memberRow.getByRole('button', { name: '重置密码 普通成员核对', exact: true });
+  await resetTrigger.click();
   const resetDialog = page.getByRole('dialog', { name: '重置用户密码', exact: true });
   await expect(resetDialog).toBeVisible();
   await assertAllInteractiveTargets(page, 'dialog[open]', '/admin/users reset-dialog 390x844');
@@ -665,8 +668,11 @@ test('角色权限隔离、403 无权访问、强制色、键盘焦点、44px �
   await capture(page, 'state-admin-users-reset-390-light');
   await page.keyboard.press('Escape');
   await expect(resetDialog).not.toBeVisible();
+  await expect(resetTrigger).toBeFocused();
 
-  await page.getByLabel('邮箱或用户名', { exact: true }).focus();
+  const searchInput = page.getByLabel('邮箱或用户名', { exact: true });
+  await searchInput.focus();
+  await expect(searchInput).toBeFocused();
   await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
   const firstTab = page.locator('.user-state-tabs > button').first();
