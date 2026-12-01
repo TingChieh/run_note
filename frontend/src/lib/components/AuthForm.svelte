@@ -5,25 +5,41 @@
   import { page } from '$app/state';
   import { authWrite, safeNext } from '#lib/api/auth.ts';
   import { claimRecordingAccountAtomic } from '#lib/recording-store.ts';
-  let email = $state(''), password = $state('');
+  let email = $state(''),
+    password = $state('');
   let errorElement = $state<HTMLDivElement>();
   let showPassword = $state(false);
-  let busy = $state(false), ready = $state(false), message = $state('');
-  onMount(() => { ready = true; });
+  let busy = $state(false),
+    ready = $state(false),
+    message = $state('');
+  onMount(() => {
+    ready = true;
+  });
   const label = '登录';
   async function submit(event: SubmitEvent) {
-    event.preventDefault(); if (busy) return;
-    busy = true; message = '';
+    event.preventDefault();
+    if (busy) return;
+    busy = true;
+    message = '';
     try {
       const result = await authWrite('login', { email, password });
       password = '';
       if (result.user?.id) {
         await claimRecordingAccountAtomic(result.user.id).catch(() => {});
       }
-      window.location.assign(safeNext(page.url.searchParams.get('next') ?? (result.user?.is_admin ? '/' : '/workspace/dashboard')));
-    } catch (cause) { password = ''; message = cause instanceof Error ? cause.message : '认证失败，请重试'; busy = false; await tick(); errorElement?.focus(); }
+      window.location.assign(
+        safeNext(page.url.searchParams.get('next') ?? (result.user?.is_admin ? '/' : '/workspace/dashboard')),
+      );
+    } catch (cause) {
+      password = '';
+      message = cause instanceof Error ? cause.message : '认证失败，请重试';
+      busy = false;
+      await tick();
+      errorElement?.focus();
+    }
   }
 </script>
+
 <svelte:head><title>{pageTitle(label, page.data.site)}</title></svelte:head>
 <section class="auth-card">
   <div class="auth-intro">
@@ -36,7 +52,13 @@
     <div class="auth-notice"><FeedbackState kind="success" title="已退出登录。" /></div>
   {/if}
   <noscript><p role="alert" class="auth-notice">请启用 JavaScript 后使用认证页面。</p></noscript>
-  <form aria-describedby={message ? 'auth-error' : undefined} method="POST" onsubmit={submit} class="auth-form" aria-busy={busy}>
+  <form
+    aria-describedby={message ? 'auth-error' : undefined}
+    method="POST"
+    onsubmit={submit}
+    class="auth-form"
+    aria-busy={busy}
+  >
     <label class="auth-field">
       <span>邮箱</span>
       <input
@@ -78,8 +100,12 @@
       >
     </div>
     {#if busy}<FeedbackState kind="loading" title="正在验证账户，请勿重复提交。" />{/if}
-    {#if message}<div id="auth-error" tabindex="-1" bind:this={errorElement}><FeedbackState kind="error" title={message} /></div>{/if}
-    <button type="submit" disabled={busy || !ready} class="button-primary auth-submit">{busy ? '处理中…' : label}</button>
+    {#if message}<div id="auth-error" tabindex="-1" bind:this={errorElement}>
+        <FeedbackState kind="error" title={message} />
+      </div>{/if}
+    <button type="submit" disabled={busy || !ready} class="button-primary auth-submit"
+      >{busy ? '处理中…' : label}</button
+    >
   </form>
   <p class="auth-back"><a href="/">← 返回展示页面</a></p>
 </section>

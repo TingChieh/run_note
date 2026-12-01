@@ -4,6 +4,7 @@
   import AuthForm from '#lib/components/AuthForm.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
 </script>
+
 <svelte:head><title>{pageTitle(page.data.user ? '站点管理' : '管理员登录', page.data.site)}</title></svelte:head>
 {#if page.data.user}
   <div class="editorial-page admin-hub-page">

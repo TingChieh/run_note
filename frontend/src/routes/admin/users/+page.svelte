@@ -324,7 +324,13 @@
       <section class="user-toolbar" aria-label="筛选用户">
         <form onsubmit={filter} class="toolbar-search" role="search">
           <label for="user-search" class="sr-only">邮箱或用户名</label>
-          <input class="text-field" id="user-search" maxlength="254" placeholder="搜索邮箱或用户名" bind:value={search} />
+          <input
+            class="text-field"
+            id="user-search"
+            maxlength="254"
+            placeholder="搜索邮箱或用户名"
+            bind:value={search}
+          />
           <button type="submit" class="button-secondary" disabled={busy}>搜索</button>
         </form>
         <div class="underline-tabs user-state-tabs" role="group" aria-label="登录状态">
@@ -349,7 +355,12 @@
           title="没有符合条件的用户。"
         />{:else if users}
         <section class="section-rule users-table-section" aria-label="用户列表" aria-busy={loading}>
-          {#if chosen.length}<div transition:unfoldBar class="selection-toolbar" role="region" aria-label="批量管理用户">
+          {#if chosen.length}<div
+              transition:unfoldBar
+              class="selection-toolbar"
+              role="region"
+              aria-label="批量管理用户"
+            >
               <span class="selected-count">已选 {shownCount} 个</span>
               <button type="button" class="button-secondary" disabled={busy} onclick={() => (chosen = [])}
                 >清除选择</button

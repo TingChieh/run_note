@@ -127,7 +127,9 @@
             <li class="readonly-row">
               <a class="readonly-row-link" href={`${base}/${item.id}`}>
                 <span class="readonly-row-title">{item.title || '未命名活动'}</span>
-                <span class="readonly-row-meta">{formatDate(item.activity_date)} · {formatDistance(item.distance_m)}</span>
+                <span class="readonly-row-meta"
+                  >{formatDate(item.activity_date)} · {formatDistance(item.distance_m)}</span
+                >
               </a>
             </li>
           {/each}
@@ -182,7 +184,9 @@
           { label: '步数', value: activity.steps == null ? '—' : `${activity.steps} 步`, icon: 'steps' },
         ]}
       />
-      <p class="readonly-meta-line">开始时间：{formatStartTime(activity.started_at, activity.timezone)} · {activity.timezone}</p>
+      <p class="readonly-meta-line">
+        开始时间：{formatStartTime(activity.started_at, activity.timezone)} · {activity.timezone}
+      </p>
     </section>
 
     <section class="section-hairline readonly-section" aria-label="路线">
