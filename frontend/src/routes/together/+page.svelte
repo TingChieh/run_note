@@ -6,6 +6,9 @@
   import { goto } from '$app/navigation';
   import { pageTitle } from '#lib/site.ts';
   import PageHeader from '#lib/components/PageHeader.svelte';
+  import ReceiptSurface from '#lib/components/ReceiptSurface.svelte';
+  import PerforatedDivider from '#lib/components/PerforatedDivider.svelte';
+  import Stamp from '#lib/components/Stamp.svelte';
   import FeedbackState from '#lib/components/FeedbackState.svelte';
   import PageSkeleton from '#lib/components/PageSkeleton.svelte';
   import ActivityTimeline from '#lib/components/ActivityTimeline.svelte';
@@ -263,189 +266,270 @@
       />{:else}{Array.from(runner.display_name)[0]}{/if}</span
   >
 {/snippet}
-<div class="editorial-page together-stack">
-  <PageHeader title="一起跑步" />
-  {#if loading && !data}<div class="page-loading">
-      <PageSkeleton title="正在读取一起跑步…" />
-    </div>{:else if error}<FeedbackState kind="error" title={error}
-      ><button type="button" class="button-secondary" onclick={load}>重试</button></FeedbackState
-    >{:else if data}
-    {#if !data.participants.length}<section class="section-hairline section">
-        {#if page.data.user}<p>还没有人加入一起跑步</p>
-          <p class="hint">在设置里打开『一起跑步』就能加入</p>
-          <p>
-            <a
-              class="button-secondary"
-              href={page.data.user.is_admin ? '/settings/preferences' : '/workspace/settings/preferences'}
-              >去设置里加入</a
-            >
-          </p>{:else}<p>还没有人加入</p>{/if}
-      </section>{:else}
-      <section class="section-rule section together-milestone content-reveal">
-        <h2 class="milestone-heading">
-          <span class="milestone-label">{periodCopy(period)}我们一起跑了</span>{' '}
-          <span class="milestone-figure"
-            >{#key data.distance_m}<strong class="overview-distance content-reveal">{km(data.distance_m)}</strong
-              >{/key}{' '}<span class="figure-unit">公里</span></span
+{#snippet colophon()}
+  {#if data}
+    <div class="receipt-colophon" data-testid="together-colophon">
+      <PerforatedDivider variant="plain" class="colophon-rule" />
+      <div class="colophon-meta">
+        <span>一起跑步档案</span>
+        <span>{periodCopy(period)} · {data.participants.length} 位跑者 · {km(data.distance_m)} km</span>
+      </div>
+    </div>
+  {/if}
+{/snippet}
+<!-- Receipt-first shared ledger: desk -> continuous receipt sheet -> flush ticket cap -> milestone -> leaderboard -> feed ledger + map well -> colophon & serrated edge. -->
+<div class="editorial-page together-stack receipt-together">
+  <ReceiptSurface
+    variant="sheet"
+    serrated
+    punched
+    testId="together-receipt"
+    footer={data?.participants.length ? colophon : undefined}
+  >
+    {#snippet header()}
+      <PageHeader title="一起跑步" />
+    {/snippet}
+
+    <div class="together-body">
+      {#if loading && !data}<div class="page-loading">
+          <PageSkeleton title="正在读取一起跑步…" />
+        </div>{:else if error}<div data-testid="together-error">
+          <FeedbackState kind="error" title={error}
+            ><button type="button" class="button-secondary" onclick={load}>重试</button></FeedbackState
           >
-        </h2>
-        <p class="overview-detail">{data.participants.length} 人 · {data.count} 次</p>
-      </section>
-      <section class="section-hairline section">
-        <div class="section-head">
-          <h2>里程排行榜</h2>
-          <div class="underline-tabs period-tabs" role="group" aria-label="排行榜时间">
-            <button type="button" aria-pressed={period === 'week'} onclick={() => selectPeriod('week')}>本周</button
-            ><button type="button" aria-pressed={period === 'month'} onclick={() => selectPeriod('month')}>本月</button
-            ><button type="button" aria-pressed={period === 'year'} onclick={() => selectPeriod('year')}>今年</button>
-          </div>
-        </div>
-        {#if ranking.length}<ol class="rank-list hairline-rows">
-            {#each ranking as runner, i (runner.user_id)}<li class="rank-row">
-                {@render avatar(runner)}
-                <div class="rank-content">
-                  <div class="row">
-                    <span
-                      ><span class="rank-num">{i + 1}.</span>
-                      <a href={`/p/${encodeURIComponent(runner.username)}/dashboard`}>{runner.display_name}</a></span
-                    ><strong class="rank-km">{km(amount(runner))} km</strong>
-                  </div>
-                  <progress
-                    style:--runner-color={colors[runner.username]}
-                    max="100"
-                    value={i === 0 ? 100 : amount(ranking[0]) ? (amount(runner) / amount(ranking[0])) * 100 : 0}
-                    aria-label={`${runner.display_name}排行进度`}
-                  ></progress>
-                </div>
-              </li>{/each}
-          </ol>{:else}<p class="hint">暂无排行。</p>{/if}
-      </section>
-      <section id="together-feed" class="section-rule section">
-        <div class="section-head">
-          <h2>一起跑过的地方 · 最近动态</h2>
-        </div>
-        <p class="hint">地图展示所选时段最近最多 500 段经过简化的路线；动态不受时段或跑者筛选影响。</p>
-        {#if data.tracks_truncated}<p class="status-strip">仅显示最近 500 条轨迹</p>{/if}
-        <div class="feed-layout">
-          <div class="feed-list">
-            {#if data.recent.length}<ActivityTimeline
-                items={activities}
-                offset={0}
-                total={activities.length}
-                {extras}
-                currentId={narrow ? sheetId : currentId}
-                loadedSummary
-                onopen={openRecord}
-              />
-              {#if data.next_cursor}<div class="feed-actions">
-                  {#if feedError}<p class="status-strip" data-tone="error" role="alert">{feedError}</p>{/if}<button
-                    type="button"
-                    class="button-secondary"
-                    disabled={feedLoading || loading}
-                    onclick={loadMore}>{feedLoading ? '加载中…' : feedError ? '重试' : '加载更多'}</button
-                  >
-                </div>{/if}
-            {:else}<p class="hint">暂无动态。</p>{/if}
-          </div>
-          <div class="feed-map" id="together-map">
-            {#if mapFootprints}
-              <FootprintMap
-                data={mapFootprints}
-                appearance="sheet"
-                animateDataChanges
-                compact
-                mapLabel="一起跑步足迹地图"
-                participantColors={colors}
-                selectedRunner={selected}
-                selectedActivity={currentId ?? ''}
-                onclearRunner={() => {
-                  selected = '';
-                  currentId = null;
-                }}
-                detailHref={currentActivity && selectedRecord ? extras[currentActivity.id].href : undefined}
-                quietCityFailure
-                onretry={load}
+        </div>{:else if data}
+        {#if !data.participants.length}<div data-testid="together-empty">
+            {#if page.data.user}<FeedbackState title="还没有人加入一起跑步">
+                <p>在设置里打开『一起跑步』就能加入</p>
+                <a
+                  class="button-secondary mt-3"
+                  href={page.data.user.is_admin ? '/settings/preferences' : '/workspace/settings/preferences'}
+                  >去设置里加入</a
+                >
+              </FeedbackState>{:else}<FeedbackState title="还没有人加入" />{/if}
+          </div>{:else}
+          <section class="section together-milestone content-reveal" aria-labelledby="together-milestone-heading">
+            <p class="section-eyebrow" aria-hidden="true">TOGETHER LEDGER · 一起跑步</p>
+            <h2 class="milestone-heading" id="together-milestone-heading">
+              <span class="milestone-label">{periodCopy(period)}我们一起跑了</span>{' '}
+              <span class="milestone-figure"
+                >{#key data.distance_m}<strong class="overview-distance content-reveal">{km(data.distance_m)}</strong
+                  >{/key}{' '}<span class="figure-unit">公里</span></span
               >
-                {#if currentActivity && selectedRecord}<article
-                    class="save-bar map-info"
-                    data-testid="together-map-info"
-                  >
-                    <div class="map-info-title">
-                      <strong>{currentActivity.title || '未命名活动'}</strong><span
-                        style:color={colors[selectedRecord.username]}>{selectedRecord.display_name}</span
-                      ><span>{formatDate(currentActivity.activity_date)}</span>
+            </h2>
+            <p class="overview-detail">{data.participants.length} 人 · {data.count} 次</p>
+          </section>
+          <PerforatedDivider class="together-divider" />
+          <section class="section" aria-labelledby="together-ranking-heading">
+            <p class="section-eyebrow" aria-hidden="true">LEADERBOARD · 里程排行</p>
+            <div class="section-head ranking-head">
+              <h2 id="together-ranking-heading">里程排行榜</h2>
+              <div class="underline-tabs period-tabs" role="group" aria-label="排行榜时间">
+                <button type="button" aria-pressed={period === 'week'} onclick={() => selectPeriod('week')}>本周</button
+                ><button type="button" aria-pressed={period === 'month'} onclick={() => selectPeriod('month')}
+                  >本月</button
+                ><button type="button" aria-pressed={period === 'year'} onclick={() => selectPeriod('year')}
+                  >今年</button
+                >
+              </div>
+            </div>
+            {#if ranking.length}<ol class="rank-list" data-testid="together-ranking">
+                {#each ranking as runner, i (runner.user_id)}<li class="rank-row">
+                    <span class="rank-num">{String(i + 1).padStart(2, '0')}</span>
+                    {@render avatar(runner)}
+                    <div class="rank-content">
+                      <div class="row">
+                        <span class="rank-name"
+                          ><a href={`/p/${encodeURIComponent(runner.username)}/dashboard`}>{runner.display_name}</a
+                          >{#if i === 0 && ranking.length > 1 && amount(runner) > 0}<Stamp
+                              variant="badge"
+                              tone="primary"
+                              value="领跑"
+                              tilted={false}
+                              testId="together-leader-stamp"
+                            />{/if}</span
+                        ><span class="rank-leader" aria-hidden="true"></span><strong class="rank-km"
+                          >{km(amount(runner))} km</strong
+                        >
+                      </div>
+                      <progress
+                        style:--runner-color={colors[runner.username]}
+                        max="100"
+                        value={i === 0 ? 100 : amount(ranking[0]) ? (amount(runner) / amount(ranking[0])) * 100 : 0}
+                        aria-label={`${runner.display_name}排行进度`}
+                      ></progress>
                     </div>
-                    <span class="map-info-metrics"
-                      >{formatDistance(currentActivity.distance_m)} · {formatDuration(
-                        activityDuration(currentActivity),
-                      )} · {formatPace(currentActivity.avg_pace_seconds_per_km)}{currentActivity.avg_heart_rate_bpm ==
-                      null
-                        ? ''
-                        : ` · ${currentActivity.avg_heart_rate_bpm} bpm`}</span
-                    >
-                    {#if !mapFootprints.features.some((f) => f.properties?.activity_id === currentId)}<span
-                        class="map-info-link"
-                        role="status">暂无路线</span
-                      >{/if}
-                  </article>{/if}
-              </FootprintMap>
-              <div class="legend" role="region" aria-label="选择参与者">
-                <button
-                  type="button"
-                  class="button-secondary"
-                  aria-pressed={!selected}
-                  onclick={() => {
-                    selected = '';
-                    currentId = null;
-                  }}>全部</button
-                >{#each data.participants as runner}<button
-                    type="button"
-                    class="button-secondary"
-                    aria-pressed={selected === runner.username}
-                    onclick={() => {
-                      selected = runner.username;
+                  </li>{/each}
+              </ol>{:else}<p class="hint">暂无排行。</p>{/if}
+          </section>
+          <PerforatedDivider class="together-divider" />
+          <section id="together-feed" class="section" aria-labelledby="together-feed-heading">
+            <p class="section-eyebrow" aria-hidden="true">SHARED ROUTES · 足迹与动态</p>
+            <div class="section-head">
+              <h2 id="together-feed-heading">一起跑过的地方 · 最近动态</h2>
+            </div>
+            <p class="hint">地图展示所选时段最近最多 500 段经过简化的路线；动态不受时段或跑者筛选影响。</p>
+            {#if data.tracks_truncated}<p class="status-strip">仅显示最近 500 条轨迹</p>{/if}
+            <div class="feed-layout">
+              <div class="feed-list">
+                {#if data.recent.length}<ActivityTimeline
+                    items={activities}
+                    offset={0}
+                    total={activities.length}
+                    {extras}
+                    appearance="ledger"
+                    currentId={narrow ? sheetId : currentId}
+                    loadedSummary
+                    onopen={openRecord}
+                  />
+                  {#if data.next_cursor}<div class="feed-actions">
+                      {#if feedError}<p class="status-strip" data-tone="error" role="alert">{feedError}</p>{/if}<button
+                        type="button"
+                        class="button-secondary"
+                        disabled={feedLoading || loading}
+                        onclick={loadMore}>{feedLoading ? '加载中…' : feedError ? '重试' : '加载更多'}</button
+                      >
+                    </div>{/if}
+                {:else}<p class="hint">暂无动态。</p>{/if}
+              </div>
+              <div class="feed-map" id="together-map">
+                {#if mapFootprints}
+                  <FootprintMap
+                    data={mapFootprints}
+                    appearance="receipt"
+                    animateDataChanges
+                    compact
+                    mapLabel="一起跑步足迹地图"
+                    participantColors={colors}
+                    selectedRunner={selected}
+                    selectedActivity={currentId ?? ''}
+                    onclearRunner={() => {
+                      selected = '';
                       currentId = null;
                     }}
-                    ><span class="dot" style:background={colors[runner.username]}></span>{@render avatar(
-                      runner,
-                    )}{runner.display_name}</button
-                  >{/each}
+                    detailHref={currentActivity && selectedRecord ? extras[currentActivity.id].href : undefined}
+                    quietCityFailure
+                    onretry={load}
+                  >
+                    {#if currentActivity && selectedRecord}<article class="map-info" data-testid="together-map-info">
+                        <div class="map-info-head">
+                          <strong class="map-info-title">{currentActivity.title || '未命名活动'}</strong>
+                          <span class="map-info-meta"
+                            ><span class="dot" style:background={colors[selectedRecord.username]} aria-hidden="true"
+                            ></span>{selectedRecord.display_name}<span aria-hidden="true">·</span><span
+                              >{formatDate(currentActivity.activity_date)}</span
+                            ></span
+                          >
+                        </div>
+                        <dl class="map-info-figures">
+                          <div>
+                            <dt>距离</dt>
+                            <dd>{formatDistance(currentActivity.distance_m)}</dd>
+                          </div>
+                          <div>
+                            <dt>用时</dt>
+                            <dd>{formatDuration(activityDuration(currentActivity))}</dd>
+                          </div>
+                          <div>
+                            <dt>配速</dt>
+                            <dd>{formatPace(currentActivity.avg_pace_seconds_per_km)}</dd>
+                          </div>
+                          {#if currentActivity.avg_heart_rate_bpm != null}<div>
+                              <dt>心率</dt>
+                              <dd>{currentActivity.avg_heart_rate_bpm} bpm</dd>
+                            </div>{/if}
+                        </dl>
+                        {#if !mapFootprints.features.some((f) => f.properties?.activity_id === currentId)}<span
+                            class="map-info-link"
+                            role="status">暂无路线</span
+                          >{/if}
+                      </article>{/if}
+                  </FootprintMap>
+                  <div class="legend" role="region" aria-label="选择参与者">
+                    <button
+                      type="button"
+                      class="button-secondary"
+                      aria-pressed={!selected}
+                      onclick={() => {
+                        selected = '';
+                        currentId = null;
+                      }}>全部</button
+                    >{#each data.participants as runner}<button
+                        type="button"
+                        class="button-secondary"
+                        aria-pressed={selected === runner.username}
+                        title={runner.display_name}
+                        onclick={() => {
+                          selected = runner.username;
+                          currentId = null;
+                        }}
+                        ><span class="dot" style:background={colors[runner.username]}></span>{@render avatar(
+                          runner,
+                        )}<span class="chip-name">{runner.display_name}</span></button
+                      >{/each}
+                  </div>
+                  {#if selected && !footprints?.features.some((f) => f.properties?.username === selected)}<p
+                      class="status-strip"
+                      role="status"
+                    >
+                      该跑者在此时段暂无路线，地图仍显示全部足迹。
+                    </p>{/if}
+                {/if}
               </div>
-              {#if selected && !footprints?.features.some((f) => f.properties?.username === selected)}<p
-                  class="status-strip"
-                  role="status"
-                >
-                  该跑者在此时段暂无路线，地图仍显示全部足迹。
-                </p>{/if}
-            {/if}
-          </div>
-        </div>
-        {#if sheetActivity}{@const item = extras[sheetActivity.id]}<TogetherRecordSheet
-            activity={sheetActivity}
-            route={item.route}
-            runner={{ name: item.runner.name, color: item.runner.color }}
-            href={item.href}
-            onclose={() => {
-              sheetId = null;
-            }}
-          />{/if}
-      </section>
-    {/if}
-  {/if}
+            </div>
+            {#if sheetActivity}{@const item = extras[sheetActivity.id]}<TogetherRecordSheet
+                activity={sheetActivity}
+                route={item.route}
+                runner={{ name: item.runner.name, color: item.runner.color }}
+                href={item.href}
+                onclose={() => {
+                  sheetId = null;
+                }}
+              />{/if}
+          </section>
+        {/if}
+      {/if}
+    </div>
+  </ReceiptSurface>
 </div>
 
 <style>
   .together-stack {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-8);
+    gap: 0;
     min-width: 0;
+  }
+  .together-stack :global(.receipt-body) {
+    padding-top: clamp(1rem, 2vw, 1.75rem);
+  }
+  .together-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-6);
+    min-width: 0;
+  }
+  .together-body :global(.together-divider) {
+    margin-block: 0;
   }
   .section {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-4);
     min-width: 0;
+  }
+  .section-eyebrow {
+    margin: 0;
+    color: var(--primary);
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    font-weight: var(--weight-bold);
+    letter-spacing: var(--tracking-caps);
+    line-height: var(--line-height-solid);
+  }
+  .section-eyebrow + .section-head,
+  .section-eyebrow + .milestone-heading {
+    margin-top: calc(-1 * var(--space-2));
   }
   h2 {
     font-size: var(--text-section);
@@ -469,11 +553,13 @@
   }
   .overview-distance {
     color: var(--foreground);
+    font-family: var(--font-mono);
     font-size: var(--text-figure);
     font-weight: var(--weight-bold);
     line-height: var(--line-height-solid);
     letter-spacing: var(--tracking-tight);
     font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
   }
   .milestone-figure .figure-unit {
     font-size: var(--text-section);
@@ -484,165 +570,36 @@
     font-size: var(--text-small);
     font-variant-numeric: tabular-nums;
   }
+  .ranking-head {
+    flex-wrap: wrap;
+    row-gap: var(--space-2);
+  }
   .period-tabs {
     width: max-content;
+    max-width: 100%;
   }
   .rank-list {
     margin: 0;
     padding: 0;
     list-style: none;
-  }
-  .rank-num {
-    font-family: var(--font-mono);
-    color: var(--muted-foreground);
-    margin-right: var(--space-1);
-  }
-  .rank-km {
-    font-family: var(--font-mono);
-    font-size: var(--text-small);
-    font-weight: var(--weight-bold);
-    font-variant-numeric: tabular-nums;
-  }
-  .row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: var(--space-3);
-    padding: var(--space-3) 0;
-    border-bottom: 1px solid var(--border);
-  }
-  .row a {
-    color: var(--foreground);
-    font-weight: var(--weight-semibold);
-    overflow-wrap: anywhere;
-  }
-  @media (hover: hover) {
-    .row a:hover {
-      color: var(--primary);
-      text-decoration: underline;
-      text-underline-offset: 0.2em;
-    }
-  }
-  .feed-layout {
-    display: grid;
-    grid-template-columns: minmax(20rem, 1fr) minmax(0, 1.55fr);
-    gap: var(--space-6);
-    align-items: start;
-  }
-  .feed-list {
-    min-width: 0;
-  }
-  .feed-list :global(.month-pill) {
-    padding: 0;
-    border-radius: 0;
-    background: transparent;
-    color: var(--foreground);
-    font-family: var(--font-mono);
-    font-weight: var(--weight-bold);
-  }
-  .feed-list :global(.activity-card) {
-    border-radius: var(--radius-sheet);
-    background: var(--paper);
-  }
-  .feed-map {
-    min-width: 0;
-    position: sticky;
-    top: calc(var(--top-navigation-height) + var(--top-navigation-offset) + var(--space-4));
-    margin-top: calc(1.75rem + var(--space-3));
-    display: grid;
-    gap: var(--space-3);
-  }
-  @media (max-width: 959px) {
-    .feed-layout {
-      display: flex;
-      flex-direction: column;
-    }
-    .feed-map {
-      position: static;
-      margin-top: 0;
-      order: -1;
-      width: 100%;
-    }
-    .feed-list {
-      width: 100%;
-    }
-  }
-  .map-info {
-    position: absolute;
-    z-index: 3;
-    left: var(--space-3);
-    bottom: max(var(--space-8), calc(var(--map-attribution-clearance, 0px) + var(--space-2)));
-    width: max-content;
-    min-width: min(15rem, calc(100% - 2rem));
-    max-width: calc(100% - 2rem);
-    max-height: calc(100% - 6rem);
-    overflow: auto;
-    overflow-wrap: anywhere;
-    gap: var(--space-1);
-    padding: var(--space-3);
-    color: var(--foreground);
-    font-size: var(--text-small);
-  }
-  .map-info-link {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-  }
-  .map-info-title {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-    min-width: 0;
-  }
-  .feed-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: center;
-    gap: var(--space-3);
-    margin-top: var(--space-4);
-    min-width: 0;
-  }
-  .rank-content progress::-webkit-progress-value {
-    transition: width var(--motion-reveal);
-  }
-  .rank-content progress::-moz-progress-bar {
-    transition: width var(--motion-reveal);
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .rank-content progress::-webkit-progress-value {
-      transition: none;
-    }
-    .rank-content progress::-moz-progress-bar {
-      transition: none;
-    }
-  }
-  .hint {
-    color: var(--muted-foreground);
-    font-size: var(--text-small);
-  }
-  .legend {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-    min-width: 0;
-    padding: var(--space-1);
-  }
-  .legend button {
-    max-width: 100%;
-    overflow-wrap: anywhere;
-  }
-  .legend .runner-avatar {
-    width: 1.75rem;
-    height: 1.75rem;
-    font-size: var(--text-small);
-    margin-right: var(--space-1);
+    border-top: 2px solid var(--rule);
   }
   .rank-row {
     display: flex;
     align-items: center;
     gap: var(--space-3);
+    min-width: 0;
     padding: var(--space-3) 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .rank-num {
+    flex: none;
+    min-width: 1.75rem;
+    color: var(--muted-foreground);
+    font-family: var(--font-mono);
+    font-size: var(--text-small);
+    font-weight: var(--weight-bold);
+    font-variant-numeric: tabular-nums;
   }
   .rank-content {
     flex: 1;
@@ -650,9 +607,50 @@
     gap: var(--space-2);
     min-width: 0;
   }
-  .rank-content .row {
-    padding: 0;
-    border: 0;
+  .row {
+    display: grid;
+    grid-template-columns: minmax(0, auto) minmax(1rem, 1fr) auto;
+    align-items: baseline;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+  .rank-name {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-2);
+    min-width: 0;
+  }
+  .rank-leader {
+    min-width: 0.75rem;
+    border-bottom: 2px dotted var(--leader-line);
+    transform: translateY(-0.22rem);
+  }
+  .rank-km {
+    font-family: var(--font-mono);
+    font-size: var(--text-small);
+    font-weight: var(--weight-bold);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .row a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+    color: var(--foreground);
+    font-weight: var(--weight-semibold);
+    overflow-wrap: anywhere;
+  }
+  .row a:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  @media (hover: hover) {
+    .row a:hover {
+      color: var(--primary);
+      text-decoration: underline;
+      text-underline-offset: 0.2em;
+    }
   }
   .rank-content progress {
     appearance: none;
@@ -671,16 +669,176 @@
   .rank-content progress::-webkit-progress-value {
     border-radius: 0;
     background: var(--runner-color, var(--primary));
+    transition: width var(--motion-reveal);
   }
   .rank-content progress::-moz-progress-bar {
     border-radius: 0;
     background: var(--runner-color, var(--primary));
+    transition: width var(--motion-reveal);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .rank-content progress::-webkit-progress-value {
+      transition: none;
+    }
+    .rank-content progress::-moz-progress-bar {
+      transition: none;
+    }
   }
   .runner-avatar img {
     width: 100%;
     height: 100%;
     border-radius: 50%;
     object-fit: cover;
+  }
+  .feed-layout {
+    display: grid;
+    grid-template-columns: minmax(20rem, 1fr) minmax(0, 1.55fr);
+    gap: var(--space-6);
+    align-items: start;
+  }
+  .feed-list {
+    min-width: 0;
+  }
+  /* The narrow feed column always shows the stacked ledger row, so the wide-table column labels would only shift the
+     first row away from the map's top edge. */
+  .feed-list :global(.timeline-columns) {
+    display: none;
+  }
+  .feed-map {
+    min-width: 0;
+    position: sticky;
+    top: calc(var(--top-navigation-height) + var(--top-navigation-offset) + var(--space-4));
+    /* Lines the map's top edge up with the first ledger row, below the 3rem month rule. */
+    margin-top: 3rem;
+    display: grid;
+    gap: var(--space-3);
+  }
+  @media (max-width: 1023px) {
+    .feed-map {
+      margin-top: 2.75rem;
+    }
+  }
+  @media (max-width: 959px) {
+    .feed-layout {
+      display: flex;
+      flex-direction: column;
+    }
+    .feed-map {
+      position: static;
+      margin-top: 0;
+      order: -1;
+      width: 100%;
+    }
+    .feed-list {
+      width: 100%;
+    }
+  }
+  /* Selected record printed as a small paper slip on the map; it is content, not a floating control, so no glass. */
+  .map-info {
+    position: absolute;
+    z-index: 3;
+    left: var(--space-3);
+    bottom: max(var(--space-8), calc(var(--map-attribution-clearance, 0px) + var(--space-2)));
+    display: grid;
+    gap: var(--space-2);
+    width: max-content;
+    min-width: min(15rem, calc(100% - 2rem));
+    max-width: min(20rem, calc(100% - 2rem));
+    max-height: calc(100% - 6rem);
+    overflow: auto;
+    overflow-wrap: anywhere;
+    padding: var(--space-3);
+    border: 1px solid var(--receipt-edge);
+    border-radius: var(--radius-sheet);
+    background: var(--paper);
+    box-shadow: var(--shadow-sheet);
+    color: var(--foreground);
+    font-size: var(--text-small);
+  }
+  .map-info-head {
+    display: grid;
+    gap: var(--space-1);
+    min-width: 0;
+    padding-bottom: var(--space-2);
+    border-bottom: 1px dashed var(--perforation-line);
+  }
+  .map-info-title {
+    font-size: var(--text-body);
+    font-weight: var(--weight-semibold);
+  }
+  .map-info-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-2);
+    color: var(--muted-foreground);
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    font-variant-numeric: tabular-nums;
+  }
+  .map-info-figures {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-4);
+    margin: 0;
+  }
+  .map-info-figures dt {
+    color: var(--muted-foreground);
+    font-size: var(--text-caption);
+  }
+  .map-info-figures dd {
+    margin: 0;
+    font-family: var(--font-mono);
+    font-weight: var(--weight-bold);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .map-info-link {
+    color: var(--muted-foreground);
+  }
+  .feed-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-3);
+    margin-top: var(--space-4);
+    min-width: 0;
+  }
+  .hint {
+    color: var(--muted-foreground);
+    font-size: var(--text-small);
+  }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    min-width: 0;
+    padding: var(--space-1);
+  }
+  .legend button {
+    max-width: 100%;
+    min-height: 2.75rem;
+    overflow-wrap: anywhere;
+  }
+  .legend button[aria-pressed='true'] {
+    border-color: var(--rule);
+    background: var(--recap-well);
+    color: var(--foreground);
+    box-shadow: inset 0 -2px 0 var(--rule);
+  }
+  .legend .runner-avatar {
+    width: 1.75rem;
+    height: 1.75rem;
+    font-size: var(--text-small);
+    margin-right: var(--space-1);
+  }
+  .dot {
+    display: inline-block;
+    width: 0.625rem;
+    height: 0.625rem;
+    border-radius: 50%;
+    flex: none;
   }
   @media (max-width: 640px) {
     .legend {
@@ -692,9 +850,15 @@
     .legend button {
       flex: none;
       white-space: nowrap;
-      min-height: 2.5rem;
       padding: 0 var(--space-2);
       gap: var(--space-1);
+    }
+    /* Chips scroll sideways in one line; a very long name is clipped visually (the button keeps its full name) so it
+       cannot spill over the neighbouring chip. */
+    .legend .chip-name {
+      max-width: 10rem;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .legend .runner-avatar {
       display: none;
@@ -706,16 +870,77 @@
       flex: none;
     }
   }
-  .legend button[aria-pressed='true'] {
-    border-color: var(--rule);
-    background: var(--recap-well);
-    color: var(--foreground);
+  .receipt-colophon {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+    min-width: 0;
   }
-  .dot {
-    display: inline-block;
-    width: 0.625rem;
-    height: 0.625rem;
-    border-radius: 50%;
-    flex: none;
+  .receipt-colophon :global(.colophon-rule) {
+    margin-block: 0;
+  }
+  .colophon-meta {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--space-1) var(--space-4);
+    color: var(--muted-foreground);
+    font-family: var(--font-mono);
+    font-size: var(--text-caption);
+    font-weight: var(--weight-bold);
+    letter-spacing: var(--tracking-caps);
+    font-variant-numeric: tabular-nums;
+  }
+  @media (max-width: 479px) {
+    .rank-row {
+      gap: var(--space-2);
+    }
+    .rank-row :global(.runner-avatar) {
+      width: 2.25rem;
+      height: 2.25rem;
+      font-size: var(--text-body);
+    }
+    /* Phone widths print the name on its own line and the leader dots plus distance below it, so long names keep
+       the full row instead of a sliver beside the figure. */
+    .row {
+      grid-template-columns: minmax(0.75rem, 1fr) auto;
+      row-gap: 0;
+    }
+    .rank-name {
+      grid-column: 1 / -1;
+    }
+  }
+  @media (forced-colors: active) {
+    .dot {
+      forced-color-adjust: none;
+      outline: 1px solid CanvasText;
+    }
+    .rank-content progress {
+      border: 1px solid CanvasText;
+    }
+    .rank-content progress::-webkit-progress-value {
+      background: Highlight;
+    }
+    .rank-content progress::-moz-progress-bar {
+      background: Highlight;
+    }
+    .rank-leader {
+      border-bottom-color: CanvasText;
+    }
+    .map-info {
+      border-color: CanvasText;
+      box-shadow: none;
+    }
+    /* liquid-glass.css forces every button (and its :hover) to ButtonFace with !important; the chosen runner must still
+       read as selected, so this outranks both of those selectors. */
+    .together-stack .legend button.button-secondary[aria-pressed='true']:not(:disabled):not([aria-disabled='true']),
+    .together-stack
+      .legend
+      button.button-secondary[aria-pressed='true']:not(:disabled):not([aria-disabled='true']):hover {
+      forced-color-adjust: none;
+      border-color: Highlight;
+      background-color: Highlight !important;
+      color: HighlightText !important;
+    }
   }
 </style>

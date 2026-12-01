@@ -1,4 +1,6 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { loginRunner } from '../fixtures/activities.ts';
 import { installBasemaps } from '../fixtures/basemaps.ts';
 
@@ -435,4 +437,271 @@ test('选中记录的路线在当前视图里只是个小点时，地图缩放�
   },{src:after.toString('base64'),rgb:color});
   // Zoomed in, the selected route is a long line in the runner's colour; left tiny it is a few dozen pixels.
   expect(onRoute).toBeGreaterThan(800);
+});
+
+// ---- Receipt-first together map (item 194 slice 8) ----
+
+const csrf = { Origin: 'http://127.0.0.1:5191', 'X-CSRF-Token': 'ui-csrf' };
+const crew = [
+  { user_id:'00000000-0000-4000-8000-000000000011',avatar_version:null,username:'crew_lin',display_name:'小林',distance_m:21400,count:3,week_m:21400,month_m:52600,year_m:812300 },
+  { user_id:'00000000-0000-4000-8000-000000000012',avatar_version:null,username:'crew_jie',display_name:'阿杰',distance_m:15200,count:2,week_m:15200,month_m:61800,year_m:640100 },
+  { user_id:'00000000-0000-4000-8000-000000000013',avatar_version:null,username:'crew_mei',display_name:'美玲',distance_m:8100,count:1,week_m:8100,month_m:30200,year_m:402000 },
+  { user_id:'00000000-0000-4000-8000-000000000014',avatar_version:null,username:'crew_ming',display_name:'志明',distance_m:0,count:0,week_m:0,month_m:12000,year_m:98000 },
+];
+const loop = (lng: number, lat: number, size: number) => Array.from({length:25}, (_, i) => [lng + Math.cos(i * Math.PI / 12) * size, lat + Math.sin(i * Math.PI / 12) * size * .7]);
+const crewRecent = [
+  { id:'00000000-0000-4000-8000-000000000101', person:crew[0], title:'滨江晨跑', date:'2026-10-03', m:10400, s:3380, pace:325, hr:148, at:[120.0,30.0,.012] },
+  { id:'00000000-0000-4000-8000-000000000102', person:crew[1], title:'公园间歇', date:'2026-10-02', m:8200, s:2460, pace:300, hr:162, at:[120.03,30.01,.008] },
+  { id:'00000000-0000-4000-8000-000000000103', person:crew[0], title:'环湖慢跑', date:'2026-10-01', m:11000, s:3960, pace:360, hr:null, at:[120.01,29.98,.015] },
+  { id:'00000000-0000-4000-8000-000000000104', person:crew[2], title:'夜跑', date:'2026-10-01', m:8100, s:2835, pace:350, hr:139, at:[119.98,30.02,.01] },
+  { id:'00000000-0000-4000-8000-000000000105', person:crew[1], title:'长距离拉练', date:'2026-09-28', m:7000, s:2310, pace:330, hr:151, at:[120.05,29.99,.009] },
+].map(r => ({ id:r.id, username:r.person.username, display_name:r.person.display_name, title:r.title, activity_date:r.date, distance_m:r.m, category:'', tags:[], temporal_quality:'complete', avg_pace_seconds_per_km:r.pace, elapsed_seconds:r.s, timer_seconds:null, avg_heart_rate_bpm:r.hr, geometry:[{type:'LineString',coordinates:loop(r.at[0], r.at[1], r.at[2])}] }));
+const crewTracks = crewRecent.map(r => ({ username:r.username, activity_id:r.id, title:r.title, activity_date:r.activity_date, segment_index:0, geometry:r.geometry[0] }));
+const crewData = (period = 'week') => ({ next_cursor:null, tracks_truncated:false, distance_m: period === 'year' ? 1952400 : period === 'month' ? 156600 : 44700, count:5, participants:crew, recent:crewRecent, tracks:crewTracks });
+async function crewFixture(page: Page) {
+  await page.route('**/api/v1/together?*', route => route.fulfill({json:{data:crewData(new URL(route.request().url()).searchParams.get('period') ?? 'week'),error:null,meta:{request_id:'test'}}}));
+}
+async function capture(page: Page, name: string, fullPage = false) {
+  const outDir = process.env.RUNNOTE_TOGETHER_SCREENSHOTS;
+  if (!outDir) return;
+  mkdirSync(outDir, { recursive: true });
+  await page.screenshot({ path: join(outDir, `${name}.png`), fullPage, animations: 'disabled' });
+}
+function watchErrors(page: Page) {
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+  return errors;
+}
+const noOverflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+
+test('Receipt-first 一起跑步在四种视口与深浅主题下完整且不横向溢出', async ({ page }) => {
+  test.setTimeout(180_000);
+  const errors = watchErrors(page);
+  await crewFixture(page);
+  await page.goto('/together');
+  for (const [width, height] of [[1440, 900], [768, 1024], [390, 844], [320, 568]] as const) {
+    for (const theme of ['light', 'dark'] as const) {
+      await page.setViewportSize({ width, height });
+      await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce', forcedColors: 'none' });
+      await page.evaluate(value => localStorage.setItem('runnote-theme', value), theme);
+      await page.goto('/together');
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      const receipt = page.getByTestId('together-receipt');
+      await expect(receipt).toBeVisible();
+      await expect(receipt.locator('.page-header')).toContainText('一起跑步');
+      await expect(page.getByTestId('together-ranking').locator('li')).toHaveCount(4);
+      await expect(page.locator('#together-feed .activity-timeline.ledger .activity-card')).toHaveCount(5);
+      await expect(page.getByTestId('footprint-map-ready')).toBeVisible({ timeout: 15000 });
+      await expect(page.getByTestId('together-colophon')).toContainText('一起跑步档案');
+      expect(await noOverflow(page), `/together overflow at ${width}x${height} ${theme}`).toBe(true);
+      // The map-first shell stays reachable: on phones the map and its runner filter come before the feed.
+      if (width < 960) expect((await page.locator('#together-map').boundingBox())!.y).toBeLessThan((await page.locator('#together-feed .activity-card').first().boundingBox())!.y);
+      await capture(page, `after-together-${width}-${theme}`);
+      if (width === 1440) await capture(page, `after-together-${width}-${theme}-full`, true);
+      if (width === 1440) {
+        await page.locator('#together-feed .card-link').first().click();
+        await expect(page.getByTestId('together-map-info')).toContainText('滨江晨跑');
+        await page.getByTestId('together-map-info').scrollIntoViewIfNeeded();
+        await capture(page, `after-together-selected-${width}-${theme}`);
+      }
+      if (width === 390) {
+        await page.locator('#together-feed .card-link').nth(1).click();
+        await expect(page.getByTestId('together-record-sheet')).toContainText('公园间歇');
+        expect(await noOverflow(page)).toBe(true);
+        await capture(page, `after-together-sheet-${width}-${theme}`);
+        await page.keyboard.press('Escape');
+        await expect(page.getByTestId('together-record-sheet')).toHaveCount(0);
+      }
+    }
+  }
+  expect(errors).toEqual([]);
+});
+
+test('Receipt-first 桌面纸面、票头、玻璃边界与键盘焦点', async ({ page }) => {
+  const errors = watchErrors(page);
+  await crewFixture(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/together');
+  for (const theme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: theme, forcedColors: 'none' });
+    await page.evaluate(value => localStorage.setItem('runnote-theme', value), theme);
+    await page.goto('/together');
+    const receipt = page.getByTestId('together-receipt');
+    await expect(page.getByTestId('footprint-map-ready')).toBeVisible({ timeout: 15000 });
+    await expect(receipt.locator('.binder-holes')).toBeVisible();
+    await expect(receipt.locator('.serrated-edge')).toBeVisible();
+    await expect(receipt.locator('.perforated-divider.is-notched')).toHaveCount(2);
+    await expect(page.getByTestId('together-leader-stamp')).toHaveText('领跑');
+    const surfaces = await page.evaluate(() => {
+      const shell = document.querySelector('.sport-theme.app-shell, .public-shell');
+      const paper = document.querySelector('[data-testid="together-receipt"] .receipt-paper');
+      const header = document.querySelector('.receipt-together .page-header');
+      return {
+        deskBg: shell ? getComputedStyle(shell).backgroundColor : '',
+        paperBg: paper ? getComputedStyle(paper).backgroundColor : '',
+        headerBg: header ? getComputedStyle(header).backgroundColor : '',
+        headerBlur: header ? getComputedStyle(header).backdropFilter : '',
+        paperBlur: paper ? getComputedStyle(paper).backdropFilter : '',
+        contentGlass: [...document.querySelectorAll('.receipt-together :is(.rn-glass-control, .liquid-glass)')].filter(el => !el.closest('[data-glass-overlay]')).length,
+      };
+    });
+    expect(surfaces.deskBg).not.toBe(surfaces.paperBg);
+    expect(surfaces.headerBg).not.toBe(surfaces.paperBg);
+    expect(surfaces.headerBlur).toBe('none');
+    expect(surfaces.paperBlur).toBe('none');
+    expect(surfaces.contentGlass).toBe(0);
+    // Liquid Glass stays on the map's floating controls only.
+    await expect(page.locator('#together-map [data-glass-overlay] .basemap-picker > button')).toHaveClass(/rn-glass-control/);
+    for (const label of await page.locator('.receipt-together .section-eyebrow').allInnerTexts()) expect(label.trim()).not.toMatch(/^\d{2}\s*·/);
+
+    await page.locator('#together-feed .card-link').first().click();
+    const info = page.getByTestId('together-map-info');
+    await expect(info).toContainText('10.4');
+    const slip = await info.evaluate(el => ({ blur: getComputedStyle(el).backdropFilter, bg: getComputedStyle(el).backgroundColor }));
+    expect(slip.blur).toBe('none');
+    expect(slip.bg).toBe(surfaces.paperBg);
+    await page.getByRole('button', { name: '回到全部足迹' }).click();
+    await expect(info).toHaveCount(0);
+  }
+
+  // Keyboard: period tabs, runner filter and feed rows are reachable with visible focus and >= 44px targets.
+  await page.emulateMedia({ colorScheme: 'light', forcedColors: 'none' });
+  await page.evaluate(() => localStorage.setItem('runnote-theme', 'light'));
+  await page.goto('/together');
+  await expect(page.getByTestId('footprint-map-ready')).toBeVisible({ timeout: 15000 });
+  const month = page.getByRole('group', { name: '排行榜时间' }).getByRole('button', { name: '本月' });
+  await month.focus();
+  await page.keyboard.press('Enter');
+  await expect(month).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('together-ranking').locator('li').first()).toContainText('阿杰');
+  await expect(page.getByTestId('together-colophon')).toContainText('本月');
+  await page.keyboard.press('Shift+Tab');
+  const week = page.getByRole('group', { name: '排行榜时间' }).getByRole('button', { name: '本周' });
+  await expect(week).toBeFocused();
+  expect(await week.evaluate(el => getComputedStyle(el).outlineStyle)).not.toBe('none');
+  const legend = page.getByRole('region', { name: '选择参与者' });
+  for (const target of [...await page.getByRole('group', { name: '排行榜时间' }).getByRole('button').all(), ...await legend.getByRole('button').all(), ...await page.getByTestId('together-ranking').getByRole('link').all()])
+    expect((await target.boundingBox())!.height, await target.innerText()).toBeGreaterThanOrEqual(44);
+  const jie = legend.getByRole('button', { name: '阿杰' });
+  await jie.focus();
+  await page.keyboard.press('Space');
+  await expect(jie).toHaveAttribute('aria-pressed', 'true');
+  await expect(legend.getByRole('button', { name: '全部' })).toHaveAttribute('aria-pressed', 'false');
+  const firstRow = page.locator('#together-feed .card-link').first();
+  await firstRow.focus();
+  expect(await firstRow.evaluate(el => getComputedStyle(el).outlineStyle)).not.toBe('none');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('together-map-info')).toContainText('滨江晨跑');
+  await expect(jie).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('#together-feed .timeline-list > li.is-current')).toHaveCount(1);
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('together-map-info')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('Receipt-first 读取中、失败重试、空状态、强制色与 320×568 极端数据', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: 'light', forcedColors: 'none' });
+
+  // Loading keeps the receipt sheet and ticket cap; no colophon until data arrives.
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  let attempts = 0;
+  await page.route('**/api/v1/together?*', async route => {
+    attempts++;
+    if (attempts === 1) { await pending; return route.fulfill({ status: 503, json: { data: null, error: { code: 'TOGETHER_UNAVAILABLE', message: '一起跑步暂时不可用' }, meta: { request_id: 'test' } } }); }
+    return route.fulfill({ json: { data: crewData(), error: null, meta: { request_id: 'test' } } });
+  });
+  await page.goto('/together');
+  await expect(page.getByTestId('together-receipt')).toBeVisible();
+  await expect(page.getByTestId('page-skeleton')).toBeVisible();
+  await expect(page.getByTestId('together-colophon')).toHaveCount(0);
+  await capture(page, 'state-together-loading-1440-light');
+  release();
+  const failure = page.getByTestId('together-error');
+  await expect(failure.getByRole('alert')).toBeVisible();
+  await expect(page.getByTestId('together-receipt').locator('.page-header')).toContainText('一起跑步');
+  await capture(page, 'state-together-error-1440-light');
+  await failure.getByRole('button', { name: '重试' }).click();
+  await expect(failure).toHaveCount(0);
+  await expect(page.getByTestId('together-ranking').locator('li')).toHaveCount(4);
+  await expect(page.getByTestId('footprint-map-ready')).toBeVisible({ timeout: 15000 });
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+
+  // Visitor empty state inside the receipt.
+  await page.goto('/together');
+  await expect(page.getByTestId('together-empty')).toContainText('还没有人加入');
+  await expect(page.getByTestId('together-colophon')).toHaveCount(0);
+  await capture(page, 'state-together-empty-1440-light');
+
+  // Forced colors keep sheet and slip boundaries, filter state and zero overflow.
+  await crewFixture(page);
+  await page.emulateMedia({ colorScheme: 'light', forcedColors: 'active' });
+  await page.goto('/together');
+  await expect(page.getByTestId('footprint-map-ready')).toBeVisible({ timeout: 15000 });
+  await page.getByRole('region', { name: '选择参与者' }).getByRole('button', { name: '小林' }).click();
+  const pressed = await page.getByRole('region', { name: '选择参与者' }).getByRole('button', { name: '小林' }).evaluate(el => getComputedStyle(el).backgroundColor);
+  const idle = await page.getByRole('region', { name: '选择参与者' }).getByRole('button', { name: '阿杰' }).evaluate(el => getComputedStyle(el).backgroundColor);
+  expect(pressed).not.toBe(idle);
+  await page.locator('#together-feed .card-link').first().click();
+  await expect(page.getByTestId('together-map-info')).toBeVisible();
+  expect(await page.getByTestId('together-map-info').evaluate(el => getComputedStyle(el).borderTopStyle)).toBe('solid');
+  expect(await noOverflow(page)).toBe(true);
+  await capture(page, 'state-together-forced-colors-1440');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator('#together-feed .card-link').nth(1).click();
+  await expect(page.getByTestId('together-record-sheet')).toBeVisible();
+  expect(await page.getByTestId('together-record-sheet').evaluate(el => getComputedStyle(el).borderTopStyle)).toBe('solid');
+  await capture(page, 'state-together-forced-colors-390-sheet');
+  await page.keyboard.press('Escape');
+
+  // Extreme values: long names and titles, huge distances, many runners at 320×568.
+  await page.emulateMedia({ colorScheme: 'light', forcedColors: 'none' });
+  const longName = '超长显示名称的合成跑者用于检查窄屏换行与截断表现';
+  const many = Array.from({ length: 9 }, (_, i) => ({ ...crew[i % 4], user_id: `00000000-0000-4000-8000-0000000002${String(i).padStart(2, '0')}`, username: `extreme_${i}`, display_name: i === 0 ? longName : `跑者${i}号`, week_m: 9876543 - i * 1000 }));
+  const extremeRecent = crewRecent.map((item, i) => ({ ...item, id: `00000000-0000-4000-8000-0000000003${String(i).padStart(2, '0')}`, username: many[i].username, display_name: many[i].display_name, title: `${longName}的周末超长距离训练记录`, distance_m: 123456.7 }));
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await page.route('**/api/v1/together?*', route => route.fulfill({ json: { data: { ...crewData(), distance_m: 98765432.1, count: 99999, participants: many, recent: extremeRecent, tracks: crewTracks.map((t, i) => ({ ...t, username: many[i].username, activity_id: extremeRecent[i].id })), next_cursor: 'more', tracks_truncated: true }, error: null, meta: { request_id: 'test' } } }));
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto('/together');
+  await expect(page.getByTestId('footprint-map-ready')).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText('仅显示最近 500 条轨迹')).toBeVisible();
+  await expect(page.locator('#together-feed').getByRole('button', { name: '加载更多' })).toBeVisible();
+  await expect(page.getByTestId('together-ranking').getByRole('link', { name: longName })).toBeVisible();
+  expect(await noOverflow(page)).toBe(true);
+  const legendBox = (await page.getByRole('region', { name: '选择参与者' }).boundingBox())!;
+  expect(legendBox.height).toBeLessThanOrEqual(60);
+  await capture(page, 'state-together-extreme-320-light');
+  await capture(page, 'state-together-extreme-320-light-full', true);
+  // The only console error is the browser's log line for the deliberate 503 above.
+  expect(errors.filter(message => !message.includes('status of 503'))).toEqual([]);
+});
+
+test('Receipt-first 普通成员的空状态指向本人工作区设置，跑者链接保持公开展示路径', async ({ page, browser }) => {
+  await loginRunner(page);
+  const username = `ui_together_${Date.now().toString(36)}`;
+  const password = 'Synthetic-member-password-2026';
+  const created = await page.request.post('/api/v1/admin/users', { headers: csrf, data: { email: `${username}@example.com`, username, display_name: '一起跑成员', timezone: 'Asia/Shanghai', password, is_active: true, showcase_enabled: false } });
+  expect(created.status()).toBe(201);
+  const context = await browser.newContext();
+  const member = await context.newPage();
+  await installBasemaps(member);
+  await member.goto('/admin?next=%2Fworkspace%2Fsettings');
+  await member.getByLabel('邮箱', { exact: true }).fill(`${username}@example.com`);
+  await member.getByLabel('密码', { exact: true }).fill(password);
+  await member.getByRole('button', { name: '登录', exact: true }).click();
+  await expect(member).toHaveURL(/\/workspace\/settings$/);
+  await member.goto('/together');
+  await expect(member.getByTestId('together-receipt')).toBeVisible();
+  await expect(member.locator('.together-stack').getByRole('link', { name: '去设置里加入' })).toHaveAttribute('href', '/workspace/settings/preferences');
+  await capture(member, 'state-together-workspace-empty-1440-light');
+  // Shared data is identical for every viewer: ranking and feed always link to the runner's public showcase.
+  await crewFixture(member);
+  await member.goto('/together');
+  await expect(member.getByTestId('together-ranking').getByRole('link', { name: '阿杰' })).toHaveAttribute('href', '/p/crew_jie/dashboard');
+  await expect(member.locator('#together-feed .card-link').first()).toHaveAttribute('href', `/p/crew_lin/activities/${crewRecent[0].id}`);
+  await capture(member, 'state-together-workspace-1440-light');
+  await context.close();
 });

@@ -1526,7 +1526,7 @@
     border-collapse: collapse;
     font-variant-numeric: tabular-nums;
   }
-  /* Receipt-first archive styling for /footprints (leaves /together appearance="sheet" unchanged). */
+  /* Receipt-first archive styling for /footprints and /together (appearance="sheet" callers stay unchanged). */
   .receipt .city-buttons {
     border-left: 1px dashed var(--perforation-line);
   }
