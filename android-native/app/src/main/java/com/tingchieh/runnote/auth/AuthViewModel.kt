@@ -61,23 +61,27 @@ class AuthViewModel(
     fun restoreSession() {
         _uiState.value = AuthUiState.Restoring(errorMessage = null)
         viewModelScope.launch {
-            when (val result = repository.restoreSession()) {
-                is RestoreResult.Authenticated -> {
-                    _uiState.value = AuthUiState.Authenticated(session = result.session)
-                }
-                is RestoreResult.Unauthenticated -> {
-                    _uiState.value = AuthUiState.Unauthenticated(
-                        serverUrl = result.lastServerUrl?.takeIf { it.isNotBlank() } ?: defaultServerUrl,
-                    )
-                }
-                is RestoreResult.SessionExpired -> {
-                    _uiState.value = AuthUiState.Unauthenticated(
-                        serverUrl = result.lastServerUrl?.takeIf { it.isNotBlank() } ?: defaultServerUrl,
-                        errorMessage = result.message,
-                    )
-                }
-                is RestoreResult.TransientError -> {
-                    _uiState.value = AuthUiState.Restoring(errorMessage = result.message)
+            val result = repository.restoreSession()
+            _uiState.update { state ->
+                if (state !is AuthUiState.Restoring) return@update state
+                when (result) {
+                    is RestoreResult.Authenticated -> {
+                        AuthUiState.Authenticated(session = result.session)
+                    }
+                    is RestoreResult.Unauthenticated -> {
+                        AuthUiState.Unauthenticated(
+                            serverUrl = result.lastServerUrl?.takeIf { it.isNotBlank() } ?: defaultServerUrl,
+                        )
+                    }
+                    is RestoreResult.SessionExpired -> {
+                        AuthUiState.Unauthenticated(
+                            serverUrl = result.lastServerUrl?.takeIf { it.isNotBlank() } ?: defaultServerUrl,
+                            errorMessage = result.message,
+                        )
+                    }
+                    is RestoreResult.TransientError -> {
+                        AuthUiState.Restoring(errorMessage = result.message)
+                    }
                 }
             }
         }
@@ -165,24 +169,28 @@ class AuthViewModel(
             errorMessage = null,
         )
         viewModelScope.launch {
-            when (val result = repository.refreshSession()) {
-                is RefreshResult.Success -> {
-                    _uiState.value = AuthUiState.Authenticated(
-                        session = result.session,
-                        statusMessage = "会话令牌已刷新",
-                    )
-                }
-                is RefreshResult.SessionExpired -> {
-                    _uiState.value = AuthUiState.Unauthenticated(
-                        serverUrl = current.session.serverUrl,
-                        errorMessage = result.message,
-                    )
-                }
-                is RefreshResult.Failure -> {
-                    _uiState.value = current.copy(
-                        isRefreshing = false,
-                        errorMessage = result.message,
-                    )
+            val result = repository.refreshSession()
+            _uiState.update { state ->
+                if (state !is AuthUiState.Authenticated || state.isLoggingOut) return@update state
+                when (result) {
+                    is RefreshResult.Success -> {
+                        AuthUiState.Authenticated(
+                            session = result.session,
+                            statusMessage = "会话令牌已刷新",
+                        )
+                    }
+                    is RefreshResult.SessionExpired -> {
+                        AuthUiState.Unauthenticated(
+                            serverUrl = state.session.serverUrl,
+                            errorMessage = result.message,
+                        )
+                    }
+                    is RefreshResult.Failure -> {
+                        state.copy(
+                            isRefreshing = false,
+                            errorMessage = result.message,
+                        )
+                    }
                 }
             }
         }

@@ -23,13 +23,16 @@ import com.tingchieh.runnote.auth.StoredAuthSession
 import com.tingchieh.runnote.ui.screens.LoginScreen
 import com.tingchieh.runnote.ui.screens.RestoringSessionScreen
 import com.tingchieh.runnote.ui.screens.SignedInPlaceholderScreen
+import com.tingchieh.runnote.ui.screens.formatSessionExpiry
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.time.ZoneId
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
@@ -54,6 +57,8 @@ class RunNoteAppUiTest {
         }
 
         composeRule.onNodeWithText("RunNote").assertIsDisplayed()
+        composeRule.onNodeWithText("RUNNOTE · 账号登录").assertIsDisplayed()
+        composeRule.onNodeWithText("RUNNOTE · BEARER AUTH").assertDoesNotExist()
         composeRule.onNodeWithTag("server_url_input").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         composeRule.onNodeWithTag("email_input").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         composeRule.onNodeWithTag("password_input").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
@@ -167,7 +172,8 @@ class RunNoteAppUiTest {
         }
 
         composeRule.onNodeWithText("测试跑者").assertIsDisplayed()
-        composeRule.onNodeWithText("@runner1 · SIGNED IN").assertIsDisplayed()
+        composeRule.onNodeWithText("@runner1 · 已登录").assertIsDisplayed()
+        composeRule.onNodeWithText("切片 1 占位页").assertDoesNotExist()
         composeRule.onNodeWithText("runner@example.test").assertIsDisplayed()
         composeRule.onNodeWithTag("placeholder_status_banner").assertIsDisplayed()
         composeRule.onNodeWithTag("refresh_session_button")
@@ -183,6 +189,22 @@ class RunNoteAppUiTest {
 
         assertTrue(refreshed)
         assertTrue(loggedOut)
+    }
+
+    @Test
+    fun formatSessionExpiryConvertsUtcToLocalZonedTimeWithOffset() {
+        assertEquals(
+            "2026-12-02 22:30 +08:00",
+            formatSessionExpiry("2026-12-02T14:30:00Z", ZoneId.of("Asia/Shanghai")),
+        )
+        assertEquals(
+            "2026-12-02 14:30 +00:00",
+            formatSessionExpiry("2026-12-02T14:30:00Z", ZoneId.of("UTC")),
+        )
+        assertEquals(
+            "2026-12-02 20:30 +08:00",
+            formatSessionExpiry("2026-12-02T14:30:00+02:00", ZoneId.of("Asia/Shanghai")),
+        )
     }
 
     @Test

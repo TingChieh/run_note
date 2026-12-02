@@ -10,14 +10,18 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 private class InMemoryTokenStore(
@@ -408,6 +412,137 @@ class MobileAuthRepositoryTest {
         assertTrue(result.serverRevoked)
         assertNull(result.warningMessage)
         assertNull(tokenStore.readSession())
+    }
+
+    @Test
+    fun loginValidatesPasswordByUnicodeCodePointsNotUtf16CodeUnits() = runTest {
+        val runnerEmoji = "\uD83C\uDFC3" // U+1F3C3: 1 code point, 2 UTF-16 code units
+
+        // 11 code points (22 UTF-16 code units): too short (< 12 code points).
+        val tooShort = runnerEmoji.repeat(11)
+        assertEquals(22, tooShort.length)
+        assertEquals(11, tooShort.codePointCount(0, tooShort.length))
+        val shortResult = repository.login(serverUrl, "runner@example.test", tooShort)
+        assertTrue(shortResult is LoginResult.Failure)
+        assertEquals(0, server.requestCount)
+
+        // 129 code points (258 UTF-16 code units): too long (> 128 code points).
+        val tooLong = runnerEmoji.repeat(129)
+        assertEquals(258, tooLong.length)
+        assertEquals(129, tooLong.codePointCount(0, tooLong.length))
+        val longResult = repository.login(serverUrl, "runner@example.test", tooLong)
+        assertTrue(longResult is LoginResult.Failure)
+        assertEquals(0, server.requestCount)
+
+        // 12, 65 (130 UTF-16 units), and 128 code points (256 UTF-16 units) must all be accepted
+        // and transmitted verbatim to /api/v1/mobile/auth/login.
+        for (count in listOf(12, 65, 128)) {
+            val password = runnerEmoji.repeat(count)
+            assertEquals(count * 2, password.length)
+            assertEquals(count, password.codePointCount(0, password.length))
+            server.enqueue(MockResponse().setResponseCode(200).setBody(authEnvelopeJson()))
+
+            val result = repository.login(serverUrl, "runner@example.test", password)
+            assertTrue("Expected login success for $count non-BMP code points", result is LoginResult.Success)
+            val recorded = server.takeRequest(2, TimeUnit.SECONDS)!!
+            assertEquals("/api/v1/mobile/auth/login", recorded.path)
+            val payload = Json.parseToJsonElement(recorded.body.readUtf8()).jsonObject
+            assertEquals(password, payload["password"]!!.jsonPrimitive.content)
+        }
+    }
+
+    @Test
+    fun delayedRefreshStartedBeforeLogout503CannotWriteCredentialsBack() = runBlocking {
+        tokenStore.saveSession(
+            StoredAuthSession(
+                serverUrl = serverUrl,
+                accessToken = "access-initial",
+                accessExpiresAt = "2026-12-02T13:00:00Z",
+                refreshToken = "refresh-initial",
+                refreshExpiresAt = "2027-03-02T14:00:00Z",
+                user = MobileUser("11111111-1111-1111-1111-111111111111", "runner@example.test", "runner1", "Runner One"),
+            ),
+        )
+
+        val refreshInFlight = CountDownLatch(1)
+        val releaseRefresh = CountDownLatch(1)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/v1/mobile/auth/refresh" -> {
+                    refreshInFlight.countDown()
+                    assertTrue(releaseRefresh.await(5, TimeUnit.SECONDS))
+                    MockResponse()
+                        .setResponseCode(200)
+                        .setBody(authEnvelopeJson(accessToken = "access-stale-rotated", refreshToken = "refresh-stale-rotated"))
+                }
+                "/api/v1/mobile/auth/logout" -> {
+                    MockResponse().setResponseCode(503).setBody("")
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+
+        val refreshDeferred = async(Dispatchers.IO) { repository.refreshSession() }
+        assertTrue("Refresh request did not reach server", refreshInFlight.await(5, TimeUnit.SECONDS))
+
+        // Logout runs and completes with 503 while refresh is still in flight.
+        val logoutResult = repository.logout()
+        assertFalse(logoutResult.serverRevoked)
+        assertNull("Storage must be cleared immediately on logout", tokenStore.readSession())
+
+        // Now allow the stale in-flight refresh to finish with a 200 rotated session.
+        releaseRefresh.countDown()
+        val refreshResult = refreshDeferred.await()
+
+        assertTrue("Stale refresh must not succeed after logout", refreshResult is RefreshResult.SessionExpired)
+        assertNull("Stale refresh must never write rotated credentials back after logout", tokenStore.readSession())
+    }
+
+    @Test
+    fun delayedRefreshStartedBeforeSuccessfulLogoutCannotWriteCredentialsBack() = runBlocking {
+        tokenStore.saveSession(
+            StoredAuthSession(
+                serverUrl = serverUrl,
+                accessToken = "access-initial",
+                accessExpiresAt = "2026-12-02T13:00:00Z",
+                refreshToken = "refresh-initial",
+                refreshExpiresAt = "2027-03-02T14:00:00Z",
+                user = MobileUser("11111111-1111-1111-1111-111111111111", "runner@example.test", "runner1", "Runner One"),
+            ),
+        )
+
+        val refreshInFlight = CountDownLatch(1)
+        val releaseRefresh = CountDownLatch(1)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/v1/mobile/auth/refresh" -> {
+                    refreshInFlight.countDown()
+                    assertTrue(releaseRefresh.await(5, TimeUnit.SECONDS))
+                    MockResponse()
+                        .setResponseCode(200)
+                        .setBody(authEnvelopeJson(accessToken = "access-stale-rotated", refreshToken = "refresh-stale-rotated"))
+                }
+                "/api/v1/mobile/auth/logout" -> {
+                    MockResponse()
+                        .setResponseCode(200)
+                        .setBody("""{"data":{"logged_out":true},"error":null,"meta":{"request_id":"req-out"}}""")
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+
+        val refreshDeferred = async(Dispatchers.IO) { repository.refreshSession() }
+        assertTrue(refreshInFlight.await(5, TimeUnit.SECONDS))
+
+        val logoutResult = repository.logout()
+        assertTrue(logoutResult.serverRevoked)
+        assertNull(tokenStore.readSession())
+
+        releaseRefresh.countDown()
+        val refreshResult = refreshDeferred.await()
+
+        assertTrue(refreshResult is RefreshResult.SessionExpired)
+        assertNull("Storage must remain cleared after delayed refresh settles", tokenStore.readSession())
     }
 
     @Test

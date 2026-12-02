@@ -93,7 +93,7 @@ fun LoginScreen(
 
         ReceiptCardContainer(
             title = "登录",
-            meta = "RUNNOTE · BEARER AUTH",
+            meta = "RUNNOTE · 账号登录",
             modifier = Modifier.widthIn(max = RunNoteTheme.layout.mobileTabbarMaxWidth),
         ) {
             if (!state.errorMessage.isNullOrBlank()) {
@@ -258,7 +258,7 @@ fun LoginScreen(
             PerforatedDivider()
 
             Text(
-                text = "凭据由 Android Keystore 加密保存",
+                text = "登录凭据仅加密保存在本机",
                 style = RunNoteTheme.typography.caption,
                 color = colors.textMuted,
             )

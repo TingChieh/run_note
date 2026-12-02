@@ -57,7 +57,7 @@ fun RestoringSessionScreen(
 
         ReceiptCardContainer(
             title = "会话检查",
-            meta = "RUNNOTE · SESSION RESTORE",
+            meta = "RUNNOTE · 会话恢复",
             modifier = Modifier
                 .widthIn(max = RunNoteTheme.layout.mobileTabbarMaxWidth)
                 .testTag("restoring_session_screen"),

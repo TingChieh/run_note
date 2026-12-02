@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,6 +25,14 @@ import com.tingchieh.runnote.ui.components.RunNoteSecondaryButton
 import com.tingchieh.runnote.ui.components.RunNoteStatusStrip
 import com.tingchieh.runnote.ui.components.StatusStripTone
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+private val SESSION_EXPIRY_FORMATTER: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm xxx", Locale.ROOT)
 
 @Composable
 fun SignedInPlaceholderScreen(
@@ -59,7 +66,7 @@ fun SignedInPlaceholderScreen(
 
         ReceiptCardContainer(
             title = title,
-            meta = "@${user.username} · SIGNED IN",
+            meta = "@${user.username} · 已登录",
             modifier = Modifier
                 .widthIn(max = RunNoteTheme.layout.mobileTabbarMaxWidth)
                 .testTag("signed_in_placeholder"),
@@ -82,8 +89,8 @@ fun SignedInPlaceholderScreen(
                 LedgerRow(label = "邮箱", value = user.email)
                 LedgerRow(label = "服务器", value = state.session.serverUrl)
                 LedgerRow(
-                    label = "令牌到期",
-                    value = formatCompactIso(state.session.accessExpiresAt),
+                    label = "会话有效期",
+                    value = formatSessionExpiry(state.session.accessExpiresAt),
                 )
             }
 
@@ -104,20 +111,18 @@ fun SignedInPlaceholderScreen(
                     modifier = Modifier.testTag("logout_button"),
                 )
             }
-
-            Text(
-                text = "切片 1 占位页",
-                style = RunNoteTheme.typography.caption,
-                color = colors.textMuted,
-            )
         }
     }
 }
 
-private fun formatCompactIso(raw: String): String {
-    val trimmed = raw.trim()
-    if (trimmed.length >= 19) {
-        return trimmed.substring(0, 19).replace('T', ' ')
-    }
-    return trimmed
+internal fun formatSessionExpiry(
+    rawIso: String,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+): String {
+    val trimmed = rawIso.trim()
+    val instant = runCatching { OffsetDateTime.parse(trimmed).toInstant() }
+        .recoverCatching { Instant.parse(trimmed) }
+        .getOrNull()
+        ?: return trimmed
+    return SESSION_EXPIRY_FORMATTER.format(instant.atZone(zoneId))
 }

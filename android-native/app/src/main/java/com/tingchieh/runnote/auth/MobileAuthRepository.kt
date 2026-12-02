@@ -4,6 +4,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicLong
 
 sealed interface RestoreResult {
     data class Authenticated(val session: StoredAuthSession) : RestoreResult
@@ -37,21 +38,33 @@ class MobileAuthRepository(
 ) {
     // Serialize token refreshes so rotated refresh tokens are never replayed concurrently.
     private val refreshMutex = Mutex()
+    // Monotonic epoch fenced with storeLock so any refresh started before logout/clear/login
+    // cannot write stale rotated credentials back or clear a newer session.
+    private val sessionEpoch = AtomicLong(0L)
+    private val storeLock = Any()
 
     fun defaultServerUrl(buildDefaultUrl: String): String =
-        tokenStore.readLastServerUrl()?.takeIf { it.isNotBlank() } ?: buildDefaultUrl
+        synchronized(storeLock) {
+            tokenStore.readLastServerUrl()?.takeIf { it.isNotBlank() } ?: buildDefaultUrl
+        }
 
     suspend fun restoreSession(): RestoreResult {
-        val stored = tokenStore.readSession()
-            ?: return RestoreResult.Unauthenticated(tokenStore.readLastServerUrl())
+        val (startEpoch, stored) = synchronized(storeLock) {
+            sessionEpoch.get() to tokenStore.readSession()
+        }
+        if (stored == null) {
+            return RestoreResult.Unauthenticated(
+                synchronized(storeLock) { tokenStore.readLastServerUrl() },
+            )
+        }
 
         val validatedUrl = ServerUrlPolicy.validate(stored.serverUrl, allowDebugLoopbackHttp)
         if (!validatedUrl.valid || validatedUrl.normalizedUrl == null) {
-            tokenStore.clearSession()
+            clearSessionIfEpochMatches(startEpoch)
             return RestoreResult.SessionExpired("已保存的服务器地址无效，请重新登录", null)
         }
 
-        return when (val refreshed = refreshInternal(stored, validatedUrl.normalizedUrl)) {
+        return when (val refreshed = refreshInternal(stored, validatedUrl.normalizedUrl, startEpoch)) {
             is RefreshResult.Success -> RestoreResult.Authenticated(refreshed.session)
             is RefreshResult.SessionExpired -> RestoreResult.SessionExpired(
                 message = refreshed.message,
@@ -77,7 +90,8 @@ class MobileAuthRepository(
         if (normalizedEmail.isEmpty() || !EMAIL_PATTERN.matches(normalizedEmail)) {
             return LoginResult.Failure("请输入有效的邮箱地址")
         }
-        if (password.length !in PASSWORD_MIN_LENGTH..PASSWORD_MAX_LENGTH) {
+        val passwordCodePoints = password.codePointCount(0, password.length)
+        if (passwordCodePoints !in PASSWORD_MIN_LENGTH..PASSWORD_MAX_LENGTH) {
             return LoginResult.Failure("密码长度需为 12–128 个字符")
         }
 
@@ -98,7 +112,10 @@ class MobileAuthRepository(
                 refreshExpiresAt = data.refreshExpiresAt,
                 user = data.user,
             )
-            tokenStore.saveSession(session)
+            synchronized(storeLock) {
+                sessionEpoch.incrementAndGet()
+                tokenStore.saveSession(session)
+            }
             LoginResult.Success(session)
         } catch (ex: AuthApiException.Unauthorized) {
             LoginResult.Failure(ex.message, isUnauthorized = true)
@@ -110,27 +127,37 @@ class MobileAuthRepository(
     }
 
     suspend fun refreshSession(): RefreshResult {
-        val stored = tokenStore.readSession()
-            ?: return RefreshResult.SessionExpired("登录已过期，请重新登录")
+        val (startEpoch, stored) = synchronized(storeLock) {
+            sessionEpoch.get() to tokenStore.readSession()
+        }
+        if (stored == null) {
+            return RefreshResult.SessionExpired("登录已过期，请重新登录")
+        }
         val validated = ServerUrlPolicy.validate(stored.serverUrl, allowDebugLoopbackHttp)
         val serverUrl = validated.normalizedUrl
         if (!validated.valid || serverUrl == null) {
-            tokenStore.clearSession()
+            clearSessionIfEpochMatches(startEpoch)
             return RefreshResult.SessionExpired("服务器地址无效，请重新登录")
         }
-        return refreshInternal(stored, serverUrl)
+        return refreshInternal(stored, serverUrl, startEpoch)
     }
 
     private suspend fun refreshInternal(
         initialSession: StoredAuthSession,
         serverUrl: String,
+        startEpoch: Long,
     ): RefreshResult = withContext(NonCancellable) {
-        // Keep refresh-and-persist atomic against UI-scope cancellation so a completed
-        // server-side rotation is never discarded (which would trigger replay revocation).
+        // Keep refresh-and-persist atomic against UI-scope cancellation while fencing writes
+        // with sessionEpoch so a refresh started before logout cannot write credentials back.
         refreshMutex.withLock {
-            val latest = tokenStore.readSession()
-                ?: return@withLock RefreshResult.SessionExpired("登录已过期，请重新登录")
-            // If another caller already rotated the token while we waited on the mutex, reuse it.
+            val latest = synchronized(storeLock) {
+                if (sessionEpoch.get() != startEpoch) {
+                    return@withLock RefreshResult.SessionExpired("登录已过期，请重新登录")
+                }
+                tokenStore.readSession()
+            } ?: return@withLock RefreshResult.SessionExpired("登录已过期，请重新登录")
+
+            // If another caller already rotated the token within the same epoch, reuse it.
             if (latest.refreshToken != initialSession.refreshToken) {
                 return@withLock RefreshResult.Success(latest)
             }
@@ -148,10 +175,30 @@ class MobileAuthRepository(
                     refreshExpiresAt = data.refreshExpiresAt,
                     user = data.user,
                 )
-                tokenStore.saveSession(updated)
-                RefreshResult.Success(updated)
+                val persisted = synchronized(storeLock) {
+                    if (sessionEpoch.get() != startEpoch) {
+                        false
+                    } else {
+                        tokenStore.saveSession(updated)
+                        true
+                    }
+                }
+                if (!persisted) {
+                    // Logout/clear occurred while refresh was in flight; never restore tokens.
+                    // Best-effort revoke the newly rotated session on the server as well.
+                    runCatching {
+                        api.logout(
+                            serverUrl = serverUrl,
+                            accessToken = updated.accessToken,
+                            revokeAllDevices = false,
+                        )
+                    }
+                    RefreshResult.SessionExpired("登录已过期，请重新登录")
+                } else {
+                    RefreshResult.Success(updated)
+                }
             } catch (ex: AuthApiException.Unauthorized) {
-                tokenStore.clearSession()
+                clearSessionIfEpochMatches(startEpoch)
                 RefreshResult.SessionExpired(ex.message)
             } catch (ex: AuthApiException) {
                 RefreshResult.Failure(ex.message)
@@ -161,13 +208,19 @@ class MobileAuthRepository(
         }
     }
 
-    suspend fun logout(revokeAllDevices: Boolean = false): LogoutResult {
-        val stored = tokenStore.readSession()
-        if (stored == null) {
+    suspend fun logout(revokeAllDevices: Boolean = false): LogoutResult = withContext(NonCancellable) {
+        // Immediately bump sessionEpoch and clear local storage so no in-flight refresh
+        // started before logout can ever persist rotated credentials back to disk.
+        val stored = synchronized(storeLock) {
+            sessionEpoch.incrementAndGet()
+            val snapshot = tokenStore.readSession()
             tokenStore.clearSession()
-            return LogoutResult(serverRevoked = true)
+            snapshot
         }
-        return try {
+        if (stored == null) {
+            return@withContext LogoutResult(serverRevoked = true)
+        }
+        try {
             api.logout(
                 serverUrl = stored.serverUrl,
                 accessToken = stored.accessToken,
@@ -176,46 +229,52 @@ class MobileAuthRepository(
             LogoutResult(serverRevoked = true)
         } catch (_: AuthApiException.Unauthorized) {
             // Access token may have expired (30m TTL) while the 90d refresh token is still active.
-            // Attempt one refresh and retry /logout so the server revokes the token family.
-            when (val refreshed = refreshInternal(stored, stored.serverUrl)) {
-                is RefreshResult.Success -> {
-                    try {
-                        api.logout(
-                            serverUrl = refreshed.session.serverUrl,
-                            accessToken = refreshed.session.accessToken,
-                            revokeAllDevices = revokeAllDevices,
-                        )
-                        LogoutResult(serverRevoked = true)
-                    } catch (_: AuthApiException) {
-                        LogoutResult(
-                            serverRevoked = false,
-                            warningMessage = LOGOUT_SERVER_WARNING,
-                        )
-                    }
-                }
-                is RefreshResult.SessionExpired -> {
-                    // Refresh token itself was rejected (401), so the session is already invalid.
-                    LogoutResult(serverRevoked = true)
-                }
-                is RefreshResult.Failure -> {
-                    LogoutResult(
-                        serverRevoked = false,
-                        warningMessage = LOGOUT_SERVER_WARNING,
+            // Refresh solely in memory (never persisting to tokenStore) and retry /logout.
+            try {
+                val refreshed = refreshMutex.withLock {
+                    api.refresh(
+                        serverUrl = stored.serverUrl,
+                        refreshToken = stored.refreshToken,
+                        clientVersion = clientVersion,
                     )
                 }
+                api.logout(
+                    serverUrl = stored.serverUrl,
+                    accessToken = refreshed.accessToken,
+                    revokeAllDevices = revokeAllDevices,
+                )
+                LogoutResult(serverRevoked = true)
+            } catch (_: AuthApiException.Unauthorized) {
+                // Refresh token itself was rejected (401), so the session is already invalid.
+                LogoutResult(serverRevoked = true)
+            } catch (_: AuthApiException) {
+                LogoutResult(
+                    serverRevoked = false,
+                    warningMessage = LOGOUT_SERVER_WARNING,
+                )
             }
         } catch (_: AuthApiException) {
             LogoutResult(
                 serverRevoked = false,
                 warningMessage = LOGOUT_SERVER_WARNING,
             )
-        } finally {
-            tokenStore.clearSession()
         }
     }
 
     fun clearLocalSession() {
-        tokenStore.clearSession()
+        synchronized(storeLock) {
+            sessionEpoch.incrementAndGet()
+            tokenStore.clearSession()
+        }
+    }
+
+    private fun clearSessionIfEpochMatches(expectedEpoch: Long) {
+        synchronized(storeLock) {
+            if (sessionEpoch.get() == expectedEpoch) {
+                sessionEpoch.incrementAndGet()
+                tokenStore.clearSession()
+            }
+        }
     }
 
     companion object {
