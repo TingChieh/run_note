@@ -42,14 +42,19 @@ require_positive_int "CJK_FONTS_FONT_VERIFY_TIMEOUT" "$font_verify_timeout"
 require_positive_int "CJK_FONTS_IO_TIMEOUT" "$io_timeout"
 require_positive_int "CJK_FONTS_KILL_AFTER" "$kill_after"
 
-now_ms() {
-  local ms
-  ms="$(date +%s%3N 2>/dev/null || true)"
-  if [[ "$ms" =~ ^[0-9]+$ ]]; then
-    printf '%s\n' "$ms"
-  else
-    printf '%s000\n' "$(date +%s)"
+# Pure-bash millisecond clock (no external `date` process before or after watchdog).
+now_ms_val=0
+set_now_ms() {
+  local rt="${EPOCHREALTIME:-}"
+  if [[ "$rt" =~ ^([0-9]+)[.,]([0-9]{3}) ]]; then
+    now_ms_val="${BASH_REMATCH[1]}${BASH_REMATCH[2]}"
+    return 0
   fi
+  if [[ "${EPOCHSECONDS:-}" =~ ^[0-9]+$ ]]; then
+    now_ms_val="${EPOCHSECONDS}000"
+    return 0
+  fi
+  now_ms_val=$(( SECONDS * 1000 ))
 }
 
 format_ms_as_seconds() {
@@ -87,12 +92,111 @@ split_term_and_kill() {
   split_kill_ms="$kill_ms"
 }
 
-# Overall watchdog covering startup, all subcommands, and EXIT cleanup.
-# The TERM + KILL window fits inside CJK_FONTS_TOTAL_TIMEOUT so even a process
-# ignoring SIGTERM or blocking during startup/cleanup cannot exceed the budget.
+wait_for_pgid_dead() {
+  local pgid="$1"
+  local max_wait_ms="$2"
+  local end_ms
+  set_now_ms
+  end_ms=$(( now_ms_val + max_wait_ms ))
+  while kill -0 -- "-$pgid" 2>/dev/null; do
+    set_now_ms
+    if [ "$now_ms_val" -ge "$end_ms" ]; then
+      return 1
+    fi
+  done
+  return 0
+}
+
+terminate_pgid() {
+  local pgid="$1"
+  local grace_ms="$2"
+  local is_root="${3:-0}"
+  if [ -z "$pgid" ] || [[ ! "$pgid" =~ ^[1-9][0-9]*$ ]]; then
+    return 0
+  fi
+  if ! kill -0 -- "-$pgid" 2>/dev/null; then
+    return 0
+  fi
+  kill -TERM -- "-$pgid" 2>/dev/null || true
+  if [ "$grace_ms" -gt 0 ]; then
+    if wait_for_pgid_dead "$pgid" "$grace_ms"; then
+      return 0
+    fi
+  fi
+  if kill -0 -- "-$pgid" 2>/dev/null; then
+    kill -KILL -- "-$pgid" 2>/dev/null || true
+    if ! wait_for_pgid_dead "$pgid" 100 && [ "$is_root" -eq 1 ]; then
+      sudo -n kill -KILL -- "-$pgid" 2>/dev/null || true
+      wait_for_pgid_dead "$pgid" 100 || true
+    fi
+  fi
+}
+
+cleanup_all_tracked_pgids() {
+  local root_pgid="$1"
+  local grace_ms="$2"
+  local pgid_file="$3"
+  local pgids=()
+  local p live end_ms
+  if [ -n "$root_pgid" ] && [[ "$root_pgid" =~ ^[1-9][0-9]*$ ]]; then
+    pgids+=("$root_pgid")
+  fi
+  if [ -n "$pgid_file" ] && [ -f "$pgid_file" ]; then
+    while IFS= read -r p; do
+      if [[ "$p" =~ ^[1-9][0-9]*$ ]]; then
+        pgids+=("$p")
+      fi
+    done < "$pgid_file"
+  fi
+  if [ "${#pgids[@]}" -eq 0 ]; then
+    return 0
+  fi
+
+  live=0
+  for p in "${pgids[@]}"; do
+    if kill -0 -- "-$p" 2>/dev/null; then
+      kill -TERM -- "-$p" 2>/dev/null || true
+      live=1
+    fi
+  done
+
+  if [ "$live" -eq 1 ] && [ "$grace_ms" -gt 0 ]; then
+    set_now_ms
+    end_ms=$(( now_ms_val + grace_ms ))
+    while [ "$now_ms_val" -lt "$end_ms" ]; do
+      live=0
+      for p in "${pgids[@]}"; do
+        if kill -0 -- "-$p" 2>/dev/null; then
+          live=1
+          break
+        fi
+      done
+      if [ "$live" -eq 0 ]; then
+        break
+      fi
+      set_now_ms
+    done
+  fi
+
+  for p in "${pgids[@]}"; do
+    if kill -0 -- "-$p" 2>/dev/null; then
+      kill -KILL -- "-$p" 2>/dev/null || true
+      if ! wait_for_pgid_dead "$p" 100; then
+        sudo -n kill -KILL -- "-$p" 2>/dev/null || true
+        wait_for_pgid_dead "$p" 100 || true
+      fi
+    fi
+  done
+}
+
+# Overall watchdog established before any external command runs.
+# Covers startup, all subcommands, EXIT cleanup, and entry-signal cancellation,
+# and guarantees no process-group descendants survive after timeout or signal.
 if [ "${_CJK_FONTS_WATCHDOG_ACTIVE:-0}" != "1" ] && [ -f "$0" ]; then
-  watchdog_start_ms="$(now_ms)"
+  set_now_ms
+  watchdog_start_ms="$now_ms_val"
   watchdog_total_ms=$(( total_timeout * 1000 ))
+  outer_hard_deadline_ms=$(( watchdog_start_ms + watchdog_total_ms ))
   split_term_and_kill "$watchdog_total_ms"
   outer_term_arg="$(format_ms_as_seconds "$split_term_ms")"
   outer_kill_arg="$(format_ms_as_seconds "$split_kill_ms")"
@@ -101,34 +205,77 @@ if [ "${_CJK_FONTS_WATCHDOG_ACTIVE:-0}" != "1" ] && [ -f "$0" ]; then
     inner_deadline_ms=$(( watchdog_start_ms + split_term_ms ))
   fi
 
-  if _CJK_FONTS_WATCHDOG_ACTIVE=1 \
-     _CJK_FONTS_DEADLINE_MS="$inner_deadline_ms" \
-     timeout --kill-after="$outer_kill_arg" "$outer_term_arg" bash "$0" "$@"; then
-    exit 0
+  entry_pgid_file="${TMPDIR:-/tmp}/.cjk-fonts-pgids-$$-${watchdog_start_ms}.tmp"
+  : > "$entry_pgid_file"
+  entry_watchdog_pid=""
+
+  remove_entry_pgid_file() {
+    if [ -n "$entry_pgid_file" ] && [ -f "$entry_pgid_file" ]; then
+      timeout --kill-after=0.1 0.2 rm -f "$entry_pgid_file" 2>/dev/null || true
+    fi
+  }
+
+  # shellcheck disable=SC2329 # invoked indirectly via TERM/INT/HUP traps
+  on_entry_signal() {
+    local sig_rc="$1"
+    trap - TERM INT HUP
+    cleanup_all_tracked_pgids "$entry_watchdog_pid" 100 "$entry_pgid_file"
+    if [ -n "$entry_watchdog_pid" ]; then
+      wait "$entry_watchdog_pid" 2>/dev/null || true
+    fi
+    remove_entry_pgid_file
+    exit "$sig_rc"
+  }
+
+  trap 'on_entry_signal 143' TERM
+  trap 'on_entry_signal 130' INT
+  trap 'on_entry_signal 129' HUP
+
+  _CJK_FONTS_WATCHDOG_ACTIVE=1 \
+    _CJK_FONTS_DEADLINE_MS="$inner_deadline_ms" \
+    _CJK_FONTS_PGID_FILE="$entry_pgid_file" \
+    setsid timeout --kill-after="$outer_kill_arg" "$outer_term_arg" bash "$0" "$@" <&0 &
+  entry_watchdog_pid=$!
+
+  if wait "$entry_watchdog_pid"; then
+    watchdog_rc=0
   else
     watchdog_rc=$?
-    if is_timeout_exit "$watchdog_rc"; then
-      echo "::error::CJK font installation exceeded overall time limit (${total_timeout}s) (exit ${watchdog_rc})"
-    fi
-    exit "$watchdog_rc"
   fi
+
+  set_now_ms
+  rem_cleanup_grace_ms=$(( outer_hard_deadline_ms - now_ms_val ))
+  if [ "$rem_cleanup_grace_ms" -gt 50 ]; then
+    rem_cleanup_grace_ms=50
+  elif [ "$rem_cleanup_grace_ms" -lt 0 ]; then
+    rem_cleanup_grace_ms=0
+  fi
+  cleanup_all_tracked_pgids "$entry_watchdog_pid" "$rem_cleanup_grace_ms" "$entry_pgid_file"
+  remove_entry_pgid_file
+
+  if is_timeout_exit "$watchdog_rc"; then
+    echo "::error::CJK font installation exceeded overall time limit (${total_timeout}s) (exit ${watchdog_rc})"
+  fi
+  exit "$watchdog_rc"
 fi
 
+pgid_file="${_CJK_FONTS_PGID_FILE:-}"
 if [[ "${_CJK_FONTS_DEADLINE_MS:-}" =~ ^[0-9]+$ ]]; then
   deadline_ms="$_CJK_FONTS_DEADLINE_MS"
 else
-  start_ms="$(now_ms)"
-  deadline_ms=$(( start_ms + total_timeout * 1000 ))
+  set_now_ms
+  deadline_ms=$(( now_ms_val + total_timeout * 1000 ))
 fi
 
-remaining_budget_ms() {
-  local now rem
-  now="$(now_ms)"
-  rem=$(( deadline_ms - now ))
+rem_budget_ms_val=0
+update_remaining_budget_ms() {
+  local rem
+  set_now_ms
+  rem=$(( deadline_ms - now_ms_val ))
   if [ "$rem" -le 0 ]; then
-    printf '0\n'
+    rem_budget_ms_val=0
   else
-    printf '%s\n' "$rem"
+    rem_budget_ms_val="$rem"
   fi
 }
 
@@ -137,15 +284,15 @@ step_kill_arg=""
 step_capped_by_overall=0
 compute_step_limits() {
   local cap_s="$1"
-  local rem_ms cap_ms eff_ms
-  rem_ms="$(remaining_budget_ms)"
-  if [ "$rem_ms" -le 0 ]; then
+  local cap_ms eff_ms
+  update_remaining_budget_ms
+  if [ "$rem_budget_ms_val" -le 0 ]; then
     step_capped_by_overall=1
     return 124
   fi
   cap_ms=$(( cap_s * 1000 ))
-  if [ "$rem_ms" -le "$cap_ms" ]; then
-    eff_ms="$rem_ms"
+  if [ "$rem_budget_ms_val" -le "$cap_ms" ]; then
+    eff_ms="$rem_budget_ms_val"
     step_capped_by_overall=1
   else
     eff_ms="$cap_ms"
@@ -157,43 +304,89 @@ compute_step_limits() {
   return 0
 }
 
-run_bounded() {
-  local cap="$1"
-  shift
-  local rc
+record_pgid() {
+  local pgid="$1"
+  if [ -n "$pgid_file" ] && [ -n "$pgid" ]; then
+    printf '%s\n' "$pgid" >> "$pgid_file" 2>/dev/null || true
+  fi
+}
+
+active_child_pgid=""
+active_child_is_root=0
+
+run_pgid_bounded() {
+  local is_root="$1"
+  local cap="$2"
+  shift 2
+  local rc child_pgid grace_ms
+
   if ! compute_step_limits "$cap"; then
     echo "::error::CJK font installation exceeded overall time limit (${total_timeout}s)"
     return 124
   fi
-  if timeout --kill-after="$step_kill_arg" "$step_limit_arg" "$@"; then
-    return 0
+
+  if [ "$is_root" -eq 1 ]; then
+    setsid sudo timeout --kill-after="$step_kill_arg" "$step_limit_arg" "$@" <&0 &
+  else
+    setsid timeout --kill-after="$step_kill_arg" "$step_limit_arg" "$@" <&0 &
+  fi
+  child_pgid=$!
+  active_child_pgid="$child_pgid"
+  active_child_is_root="$is_root"
+  record_pgid "$child_pgid"
+
+  if wait "$child_pgid"; then
+    rc=0
   else
     rc=$?
-    if is_timeout_exit "$rc" && [ "$step_capped_by_overall" -eq 1 ]; then
-      echo "::error::CJK font installation exceeded overall time limit (${total_timeout}s)"
-    fi
-    return "$rc"
   fi
+  active_child_pgid=""
+  active_child_is_root=0
+
+  # Guarantee no descendant in this process group survives if the direct child
+  # exited before timeout's delayed SIGKILL could fire.
+  if kill -0 -- "-$child_pgid" 2>/dev/null; then
+    update_remaining_budget_ms
+    grace_ms="$split_kill_ms"
+    if [ "$grace_ms" -gt 50 ]; then
+      grace_ms=50
+    fi
+    if [ "$rem_budget_ms_val" -lt "$grace_ms" ]; then
+      grace_ms="$rem_budget_ms_val"
+    fi
+    terminate_pgid "$child_pgid" "$grace_ms" "$is_root"
+  fi
+
+  if is_timeout_exit "$rc" && [ "$step_capped_by_overall" -eq 1 ]; then
+    echo "::error::CJK font installation exceeded overall time limit (${total_timeout}s)"
+  fi
+  return "$rc"
+}
+
+run_bounded() {
+  local cap="$1"
+  shift
+  run_pgid_bounded 0 "$cap" "$@"
 }
 
 run_root_bounded() {
   local cap="$1"
   shift
-  local rc
-  if ! compute_step_limits "$cap"; then
-    echo "::error::CJK font installation exceeded overall time limit (${total_timeout}s)"
-    return 124
-  fi
-  if sudo timeout --kill-after="$step_kill_arg" "$step_limit_arg" "$@"; then
-    return 0
-  else
-    rc=$?
-    if is_timeout_exit "$rc" && [ "$step_capped_by_overall" -eq 1 ]; then
-      echo "::error::CJK font installation exceeded overall time limit (${total_timeout}s)"
-    fi
-    return "$rc"
-  fi
+  run_pgid_bounded 1 "$cap" "$@"
 }
+
+on_inner_signal() {
+  local sig_rc="$1"
+  trap - TERM INT HUP EXIT
+  if [ -n "$active_child_pgid" ]; then
+    terminate_pgid "$active_child_pgid" 50 "$active_child_is_root"
+  fi
+  exit "$sig_rc"
+}
+
+trap 'on_inner_signal 143' TERM
+trap 'on_inner_signal 130' INT
+trap 'on_inner_signal 129' HUP
 
 work_dir=""
 tmp_dir=""
@@ -201,7 +394,8 @@ cleanup() {
   local exit_rc=$?
   local rm_rc
   if [ -n "$work_dir" ] && [ -d "$work_dir" ]; then
-    if [ "$(remaining_budget_ms)" -le 0 ]; then
+    update_remaining_budget_ms
+    if [ "$rem_budget_ms_val" -le 0 ]; then
       if [ "$exit_rc" -eq 0 ]; then
         echo "::error::CJK font installation exceeded overall time limit (${total_timeout}s) before cleanup"
         exit 1
@@ -214,6 +408,10 @@ cleanup() {
       rm_rc=$?
       if is_timeout_exit "$rm_rc"; then
         echo "::error::Cleanup timed out for ${work_dir} (exit ${rm_rc})"
+        exit 1
+      fi
+      echo "::error::Cleanup failed for ${work_dir} (exit ${rm_rc})"
+      if [ "$exit_rc" -eq 0 ]; then
         exit 1
       fi
     fi
@@ -241,15 +439,15 @@ fi
 write_root_file() {
   local target="$1"
   local content="$2"
-  local rc
-  if ! compute_step_limits "$io_timeout"; then
-    echo "::error::CJK font installation exceeded overall time limit (${total_timeout}s)"
-    return 124
-  fi
-  if printf '%s\n' "$content" | sudo timeout --kill-after="$step_kill_arg" "$step_limit_arg" tee "$target" >/dev/null; then
+  local rc content_file
+  content_file="$work_dir/write.tmp"
+  printf '%s\n' "$content" > "$content_file"
+  if run_root_bounded "$io_timeout" tee "$target" < "$content_file" >/dev/null; then
+    run_bounded "$io_timeout" rm -f "$content_file" || true
     return 0
   else
     rc=$?
+    run_bounded "$io_timeout" rm -f "$content_file" || true
     echo "::error::Failed to write ${target} (exit ${rc})"
     return "$rc"
   fi
@@ -344,7 +542,7 @@ switch_to_fallback_mirror() {
 
 apt_index_updated=0
 apt_update_once() {
-  local rc update_log
+  local rc cat_rc grep_rc update_log
   if ! configure_apt_network; then
     apt_index_updated=0
     return 1
@@ -357,7 +555,15 @@ apt_update_once() {
     rc=$?
   fi
   if [ -f "$update_log" ]; then
-    cat "$update_log"
+    if run_bounded "$io_timeout" cat "$update_log"; then
+      :
+    else
+      cat_rc=$?
+      if is_timeout_exit "$cat_rc"; then
+        apt_index_updated=0
+        return "$cat_rc"
+      fi
+    fi
   fi
 
   if [ "$rc" -ne 0 ]; then
@@ -368,11 +574,17 @@ apt_update_once() {
 
   # Defense in depth: treat APT index fetch errors reported alongside exit 0
   # as an index update failure so mirror switching and error reporting trigger.
-  if grep -Eiq '(^|[[:space:]])Err:[0-9]+|^E:[[:space:]]|Failed to fetch|Some index files failed to download|Unable to fetch|does not have a Release file|Release file for .* is not valid' "$update_log"; then
+  if run_bounded "$io_timeout" grep -Eiq '(^|[[:space:]])Err:[0-9]+|^E:[[:space:]]|Failed to fetch|Some index files failed to download|Unable to fetch|does not have a Release file|Release file for .* is not valid' "$update_log"; then
     run_bounded "$io_timeout" rm -f "$update_log" || true
     echo "::warning::apt-get update exited 0 but reported index fetch errors"
     apt_index_updated=0
     return 100
+  else
+    grep_rc=$?
+    if is_timeout_exit "$grep_rc"; then
+      apt_index_updated=0
+      return "$grep_rc"
+    fi
   fi
 
   run_bounded "$io_timeout" rm -f "$update_log" || true
@@ -385,7 +597,8 @@ ensure_apt_index() {
   if [ "$apt_index_updated" -eq 1 ]; then
     return 0
   fi
-  if [ "$(remaining_budget_ms)" -le $(( update_timeout * 1000 )) ]; then
+  update_remaining_budget_ms
+  if [ "$rem_budget_ms_val" -le $(( update_timeout * 1000 )) ]; then
     overall_capped=1
   fi
   if apt_update_once; then
@@ -394,7 +607,8 @@ ensure_apt_index() {
     rc=$?
   fi
 
-  if [ "$(remaining_budget_ms)" -le 0 ] || { is_timeout_exit "$rc" && [ "$overall_capped" -eq 1 ]; }; then
+  update_remaining_budget_ms
+  if [ "$rem_budget_ms_val" -le 0 ] || { is_timeout_exit "$rc" && [ "$overall_capped" -eq 1 ]; }; then
     return 124
   fi
 
@@ -422,7 +636,7 @@ locate_valid_deb() {
   candidate=""
   candidate_file="$work_dir/cached.path"
   if run_bounded "$io_timeout" find "$deb_dir" -maxdepth 1 -type f -name 'fonts-noto-cjk_*.deb' -print -quit >"$candidate_file"; then
-    candidate="$(cat "$candidate_file")"
+    candidate="$(< "$candidate_file")"
   else
     rc=$?
     if is_timeout_exit "$rc"; then
@@ -471,7 +685,7 @@ run_download_in_dir() {
 
 failure_reason=""
 download_deb() {
-  local downloaded downloaded_file first_cap rc target_deb
+  local downloaded downloaded_file first_cap rc target_deb overall_capped
   tmp_dir="$work_dir/download"
   if run_bounded "$io_timeout" mkdir -p "$tmp_dir"; then
     :
@@ -499,8 +713,9 @@ download_deb() {
 
   # Bound a trickling AWS EC2 Ubuntu mirror (observed at ~60 kB/s for 61 MB);
   # if it stalls or fails, switch to official archive.ubuntu.com and retry once.
-  local overall_capped=0
-  if [ "$(remaining_budget_ms)" -le $(( first_cap * 1000 )) ]; then
+  overall_capped=0
+  update_remaining_budget_ms
+  if [ "$rem_budget_ms_val" -le $(( first_cap * 1000 )) ]; then
     overall_capped=1
   fi
   if run_download_in_dir "$first_cap"; then
@@ -525,7 +740,8 @@ download_deb() {
       return 1
     fi
 
-    if [ "$(remaining_budget_ms)" -le 0 ]; then
+    update_remaining_budget_ms
+    if [ "$rem_budget_ms_val" -le 0 ]; then
       echo "::error::CJK font installation exceeded overall time limit (${total_timeout}s)"
       failure_reason="timeout"
       return 1
@@ -570,7 +786,7 @@ download_deb() {
   downloaded=""
   downloaded_file="$work_dir/downloaded.path"
   if run_bounded "$io_timeout" find "$tmp_dir" -maxdepth 1 -type f -name 'fonts-noto-cjk_*.deb' -print -quit >"$downloaded_file"; then
-    downloaded="$(cat "$downloaded_file")"
+    downloaded="$(< "$downloaded_file")"
   else
     rc=$?
     if is_timeout_exit "$rc"; then
@@ -594,7 +810,7 @@ download_deb() {
           return 1
         fi
       fi
-      target_deb="$deb_dir/$(basename "$downloaded")"
+      target_deb="$deb_dir/${downloaded##*/}"
       if run_bounded "$io_timeout" mv "$downloaded" "$target_deb"; then
         deb="$target_deb"
         return 0
@@ -632,7 +848,8 @@ apt_install_fallback() {
     return 1
   fi
 
-  if [ "$(remaining_budget_ms)" -le $(( install_timeout * 1000 )) ]; then
+  update_remaining_budget_ms
+  if [ "$rem_budget_ms_val" -le $(( install_timeout * 1000 )) ]; then
     overall_capped=1
   fi
   if run_root_bounded "$install_timeout" apt-get install -f -y --no-install-recommends fonts-noto-cjk; then
@@ -646,7 +863,8 @@ apt_install_fallback() {
     return 1
   fi
 
-  if [ "$(remaining_budget_ms)" -le 0 ] || { is_timeout_exit "$rc" && [ "$overall_capped" -eq 1 ]; }; then
+  update_remaining_budget_ms
+  if [ "$rem_budget_ms_val" -le 0 ] || { is_timeout_exit "$rc" && [ "$overall_capped" -eq 1 ]; }; then
     return 124
   fi
 
@@ -754,7 +972,7 @@ fi
 
 fc_list_out="$work_dir/fc-list.txt"
 if run_bounded "$font_verify_timeout" fc-list :lang=zh >"$fc_list_out"; then
-  zh_fonts="$(cat "$fc_list_out")"
+  zh_fonts="$(< "$fc_list_out")"
 else
   fc_rc=$?
   echo "::error::fc-list :lang=zh failed (exit ${fc_rc})"
@@ -770,7 +988,8 @@ printf '%s\n' "$zh_fonts"
 if [ "$downloaded_fresh" -eq 1 ] && [ -n "$deb" ] && [ -f "$deb" ]; then
   sha256_out="$work_dir/deb.sha256"
   if run_bounded "$io_timeout" sha256sum "$deb" >"$sha256_out"; then
-    deb_sha256="$(awk '{print substr($1, 1, 16)}' "$sha256_out")"
+    read -r sha_full _ < "$sha256_out"
+    deb_sha256="${sha_full:0:16}"
   else
     sha_rc=$?
     echo "::error::sha256sum failed for $deb (exit ${sha_rc})"

@@ -5,6 +5,7 @@ backend/.venv/bin/python -m unittest discover -s infra/native/tests -v
 
 import os
 import shutil
+import signal
 import stat
 import subprocess
 import tempfile
@@ -68,12 +69,44 @@ class InstallCjkFontsTest(unittest.TestCase):
         real_mkdir = shutil.which("mkdir") or "/usr/bin/mkdir"
         real_mktemp = shutil.which("mktemp") or "/usr/bin/mktemp"
         real_rm = shutil.which("rm") or "/usr/bin/rm"
+        real_date = shutil.which("date") or "/usr/bin/date"
+        real_cat = shutil.which("cat") or "/usr/bin/cat"
 
         write_executable(
             self.bin_dir / "sudo",
             """
             #!/usr/bin/env bash
             exec "$@"
+            """,
+        )
+        write_executable(
+            self.bin_dir / "date",
+            f"""
+            #!/usr/bin/env bash
+            set -euo pipefail
+            if [ "${{FAKE_DATE_IGNORE_TERM:-0}}" = "1" ]; then
+              trap '' TERM
+            fi
+            if [ "${{FAKE_DATE_SLEEP:-0}}" != "0" ]; then
+              sleep "$FAKE_DATE_SLEEP"
+            fi
+            exec {real_date} "$@"
+            """,
+        )
+        write_executable(
+            self.bin_dir / "cat",
+            f"""
+            #!/usr/bin/env bash
+            set -euo pipefail
+            if [ "${{FAKE_CAT_SLEEP:-0}}" != "0" ]; then
+              if [ -n "${{FAKE_CAT_DESC_PID_FILE:-}}" ]; then
+                (trap '' TERM; exec sleep 30) >/dev/null 2>&1 &
+                printf '%s\n' "$!" > "$FAKE_CAT_DESC_PID_FILE"
+              fi
+              sleep "$FAKE_CAT_SLEEP" &
+              wait "$!"
+            fi
+            exec {real_cat} "$@"
             """,
         )
         write_executable(
@@ -139,6 +172,14 @@ class InstallCjkFontsTest(unittest.TestCase):
             f"""
             #!/usr/bin/env bash
             set -euo pipefail
+            if [ "${{FAKE_RM_FAIL_CLEANUP:-0}}" = "1" ]; then
+              for arg in "$@"; do
+                if [ "$arg" = "-rf" ]; then
+                  echo "rm: cannot remove: Permission denied" >&2
+                  exit 1
+                fi
+              done
+            fi
             if [ "${{FAKE_RM_BLOCK_CLEANUP:-0}}" = "1" ]; then
               for arg in "$@"; do
                 if [ "$arg" = "-rf" ]; then
@@ -172,8 +213,24 @@ class InstallCjkFontsTest(unittest.TestCase):
             if [ "${FAKE_DPKG_IGNORE_TERM:-0}" = "1" ]; then
               trap '' TERM
             fi
+            if [ -n "${FAKE_DPKG_DESC_PID_FILE:-}" ]; then
+              (trap '' TERM; exec sleep 30) >/dev/null 2>&1 &
+              printf '%s\n' "$!" > "$FAKE_DPKG_DESC_PID_FILE"
+            fi
+            if [ -n "${FAKE_DPKG_SELF_PID_FILE:-}" ]; then
+              printf '%s\n' "$$" > "$FAKE_DPKG_SELF_PID_FILE"
+            fi
+            if [ -n "${FAKE_DPKG_READY_FILE:-}" ]; then
+              : > "$FAKE_DPKG_READY_FILE"
+            fi
             if [ "${FAKE_DPKG_SLEEP:-0}" != "0" ]; then
-              sleep "$FAKE_DPKG_SLEEP"
+              if [ "${FAKE_DPKG_EXIT_FIRST_ON_TERM:-0}" = "1" ]; then
+                trap 'exit 143' TERM
+                sleep "$FAKE_DPKG_SLEEP" &
+                wait "$!"
+              else
+                sleep "$FAKE_DPKG_SLEEP"
+              fi
             fi
             if [ "${FAKE_DPKG_FAIL:-0}" = "1" ]; then
               exit 1
@@ -777,6 +834,142 @@ class InstallCjkFontsTest(unittest.TestCase):
             "Cleanup timed out" in done.stdout or "exceeded overall time limit" in done.stdout,
             done.stdout + done.stderr,
         )
+
+    def _assert_pid_dead(self, pid: int, label: str) -> None:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            return
+        self.fail(f"{label} (pid={pid}) survived after script returned")
+
+    def test_blocking_date_does_not_bypass_overall_budget(self) -> None:
+        cached = self.cache_dir / "fonts-noto-cjk_1%3a20230817+repack1-3_all.deb"
+        cached.write_text("VALID-DEB\n", encoding="utf-8")
+
+        done, elapsed = self._run_script(
+            {
+                "CJK_FONTS_TOTAL_TIMEOUT": "1",
+                "FAKE_DATE_IGNORE_TERM": "1",
+                "FAKE_DATE_SLEEP": "3",
+            }
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertLess(elapsed, 0.8, f"external blocking date slowed startup: {elapsed:.2f}s")
+
+    def test_parent_first_exit_kills_term_ignoring_descendant(self) -> None:
+        cached = self.cache_dir / "fonts-noto-cjk_1%3a20230817+repack1-3_all.deb"
+        cached.write_text("VALID-DEB\n", encoding="utf-8")
+        desc_pid_file = self.root / "dpkg_desc.pid"
+
+        done, elapsed = self._run_script(
+            {
+                "CJK_FONTS_TOTAL_TIMEOUT": "1",
+                "CJK_FONTS_DPKG_TIMEOUT": "10",
+                "CJK_FONTS_KILL_AFTER": "5",
+                "FAKE_DPKG_DESC_PID_FILE": str(desc_pid_file),
+                "FAKE_DPKG_EXIT_FIRST_ON_TERM": "1",
+                "FAKE_DPKG_SLEEP": "30",
+            }
+        )
+        self.assertNotEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertLess(elapsed, 1.5, f"expected completion within 1s budget, took {elapsed:.2f}s")
+        self.assertTrue(desc_pid_file.exists(), "expected descendant pid file to be written")
+        desc_pid = int(desc_pid_file.read_text(encoding="utf-8").strip())
+        self._assert_pid_dead(desc_pid, "TERM-ignoring dpkg descendant")
+
+    def test_blocking_cat_with_term_ignoring_descendant_is_cleaned_up(self) -> None:
+        desc_pid_file = self.root / "cat_desc.pid"
+
+        done, elapsed = self._run_script(
+            {
+                "CJK_FONTS_TOTAL_TIMEOUT": "1",
+                "CJK_FONTS_IO_TIMEOUT": "10",
+                "CJK_FONTS_KILL_AFTER": "5",
+                "FAKE_PRIMARY_UPDATE": "ok",
+                "FAKE_PRIMARY_DOWNLOAD": "ok",
+                "FAKE_CAT_DESC_PID_FILE": str(desc_pid_file),
+                "FAKE_CAT_SLEEP": "30",
+            }
+        )
+        self.assertNotEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertLess(elapsed, 1.5, f"expected completion within 1s budget, took {elapsed:.2f}s")
+        self.assertTrue(desc_pid_file.exists(), "expected cat descendant pid file to be written")
+        desc_pid = int(desc_pid_file.read_text(encoding="utf-8").strip())
+        self._assert_pid_dead(desc_pid, "TERM-ignoring cat descendant")
+
+    def test_entry_sigterm_cleans_up_child_and_term_ignoring_descendant(self) -> None:
+        cached = self.cache_dir / "fonts-noto-cjk_1%3a20230817+repack1-3_all.deb"
+        cached.write_text("VALID-DEB\n", encoding="utf-8")
+        desc_pid_file = self.root / "entry_desc.pid"
+        dpkg_pid_file = self.root / "entry_dpkg.pid"
+        ready_file = self.root / "entry_ready.flag"
+
+        env = {
+            "PATH": f"{self.bin_dir}{os.pathsep}{os.environ['PATH']}",
+            "HOME": str(self.root),
+            "CJK_FONTS_CACHE_DIR": str(self.cache_dir),
+            "CJK_FONTS_APT_CONF_FILE": str(self.apt_conf),
+            "CJK_FONTS_APT_MIRRORS_FILE": str(self.apt_mirrors),
+            "CJK_FONTS_APT_SOURCES_FILE": str(self.apt_sources),
+            "CJK_FONTS_APT_LEGACY_SOURCES_FILE": str(self.apt_legacy_sources),
+            "CJK_FONTS_FALLBACK_MIRROR": FALLBACK_MIRROR,
+            "CJK_FONTS_TOTAL_TIMEOUT": "10",
+            "CJK_FONTS_DPKG_TIMEOUT": "10",
+            "FAKE_CALL_LOG": str(self.call_log),
+            "FAKE_DPKG_DESC_PID_FILE": str(desc_pid_file),
+            "FAKE_DPKG_SELF_PID_FILE": str(dpkg_pid_file),
+            "FAKE_DPKG_READY_FILE": str(ready_file),
+            "FAKE_DPKG_EXIT_FIRST_ON_TERM": "1",
+            "FAKE_DPKG_SLEEP": "30",
+        }
+
+        proc = subprocess.Popen(
+            ["bash", str(SCRIPT)],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            start_new_session=True,
+        )
+        try:
+            wait_until = time.monotonic() + 5.0
+            while not ready_file.exists() and time.monotonic() < wait_until:
+                time.sleep(0.02)
+            self.assertTrue(ready_file.exists(), "fake dpkg never started")
+
+            t_sig = time.monotonic()
+            proc.send_signal(signal.SIGTERM)
+            stdout, stderr = proc.communicate(timeout=5)
+            elapsed_after_sig = time.monotonic() - t_sig
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+
+        self.assertNotEqual(proc.returncode, 0, stdout + stderr)
+        self.assertLess(
+            elapsed_after_sig,
+            1.5,
+            f"entry SIGTERM cleanup took too long: {elapsed_after_sig:.2f}s",
+        )
+        dpkg_pid = int(dpkg_pid_file.read_text(encoding="utf-8").strip())
+        desc_pid = int(desc_pid_file.read_text(encoding="utf-8").strip())
+        self._assert_pid_dead(dpkg_pid, "fake dpkg after entry SIGTERM")
+        self._assert_pid_dead(desc_pid, "TERM-ignoring descendant after entry SIGTERM")
+
+    def test_normal_exit_cleanup_rm_failure_fails_accurately(self) -> None:
+        cached = self.cache_dir / "fonts-noto-cjk_1%3a20230817+repack1-3_all.deb"
+        cached.write_text("VALID-DEB\n", encoding="utf-8")
+
+        done, _ = self._run_script({"FAKE_RM_FAIL_CLEANUP": "1"})
+        self.assertNotEqual(
+            done.returncode, 0, "expected failure when normal EXIT cleanup rm returns 1"
+        )
+        self.assertIn("Cleanup failed", done.stdout)
 
     def test_overall_timeout_stops_before_exceeding_budget(self) -> None:
         done, elapsed = self._run_script(
