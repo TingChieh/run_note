@@ -15,7 +15,12 @@
   import { parseUser, redirectToLogin } from '#lib/api/auth.ts';
   import { sharingWrite } from '#lib/api/sharing.ts';
   import { readOwnGoals, saveGoal, validGoal, type GoalPeriod, type RunningGoals } from '#lib/api/running-goal.ts';
-  import { clearSessionDraft, readSessionDraft, saveSessionDraft } from '#lib/session-draft.ts';
+  import {
+    clearSessionDraft,
+    readSessionDraft,
+    registerSessionDraftKeeper,
+    saveSessionDraft,
+  } from '#lib/session-draft.ts';
 
   const view = useViewContext();
   const fetch = view.fetch;
@@ -98,17 +103,21 @@
     if (goalsDirty) goalsMessage = '';
   });
 
-  function redirectExpired() {
-    if (goalsDirty) {
+  function keepDrafts() {
+    const keptGoals =
+      goalsDirty &&
       saveSessionDraft(GOALS_DRAFT_KEY, page.data.user?.id, {
         week: goalInputs.week,
         month: goalInputs.month,
         year: goalInputs.year,
       });
-    }
-    if (privacyDirty) {
-      saveSessionDraft(PRIVACY_DRAFT_KEY, page.data.user?.id, { enabled, together, wellbeing });
-    }
+    const keptPrivacy =
+      privacyDirty && saveSessionDraft(PRIVACY_DRAFT_KEY, page.data.user?.id, { enabled, together, wellbeing });
+    return keptGoals || keptPrivacy;
+  }
+
+  function redirectExpired() {
+    keepDrafts();
     redirectToLogin('expired');
   }
 
@@ -292,7 +301,9 @@
       if (!goalsSaving) void loadGoals();
     };
     window.addEventListener('runnote-goals-changed', syncGoals);
+    const unregisterDrafts = registerSessionDraftKeeper(keepDrafts);
     return () => {
+      unregisterDrafts();
       disposed = true;
       goalsToken++;
       clearTimeout(messageTimer);

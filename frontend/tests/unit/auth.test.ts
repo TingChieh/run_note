@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { authWrite, buildLoginRedirectUrl, readSession, safeNext, changePassword, changeUsername, usernameAvailableAt } from '../../src/lib/api/auth';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { authWrite, buildLoginRedirectUrl, loginRedirectPending, readSession, redirectToLogin, safeNext, changePassword, changeUsername, usernameAvailableAt } from '../../src/lib/api/auth';
 
 const envelope = (data: unknown) => Response.json({ data, error: null, meta: { request_id: 'test' } });
 describe('authentication boundary', () => {
@@ -44,6 +44,10 @@ describe('authentication boundary', () => {
     expect(safeNext('/settings?tab=me')).toBe('/settings?tab=me');
     expect(safeNext('/dashboard?year=2026')).toBe('/dashboard?year=2026');
     for (const value of ['https://evil.example', '//evil.example', '/\\evil.example', '/login', '/register', '/api/v1/me', '/%2f%2fevil.example', '/settings\n']) expect(safeNext(value)).toBe('/');
+    // Percent-encoding is allowed in the query and fragment only, and must be well formed.
+    expect(safeNext('/activities?tag=%E6%99%A8%E8%B7%91')).toBe('/activities?tag=%E6%99%A8%E8%B7%91');
+    expect(safeNext('/activities?next=%2F%2Fevil.example#%E6%99%A8')).toBe('/activities?next=%2F%2Fevil.example#%E6%99%A8');
+    for (const value of ['/%2F%2Fevil.example?x=1', '/%5cevil.example', '/activities%3Fx', '/activities?tag=%E6%9', '/activities?tag=%zz', '/activities#%', '/admin/users?tag=%E6%99%A8', '/admin%2Fusers']) expect(safeNext(value)).toBe('/');
   });
   it('builds safe login redirect URLs with reason and next target', () => {
     expect(buildLoginRedirectUrl('expired', '/settings/preferences')).toBe(
@@ -53,8 +57,11 @@ describe('authentication boundary', () => {
       '/admin?reason=expired&next=%2Fworkspace%2Frecords%2Frecap%3Fyear%3D2025',
     );
     expect(buildLoginRedirectUrl('expired', '/activities?tag=%E6%99%A8%E8%B7%91')).toBe(
-      '/admin?reason=expired&next=%2Factivities',
+      '/admin?reason=expired&next=%2Factivities%3Ftag%3D%25E6%2599%25A8%25E8%25B7%2591',
     );
+    // A malformed escape in the query keeps only the path; an escape in the path drops next entirely.
+    expect(buildLoginRedirectUrl('expired', '/activities?tag=%zz')).toBe('/admin?reason=expired&next=%2Factivities');
+    expect(buildLoginRedirectUrl('expired', '/p/%E6%99%A8/activities?x=1')).toBe('/admin?reason=expired');
     expect(buildLoginRedirectUrl('expired', '/admin/users')).toBe('/admin?reason=expired');
     expect(buildLoginRedirectUrl('expired', 'https://evil.example/steal')).toBe('/admin?reason=expired');
     expect(buildLoginRedirectUrl('expired', null)).toBe('/admin?reason=expired');
@@ -79,5 +86,41 @@ describe('username change', () => {
       return envelope({id:'1',email:'a',username:'runner_new',username_changed_at:'bad',display_name:'a',timezone:'UTC',created_at:'2026-01-01',bio:'',is_admin:false,showcase_enabled:false,profile_is_public:false});
     })).rejects.toThrow('身份无效');
     expect(calls).toEqual(['/api/v1/auth/csrf','/api/v1/me/username']);
+  });
+  describe('redirectToLogin', () => {
+    afterEach(() => vi.unstubAllGlobals());
+    it('navigates once per page, and again after a cancelled unload or a back/forward restore', () => {
+      const replace = vi.fn();
+      type Listener = (event: { persisted?: boolean; defaultPrevented?: boolean }) => void;
+      const listeners: { type: string; listener: Listener }[] = [];
+      const fire = (type: string, event: Parameters<Listener>[0]) => {
+        for (const entry of listeners.filter((item) => item.type === type)) entry.listener(event);
+        listeners.splice(0, listeners.length, ...listeners.filter((item) => item.type !== type));
+      };
+      vi.stubGlobal('window', {
+        location: { pathname: '/wellbeing', search: '', replace },
+        addEventListener: (type: string, listener: Listener) => listeners.push({ type, listener }),
+      });
+      expect(loginRedirectPending()).toBe(false);
+      redirectToLogin('expired');
+      redirectToLogin('expired');
+      redirectToLogin('changed', null);
+      expect(replace).toHaveBeenCalledTimes(1);
+      expect(replace).toHaveBeenCalledWith('/admin?reason=expired&next=%2Fwellbeing');
+      expect(loginRedirectPending()).toBe(true);
+
+      // An unload nobody cancelled keeps the lock; one cancelled at a "leave site?" prompt releases it.
+      fire('beforeunload', { defaultPrevented: false });
+      redirectToLogin('expired');
+      expect(replace).toHaveBeenCalledTimes(1);
+      fire('pageshow', { persisted: true });
+      redirectToLogin('expired');
+      expect(replace).toHaveBeenCalledTimes(2);
+      fire('beforeunload', { defaultPrevented: true });
+      expect(loginRedirectPending()).toBe(false);
+      redirectToLogin('changed', null);
+      expect(replace).toHaveBeenCalledTimes(3);
+      expect(replace).toHaveBeenLastCalledWith('/admin?reason=changed');
+    });
   });
 });

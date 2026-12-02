@@ -13,7 +13,7 @@
   import { validGoal, readGoals as scoped_readGoals, saveGoal as scoped_saveGoal, type GoalPeriod, type RunningGoals } from '#lib/api/running-goal.ts';
   import { comparisonWindow } from '#lib/api/milestones.ts';
   import type { ShowcaseProfile } from '#lib/api/showcase.ts';
-  import { clearSessionDraft, readSessionDraft, saveSessionDraft } from '#lib/session-draft.ts';
+  import { clearSessionDraft, readSessionDraft, registerSessionDraftKeeper, saveSessionDraft } from '#lib/session-draft.ts';
   import { goalInputPop } from '#lib/styles/goal-input-transition.ts';
   let { user, readonly = false, onprogress }: { user: ShowcaseProfile; readonly?: boolean; onprogress?: (value: { progress: number | null; period: GoalPeriod; loading: boolean }) => void } = $props();
   let period = $state<GoalPeriod>('week'), input = $state('');
@@ -30,11 +30,29 @@
     if ((v.period !== 'week' && v.period !== 'month' && v.period !== 'year') || typeof v.input !== 'string' || v.input.length > 20) return null;
     return { period: v.period, input: v.input };
   }
+  /** Same value as the saved goal (or still empty without one): nothing worth restoring. */
+  const unchanged = (value: string, saved: number | null) => value.trim() === '' ? saved === null : validGoal(value) === saved;
+  function keepDraft() {
+    if (readonly || !editing || unchanged(input, target)) return false;
+    return saveSessionDraft(GOAL_DRAFT_KEY, page.data.user?.id, { period, input });
+  }
   function expireWithDraft() {
-    if (!readonly && editing) {
-      saveSessionDraft(GOAL_DRAFT_KEY, page.data.user?.id, { period, input });
-    }
+    keepDraft();
     redirectToLogin('expired');
+  }
+  /** Puts the caret in the restored field; on wide screens the goal sits in a closed popover, so wait for it to open. */
+  async function focusRestored() {
+    await tick();
+    const control = document.getElementById('goal-km');
+    if (!active || !(control instanceof HTMLInputElement)) return;
+    const panel = control.closest<HTMLElement>('[popover]');
+    if (panel && !panel.matches(':popover-open')) {
+      panel.addEventListener('toggle', (event) => {
+        if ((event as ToggleEvent).newState === 'open' && active && editing && control.isConnected) control.focus();
+      }, { once: true });
+      return;
+    }
+    control.focus();
   }
   let range = $state({ from: '', to: '' });
   let refresh = $state(0);
@@ -66,9 +84,8 @@
     } catch (cause) {
       if (disposed) return;
       if (cause instanceof ActivityError && cause.status === 401) {
-        const keepDraft = !readonly && editing ? { period, input } : null;
+        keepDraft();
         distance = null; goals = {week:null,month:null,year:null}; input = ''; editing = false;
-        if (keepDraft) saveSessionDraft(GOAL_DRAFT_KEY, page.data.user?.id, keepDraft);
         redirectToLogin('expired'); return;
       }
       if (token !== distanceToken) return;
@@ -88,13 +105,15 @@
         if (!readonly && !draftChecked) {
           draftChecked = true;
           const restored = readSessionDraft(GOAL_DRAFT_KEY, page.data.user?.id, parseGoalDraft);
-          if (restored) {
+          if (restored && unchanged(restored.input, data[restored.period])) clearSessionDraft(GOAL_DRAFT_KEY);
+          else if (restored) {
             period = restored.period;
             await tick();
             if (!active || disposed) return;
             editing = true;
             input = restored.input;
             draftRestored = true;
+            void focusRestored();
           }
         }
       }
@@ -130,9 +149,10 @@
     active = true; void loadGoals();
     const sync = () => { if (!saving) void loadGoals(); };
     const syncDistance = () => { void loadDistance(range, true); };
+    const unregisterDraft = registerSessionDraftKeeper(keepDraft);
     window.addEventListener('runnote-activities-changed', syncDistance);
     window.addEventListener('runnote-goals-changed',loadGoals);window.addEventListener('focus',sync);
-    return()=>{active=false;disposed=true;++goalToken;++distanceToken;window.removeEventListener('runnote-activities-changed',syncDistance);window.removeEventListener('runnote-goals-changed',loadGoals);window.removeEventListener('focus',sync);};
+    return()=>{unregisterDraft();active=false;disposed=true;++goalToken;++distanceToken;window.removeEventListener('runnote-activities-changed',syncDistance);window.removeEventListener('runnote-goals-changed',loadGoals);window.removeEventListener('focus',sync);};
   });
 </script>
 <section class="running-goal" aria-label="跑量目标" aria-busy={loading || goalLoading || saving}>
@@ -159,7 +179,7 @@
   {/if}
   <details><summary>{labels[period]} · 统计范围</summary><p class="goal-note">{range.from} 至 {range.to}（不含结束日），截至今天。按活动当地日期归属；周一开始。目标仅供个人参考。</p></details>
   </div>
-  {#if draftRestored}<p role="status" class="goal-note" data-testid="running-goal-draft-restored">已恢复未保存的目标草稿，请核对后保存。</p>{/if}
+  {#if draftRestored}<p role="status" class="goal-note" data-testid="running-goal-draft-restored">已恢复登录过期前未保存的草稿，请核对后重新保存。</p>{/if}
   {#if feedback}<p id="goal-feedback" role="alert" class="goal-note">{feedback}</p>{/if}
   </form>
 </section>

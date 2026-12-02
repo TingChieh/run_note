@@ -32,7 +32,12 @@
   import { unfoldBar } from '#lib/styles/reveal-from-left.ts';
   import { clearPrivateOfflineCache } from '#lib/offline-cache.ts';
   import { clearHealthGrantHistory } from '#lib/capacitor-health.ts';
-  import { clearSessionDraft, readSessionDraft, saveSessionDraft } from '#lib/session-draft.ts';
+  import {
+    clearSessionDraft,
+    readSessionDraft,
+    registerSessionDraftKeeper,
+    saveSessionDraft,
+  } from '#lib/session-draft.ts';
 
   const COMMON_TIMEZONES = [
     'Asia/Shanghai',
@@ -154,11 +159,10 @@
     if (dirty) message = '';
   });
 
+  // Only non-sensitive profile fields may be kept as a draft; passwords are always cleared.
+  const keepDraft = () => dirty && saveSessionDraft(PROFILE_DRAFT_KEY, page.data.user?.id, { name, bio, timezone });
   function expire() {
-    // Only non-sensitive profile fields may be kept as a draft; passwords are always cleared.
-    if (dirty) {
-      saveSessionDraft(PROFILE_DRAFT_KEY, page.data.user?.id, { name, bio, timezone });
-    }
+    keepDraft();
     username = '';
     currentUsername = '';
     currentPassword = '';
@@ -377,7 +381,9 @@
     const onShoesChanged = () => void loadShoesSummary();
     window.addEventListener('runnote-goals-changed', onGoalsChanged);
     window.addEventListener('runnote-shoes-changed', onShoesChanged);
+    const unregisterDraft = registerSessionDraftKeeper(keepDraft);
     return () => {
+      unregisterDraft();
       disposed = true;
       usernameToken++;
       shoesToken++;

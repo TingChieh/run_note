@@ -51,9 +51,16 @@ export async function authWrite(action: 'login' | 'logout', data: unknown, fetch
   if (action !== 'logout') result.user = parseUser(result.user);
   return result;
 }
+// Same-origin path only. The path itself may not contain `%`: an encoded `/` or `\` (`/%2f%2fevil.example`)
+// can be decoded into a protocol-relative target by a later hop. The query and fragment cannot change the
+// origin, so well-formed escapes are allowed there (SvelteKit encodes values such as `?tag=晨跑`).
+// `/admin/*` is never a target: the login page lives at `/admin`, so excluding the whole prefix rules out
+// login loops and post-login jumps into the admin area; the cost is that `/admin/users` returns home instead.
 export function safeNext(value: string | null): string {
-  if (!value || !value.startsWith('/') || value.startsWith('//') || /[\\\s%]/.test(value)) return '/';
-  const path = value.split(/[?#]/)[0];
+  if (!value || !value.startsWith('/') || value.startsWith('//') || /[\\\s]/.test(value)) return '/';
+  const split = value.search(/[?#]/);
+  const path = split < 0 ? value : value.slice(0, split);
+  if (path.includes('%') || (split >= 0 && /%(?![0-9A-Fa-f]{2})/.test(value.slice(split)))) return '/';
   if (/^\/(login|register|api|admin)(\/|$)/.test(path)) return '/';
   return value;
 }
@@ -79,8 +86,37 @@ export function buildLoginRedirectUrl(reason: LoginRedirectReason = 'expired', n
   }
   return `/admin?${params.toString()}`;
 }
+let loginRedirectStarted = false;
+/**
+ * True while this page is leaving for the login page. Callers keep their drafts before redirecting, so an
+ * unsaved-changes guard should let this unload through instead of asking "leave this site?".
+ */
+export function loginRedirectPending(): boolean {
+  return loginRedirectStarted;
+}
+/**
+ * Leaves for the login page once per page: focus, visibilitychange, a timer and a failed request can all
+ * notice the same expiry together. The lock is released again when the page stays after all: a guard
+ * cancelled the unload (the visitor may answer "stay" at the prompt), or a back/forward-cache restore.
+ */
 export function redirectToLogin(reason: LoginRedirectReason = 'expired', next?: string | null): void {
-  if (typeof window === 'undefined') return;
+  if (typeof window === 'undefined' || loginRedirectStarted) return;
+  loginRedirectStarted = true;
+  // Registered after SvelteKit's own beforeunload handler, so a cancelled unload is already visible here.
+  window.addEventListener(
+    'beforeunload',
+    (event) => {
+      if (event.defaultPrevented) loginRedirectStarted = false;
+    },
+    { once: true },
+  );
+  window.addEventListener(
+    'pageshow',
+    (event) => {
+      if (event.persisted) loginRedirectStarted = false;
+    },
+    { once: true },
+  );
   window.location.replace(buildLoginRedirectUrl(reason, next));
 }
 export function isProtected(path: string): boolean { return /^\/(settings|workspace|wellbeing|admin\/users|activities\/(shoes|record)|footprints\/exploration)(\/|$)/.test(path); }

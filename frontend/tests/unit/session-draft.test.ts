@@ -3,8 +3,10 @@ import {
   clearAllSessionDrafts,
   clearSessionDraft,
   hasSessionDraft,
+  keepSessionDrafts,
   purgeForeignSessionDrafts,
   readSessionDraft,
+  registerSessionDraftKeeper,
   saveSessionDraft,
 } from '../../src/lib/session-draft';
 
@@ -102,6 +104,31 @@ describe('sessionStorage draft preservation', () => {
   it('refuses to save without a user id', () => {
     expect(saveSessionDraft('goals', null, { note: '30' })).toBe(false);
     expect(saveSessionDraft('goals', '', { note: '30' })).toBe(false);
+    expect(store.length).toBe(0);
+  });
+
+  it('asks every mounted form to keep its draft when the session ends elsewhere', () => {
+    let dirty = true;
+    const unregisterNote = registerSessionDraftKeeper(
+      () => dirty && saveSessionDraft('note', 'user-a', { note: '晨跑' }),
+    );
+    const unregisterClean = registerSessionDraftKeeper(() => false);
+    const unregisterBroken = registerSessionDraftKeeper(() => {
+      throw new Error('broken form');
+    });
+    expect(keepSessionDrafts()).toBe(true);
+    expect(readSessionDraft('note', 'user-a', validateText)).toEqual({ note: '晨跑' });
+
+    clearSessionDraft('note');
+    dirty = false;
+    expect(keepSessionDrafts()).toBe(false);
+    expect(store.length).toBe(0);
+
+    dirty = true;
+    unregisterNote();
+    unregisterClean();
+    unregisterBroken();
+    expect(keepSessionDrafts()).toBe(false);
     expect(store.length).toBe(0);
   });
 });

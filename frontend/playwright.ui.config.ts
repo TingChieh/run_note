@@ -46,6 +46,7 @@ export default defineConfig({
     'record-receipt.spec.ts',
     'wellbeing-receipt.spec.ts',
     'route-poster-redraw.spec.ts',
+    'activity-poster-redraw.spec.ts',
     'session-expiry-drafts.spec.ts',
   ],
   workers: 1,

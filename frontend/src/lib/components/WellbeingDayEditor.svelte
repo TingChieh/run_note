@@ -13,7 +13,7 @@
   import WellbeingTile from './WellbeingTile.svelte';
   import { ActivityError } from '#lib/api/activities.ts';
   import { redirectToLogin } from '#lib/api/auth.ts';
-  import { clearSessionDraft, readSessionDraft, saveSessionDraft } from '#lib/session-draft.ts';
+  import { clearSessionDraft, readSessionDraft, registerSessionDraftKeeper, saveSessionDraft } from '#lib/session-draft.ts';
   import {
     COMMON_SYMPTOMS, RATING_KEYS, RATING_LABELS, WAKEUPS_MAX, answeredCount, createDose, createSymptom, dateLabel, deleteDose, deleteEntry, deleteSymptom, doseText, draftChanged, draftEmpty, draftOf,
     emptyDraft, instantFromLocal, localInput, normalizeDraft, readDay, readMedications, readSymptomNames, saveEntry, timeLabel, updateDose,
@@ -24,8 +24,23 @@
   const id = $props.id();
   let data = $state<DayData | null>(null), loading = $state(true), loadError = $state('');
   let draft = $state<EntryDraft>(emptyDraft()), base = $state<EntryDraft>(emptyDraft()), basedOn = $state<string | null>(null);
-  let saving = $state(false), saved = $state(''), saveError = $state(''), conflict = $state(false), draftRestored = $state(false);
+  // `staleDraft`: the restored draft was written against a version that has since changed (another tab or device).
+  let saving = $state(false), saved = $state(''), saveError = $state(''), conflict = $state(false), draftRestored = $state(false), staleDraft = $state(false);
   const draftKey = (date: string) => `wellbeing-day:${date}`;
+  // A draft keeps the `updated_at` it was edited from, so restoring it after re-login still saves against that
+  // version: if the day changed meanwhile the server answers ENTRY_CHANGED instead of being silently overwritten.
+  interface StoredDayDraft { answers: EntryDraft; basedOn: string | null }
+  function keepDraft() {
+    if (!data || !dirty) return false;
+    return saveSessionDraft<StoredDayDraft>(draftKey(data.date), page.data.user?.id, { answers: { ...draft }, basedOn });
+  }
+  function parseStoredDayDraft(value: unknown): StoredDayDraft | null {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    const v = value as Record<string, unknown>;
+    if (v.basedOn !== null && (typeof v.basedOn !== 'string' || !v.basedOn || v.basedOn.length > 64)) return null;
+    const answers = parseWellbeingDraft(v.answers);
+    return answers ? { answers, basedOn: v.basedOn } : null;
+  }
   function parseWellbeingDraft(value: unknown): EntryDraft | null {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
     const v = value as Record<string, unknown>;
@@ -84,15 +99,16 @@
   };
 
   async function load(date: string) {
-    const mine = ++token; loading = true; loadError = ''; saved = ''; saveError = ''; conflict = false; doseForm = null; confirming = ''; draftRestored = false;
+    const mine = ++token; loading = true; loadError = ''; saved = ''; saveError = ''; conflict = false; doseForm = null; confirming = ''; draftRestored = false; staleDraft = false;
     try {
       const result = await readDay(date);
       if (disposed || mine !== token) return;
       data = result; doses = result.doses; symptoms = result.symptoms; base = draftOf(result.entry); basedOn = result.entry?.updated_at ?? null;
-      const restored = readSessionDraft(draftKey(result.date), page.data.user?.id, parseWellbeingDraft);
-      if (restored && draftChanged(restored, base)) {
-        draft = restored;
+      const restored = readSessionDraft(draftKey(result.date), page.data.user?.id, parseStoredDayDraft);
+      if (restored && draftChanged(restored.answers, base)) {
+        draft = restored.answers;
         draftRestored = true;
+        if (restored.basedOn !== basedOn) { basedOn = restored.basedOn; staleDraft = true; }
       } else {
         if (restored) clearSessionDraft(draftKey(result.date));
         draft = draftOf(result.entry);
@@ -104,12 +120,13 @@
     } finally { if (!disposed && mine === token) loading = false; }
   }
   function fail401() {
-    if (dirty) saveSessionDraft(draftKey(data?.date ?? day), page.data.user?.id, { ...draft });
+    keepDraft();
     disposed = true; token++; data = null; redirectToLogin('expired');
   }
   onMount(() => {
     refreshLists();
-    return () => { disposed = true; token++; data = null; draft = emptyDraft(); doses = []; symptoms = []; onunsaved?.(false); };
+    const unregister = registerSessionDraftKeeper(keepDraft);
+    return () => { unregister(); disposed = true; token++; data = null; draft = emptyDraft(); doses = []; symptoms = []; onunsaved?.(false); };
   });
   $effect(() => { const date = day; untrack(() => { void load(date); }); });
 
@@ -126,7 +143,7 @@
       try {
         if (data.entry) await deleteEntry(data.date);
         if (disposed || mine !== token) return;
-        clearSessionDraft(draftKey(data.date)); draftRestored = false;
+        clearSessionDraft(draftKey(data.date)); draftRestored = false; staleDraft = false;
         data = { ...data, entry: null }; draft = emptyDraft(); base = emptyDraft(); basedOn = null; saved = '已保存'; onchanged?.();
       } catch (cause) {
         if (disposed || mine !== token) return;
@@ -141,7 +158,7 @@
     try {
       const entry = await saveEntry(data.date, clean, basedOn);
       if (disposed || mine !== token) return;
-      clearSessionDraft(draftKey(data.date)); draftRestored = false;
+      clearSessionDraft(draftKey(data.date)); draftRestored = false; staleDraft = false;
       data = { ...data, entry }; draft = draftOf(entry); base = draftOf(entry); basedOn = entry.updated_at; saved = '已保存'; onchanged?.();
     } catch (cause) {
       if (disposed || mine !== token) return;
@@ -150,7 +167,8 @@
       saveError = cause instanceof Error ? cause.message : '保存失败，请重试';
     } finally { if (!disposed && mine === token) saving = false; }
   }
-  function discard() { if (data) clearSessionDraft(draftKey(data.date)); draftRestored = false; draft = { ...base }; saveError = ''; saved = ''; conflict = false; }
+  // Discarding returns to the loaded version, including its `updated_at` (a restored stale draft carried an older one).
+  function discard() { if (data) clearSessionDraft(draftKey(data.date)); draftRestored = false; staleDraft = false; draft = { ...base }; basedOn = data?.entry?.updated_at ?? null; saveError = ''; saved = ''; conflict = false; }
   async function removeEntry() {
     if (!data?.entry || removing) return;
     if (confirming !== 'entry') { confirming = 'entry'; return; }
@@ -159,7 +177,7 @@
     try {
       await deleteEntry(data.date);
       if (disposed || mine !== token) return;
-      clearSessionDraft(draftKey(data.date)); draftRestored = false;
+      clearSessionDraft(draftKey(data.date)); draftRestored = false; staleDraft = false;
       data = { ...data, entry: null }; draft = emptyDraft(); base = emptyDraft(); basedOn = null; confirming = ''; saved = '已删除当天的状态记录'; onchanged?.();
     } catch (cause) {
       if (disposed || mine !== token) return;
@@ -168,6 +186,8 @@
     } finally { if (!disposed && mine === token) removing = false; }
   }
   const reload = () => { void load(day); };
+  // Loading the latest version replaces what was typed, so the session draft goes too (else it would be restored again).
+  const reloadLatest = () => { clearSessionDraft(draftKey(data?.date ?? day)); void load(day); };
   const motionMs = (ms: number) => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : ms;
 
   /** Keeps one dose's side-effect tags on a single line: the tags that do not fit are hidden whole and a "+N" tag says how many (a lone long tag is cut inside its own pill). */
@@ -317,7 +337,7 @@
 
     <!-- The day's answers are saved by the bar's button; the form is only its target, so the dose editor below may sit among the widgets (forms cannot nest). -->
     <form id={`${id}-day`} onsubmit={save} aria-busy={saving} novalidate></form>
-    {#if draftRestored}
+    {#if draftRestored && !staleDraft}
       <p class="status-strip" role="status" data-testid="wellbeing-draft-restored">
         已恢复登录过期前未保存的草稿，请核对后重新保存。
       </p>
@@ -457,10 +477,10 @@
     </WellbeingDialog>
     {#if eventError && !doseForm}<div data-testid="wellbeing-event-error"><FeedbackState kind="error" title={eventError} /></div>{/if}
 
-    {#if conflict}
-      <div data-testid="wellbeing-conflict"><FeedbackState kind="error" title="这一天的记录已在其他页面或设备更新，为避免覆盖，没有保存。">
+    {#if conflict || staleDraft}
+      <div data-testid="wellbeing-conflict"><FeedbackState kind="error" title={conflict ? '这一天的记录已在其他页面或设备更新，为避免覆盖，没有保存。' : '已恢复登录过期前的草稿，但这一天的记录已在其他页面或设备更新，草稿不会覆盖它。'}>
         <p>点击“重新读取”会载入最新内容，你刚才填写的状态会被替换；需要的话请先把内容复制下来。</p>
-        <button type="button" class="button-secondary" onclick={reload}>重新读取</button>
+        <button type="button" class="button-secondary" onclick={reloadLatest}>重新读取</button>
       </FeedbackState></div>
     {/if}
     {#if data.entry}

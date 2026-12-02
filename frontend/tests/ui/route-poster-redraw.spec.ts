@@ -1,71 +1,15 @@
 import { expect, test, type Page } from '@playwright/test';
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import { loginRunner, sampleActivity } from '../fixtures/activities';
-
-interface BlobControlWindow extends Window {
-  __posterBlobControl: {
-    setMode(next: 'immediate' | 'hold' | 'fail-next'): void;
-    pendingCount(): number;
-    flushOne(): void;
-    flushAll(): void;
-  };
-  __lastShared?: { name: string; type: string; size: number; bytes: number[] } | null;
-}
+import {
+  blobControl,
+  downloadPngHash as downloadWith,
+  installBlobHarness,
+  type BlobControlWindow,
+} from '../fixtures/poster-blob';
 
 const ROUTED_STYLES = ['经典足迹', '极简画廊'] as const;
 const ROUTE_FREE_STYLES = ['大字里程', '跑步票根', '半马勋章'] as const;
-
-async function installBlobHarness(page: Page) {
-  await page.addInitScript(() => {
-    const win = window as unknown as BlobControlWindow;
-    const original = HTMLCanvasElement.prototype.toBlob;
-    const queue: Array<() => void> = [];
-    let mode: 'immediate' | 'hold' | 'fail-next' = 'immediate';
-
-    win.__posterBlobControl = {
-      setMode(next) {
-        mode = next;
-      },
-      pendingCount() {
-        return queue.length;
-      },
-      flushOne() {
-        const next = queue.shift();
-        if (next) next();
-      },
-      flushAll() {
-        while (queue.length) queue.shift()!();
-      },
-    };
-
-    HTMLCanvasElement.prototype.toBlob = function (callback, type, quality) {
-      if (mode === 'fail-next') {
-        mode = 'immediate';
-        queueMicrotask(() => callback(null));
-        return;
-      }
-      if (mode === 'hold') {
-        const canvas = this;
-        queue.push(() => original.call(canvas, callback, type, quality));
-        return;
-      }
-      return original.call(this, callback, type, quality);
-    };
-
-    Object.defineProperty(navigator, 'canShare', { configurable: true, value: () => true });
-    Object.defineProperty(navigator, 'share', {
-      configurable: true,
-      value: async (data: ShareData) => {
-        const file = data.files?.[0];
-        if (file) {
-          const buf = new Uint8Array(await file.arrayBuffer());
-          win.__lastShared = { name: file.name, type: file.type, size: file.size, bytes: Array.from(buf) };
-        }
-      },
-    });
-  });
-}
 
 async function installPosterRoutes(page: Page, count = 6) {
   await page.clock.setFixedTime(new Date('2026-10-16T01:00:00Z'));
@@ -165,14 +109,7 @@ async function openDialog(page: Page) {
 }
 
 async function downloadPngHash(page: Page, outputPath: string) {
-  const download = page.waitForEvent('download');
-  await saveBtn(page).click();
-  await (await download).saveAs(outputPath);
-  const bytes = await readFile(outputPath);
-  expect([...bytes.subarray(0, 8)]).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
-  expect(bytes.readUInt32BE(16)).toBe(1080);
-  expect(bytes.readUInt32BE(20)).toBe(1920);
-  return { hash: createHash('sha256').update(bytes).digest('hex'), bytes };
+  return downloadWith(page, saveBtn(page), outputPath);
 }
 
 async function countGreenRoutePixels(page: Page) {
@@ -332,8 +269,15 @@ for (const scheme of ['light', 'dark'] as const) {
       .poll(() => page.evaluate(() => (window as unknown as BlobControlWindow).__posterBlobControl.pendingCount()))
       .toBe(3);
 
-    await page.evaluate(() => (window as unknown as BlobControlWindow).__posterBlobControl.flushOne());
-    await page.evaluate(() => (window as unknown as BlobControlWindow).__posterBlobControl.flushOne());
+    // Release the two superseded renders and wait until their toBlob callbacks have actually landed,
+    // so the disabled check below runs after the stale completions instead of passing before them.
+    const control = blobControl(page);
+    const settledBefore = await control.settledCount();
+    await control.flushOne();
+    await control.flushOne();
+    await expect.poll(() => control.settledCount()).toBe(settledBefore + 2);
+    expect(await control.pendingCount()).toBe(1);
+    await expect(dialog(page).locator('.poster-preview')).toHaveAttribute('data-rendering', 'true');
     await expect(saveBtn(page)).toBeDisabled();
     await expect(shareBtn(page)).toBeDisabled();
 
