@@ -105,8 +105,8 @@
 | `caption` | 12 | 400 | 1.4 | 元信息、图例；最小字号 |
 | `meta-mono` | 14 等宽 | 400 | 1.4 | PageHeader 元信息行 |
 | `eyebrow-mono` | 12 等宽 | 700 | — | `01 · TOTAL MILEAGE` 章节眉题，caps 字距 .12em |
-| `figure` | 64→88 | 700 | 1.15 | 单次跑步主数字，字距 −.03em |
-| `period-hero` | 56→128 | 700 | 1.15 | 档案页周期主数字 |
+| `figure` | 64→88 | 700 | 1（`line-height.solid`） | 单次跑步主数字，字距 −.03em |
+| `period-hero` | 56→128 | 700 | 1（`line-height.solid`） | 档案页周期主数字 |
 | `unit-mono` | 14 等宽 | 600 | 1 | 数字后的小写单位，`brand.primary` |
 
 数字阶梯：主数字（figure / period-hero / recap-hero）→ KPI 40 → 卡片 28 → 行内 20 → 16。实时记录另有 `size.rec-*`：主距离 `min(136px, 31vw)`，≥100 km / ≥1000 km 降档到 96 / 80；用时与配速 52（极窄屏 32–40）；行高 0.9，字距 −.04em。

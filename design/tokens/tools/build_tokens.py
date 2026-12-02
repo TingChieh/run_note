@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[3]
 OUT = ROOT / "design" / "tokens"
 APP_CSS = "frontend/src/app.css"
 VERSION = "1.0.0"
-BASELINE = "b049420f4cca6b8f6f6bcf148e39a350d07081ed"
+BASELINE = "4f4892c33bfbd5706c5ef56fe3e1316e0779b323"
 
 
 # ---------------------------------------------------------------------------------------------
@@ -111,8 +111,38 @@ EDITORIAL_BLOCK = block(lambda b: b["prelude"] == ".editorial-page")
 MOBILE_SHELL = block(lambda b: "--bottom-chrome" in b["vars"] and b["prelude"] != ROOT_BLOCK["prelude"])
 
 
+LIQUID_GLASS_CSS = "frontend/src/lib/styles/liquid-glass.css"
+# liquid-glass.css is @imported at the top of app.css, so its .sport-theme block precedes (and loses to)
+# app.css's own .sport-theme block on any shared property.
+LIQUID_SPORT_BLOCK = next(b for b in css_blocks(LIQUID_GLASS_CSS) if b["prelude"] == ".sport-theme" and not b["parents"])
+SCOPE_FILE = {"sport": APP_CSS, "glass": LIQUID_GLASS_CSS, "alias": APP_CSS, "root": APP_CSS, "dark": APP_CSS}
+# Custom properties resolve var() where they are declared and inherit the computed value, so a
+# property declared on :root sees :root's values even inside .sport-theme. Every app page renders
+# inside .sport-theme (routes/+layout.svelte), so tokens take the value computed there.
+LIGHT_CHAIN = {
+    "sport": (("sport", SPORT_BLOCK), ("glass", LIQUID_SPORT_BLOCK), ("alias", ALIAS_BLOCK), ("root", ROOT_BLOCK)),
+    "root": (("alias", ALIAS_BLOCK), ("root", ROOT_BLOCK)),
+}
+
+
+def chain_scope(scope: str) -> str:
+    return "root" if scope == "root" else "sport"
+
+
+def lookup(name: str, mode: str, at: str = "sport") -> tuple[str, int, str] | None:
+    """(value, line, scope) of `name` as seen by an element at `at` ('sport' or 'root') in `mode`."""
+    if mode == "dark" and name in DARK_BLOCK["vars"]:  # the dark block targets :root and .sport-theme alike
+        value, line = DARK_BLOCK["vars"][name]
+        return value, line, "dark"
+    for scope, b in LIGHT_CHAIN[at]:
+        if name in b["vars"]:
+            value, line = b["vars"][name]
+            return value, line, scope
+    return None
+
+
 def light_decl(name: str) -> tuple[str, int, str]:
-    """(value, line, scope): the sports shell owns the app palette, root is the fallback."""
+    """(value, line, scope) in app.css: the sports shell owns the app palette, root is the fallback."""
     for scope, b in (("sport", SPORT_BLOCK), ("alias", ALIAS_BLOCK), ("root", ROOT_BLOCK)):
         if name in b["vars"]:
             value, line = b["vars"][name]
@@ -212,30 +242,49 @@ def family(rgba) -> str:
 # ---------------------------------------------------------------------------------------------
 
 
-def resolve(value: str, mode: str, depth: int = 0) -> str:
-    """Resolve var() and simple srgb color-mix(…, transparent) to a literal for `mode`."""
+def percent(expr: str, mode: str, at: str, depth: int) -> float | None:
+    """A color-mix percentage: a literal `12%` or `calc(<arithmetic over var()> * 100%)`."""
+    if m := re.fullmatch(r"([\d.]+)%", expr):
+        return float(m.group(1))
+    if not expr.startswith("calc("):
+        return None
+    body = expr[5:-1]
+    def number(m: re.Match) -> str:
+        return f"({resolve(m.group(0), mode, depth + 1, at)})"
+    body = re.sub(r"var\(--[A-Za-z0-9-]+\)", number, body).replace("%", "")
+    if not re.fullmatch(r"[\d.\s()+*/-]+", body):
+        return None
+    return round(eval(body, {"__builtins__": {}}), 6)  # digits and operators only, checked above
+
+
+def resolve(value: str, mode: str, depth: int = 0, at: str = "sport") -> str:
+    """Resolve var(), calc() percentages and srgb color-mix(…, transparent) to a literal for `mode`,
+    as computed on an element at `at`; each var() resolves in the scope that declares it."""
     if depth > 8:
         return value
+    value = re.sub(r"\(\s+", "(", re.sub(r"\s+\)", ")", value.strip()))
     m = re.fullmatch(r"var\((--[A-Za-z0-9-]+)(?:,\s*(.+))?\)", value)
     if m:
-        target = m.group(1)
-        decl = (dark_decl(target) if mode == "dark" else None) or light_decl(target)
-        return resolve(decl[0], mode, depth + 1)
-    m = re.fullmatch(r"color-mix\(in srgb,\s*(.+?)\s+([\d.]+)%,\s*transparent\)", value)
+        decl = lookup(m.group(1), mode, at)
+        if decl is None:
+            return resolve(m.group(2), mode, depth + 1, at) if m.group(2) else value
+        return resolve(decl[0], mode, depth + 1, chain_scope(decl[2]) if at == "sport" else at)
+    m = re.fullmatch(r"color-mix\(in srgb,\s*(.+?)\s+((?:calc\(.*\))|[\d.]+%),\s*transparent\)", value)
     if m:
-        base = parse_color(resolve(m.group(1), mode, depth + 1))
-        if base:
-            return to_hex((base[0], base[1], base[2], base[3] * float(m.group(2)) / 100))
+        base = parse_color(resolve(m.group(1), mode, depth + 1, at))
+        pct = percent(m.group(2), mode, at, depth)
+        if base and pct is not None:
+            return to_hex((base[0], base[1], base[2], base[3] * pct / 100))
     return value
 
 
 def mode_value(name: str, mode: str) -> tuple[str, str, str]:
-    """(raw declaration, resolved literal, source) of a Web variable in `mode`."""
-    if mode == "dark" and (d := dark_decl(name)):
-        raw, line, _ = d
-    else:
-        raw, line, _ = light_decl(name)
-    return raw, resolve(raw, mode), src(APP_CSS, line)
+    """(raw declaration, resolved literal, source) of a Web variable in `mode`, as computed in .sport-theme."""
+    decl = lookup(name, mode)
+    if decl is None:
+        raise SystemExit(f"declaration missing: {name}")
+    raw, line, scope = decl
+    return raw, resolve(raw, mode, at=chain_scope(scope)), src(SCOPE_FILE[scope], line)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -570,6 +619,97 @@ def nest(tree: dict, path: str, value) -> None:
     tree[parts[-1]] = value
 
 
+RN_LAYOUT = "frontend/src/routes/+layout.svelte"
+ROUTE_MAP = "frontend/src/lib/components/RouteMap.svelte"
+MAP_STYLE = "frontend/src/lib/api/map-style.ts"
+TOKENS_MD = "docs/design-system/tokens.md"
+BRAND_MD = "docs/design-system/brand.md"
+ANDROID_COLORS = "android/native/app/src/main/res/values/colors.xml"
+SPLASH_LOGO = "android/native/app/src/main/res/drawable/ic_splash_logo.xml"
+
+
+def web_differences(themes: dict) -> list[dict]:
+    """Inconsistencies in the Web implementation and its docs (现状差异): recorded, never "fixed" here.
+    design/tokens/README.md has one row per id; build() refuses to run when they drift apart."""
+    at = lambda rel, pattern, start=1: src(rel, find_line(rel, pattern, start))
+    shell_line = find_line(RN_LAYOUT, r"sport-theme")
+    out: list[dict] = []
+
+    def add(id_: str, title: str, current: str, tokens: str, sources: list[str]) -> None:
+        out.append({"id": id_, "title": title, "current": current, "tokens": tokens, "sources": sources})
+
+    root_shell = [n for n in ("--foreground", "--muted-foreground", "--muted", "--border", "--primary-soft")
+                  if n in SPORT_BLOCK["vars"] and n in ROOT_BLOCK["vars"] and SPORT_BLOCK["vars"][n][0] != ROOT_BLOCK["vars"][n][0]]
+    add("root-vs-shell", "根元素 vs 运动壳层颜色",
+        "；".join(f"{n} 根 {ROOT_BLOCK['vars'][n][0]} ≠ 壳层 {SPORT_BLOCK['vars'][n][0]}" for n in root_shell),
+        "取运动壳层：所有应用页面都包在 .sport-theme 里",
+        [src(APP_CSS, ROOT_BLOCK["vars"][n][1]) for n in root_shell] + [src(APP_CSS, SPORT_BLOCK["vars"][n][1]) for n in root_shell] + [src(RN_LAYOUT, shell_line)])
+    glass = [("--glass-surface", "glass.surface"), ("--glass-surface-hover", "glass.surface-hover")]
+    add("glass-root-overridden", "浅色玻璃底：:root 声明值不生效",
+        "；".join(f"{n} 在 :root 写 {ROOT_BLOCK['vars'][n][0]}，被 liquid-glass.css 的 .sport-theme 覆盖为 color-mix(--glass-fill-base × --glass-opacity)，实际 {themes['light'][path]['value']}" for n, path in glass),
+        "取 .sport-theme 中的实际生效值（Chromium 计算样式一致）；:root 值只在壳层外生效，应用里没有这种页面",
+        [src(APP_CSS, ROOT_BLOCK["vars"][n][1]) for n, _ in glass] + [src(LIQUID_GLASS_CSS, LIQUID_SPORT_BLOCK["vars"][n][1]) for n, _ in glass])
+    add("root-scoped-var", "只在 :root 声明的派生变量按根元素取值",
+        f"--scrollbar-thumb 在 :root 由 --muted-foreground 混合；自定义属性在声明处解析后继承，所以壳层内仍是根元素的 #596b63 派生值 {themes['light']['overlay.scrollbar-thumb']['value']}，不是壳层 muted-foreground 的派生值",
+        "取实际继承值", [src(APP_CSS, ROOT_BLOCK["vars"]["--scrollbar-thumb"][1])])
+    add("android-colors-xml", "Android 现有颜色资源用根元素值",
+        "runnote_foreground #1E302B、runnote_muted_foreground #596B63（根元素值）",
+        "Compose 改用 tokens（#202d23 / #5c695e）；本 PR 不改 Android",
+        [at(ANDROID_COLORS, r"runnote_foreground"), at(ANDROID_COLORS, r"runnote_muted_foreground")])
+    add("tokens-md-drift", "docs/design-system/tokens.md 的过期值",
+        "--ring 深色文档 #9ce4c3（代码 #d9d5cf）；--receipt-edge、--perforation-line、--leader-line、--receipt-cap-border、--receipt-cap-accent、--shadow-sheet 的浅/深色文档值与代码不同",
+        "一律取代码值",
+        [at(TOKENS_MD, r"^\| `--ring`"), at(TOKENS_MD, r"^\| `--receipt-edge`"), at(TOKENS_MD, r"^\| `--perforation-line`"), at(TOKENS_MD, r"^\| `--leader-line`"),
+         at(TOKENS_MD, r"--receipt-cap-border"), at(TOKENS_MD, r"--receipt-cap-accent"), at(TOKENS_MD, r"^\| `--shadow-sheet`"), src(APP_CSS, DARK_BLOCK["vars"]["--ring"][1])])
+    add("map-route-color", "地图路线色不是品牌主色",
+        f"路线 #14785b ≠ --primary {light_decl('--primary')[0]}", "color.map.route 单列",
+        [at(MAP_STYLE, r"#14785b"), at(ROUTE_MAP, r"'line-color': color \?\? '#14785b'"), src(APP_CSS, light_decl("--primary")[1])])
+    add("map-local-background", "本地地图背景与 brand.md 不一致",
+        "代码 #edf3ef / #302e2c，无网格与水色图层；brand.md 写 #eef0e8 + 网格 #dfe4d8 + 水 #d9e3e3", "取代码值",
+        [at(MAP_STYLE, r"routeMapBackground = "), at(BRAND_MD, r"#eef0e8")])
+    add("route-markers", "起终点标记与 brand.md 不一致",
+        "brand.md 写「起点实心圆、终点实心方块」；代码两者都是 28px 圆，终点色 #bd4d29 未令牌化", "记录在 assets/maps 样式元数据",
+        [at(ROUTE_MAP, r"\[route\.start, '起'"), at(ROUTE_MAP, r"\[route\.end, '终'"), at(BRAND_MD, r"终点实心方块")])
+    add("icon-stroke", "图标描边宽度不统一",
+        "顶部条 1.6、标签栏/字段/主题 1.7、指标 1.8、日期步进箭头 2.4", "跨端统一 1.7（icon.stroke.default）",
+        [at("frontend/src/lib/components/AppNavigation.svelte", r'stroke-width="1\.6"'), at("frontend/src/lib/components/MobileTabBar.svelte", r'stroke-width="1\.7"'),
+         at("frontend/src/lib/components/MetricSummary.svelte", r'stroke-width="1\.8"'), at("frontend/src/lib/components/DatePicker.svelte", r'stroke-width="2\.4"')])
+    disabled = [
+        (APP_CSS, r"opacity: 0\.55;", "0.55 原生 button/input/select/textarea"),
+        (APP_CSS, r"opacity: 0\.45;", "0.45 已迁移页面内容按钮", find_line(APP_CSS, r"\.editorial-page :is\(\.button-primary, \.button-secondary, \.button-text\)\:where\(:not\(\[data-glass-overlay\] \*\)\)\:disabled")),
+        ("frontend/src/lib/styles/liquid-glass-controls.css", r"rn-menu-option:disabled", "0.45 玻璃菜单项"),
+        (APP_CSS, r"opacity: 0\.5;", "0.5 文件选择", find_line(APP_CSS, r"\.file-pick:has\(input:disabled\)")),
+        ("frontend/src/lib/styles/liquid-glass-controls.css", r"rn-slider input:disabled", "0.5 滑块"),
+        ("frontend/src/routes/dashboard/+page.svelte", r"opacity: 0\.4;", "0.4 年份步进", find_line("frontend/src/routes/dashboard/+page.svelte", r"\.year-arrow:disabled")),
+        ("frontend/src/lib/components/TimePicker.svelte", r"\.wheel button:disabled", "0.4 时间滚轮"),
+        ("frontend/src/lib/components/WellbeingHistory.svelte", r"\.day:disabled", "0.35 身心健康日期格"),
+        ("frontend/src/lib/components/RoutePosterDialog.svelte", r"\.poster-appearance:disabled label", "0.65 海报选项组"),
+    ]
+    add("disabled-opacity", "禁用态透明度不统一",
+        "；".join(d[2] for d in disabled) + "。未找到 0.7 的禁用态用法（app.css 中 opacity: 0.7 是输入框占位符）",
+        "按钮取 0.45（opacity.disabled-button，已迁移页面规范）；0.55 记为 opacity.disabled（原生控件全局默认）",
+        [src(d[0], find_line(d[0], d[1], d[3] if len(d) > 3 else 1)) for d in disabled])
+    add("control-radius", "控件圆角两套",
+        "全局 --radius-control 12px，已迁移页面 .editorial-page 10px", "跨端以 10px（radius.control-editorial）为准，12px 保留作对照",
+        [src(APP_CSS, light_decl("--radius-control")[1]), at(APP_CSS, r"^  \.editorial-page \{")])
+    add("logo-mark", "Logo：Web 文字标 vs Android 矢量（待负责人签收）",
+        "Web .brand-mark 是站点标题首字母的斜体文字，32px 方块、10px 圆角（31%）；Android 启动图矢量方块圆角 24/120（20%）",
+        "design/assets 暂取 Android 矢量；统一方式与圆角待负责人签收",
+        [at(APP_CSS, r"^  \.brand-mark \{"), at(SPLASH_LOGO, r"M108,84h72c13\.3")])
+    add("favicon", "favicon.ico 不是 RunNote 标志",
+        "frontend/static/favicon.ico 是遗留图片，来源与许可未知", "不收录、不修改；建议后续用 runnote-mark-light.svg 重新生成并确认许可",
+        ["frontend/static/favicon.ico"])
+    return out
+
+
+def check_readme_differences(differences: list[dict]) -> None:
+    readme = (ROOT / "design" / "tokens" / "README.md").read_text(encoding="utf-8")
+    rows = set(re.findall(r"^\| `([a-z0-9-]+)` \|", readme.split("## 现状差异", 1)[-1], re.M))
+    ids = {d["id"] for d in differences}
+    if rows != ids:
+        raise SystemExit(f"design/tokens/README.md 现状差异 out of sync: missing {sorted(ids - rows)}, extra {sorted(rows - ids)}")
+
+
 def build() -> dict[str, str]:
     PRIMITIVES.clear()
     semantic_colors: dict[str, dict] = {}
@@ -598,13 +738,7 @@ def build() -> dict[str, str]:
     for index, (color, source) in enumerate(together_palette(), 1):
         add_color(f"map.participant-{index:02d}", {m: (color, color, source) for m in ("light", "dark")}, f"一起跑步参与者区分色 {index}/16（不随主题）", None)
 
-    # Root (non-sport) values that differ from the sports shell, and docs/Android drift: recorded, not "fixed".
-    for name in ("--foreground", "--muted-foreground", "--muted", "--border", "--primary-soft"):
-        if name in SPORT_BLOCK["vars"] and name in ROOT_BLOCK["vars"] and SPORT_BLOCK["vars"][name][0] != ROOT_BLOCK["vars"][name][0]:
-            differences.append({
-                "token": name, "kind": "root-vs-shell",
-                "detail": f"根元素 {ROOT_BLOCK['vars'][name][0]}（{src(APP_CSS, ROOT_BLOCK['vars'][name][1])}）≠ 运动壳层 {SPORT_BLOCK['vars'][name][0]}（{src(APP_CSS, SPORT_BLOCK['vars'][name][1])}）；tokens 取运动壳层（所有应用页面都在 .sport-theme 内，routes/+layout.svelte）",
-            })
+    differences.extend(web_differences(themes))
 
     # ---- typography -------------------------------------------------------------------------
     typo: dict = {"family": {}, "size": {}, "weight": {}, "line-height": {}, "letter-spacing": {}}
@@ -669,8 +803,8 @@ def build() -> dict[str, str]:
         ("caption", "caption", "regular", "heading", "元信息/图例 12/400", "docs/design-system/tokens.md", r"\| `--text-caption` \|"),
         ("meta-mono", "small", "regular", "heading", "PageHeader 元信息：14 等宽 tabular-nums", "frontend/src/app.css", r"\.page-meta"),
         ("eyebrow-mono", "caption", "bold", "heading", "票据章节眉题：12/700 等宽，caps 字距", "docs/design-system/brand.md", r"等宽 12/700"),
-        ("figure", "figure", "bold", "tight", "单次主数字：700 + tracking-tight + tabular", "docs/design-system/brand.md", r"主数字 700"),
-        ("period-hero", "period-hero", "bold", "tight", "档案页周期主数字", "docs/design-system/brand.md", r"主数字 700"),
+        ("figure", "figure", "bold", "solid", "单次主数字：700 + tracking-tight + tabular，行高 1（同样用于路线详情、记录完成页 routes/routes/[id]/+page.svelte、RecordingWorkspace.svelte）", "frontend/src/routes/activities/[id]/+page.svelte", (r"^  \.stub-distance-num \{", r"line-height: var\(--line-height-solid\)")),
+        ("period-hero", "period-hero", "bold", "solid", "档案页周期主数字（数据汇总年度距离），行高 1", "frontend/src/routes/dashboard/+page.svelte", (r"^  \.hero-figure \{", r"line-height: var\(--line-height-solid\)")),
         ("unit-mono", "small", "semibold", "solid", "数字后的等宽小写单位（--primary）", "docs/design-system/brand.md", r"单位 600 等宽"),
     ]
     typo["role"] = {}
@@ -680,7 +814,7 @@ def build() -> dict[str, str]:
             "fontSize": f"{{typography.size.{size}}}", "fontWeight": f"{{typography.weight.{weight}}}",
             "lineHeight": f"{{typography.line-height.{lh}}}",
             "letterSpacing": "{typography.letter-spacing.caps}" if key == "eyebrow-mono" else "{typography.letter-spacing.tight}" if key in ("figure", "period-hero") else "{typography.letter-spacing.heading}",
-        }, "$description": description, "$extensions": {"runnote": {"source": src(rel, find_line(rel, pattern)), "fontFeature": "tnum" if key in ("figure", "period-hero", "meta-mono", "unit-mono") else None}}}
+        }, "$description": description, "$extensions": {"runnote": {"source": src(rel, find_line(rel, pattern[1], find_line(rel, pattern[0])) if isinstance(pattern, tuple) else find_line(rel, pattern)), "fontFeature": "tnum" if key in ("figure", "period-hero", "meta-mono", "unit-mono") else None}}}
 
     # ---- spacing, radius, border ------------------------------------------------------------
     spacing = {k: css_dim(f"--space-{k}", d) for k, d in (
@@ -731,8 +865,8 @@ def build() -> dict[str, str]:
     opacity = {
         "glass": css_number("--glass-opacity", "玻璃淡底基准（顶部条悬浮态取其 75%）"),
         "scrim": {"$type": "number", "$value": 0.5, "$description": "模态遮罩 rgb(0 0 0 / .5)", "$extensions": {"runnote": {"source": src(APP_CSS, light_decl("--surface-backdrop")[1])}}},
-        "disabled": lit(0.5, APP_CSS, r"opacity: 0?\.5;", "禁用控件整体降为 50%（.file-pick 等）", "number"),
-        "disabled-button": {"$type": "number", "$value": 0.45, "$description": "已迁移页面按钮禁用 45%（跨端按钮禁用取此值；与 .file-pick 的 50% 不一致，见现状差异）",
+        "disabled": lit(0.55, APP_CSS, r"opacity: 0\.55;", "原生 button/input/select/textarea 禁用的全局默认（其余组件各自取 0.35–0.65，见现状差异 disabled-opacity）", "number"),
+        "disabled-button": {"$type": "number", "$value": 0.45, "$description": "已迁移页面内容按钮禁用 45%（跨端按钮禁用取此值；Web 各组件不统一，见现状差异 disabled-opacity）",
                             "$extensions": {"runnote": {"source": src(APP_CSS, find_line(APP_CSS, r"opacity: 0\.45;", find_line(APP_CSS, r"\.editorial-page :is\(\.button-primary, \.button-secondary, \.button-text\)\:where\(:not\(\[data-glass-overlay\] \*\)\)\:disabled")))}}},
         "pending-refresh": lit(0.6, "docs/design-system/components.md", r"降为60%不透明度", "详情切换读取期间页头与指标区（保留旧内容）", "number"),
     }
@@ -888,6 +1022,7 @@ def build() -> dict[str, str]:
     tokens["$extensions"]["runnote"]["counts"] = counts
     tokens["$extensions"]["runnote"]["contrast"] = contrast_table
     tokens["$extensions"]["runnote"]["differences"] = differences
+    check_readme_differences(differences)
 
     files: dict[str, str] = {}
     files["tokens.json"] = json.dumps(tokens, ensure_ascii=False, indent=2) + "\n"

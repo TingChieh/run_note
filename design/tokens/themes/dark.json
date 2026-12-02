@@ -2,7 +2,7 @@
   "$description": "RunNote dark theme: semantic colour → primitive reference and resolved value. Generated; do not hand-edit.",
   "mode": "dark",
   "version": "1.0.0",
-  "baseline": "b049420f4cca6b8f6f6bcf148e39a350d07081ed",
+  "baseline": "4f4892c33bfbd5706c5ef56fe3e1316e0779b323",
   "selector": ":root[data-theme='dark'], :root[data-theme='dark'] .sport-theme, [data-poster-theme='dark']",
   "color": {
     "border.control": {

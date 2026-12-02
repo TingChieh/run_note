@@ -2,7 +2,7 @@
 
 框架无关的设计令牌，给未来的 Kotlin + Jetpack Compose（Android）与 SwiftUI（iOS）客户端使用，也作为 Web 设计语言的跨端索引。**共享的是设计语言与数值，不是 Web 组件实现。**
 
-- 版本 `1.0.0`，基线 `main @ b049420f4cca6b8f6f6bcf148e39a350d07081ed`。
+- 版本 `1.0.0`，基线 `main @ 4f4892c33bfbd5706c5ef56fe3e1316e0779b323`（v2.7.2；与 b049420 相比只改了版本号，`frontend/src` 未变）。
 - 数值全部由 [`tools/build_tokens.py`](tools/build_tokens.py) 从 Web 实现读取（`frontend/src/app.css` 为主，地图/图标/玻璃参数读对应 TS/Svelte 源码），每个令牌带 `source: file:line`。**不要手改 JSON**：改 Web 源码后重新生成；Web 侧以 `app.css` 为准的规则不变（见 `docs/design-system/tokens.md`）。
 
 ## 文件
@@ -11,7 +11,7 @@
 | --- | --- |
 | [`tokens.json`](tokens.json) | 全部令牌：`primitive.color`（原色板）+ 语义层（`color`、`typography`、`spacing`、`radius`、`border`、`elevation`、`opacity`、`blur`、`z-index`、`motion`、`breakpoint`、`layout`、`icon`、`touch-target`）。`$extensions.runnote` 里有计数、对比度表与「现状差异」 |
 | [`themes/light.json`](themes/light.json) / [`themes/dark.json`](themes/dark.json) | 每个语义颜色在该主题下的原色引用、解析后的十六进制值与来源行 |
-| [`tokens.schema.json`](tokens.schema.json) | JSON Schema（draft 2020-12），校验树结构、颜色格式、引用格式与 `source` 必填 |
+| [`tokens.schema.json`](tokens.schema.json) | JSON Schema（draft 2020-12），校验树结构、颜色格式、引用格式，且每个令牌必须带 `$extensions.runnote.source`（`file:line`） |
 | [`tokens.css`](tokens.css) | **仅 Web 参考映射**：`--rn-color-*` → 现有 Web 变量（带解析值兜底）。应用没有、也不得引入它 |
 | [`tools/build_tokens.py`](tools/build_tokens.py) | 生成与漂移检查（仅标准库，Python ≥ 3.11） |
 
@@ -63,7 +63,7 @@ spacing.<n> radius.<name> motion.duration.<name> …
 | `min(max, vw)` | 按可用宽度比例计算并封顶 | 同左 | 只用于实时记录大数字 |
 | `cqi`（容器查询） | `BoxWithConstraints` 内按宽度比例 | `GeometryReader` | 只用于卡片内流式字号 |
 | 毫秒、cubic-bezier | `tween(ms, CubicBezierEasing(…))` | `Animation.timingCurve` | 弹簧类（玻璃引擎）不在 tokens 里 |
-| 触控 44px | **48dp 起** | 44pt 起 | Android 一律上调到 48dp（`touch-target.min-android`） |
+| 触控 44px | **48dp 起** | 44pt 起 | Android 一律上调到 48dp：`touch-target.min-android` 的 `$value` 直接写作 `48dp`：这是平台单位例外（DTCG dimension 只定义 px/rem），只给 Android 用，Web 不消费；iOS 对应 44pt |
 
 ## 各端如何消费
 
@@ -94,15 +94,20 @@ object RunNoteColors {
 
 ## 现状差异（记录，不在本 PR 修改 Web）
 
-| 项 | 现状 | tokens 的取值 |
-| --- | --- | --- |
-| 根元素 vs 运动壳层 | `--foreground`、`--muted-foreground`、`--muted`、`--border`、`--primary-soft` 在 `:root`（app.css:49–56）与 `.sport-theme`（app.css:1537–1543）取值不同 | 取运动壳层：所有应用页面都包在 `.sport-theme` 里（`routes/+layout.svelte:645`） |
-| Android 现有资源 | `android/native/app/src/main/res/values/colors.xml` 用的是根元素值（`runnote_foreground #1E302B`、`runnote_muted_foreground #596B63`） | Compose 改用 tokens（`#202d23` / `#5c695e`） |
-| `docs/design-system/tokens.md` 文档值 | `--ring` 深色写 #9ce4c3（代码 #d9d5cf，app.css:1976）；`--receipt-edge`、`--perforation-line`、`--leader-line`、`--receipt-cap-border`、`--receipt-cap-accent`、`--shadow-sheet` 浅/深色与代码不同 | 一律取代码值 |
-| 地图路线色 | `map-style.ts:132`、`RouteMap.svelte:165` 用 `#14785b`，不是 `--primary` #17745c | `color.map.route` 单列 |
-| 本地地图背景 | 代码 `#edf3ef` / `#302e2c`（map-style.ts:117）；brand.md §3.2 写 `#eef0e8`（含网格、水色，代码中没有） | 取代码值 |
-| 起终点标记 | brand.md §5 写「起点实心圆、终点实心方块」；代码两者都是 28px 圆（RouteMap.svelte:176–193），终点 `#bd4d29` 未令牌化 | 记录在 `assets/maps` 样式元数据 |
-| 图标描边 | 顶部条 1.6、标签栏/字段/主题 1.7、指标 1.8、步进箭头 2.4 | 跨端统一 1.7（`icon.stroke.default`） |
-| 禁用透明度 | 已迁移页面按钮禁用 45%（app.css:3063），`.file-pick` 禁用 50%（app.css:1451） | 按钮取 45%（`opacity.disabled-button`），其它控件 50% |
-| 控件圆角 | 全局 `--radius-control` 12px，已迁移页面 `.editorial-page` 10px | 跨端以 10px（`radius.control-editorial`）为准，12px 保留作对照 |
-| Logo 方块圆角 | Web `.brand-mark` 10px / 32px（31%）；Android 启动图 24/120（20%） | 见 [`../assets/README.md`](../assets/README.md#logo) |
+完整内容（现状、tokens 取值、全部来源 `file:line`）在 `tokens.json` → `$extensions.runnote.differences`，与下表一一对应；`build_tokens.py` 在两者 id 不一致时报错。
+
+| id | 项 | 现状 | tokens 的取值 |
+| --- | --- | --- | --- |
+| `root-vs-shell` | 根元素 vs 运动壳层颜色 | `--foreground`、`--muted-foreground`、`--muted`、`--border`、`--primary-soft` 在 `:root`（app.css:49–56）与 `.sport-theme`（app.css:1537–1543）取值不同 | 取运动壳层：所有应用页面都包在 `.sport-theme` 里（`routes/+layout.svelte:645`） |
+| `glass-root-overridden` | 浅色玻璃底 | `:root` 写 `--glass-surface` #ffffff70 / `--glass-surface-hover` #ffffffa3（app.css:220–221），但 `.sport-theme` 用 `color-mix(--glass-fill-base × --glass-opacity)` 覆盖（liquid-glass.css:3–8），实际 #ffffff1f / #ffffff3d | 取实际生效值 #ffffff1f / #ffffff3d（与 Chromium 计算样式一致） |
+| `root-scoped-var` | 只在 `:root` 声明的派生变量 | `--scrollbar-thumb`（app.css:58）在 `:root` 解析 `--muted-foreground` 后继承，壳层内实际 #596b636b | 取实际继承值 #596b636b |
+| `android-colors-xml` | Android 现有颜色资源 | `android/native/app/src/main/res/values/colors.xml:9–10` 用根元素值（`#1E302B`、`#596B63`） | Compose 改用 tokens（`#202d23` / `#5c695e`）；本 PR 不改 Android |
+| `tokens-md-drift` | `docs/design-system/tokens.md` 文档值 | `--ring` 深色写 #9ce4c3（代码 #d9d5cf，app.css:1976）；`--receipt-edge`、`--perforation-line`、`--leader-line`、`--receipt-cap-border`、`--receipt-cap-accent`、`--shadow-sheet` 浅/深色与代码不同（tokens.md:29、93–99） | 一律取代码值 |
+| `map-route-color` | 地图路线色 | `map-style.ts`、`RouteMap.svelte:165` 用 `#14785b`，不是 `--primary` #17745c | `color.map.route` 单列 |
+| `map-local-background` | 本地地图背景 | 代码 `#edf3ef` / `#302e2c`（map-style.ts:117）；brand.md:77 写 `#eef0e8`（含网格、水色，代码中没有） | 取代码值 |
+| `route-markers` | 起终点标记 | brand.md:150 写「起点实心圆、终点实心方块」；代码两者都是 28px 圆（RouteMap.svelte:177–178），终点 `#bd4d29` 未令牌化 | 记录在 `assets/maps` 样式元数据 |
+| `icon-stroke` | 图标描边 | 顶部条 1.6、标签栏/字段/主题 1.7、指标 1.8、日期步进箭头 2.4 | 跨端统一 1.7（`icon.stroke.default`） |
+| `disabled-opacity` | 禁用透明度 | 原生控件 0.55（app.css:333）；已迁移内容按钮与玻璃菜单项 0.45（app.css:3063、liquid-glass-controls.css:69）；文件选择、滑块 0.5；年份步进、时间滚轮 0.4；身心健康日期格 0.35；海报选项组 0.65。未找到 0.7 的禁用态（app.css:2544 的 0.7 是占位符） | 按钮 0.45（`opacity.disabled-button`）；`opacity.disabled` 记原生控件全局默认 0.55 |
+| `control-radius` | 控件圆角 | 全局 `--radius-control` 12px（app.css:128），已迁移页面 `.editorial-page` 10px（app.css:2826） | 跨端以 10px（`radius.control-editorial`）为准，12px 保留作对照 |
+| `logo-mark` | Logo（**待负责人签收**） | Web `.brand-mark`（app.css:426）是站点标题首字母斜体文字，10px / 32px（31%）圆角；Android 启动图矢量 24/120（20%） | `assets/logo` 暂取 Android 矢量；统一方式与圆角待负责人签收，见 [`../assets/README.md`](../assets/README.md#logo) |
+| `favicon` | favicon | `frontend/static/favicon.ico` 不是 RunNote 标志，来源与许可未知 | 不收录、不修改 |

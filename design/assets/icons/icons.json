@@ -160,7 +160,7 @@
       "file": "svg/home-outline.svg",
       "usage": "本人工作区",
       "source": [
-        "frontend/src/lib/components/AppNavigation.svelte:125"
+        "frontend/src/lib/components/AppNavigation.svelte:146"
       ],
       "web": {
         "size": 20,

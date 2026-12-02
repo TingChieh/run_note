@@ -24,10 +24,12 @@ def text(rel: str) -> str:
     return (ROOT / rel).read_text(encoding="utf-8")
 
 
-def locate(rel: str, needle: str) -> str:
-    """file:line of the first line containing `needle` (verbatim)."""
+def locate(rel: str, needle: str, quoted: bool = False) -> str:
+    """file:line of the first line containing `needle` verbatim. With quoted=True the needle must be a
+    whole quoted string ('…' or "…"), so a path that is a prefix of a longer path is not matched."""
+    pattern = re.compile(rf"""(?<=['"]){re.escape(needle)}(?=['"])""") if quoted else None
     for number, line in enumerate(text(rel).splitlines(), 1):
-        if needle in line:
+        if (pattern.search(line) if pattern else needle in line):
             return f"{rel}:{number}"
     raise SystemExit(f"not found in {rel}: {needle[:60]}")
 
@@ -216,7 +218,7 @@ for name, group, rel, fragments, size, stroke, mode, usage in ICONS:
     for fragment in fragments:
         m = re.search(r'd="([^"]+)"', fragment)
         if m:
-            sources.append(locate(rel, m.group(1)))
+            sources.append(locate(rel, m.group(1), quoted=True))
         else:
             # Shapes (circle/rect/ellipse): match the attribute run as written in the source.
             attrs = re.findall(r'(\w+)="([^"]+)"', fragment)

@@ -2,7 +2,7 @@
 """Render design/reference/screenshots/manifest.json (written by capture.mjs) into design/reference/manifest.md."""
 
 import json
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -12,6 +12,8 @@ shots = data["shots"]
 pages = [s for s in shots if s["kind"] == "page" and s.get("file")]
 components = [s for s in shots if s["kind"] == "component" and s.get("file")]
 failed = [s for s in shots if not s.get("file")]
+commits = Counter(s.get("commit", data["commit"]) for s in shots)
+trees = {s["frontendSrcTree"] for s in shots if s.get("frontendSrcTree")}
 
 out = [
     "# 参考截图清单",
@@ -20,7 +22,7 @@ out = [
     "",
     "| 项 | 值 |",
     "| --- | --- |",
-    f"| 捕获时 commit | `{data['commit']}`（基线 `main @ b049420`，只多了 `design/` 下的文件，应用代码未变） |",
+    "| 捕获时 commit | 见每张图的 `commit` 列：" + "；".join(f"`{c[:7]}` × {n}" for c, n in sorted(commits.items(), key=lambda kv: -kv[1])) + "。各 commit 的 `frontend/src` 树哈希" + ("相同（`" + next(iter(trees))[:12] + "`），即应用代码完全一致" if len(trees) == 1 else "不同：" + "、".join(t[:12] for t in trees)) + "；捕获脚本的未提交改动只涉及 `design/` |",
     f"| 浏览器 | {data['browser']} |",
     f"| 服务 | {data['server']}；端口 8391（API）/ 5391（Web） |",
     f"| 浏览器时间 | 固定 `{data['fixedNow']}`（Asia/Shanghai 10:00），`context.clock.setFixedTime`；时区 Asia/Shanghai，语言 zh-CN |",
@@ -41,22 +43,22 @@ out = [
     "",
     "## 页面",
     "",
-    "| 文件 | 路由 | 视口 | 主题 | 身份 | 数据 / 状态 | 说明 | HTTP | pageerror |",
-    "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    "| 文件 | 路由 | 视口 | 主题 | 身份 | 数据 / 状态 | 说明 | HTTP | pageerror | commit |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
 ]
 for s in pages:
     out.append(
-        f"| [{s['file']}](screenshots/{s['file']}) | `{s['route']}` | {s['viewport']} | {s['theme']} | {s['auth']} | {s['state']} | {s['note']} | {s.get('status')} | {s.get('pageErrors', 0)} |"
+        f"| [{s['file']}](screenshots/{s['file']}) | `{s['route']}` | {s['viewport']} | {s['theme']} | {s['auth']} | {s['state']} | {s['note']} | {s.get('status')} | {s.get('pageErrors', 0)} | `{s.get('commit', data['commit'])[:7]}` |"
     )
 out += [
     "",
     "## 组件裁剪",
     "",
-    "| 文件 | 路由 | 选择器 | 视口 | 主题 |",
-    "| --- | --- | --- | --- | --- |",
+    "| 文件 | 路由 | 选择器 | 视口 | 主题 | commit |",
+    "| --- | --- | --- | --- | --- | --- |",
 ]
 for s in components:
-    out.append(f"| [{s['file']}](screenshots/{s['file']}) | `{s['route']}` | `{s['selector']}` | {s['viewport']} | {s['theme']} |")
+    out.append(f"| [{s['file']}](screenshots/{s['file']}) | `{s['route']}` | `{s['selector']}` | {s['viewport']} | {s['theme']} | `{s.get('commit', data['commit'])[:7]}` |")
 
 by_page = defaultdict(int)
 for s in pages:

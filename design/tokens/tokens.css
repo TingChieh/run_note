@@ -48,8 +48,8 @@
   --rn-color-glass-rim: var(--glass-rim, #45665524);
   --rn-color-glass-shadow: var(--glass-shadow, #182b2424);
   --rn-color-glass-sheen: var(--glass-sheen, #ffffff99);
-  --rn-color-glass-surface: var(--glass-surface, #ffffff70);
-  --rn-color-glass-surface-hover: var(--glass-surface-hover, #ffffffa3);
+  --rn-color-glass-surface: var(--glass-surface, #ffffff1f);
+  --rn-color-glass-surface-hover: var(--glass-surface-hover, #ffffff3d);
   --rn-color-map-footprint-route-1: #14785b;
   --rn-color-map-footprint-route-2: #315caf;
   --rn-color-map-footprint-route-3: #b4552c;
@@ -104,7 +104,7 @@
   --rn-color-nav-segment-lens: var(--segment-lens, #cfeacd);
   --rn-color-nav-segment-track: var(--segment-track, #ecebe7);
   --rn-color-overlay-scrim: var(--surface-backdrop, #00000080);
-  --rn-color-overlay-scrollbar-thumb: var(--scrollbar-thumb, #5c695e6b);
+  --rn-color-overlay-scrollbar-thumb: var(--scrollbar-thumb, #596b636b);
   --rn-color-overlay-shadow-popover: var(--shadow-popover-color, #1e302b26);
   --rn-color-recap-dock-tint: var(--recap-dock-tint, #fbf0bd);
   --rn-color-recap-forest: var(--recap-forest, #124e3d);

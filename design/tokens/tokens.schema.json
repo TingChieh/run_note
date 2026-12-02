@@ -21,7 +21,20 @@
             "modes": { "type": "array", "items": { "enum": ["light", "dark"] } },
             "counts": { "type": "object", "additionalProperties": { "type": "integer" } },
             "contrast": { "type": "object" },
-            "differences": { "type": "array" },
+            "differences": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["id", "title", "current", "tokens", "sources"],
+                "properties": {
+                  "id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+                  "title": { "type": "string" },
+                  "current": { "type": "string" },
+                  "tokens": { "type": "string" },
+                  "sources": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "^[A-Za-z0-9_./+\\[\\]-]+(:\\d+)?$" } }
+                }
+              }
+            },
             "unit": { "type": "object" }
           }
         }
@@ -43,13 +56,14 @@
     },
     "token": {
       "type": "object",
-      "required": ["$type", "$value"],
+      "required": ["$type", "$value", "$extensions"],
       "properties": {
         "$type": { "enum": ["color", "dimension", "fontFamily", "fontWeight", "number", "duration", "cubicBezier", "shadow", "typography", "string"] },
         "$value": {},
         "$description": { "type": "string" },
         "$extensions": {
           "type": "object",
+          "required": ["runnote"],
           "properties": {
             "runnote": {
               "type": "object",

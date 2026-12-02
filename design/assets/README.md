@@ -21,14 +21,14 @@ python3 design/assets/tools/build_assets.py --check   # 源码与生成物不一
 | [`logo/runnote-misuse.svg`](logo/runnote-misuse.svg) | 错误用法示例 |
 
 - **几何来源**：方块与 R 路径原样取自 `android/native/app/src/main/res/drawable/ic_splash_logo.xml`（视口裁到 `84 84 120 120`），字形取自 `ic_launcher_foreground.xml`；颜色取自 `--sport-brand` / `--brand-foreground`（`frontend/src/app.css`）。
-- **安全区（建议，待负责人确认）**：四周至少 0.25 × 方块边长，不放文字、图形或边缘。现有实现没有书面规定。
-- **最小尺寸（建议）**：16px / 16dp（与 Web favicon 最小尺寸一致）；低于 24 时不加站点名。
+- **安全区（建议，待负责人签收）**：四周至少 0.25 × 方块边长，不放文字、图形或边缘。现有实现没有书面规定。
+- **最小尺寸（建议，待负责人签收）**：16px / 16dp；低于 24 时不加站点名。现有实现没有书面规定。
 - **组合**：方块 + 站点名「RunNote」（20/700，`text.default`），间距 = 0.25 × 方块边长；Web 顶部条为 32px 方块 + 10px 间距。
 - **错误用法**：拉伸变形、改色（含渐变）、旋转、加阴影/描边、放在同色背景上、把深色版放到浅色背景上。
 
 **现状差异**：
 
-1. Web `.brand-mark`（`frontend/src/app.css:426`）不是矢量 Logo，而是站点标题首字母的斜体文字，放在 32px、10px 圆角（31%）的方块里；站点可在设置里上传自定义 Logo 图片替换它（`img.brand-logo`）。Android 启动图方块圆角是 24/120（20%）。本目录取 Android 矢量为跨端基准；两端圆角是否统一需负责人决定。
+1. Web `.brand-mark`（`frontend/src/app.css:426`）不是矢量 Logo，而是站点标题首字母的斜体文字，放在 32px、10px 圆角（31%）的方块里；站点可在设置里上传自定义 Logo 图片替换它（`img.brand-logo`）。Android 启动图方块圆角是 24/120（20%）。本目录暂取 Android 矢量；Web 文字标还是矢量、圆角 31% 还是 20%，**待负责人签收**。
 2. `frontend/static/favicon.ico` **不是** RunNote 标志（遗留图片），来源与许可未知，本 PR 不收录、不修改；建议后续用 `runnote-mark-light.svg` 重新生成并确认许可。
 
 ## Icons
@@ -41,7 +41,7 @@ python3 design/assets/tools/build_assets.py --check   # 源码与生成物不一
 | metric | metric-distance、metric-duration、metric-elapsed、metric-pace、metric-heart、metric-calories、metric-steps、metric-count、metric-days |
 | control | calendar、clock、chevron-left、chevron-right、sun、moon、layers |
 
-规范化规则：`viewBox="0 0 24 24"`、`stroke-width="1.7"`、`stroke-linecap/linejoin="round"`、`fill="none"`、颜色 `currentColor`；路径数据不变。Web 原始描边（1.6 / 1.7 / 1.8 / 2.4）记录在 `icons.json` 的 `web` 字段，供对照（见 tokens README「现状差异」）。
+规范化规则：`viewBox="0 0 24 24"`、`stroke-width="1.7"`、`stroke-linecap/linejoin="round"`、`fill="none"`、颜色 `currentColor`；路径数据不变。**例外**：`play.svg`（底部标签栏「开跑」）在 Web 就是填充三角形，保持 `fill="currentColor"`、无描边（`icons.json` 中 `paint: "fill"`）。Web 原始描边（1.6 / 1.7 / 1.8 / 2.4）记录在 `icons.json` 的 `web` 字段，供对照（见 tokens README「现状差异」）。
 
 新图标：先在 Web 落地（线性、24 网格、圆头），再在 `build_assets.py` 的 `ICONS` 表加一行（名称、组、来源文件、路径、Web 尺寸、描边、用途），重新生成。
 

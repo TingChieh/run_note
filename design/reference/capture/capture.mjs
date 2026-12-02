@@ -122,7 +122,7 @@ const SCENARIOS = [
   { id: 'shared', route: '/shared/synthetic-token', auth: 'anon', viewports: WIDE_PHONE, state: '合成摘要分享', note: '公开分享页（公开页头）' },
   // States
   { id: 'state-empty-activities', route: '/activities', auth: 'owner', viewports: WIDE_PHONE, state: '空：合成 API 返回 0 条活动', note: '空状态' },
-  { id: 'state-error-activities', route: '/activities', auth: 'owner', viewports: WIDE_PHONE, setup: (p) => p.route(/\/api\/v1\/activities(?:\?|$)/, (r) => r.fulfill({ status: 503, json: { data: null, error: { message: '暂时无法读取，请重试' } } })), state: '错误：活动列表 503', note: '错误状态 + 重试' },
+  { id: 'state-error-activities', route: '/activities', auth: 'owner', viewports: WIDE_PHONE, setup: (p) => p.route(/\/api\/v1\/(?:showcase\/)?activities(?:\?|$)/, (r) => r.fulfill({ status: 503, json: { data: null, error: { message: '暂时无法读取，请重试' } } })), state: '错误：活动列表 503', note: '错误状态 + 重试' },
   { id: 'state-loading-dashboard', route: '/', auth: 'owner', viewports: WIDE_PHONE, settle: 'fixed', setup: async (p) => { await installActivities(p); await holdForever(p, /\/api\/v1\/(?:showcase\/)?statistics\//); }, state: '加载：统计接口挂起不返回', note: '区块加载占位' },
   { id: 'state-poster-dialog', route: '/activities', auth: 'owner', viewports: WIDE_PHONE, setup: installActivities,
     act: async (p) => { await p.getByRole('button', { name: '生成分享图', exact: true }).first().click(); await p.getByRole('dialog').waitFor(); await p.waitForTimeout(1200); },
@@ -141,7 +141,7 @@ const CROPS = [
   { id: 'activity-timeline', route: '/activities', setup: installActivities, selector: '.activity-timeline, [aria-label="跑步记录列表"], ol.timeline', viewports: ['desktop', 'phone'] },
   { id: 'activity-preview', route: '/activities', setup: installActivities, selector: '[data-testid="activity-preview"]', viewports: ['desktop'] },
   { id: 'sport-hero', route: `/activities/${sampleActivity.id}`, setup: installActivities, selector: '[data-testid="sport-hero"]', viewports: ['desktop', 'phone'] },
-  { id: 'feedback-error', route: '/activities', setup: (p) => p.route(/\/api\/v1\/activities(?:\?|$)/, (r) => r.fulfill({ status: 503, json: { data: null, error: { message: '暂时无法读取，请重试' } } })), selector: '.feedback', viewports: ['desktop', 'phone'] },
+  { id: 'feedback-error', route: '/activities', setup: (p) => p.route(/\/api\/v1\/(?:showcase\/)?activities(?:\?|$)/, (r) => r.fulfill({ status: 503, json: { data: null, error: { message: '暂时无法读取，请重试' } } })), selector: '.feedback', viewports: ['desktop', 'phone'] },
   { id: 'settings-form', route: '/settings', selector: '.settings-editorial-group', viewports: ['desktop', 'phone'] },
 ];
 
@@ -269,16 +269,25 @@ for (const crop of CROPS) {
 
 await browser.close();
 stop();
-const commit = await new Promise((done) => {
-  const git = spawn('git', ['rev-parse', 'HEAD'], { cwd: repo });
+const gitRev = (ref) => new Promise((done) => {
+  const git = spawn('git', ['rev-parse', ref], { cwd: repo });
   let text = '';
   git.stdout.on('data', (c) => (text += c));
   git.on('close', () => done(text.trim()));
 });
+const commit = await gitRev('HEAD');
+// frontend/src tree hash: equal hashes prove shots taken at different commits rendered the same app code.
+const frontendSrcTree = await gitRev('HEAD:frontend/src');
+for (const m of manifest) Object.assign(m, { commit, frontendSrcTree });
 {
   const manifestPath = resolve(out, 'manifest.json');
   if (only && existsSync(manifestPath)) {
-    const previous = JSON.parse(readFileSync(manifestPath, 'utf8')).shots;
+    const before = JSON.parse(readFileSync(manifestPath, 'utf8'));
+    const previous = before.shots;
+    for (const m of previous) {
+      if (!m.commit) m.commit = before.commit;
+      if (!m.frontendSrcTree) m.frontendSrcTree = await gitRev(`${m.commit}:frontend/src`);
+    }
     const key = (m) => `${m.kind}|${m.id}|${m.viewport}|${m.theme}`;
     const fresh = new Map(manifest.map((m) => [key(m), m]));
     const viewportLabel = (m) => (VIEWPORTS[m.viewport] ? `${VIEWPORTS[m.viewport].width}×${VIEWPORTS[m.viewport].height}` : m.viewport);

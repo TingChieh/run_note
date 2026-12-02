@@ -12,7 +12,7 @@ design/
 
 从 [specs/README.md](specs/README.md) 开始读。
 
-- 基线：`main @ b049420`（2026-12-01）。所有值来自现有 Web 实现并标注 `file:line`；Web 中不一致之处记录为「现状差异」，本目录不修改 Web。
+- 基线：`main @ 4f4892c`（v2.7.2，2026-12-02；应用代码与 b049420 相同，参考截图多数在 b049420 拍摄，见 manifest）。所有值来自现有 Web 实现并标注 `file:line`；Web 中不一致之处记录为「现状差异」，本目录不修改 Web。
 - Web 实现规范仍在 [`docs/design-system/`](../docs/design-system/README.md)。
 - 生成与校验：
 

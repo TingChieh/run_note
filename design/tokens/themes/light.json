@@ -2,7 +2,7 @@
   "$description": "RunNote light theme: semantic colour → primitive reference and resolved value. Generated; do not hand-edit.",
   "mode": "light",
   "version": "1.0.0",
-  "baseline": "b049420f4cca6b8f6f6bcf148e39a350d07081ed",
+  "baseline": "4f4892c33bfbd5706c5ef56fe3e1316e0779b323",
   "selector": "html (root) + .sport-theme",
   "color": {
     "border.control": {
@@ -229,14 +229,16 @@
       "source": "frontend/src/app.css:223"
     },
     "glass.surface": {
-      "value": "#ffffff70",
-      "ref": "{color.alpha.white-a44}",
-      "source": "frontend/src/app.css:220"
+      "value": "#ffffff1f",
+      "ref": "{color.alpha.white-a12}",
+      "source": "frontend/src/lib/styles/liquid-glass.css:3",
+      "web": "color-mix(in srgb, var(--glass-fill-base) calc(var(--glass-opacity) * 100%), transparent)"
     },
     "glass.surface-hover": {
-      "value": "#ffffffa3",
-      "ref": "{color.alpha.white-a64}",
-      "source": "frontend/src/app.css:221"
+      "value": "#ffffff3d",
+      "ref": "{color.alpha.white-a24}",
+      "source": "frontend/src/lib/styles/liquid-glass.css:4",
+      "web": "color-mix( in srgb, var(--glass-fill-base) calc((var(--glass-opacity) + 0.12) * 100%), transparent )"
     },
     "map.footprint-route-1": {
       "value": "#14785b",
@@ -509,8 +511,8 @@
       "source": "frontend/src/app.css:204"
     },
     "overlay.scrollbar-thumb": {
-      "value": "#5c695e6b",
-      "ref": "{color.alpha.sage-494-a42}",
+      "value": "#596b636b",
+      "ref": "{color.alpha.sage-490-a42}",
       "source": "frontend/src/app.css:58",
       "web": "color-mix(in srgb, var(--muted-foreground) 42%, transparent)"
     },
