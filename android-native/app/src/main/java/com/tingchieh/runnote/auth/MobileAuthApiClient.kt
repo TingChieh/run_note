@@ -98,12 +98,19 @@ class OkHttpMobileAuthApi(
             MobileLogoutRequest.serializer(),
             MobileLogoutRequest(revokeAllDevices = revokeAllDevices),
         )
-        postEnvelope(
+        val result = postEnvelope(
             url = "${serverUrl.trimEnd('/')}$PATH_LOGOUT",
             jsonBody = body,
             bearerToken = accessToken,
             dataSerializer = LogoutData.serializer(),
         )
+        if (!result.loggedOut) {
+            throw AuthApiException.ServerError(
+                statusCode = 200,
+                code = "LOGOUT_NOT_CONFIRMED",
+                message = "服务器未确认完成退出",
+            )
+        }
     }
 
     private suspend fun <T> postEnvelope(

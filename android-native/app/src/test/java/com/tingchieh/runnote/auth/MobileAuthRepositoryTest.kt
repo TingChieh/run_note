@@ -1173,4 +1173,95 @@ class MobileAuthRepositoryTest {
         assertNull(tokenStore.readSession())
         assertEquals(false, result.serverRevoked)
     }
+
+    @Test
+    fun logoutAllDevicesWithHttp200LoggedOutFalseReportsUnconfirmedAndDoesNotCacheConfirmation() = runTest {
+        tokenStore.saveSession(
+            StoredAuthSession(
+                serverUrl = serverUrl,
+                accessToken = "access-live",
+                accessExpiresAt = "2026-12-02T14:30:00Z",
+                refreshToken = "refresh-live",
+                refreshExpiresAt = "2027-03-02T14:00:00Z",
+                user = MobileUser("11111111-1111-1111-1111-111111111111", "runner@example.test", "runner1", "Runner One"),
+            ),
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"data":{"logged_out":false},"error":null,"meta":{"request_id":"req-false"}}"""),
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"data":{"logged_out":true},"error":null,"meta":{"request_id":"req-true"}}"""),
+        )
+
+        val first = repository.logout(revokeAllDevices = true)
+        assertFalse("HTTP 200 with logged_out=false must not report serverRevoked=true", first.serverRevoked)
+        assertEquals(MobileAuthRepository.LOGOUT_ALL_DEVICES_WARNING, first.warningMessage)
+        assertNull(tokenStore.readSession())
+
+        // Confirmation must NOT have been cached: a subsequent retry must issue HTTP and confirm on true.
+        val retry = repository.logout(revokeAllDevices = true)
+        assertTrue(retry.serverRevoked)
+        assertNull(retry.warningMessage)
+        assertEquals(2, server.requestCount)
+
+        val req1 = server.takeRequest(2, TimeUnit.SECONDS)!!
+        assertEquals("/api/v1/mobile/auth/logout", req1.path)
+        assertTrue(Json.parseToJsonElement(req1.body.readUtf8()).jsonObject["revoke_all_devices"]!!.jsonPrimitive.boolean)
+
+        val req2 = server.takeRequest(2, TimeUnit.SECONDS)!!
+        assertEquals("/api/v1/mobile/auth/logout", req2.path)
+        assertTrue(Json.parseToJsonElement(req2.body.readUtf8()).jsonObject["revoke_all_devices"]!!.jsonPrimitive.boolean)
+    }
+
+    @Test
+    fun logoutCurrentDeviceWithHttp200LoggedOutFalseReportsUnconfirmed() = runTest {
+        tokenStore.saveSession(
+            StoredAuthSession(
+                serverUrl = serverUrl,
+                accessToken = "access-live",
+                accessExpiresAt = "2026-12-02T14:30:00Z",
+                refreshToken = "refresh-live",
+                refreshExpiresAt = "2027-03-02T14:00:00Z",
+                user = MobileUser("11111111-1111-1111-1111-111111111111", "runner@example.test", "runner1", "Runner One"),
+            ),
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"data":{"logged_out":false},"error":null,"meta":{"request_id":"req-false"}}"""),
+        )
+
+        val result = repository.logout(revokeAllDevices = false)
+        assertFalse(result.serverRevoked)
+        assertEquals(MobileAuthRepository.LOGOUT_SERVER_WARNING, result.warningMessage)
+        assertNull(tokenStore.readSession())
+    }
+
+    @Test
+    fun logoutWithHttp200MissingLoggedOutFieldReportsUnconfirmed() = runTest {
+        tokenStore.saveSession(
+            StoredAuthSession(
+                serverUrl = serverUrl,
+                accessToken = "access-live",
+                accessExpiresAt = "2026-12-02T14:30:00Z",
+                refreshToken = "refresh-live",
+                refreshExpiresAt = "2027-03-02T14:00:00Z",
+                user = MobileUser("11111111-1111-1111-1111-111111111111", "runner@example.test", "runner1", "Runner One"),
+            ),
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"data":{},"error":null,"meta":{"request_id":"req-missing"}}"""),
+        )
+
+        val result = repository.logout(revokeAllDevices = true)
+        assertFalse("Missing logged_out field must not default to true", result.serverRevoked)
+        assertEquals(MobileAuthRepository.LOGOUT_ALL_DEVICES_WARNING, result.warningMessage)
+        assertNull(tokenStore.readSession())
+    }
 }

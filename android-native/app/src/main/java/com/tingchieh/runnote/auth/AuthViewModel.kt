@@ -6,7 +6,6 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 sealed interface AuthUiState {
@@ -46,6 +45,13 @@ class AuthViewModel(
     autoRestore: Boolean = true,
 ) : ViewModel() {
 
+    private val stateLock = Any()
+    // Monotonic session/operation tokens fenced with stateLock so a stale async callback
+    // (e.g. a refresh started before logout + fresh login) can never overwrite newer UI state.
+    private var uiSessionEpoch = 0L
+    private var activeRestoreOpId = 0L
+    private var activeRefreshOpId = 0L
+
     private val _uiState = MutableStateFlow<AuthUiState>(AuthUiState.Restoring())
     val uiState: StateFlow<AuthUiState> = _uiState.asStateFlow()
 
@@ -53,35 +59,48 @@ class AuthViewModel(
         if (autoRestore) {
             restoreSession()
         } else {
-            _uiState.value = AuthUiState.Unauthenticated(
-                serverUrl = repository.defaultServerUrl(defaultServerUrl),
-            )
+            val serverUrl = repository.defaultServerUrl(defaultServerUrl)
+            synchronized(stateLock) {
+                ++uiSessionEpoch
+                _uiState.value = AuthUiState.Unauthenticated(serverUrl = serverUrl)
+            }
         }
     }
 
     fun restoreSession() {
-        _uiState.value = AuthUiState.Restoring(errorMessage = null)
+        val (startEpoch, opId) = synchronized(stateLock) {
+            val epoch = ++uiSessionEpoch
+            val op = ++activeRestoreOpId
+            ++activeRefreshOpId
+            _uiState.value = AuthUiState.Restoring(errorMessage = null)
+            epoch to op
+        }
         viewModelScope.launch {
             val result = repository.restoreSession()
-            _uiState.update { state ->
-                if (state !is AuthUiState.Restoring) return@update state
+            synchronized(stateLock) {
+                if (uiSessionEpoch != startEpoch || activeRestoreOpId != opId) return@synchronized
+                if (_uiState.value !is AuthUiState.Restoring) return@synchronized
                 when (result) {
                     is RestoreResult.Authenticated -> {
-                        AuthUiState.Authenticated(session = result.session)
+                        ++uiSessionEpoch
+                        ++activeRefreshOpId
+                        _uiState.value = AuthUiState.Authenticated(session = result.session)
                     }
                     is RestoreResult.Unauthenticated -> {
-                        AuthUiState.Unauthenticated(
+                        ++uiSessionEpoch
+                        _uiState.value = AuthUiState.Unauthenticated(
                             serverUrl = result.lastServerUrl?.takeIf { it.isNotBlank() } ?: defaultServerUrl,
                         )
                     }
                     is RestoreResult.SessionExpired -> {
-                        AuthUiState.Unauthenticated(
+                        ++uiSessionEpoch
+                        _uiState.value = AuthUiState.Unauthenticated(
                             serverUrl = result.lastServerUrl?.takeIf { it.isNotBlank() } ?: defaultServerUrl,
                             errorMessage = result.message,
                         )
                     }
                     is RestoreResult.TransientError -> {
-                        AuthUiState.Restoring(errorMessage = result.message)
+                        _uiState.value = AuthUiState.Restoring(errorMessage = result.message)
                     }
                 }
             }
@@ -90,107 +109,138 @@ class AuthViewModel(
 
     fun cancelRestoreAndSignOut() {
         repository.clearLocalSession()
-        _uiState.value = AuthUiState.Unauthenticated(
-            serverUrl = repository.defaultServerUrl(defaultServerUrl),
-        )
+        val serverUrl = repository.defaultServerUrl(defaultServerUrl)
+        synchronized(stateLock) {
+            ++uiSessionEpoch
+            ++activeRestoreOpId
+            ++activeRefreshOpId
+            _uiState.value = AuthUiState.Unauthenticated(serverUrl = serverUrl)
+        }
     }
 
     fun onServerUrlChange(value: String) {
-        _uiState.update { state ->
+        synchronized(stateLock) {
+            val state = _uiState.value
             if (state is AuthUiState.Unauthenticated && !state.isSubmitting) {
-                state.copy(serverUrl = value, errorMessage = null, warningMessage = null, noticeMessage = null)
-            } else {
-                state
+                _uiState.value = state.copy(
+                    serverUrl = value,
+                    errorMessage = null,
+                    warningMessage = null,
+                    noticeMessage = null,
+                )
             }
         }
     }
 
     fun onEmailChange(value: String) {
-        _uiState.update { state ->
+        synchronized(stateLock) {
+            val state = _uiState.value
             if (state is AuthUiState.Unauthenticated && !state.isSubmitting) {
-                state.copy(email = value, errorMessage = null, warningMessage = null, noticeMessage = null)
-            } else {
-                state
+                _uiState.value = state.copy(
+                    email = value,
+                    errorMessage = null,
+                    warningMessage = null,
+                    noticeMessage = null,
+                )
             }
         }
     }
 
     fun onPasswordChange(value: String) {
-        _uiState.update { state ->
+        synchronized(stateLock) {
+            val state = _uiState.value
             if (state is AuthUiState.Unauthenticated && !state.isSubmitting) {
-                state.copy(password = value, errorMessage = null, warningMessage = null, noticeMessage = null)
-            } else {
-                state
+                _uiState.value = state.copy(
+                    password = value,
+                    errorMessage = null,
+                    warningMessage = null,
+                    noticeMessage = null,
+                )
             }
         }
     }
 
     fun onTogglePasswordVisibility() {
-        _uiState.update { state ->
+        synchronized(stateLock) {
+            val state = _uiState.value
             if (state is AuthUiState.Unauthenticated && !state.isSubmitting) {
-                state.copy(passwordVisible = !state.passwordVisible)
-            } else {
-                state
+                _uiState.value = state.copy(passwordVisible = !state.passwordVisible)
             }
         }
     }
 
     fun submitLogin() {
-        val current = _uiState.value as? AuthUiState.Unauthenticated ?: return
-        if (!current.canSubmit) return
-
-        _uiState.value = current.copy(
-            isSubmitting = true,
-            errorMessage = null,
-            warningMessage = null,
-            noticeMessage = null,
-        )
+        val (startEpoch, current) = synchronized(stateLock) {
+            val state = _uiState.value as? AuthUiState.Unauthenticated ?: return
+            if (!state.canSubmit) return
+            val submitting = state.copy(
+                isSubmitting = true,
+                errorMessage = null,
+                warningMessage = null,
+                noticeMessage = null,
+            )
+            _uiState.value = submitting
+            uiSessionEpoch to submitting
+        }
         viewModelScope.launch {
-            when (val result = repository.login(current.serverUrl, current.email, current.password)) {
-                is LoginResult.Success -> {
-                    _uiState.value = AuthUiState.Authenticated(session = result.session)
-                }
-                is LoginResult.Failure -> {
-                    // Keep typed inputs on failure per design/specs/components.md section 4.
-                    _uiState.value = current.copy(
-                        isSubmitting = false,
-                        errorMessage = result.message,
-                        warningMessage = null,
-                        noticeMessage = null,
-                    )
+            val result = repository.login(current.serverUrl, current.email, current.password)
+            synchronized(stateLock) {
+                if (uiSessionEpoch != startEpoch) return@synchronized
+                when (result) {
+                    is LoginResult.Success -> {
+                        ++uiSessionEpoch
+                        ++activeRefreshOpId
+                        _uiState.value = AuthUiState.Authenticated(session = result.session)
+                    }
+                    is LoginResult.Failure -> {
+                        // Keep typed inputs on failure per design/specs/components.md section 4.
+                        _uiState.value = current.copy(
+                            isSubmitting = false,
+                            errorMessage = result.message,
+                            warningMessage = null,
+                            noticeMessage = null,
+                        )
+                    }
                 }
             }
         }
     }
 
     fun refreshSession() {
-        val current = _uiState.value as? AuthUiState.Authenticated ?: return
-        if (current.isRefreshing || current.isLoggingOut) return
-
-        _uiState.value = current.copy(
-            isRefreshing = true,
-            statusMessage = null,
-            errorMessage = null,
-        )
+        val (startEpoch, opId, startSession) = synchronized(stateLock) {
+            val current = _uiState.value as? AuthUiState.Authenticated ?: return
+            if (current.isRefreshing || current.isLoggingOut) return
+            val op = ++activeRefreshOpId
+            _uiState.value = current.copy(
+                isRefreshing = true,
+                statusMessage = null,
+                errorMessage = null,
+            )
+            Triple(uiSessionEpoch, op, current.session)
+        }
         viewModelScope.launch {
             val result = repository.refreshSession()
-            _uiState.update { state ->
-                if (state !is AuthUiState.Authenticated || state.isLoggingOut) return@update state
+            synchronized(stateLock) {
+                if (uiSessionEpoch != startEpoch || activeRefreshOpId != opId) return@synchronized
+                val state = _uiState.value as? AuthUiState.Authenticated ?: return@synchronized
+                if (state.isLoggingOut || state.session != startSession) return@synchronized
                 when (result) {
                     is RefreshResult.Success -> {
-                        AuthUiState.Authenticated(
+                        _uiState.value = AuthUiState.Authenticated(
                             session = result.session,
                             statusMessage = "会话令牌已刷新",
                         )
                     }
                     is RefreshResult.SessionExpired -> {
-                        AuthUiState.Unauthenticated(
+                        ++uiSessionEpoch
+                        ++activeRefreshOpId
+                        _uiState.value = AuthUiState.Unauthenticated(
                             serverUrl = state.session.serverUrl,
                             errorMessage = result.message,
                         )
                     }
                     is RefreshResult.Failure -> {
-                        state.copy(
+                        _uiState.value = state.copy(
                             isRefreshing = false,
                             errorMessage = result.message,
                         )
@@ -201,25 +251,33 @@ class AuthViewModel(
     }
 
     fun logout() {
-        val current = _uiState.value as? AuthUiState.Authenticated ?: return
-        if (current.isLoggingOut) return
-
-        _uiState.value = current.copy(
-            isLoggingOut = true,
-            statusMessage = null,
-            errorMessage = null,
-        )
+        val (logoutEpoch, serverUrl) = synchronized(stateLock) {
+            val current = _uiState.value as? AuthUiState.Authenticated ?: return
+            if (current.isLoggingOut) return
+            val epoch = ++uiSessionEpoch
+            ++activeRefreshOpId
+            _uiState.value = current.copy(
+                isLoggingOut = true,
+                statusMessage = null,
+                errorMessage = null,
+            )
+            epoch to current.session.serverUrl
+        }
         viewModelScope.launch {
             val result = repository.logout(revokeAllDevices = false)
-            _uiState.value = AuthUiState.Unauthenticated(
-                serverUrl = current.session.serverUrl,
-                warningMessage = if (!result.serverRevoked) {
-                    result.warningMessage ?: MobileAuthRepository.LOGOUT_SERVER_WARNING
-                } else {
-                    null
-                },
-                noticeMessage = if (result.serverRevoked) "已退出登录" else null,
-            )
+            synchronized(stateLock) {
+                if (uiSessionEpoch != logoutEpoch) return@synchronized
+                ++uiSessionEpoch
+                _uiState.value = AuthUiState.Unauthenticated(
+                    serverUrl = serverUrl,
+                    warningMessage = if (!result.serverRevoked) {
+                        result.warningMessage ?: MobileAuthRepository.LOGOUT_SERVER_WARNING
+                    } else {
+                        null
+                    },
+                    noticeMessage = if (result.serverRevoked) "已退出登录" else null,
+                )
+            }
         }
     }
 

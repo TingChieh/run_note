@@ -1,10 +1,12 @@
 package com.tingchieh.runnote.auth
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -18,6 +20,7 @@ import org.junit.Test
 private class FakeMobileAuthApi : MobileAuthApi {
     var nextLogin: Result<MobileAuthData>? = null
     var nextRefresh: Result<MobileAuthData>? = null
+    var refreshHandler: (suspend (String) -> MobileAuthData)? = null
     var nextLogout: Result<Unit> = Result.success(Unit)
 
     override suspend fun login(
@@ -32,7 +35,7 @@ private class FakeMobileAuthApi : MobileAuthApi {
         serverUrl: String,
         refreshToken: String,
         clientVersion: String?,
-    ): MobileAuthData = nextRefresh!!.getOrThrow()
+    ): MobileAuthData = refreshHandler?.invoke(refreshToken) ?: nextRefresh!!.getOrThrow()
 
     override suspend fun logout(
         serverUrl: String,
@@ -76,17 +79,21 @@ class AuthViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun sampleAuthData(access: String = "a1", refresh: String = "r1") = MobileAuthData(
-        accessToken = access,
-        accessExpiresAt = "2026-12-02T14:30:00Z",
-        refreshToken = refresh,
-        refreshExpiresAt = "2027-03-02T14:00:00Z",
-        user = MobileUser(
+    private fun sampleAuthData(
+        access: String = "a1",
+        refresh: String = "r1",
+        user: MobileUser = MobileUser(
             id = "11111111-1111-1111-1111-111111111111",
             email = "runner@example.test",
             username = "runner1",
             displayName = "Runner One",
         ),
+    ) = MobileAuthData(
+        accessToken = access,
+        accessExpiresAt = "2026-12-02T14:30:00Z",
+        refreshToken = refresh,
+        refreshExpiresAt = "2027-03-02T14:00:00Z",
+        user = user,
     )
 
     @Test
@@ -166,5 +173,177 @@ class AuthViewModelTest {
         assertNull(signedOut.noticeMessage)
         assertEquals(MobileAuthRepository.LOGOUT_SERVER_WARNING, signedOut.warningMessage)
         assertNull(store.readSession())
+    }
+
+    @Test
+    fun staleRefreshAfterLogout503AndSameUserReloginDoesNotOverwriteNewSession() = runTest(testDispatcher) {
+        val api = FakeMobileAuthApi()
+        val store = FakeTokenStore()
+        val repo = MobileAuthRepository(api, store, "Test", "2.7.2", true)
+        val vm = AuthViewModel(repo, "http://10.0.2.2:8000")
+        runCurrent()
+
+        vm.onEmailChange("runner@example.test")
+        vm.onPasswordChange("valid-password-12345")
+        api.nextLogin = Result.success(sampleAuthData("access-old", "refresh-old"))
+        vm.submitLogin()
+        runCurrent()
+        assertTrue(vm.uiState.value is AuthUiState.Authenticated)
+
+        // 1) Start refresh and suspend it in flight.
+        val refreshStarted = CompletableDeferred<Unit>()
+        val releaseRefresh = CompletableDeferred<Result<MobileAuthData>>()
+        api.refreshHandler = {
+            refreshStarted.complete(Unit)
+            releaseRefresh.await().getOrThrow()
+        }
+        vm.refreshSession()
+        runCurrent()
+        refreshStarted.await()
+        assertTrue((vm.uiState.value as AuthUiState.Authenticated).isRefreshing)
+
+        // 2) Single-device logout gets 503 and transitions to Unauthenticated with warning.
+        api.nextLogout = Result.failure(AuthApiException.ServerError(503, null, "服务暂不可用"))
+        vm.logout()
+        runCurrent()
+        val signedOut = vm.uiState.value as AuthUiState.Unauthenticated
+        assertEquals(MobileAuthRepository.LOGOUT_SERVER_WARNING, signedOut.warningMessage)
+        assertNull(store.readSession())
+
+        // 3) Same user logs in again and establishes a new session.
+        vm.onEmailChange("runner@example.test")
+        vm.onPasswordChange("valid-password-12345")
+        api.nextLogin = Result.success(sampleAuthData("access-new", "refresh-new"))
+        vm.submitLogin()
+        runCurrent()
+        val newAuthed = vm.uiState.value as AuthUiState.Authenticated
+        assertEquals("access-new", newAuthed.session.accessToken)
+        assertEquals("access-new", store.readSession()?.accessToken)
+
+        // 4) Old suspended refresh now finishes (repository returns SessionExpired due to epoch fence).
+        releaseRefresh.complete(Result.success(sampleAuthData("access-stale-rotated", "refresh-stale-rotated")))
+        runCurrent()
+
+        val finalState = vm.uiState.value
+        assertTrue(
+            "Stale refresh callback must not kick new login back to Unauthenticated",
+            finalState is AuthUiState.Authenticated,
+        )
+        finalState as AuthUiState.Authenticated
+        assertEquals("access-new", finalState.session.accessToken)
+        assertEquals("refresh-new", finalState.session.refreshToken)
+        assertFalse(finalState.isRefreshing)
+        assertNull(finalState.errorMessage)
+        assertNull(finalState.statusMessage)
+        assertEquals("access-new", store.readSession()?.accessToken)
+    }
+
+    @Test
+    fun staleRefreshAfterLogout503AndDifferentUserReloginDoesNotOverwriteNewUser() = runTest(testDispatcher) {
+        val api = FakeMobileAuthApi()
+        val store = FakeTokenStore()
+        val repo = MobileAuthRepository(api, store, "Test", "2.7.2", true)
+        val vm = AuthViewModel(repo, "http://10.0.2.2:8000")
+        runCurrent()
+
+        val userA = MobileUser(
+            id = "11111111-1111-1111-1111-111111111111",
+            email = "alice@example.test",
+            username = "alice",
+            displayName = "Alice",
+        )
+        val userB = MobileUser(
+            id = "22222222-2222-2222-2222-222222222222",
+            email = "bob@example.test",
+            username = "bob",
+            displayName = "Bob",
+        )
+
+        vm.onEmailChange(userA.email)
+        vm.onPasswordChange("alice-password-12345")
+        api.nextLogin = Result.success(sampleAuthData("access-alice", "refresh-alice", userA))
+        vm.submitLogin()
+        runCurrent()
+
+        val refreshStarted = CompletableDeferred<Unit>()
+        val releaseRefresh = CompletableDeferred<Result<MobileAuthData>>()
+        api.refreshHandler = {
+            refreshStarted.complete(Unit)
+            releaseRefresh.await().getOrThrow()
+        }
+        vm.refreshSession()
+        runCurrent()
+        refreshStarted.await()
+
+        api.nextLogout = Result.failure(AuthApiException.ServerError(503, null, "服务暂不可用"))
+        vm.logout()
+        runCurrent()
+        assertTrue(vm.uiState.value is AuthUiState.Unauthenticated)
+
+        vm.onEmailChange(userB.email)
+        vm.onPasswordChange("bob-password-1234567")
+        api.nextLogin = Result.success(sampleAuthData("access-bob", "refresh-bob", userB))
+        vm.submitLogin()
+        runCurrent()
+        assertEquals("bob", (vm.uiState.value as AuthUiState.Authenticated).session.user.username)
+
+        // Release Alice's stale refresh (returns SessionExpired from repository).
+        releaseRefresh.complete(Result.success(sampleAuthData("access-alice-stale", "refresh-alice-stale", userA)))
+        runCurrent()
+
+        val finalState = vm.uiState.value
+        assertTrue(
+            "Stale refresh for user A must never overwrite user B's authenticated UI",
+            finalState is AuthUiState.Authenticated,
+        )
+        finalState as AuthUiState.Authenticated
+        assertEquals(userB, finalState.session.user)
+        assertEquals("access-bob", finalState.session.accessToken)
+        assertNull(finalState.errorMessage)
+        assertEquals(userB, store.readSession()?.user)
+    }
+
+    @Test
+    fun staleRefreshFailureAfterLogoutAndReloginDoesNotPolluteNewSessionWithError() = runTest(testDispatcher) {
+        val api = FakeMobileAuthApi()
+        val store = FakeTokenStore()
+        val repo = MobileAuthRepository(api, store, "Test", "2.7.2", true)
+        val vm = AuthViewModel(repo, "http://10.0.2.2:8000")
+        runCurrent()
+
+        vm.onEmailChange("runner@example.test")
+        vm.onPasswordChange("valid-password-12345")
+        api.nextLogin = Result.success(sampleAuthData("access-old", "refresh-old"))
+        vm.submitLogin()
+        runCurrent()
+
+        val refreshStarted = CompletableDeferred<Unit>()
+        val releaseRefresh = CompletableDeferred<Result<MobileAuthData>>()
+        api.refreshHandler = {
+            refreshStarted.complete(Unit)
+            releaseRefresh.await().getOrThrow()
+        }
+        vm.refreshSession()
+        runCurrent()
+        refreshStarted.await()
+
+        api.nextLogout = Result.failure(AuthApiException.ServerError(503, null, "服务暂不可用"))
+        vm.logout()
+        runCurrent()
+
+        vm.onEmailChange("runner@example.test")
+        vm.onPasswordChange("valid-password-12345")
+        api.nextLogin = Result.success(sampleAuthData("access-new", "refresh-new"))
+        vm.submitLogin()
+        runCurrent()
+
+        // Release old refresh with a transient server failure (RefreshResult.Failure).
+        releaseRefresh.complete(Result.failure(AuthApiException.ServerError(503, null, "旧会话刷新失败")))
+        runCurrent()
+
+        val finalState = vm.uiState.value as AuthUiState.Authenticated
+        assertEquals("access-new", finalState.session.accessToken)
+        assertNull("Stale refresh failure must not attach errorMessage to new session", finalState.errorMessage)
+        assertFalse(finalState.isRefreshing)
     }
 }

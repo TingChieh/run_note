@@ -80,7 +80,7 @@ data class MobileAuthData(
 
 @Serializable
 data class LogoutData(
-    @SerialName("logged_out") val loggedOut: Boolean = true,
+    @SerialName("logged_out") val loggedOut: Boolean,
 )
 
 sealed class AuthApiException(
