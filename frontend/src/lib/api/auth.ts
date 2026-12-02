@@ -88,12 +88,28 @@ export function buildLoginRedirectUrl(reason: LoginRedirectReason = 'expired', n
 }
 let loginRedirectStarted = false;
 /**
+ * True while this page is leaving for the login page. Callers keep their drafts before redirecting, so an
+ * unsaved-changes guard should let this unload through instead of asking "leave this site?".
+ */
+export function loginRedirectPending(): boolean {
+  return loginRedirectStarted;
+}
+/**
  * Leaves for the login page once per page: focus, visibilitychange, a timer and a failed request can all
- * notice the same expiry together. A page restored from the back/forward cache may redirect again.
+ * notice the same expiry together. The lock is released again when the page stays after all: a guard
+ * cancelled the unload (the visitor may answer "stay" at the prompt), or a back/forward-cache restore.
  */
 export function redirectToLogin(reason: LoginRedirectReason = 'expired', next?: string | null): void {
   if (typeof window === 'undefined' || loginRedirectStarted) return;
   loginRedirectStarted = true;
+  // Registered after SvelteKit's own beforeunload handler, so a cancelled unload is already visible here.
+  window.addEventListener(
+    'beforeunload',
+    (event) => {
+      if (event.defaultPrevented) loginRedirectStarted = false;
+    },
+    { once: true },
+  );
   window.addEventListener(
     'pageshow',
     (event) => {

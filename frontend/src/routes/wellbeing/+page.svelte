@@ -16,7 +16,8 @@
   import WellbeingReport from '#lib/components/WellbeingReport.svelte';
   import WellbeingTrends from '#lib/components/WellbeingTrends.svelte';
   import { todayIn } from '#lib/api/wellbeing.ts';
-  // Private health diary. Nothing from this page is written to localStorage/sessionStorage; drafts live only in memory.
+  import { loginRedirectPending } from '#lib/api/auth.ts';
+  // Private health diary. Nothing from this page goes to localStorage; only an expired session keeps the day's unsaved answers as a per-tab sessionStorage draft (session-draft.ts).
   type Tab = 'today' | 'medications' | 'history' | 'trends' | 'report';
   const TABS: { id: Tab; label: string }[] = [
     { id: 'today', label: '今日' },
@@ -45,7 +46,10 @@
     tab = next;
   }
   beforeNavigate(({ cancel, willUnload }) => {
-    if (unsaved && (willUnload || !window.confirm('有未保存的内容，离开后会丢失。确定离开吗？'))) cancel();
+    // Leaving for the login page after the session ended: the day's answers are already kept as a session draft
+    // and cannot be saved here any more, so do not ask the browser's "leave this site?" question.
+    if (!unsaved || (willUnload && loginRedirectPending())) return;
+    if (willUnload || !window.confirm('有未保存的内容，离开后会丢失。确定离开吗？')) cancel();
   });
   onMount(() => {
     const url = new URL(window.location.href);

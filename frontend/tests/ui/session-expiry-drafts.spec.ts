@@ -218,7 +218,12 @@ test('drafts are never restored across different accounts and never store passwo
   await page.getByLabel('新密码（至少 12 位）', { exact: true }).fill('Another-Secret-Password-2026');
   await page.keyboard.press('Escape');
 
-  await page.context().clearCookies();
+  // Only the save answers 401: clearing cookies here would let the layout's identity check race the click.
+  await page.route('**/api/v1/me', (route) =>
+    route.request().method() === 'PATCH'
+      ? route.fulfill({ status: 401, json: { data: null, error: { code: 'AUTH_REQUIRED', message: '登录已过期' } } })
+      : route.fallback(),
+  );
   await page.getByRole('button', { name: '保存个人资料', exact: true }).click();
   await expect(page).toHaveURL(/\/admin\?reason=expired&next=%2Fworkspace%2Fsettings$/);
 
@@ -464,4 +469,72 @@ test('logging out clears drafts in this tab and in other open tabs', async ({ pa
   expect(await listDraftKeys(second)).toEqual([]);
   await expect(page).not.toHaveURL(/\/wellbeing$/);
   expect(await listDraftKeys(page)).toEqual([]);
+});
+
+test('expiry on /wellbeing with unsaved answers leaves for login without a "leave site?" prompt', async ({ page }) => {
+  const dialogs: string[] = [];
+  page.on('dialog', (dialog) => {
+    dialogs.push(dialog.type());
+    void dialog.dismiss();
+  });
+  await loginRunner(page);
+  await page.goto('/wellbeing');
+  await expect(page.locator('header[data-auth-ready]')).toHaveAttribute('data-auth-ready', 'true');
+  const noteField = page.getByRole('textbox', { name: '当日备注', exact: true });
+  // A real click gives the page the user activation Chrome requires before it shows a beforeunload prompt.
+  await noteField.click();
+  await noteField.fill('过期时还没保存的备注');
+
+  await page.context().clearCookies();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page).toHaveURL(/\/admin\?reason=expired&next=%2Fwellbeing$/);
+  expect(dialogs).toEqual([]);
+  expect(await listDraftKeys(page)).toHaveLength(1);
+});
+
+test('a login redirect cancelled at the "leave site?" prompt is retried by the next identity check', async ({
+  page,
+}) => {
+  // Another page-level guard that asks before unloading, switched on only for the first attempt.
+  await page.addInitScript(() => {
+    (window as unknown as { __holdUnload: boolean }).__holdUnload = false;
+    window.addEventListener('beforeunload', (event) => {
+      if ((window as unknown as { __holdUnload: boolean }).__holdUnload) event.preventDefault();
+    });
+  });
+  const dialogs: string[] = [];
+  page.on('dialog', (dialog) => {
+    dialogs.push(dialog.type());
+    void dialog.dismiss();
+  });
+  await loginRunner(page);
+  await page.goto('/wellbeing');
+  await expect(page.locator('header[data-auth-ready]')).toHaveAttribute('data-auth-ready', 'true');
+  const noteField = page.getByRole('textbox', { name: '当日备注', exact: true });
+  await noteField.click();
+  await noteField.fill('被“留下”挡住后仍要保留的备注');
+
+  await page.context().clearCookies();
+  await page.evaluate(() => {
+    (window as unknown as { __holdUnload: boolean }).__holdUnload = true;
+  });
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect.poll(() => dialogs).toEqual(['beforeunload']);
+  // The visitor chose to stay: still on the page, with the draft kept.
+  await expect(page).toHaveURL(/\/wellbeing$/);
+  expect(await listDraftKeys(page)).toHaveLength(1);
+
+  await page.evaluate(() => {
+    (window as unknown as { __holdUnload: boolean }).__holdUnload = false;
+  });
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page).toHaveURL(/\/admin\?reason=expired&next=%2Fwellbeing$/);
+  expect(await listDraftKeys(page)).toHaveLength(1);
+
+  await signInViaForm(page, OWNER_EMAIL, OWNER_PASSWORD);
+  await expect(page).toHaveURL(/\/wellbeing$/);
+  await expect(page.getByTestId('wellbeing-draft-restored')).toBeVisible();
+  await expect(page.getByRole('textbox', { name: '当日备注', exact: true })).toHaveValue(
+    '被“留下”挡住后仍要保留的备注',
+  );
 });

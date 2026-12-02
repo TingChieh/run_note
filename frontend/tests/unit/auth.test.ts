@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { authWrite, buildLoginRedirectUrl, readSession, redirectToLogin, safeNext, changePassword, changeUsername, usernameAvailableAt } from '../../src/lib/api/auth';
+import { authWrite, buildLoginRedirectUrl, loginRedirectPending, readSession, redirectToLogin, safeNext, changePassword, changeUsername, usernameAvailableAt } from '../../src/lib/api/auth';
 
 const envelope = (data: unknown) => Response.json({ data, error: null, meta: { request_id: 'test' } });
 describe('authentication boundary', () => {
@@ -89,21 +89,37 @@ describe('username change', () => {
   });
   describe('redirectToLogin', () => {
     afterEach(() => vi.unstubAllGlobals());
-    it('navigates once per page even when several expiry signals fire, and again after a back/forward restore', () => {
+    it('navigates once per page, and again after a cancelled unload or a back/forward restore', () => {
       const replace = vi.fn();
-      const listeners: ((event: { persisted: boolean }) => void)[] = [];
+      type Listener = (event: { persisted?: boolean; defaultPrevented?: boolean }) => void;
+      const listeners: { type: string; listener: Listener }[] = [];
+      const fire = (type: string, event: Parameters<Listener>[0]) => {
+        for (const entry of listeners.filter((item) => item.type === type)) entry.listener(event);
+        listeners.splice(0, listeners.length, ...listeners.filter((item) => item.type !== type));
+      };
       vi.stubGlobal('window', {
         location: { pathname: '/wellbeing', search: '', replace },
-        addEventListener: (_type: string, listener: (event: { persisted: boolean }) => void) => listeners.push(listener),
+        addEventListener: (type: string, listener: Listener) => listeners.push({ type, listener }),
       });
+      expect(loginRedirectPending()).toBe(false);
       redirectToLogin('expired');
       redirectToLogin('expired');
       redirectToLogin('changed', null);
       expect(replace).toHaveBeenCalledTimes(1);
       expect(replace).toHaveBeenCalledWith('/admin?reason=expired&next=%2Fwellbeing');
-      for (const listener of listeners.splice(0)) listener({ persisted: true });
-      redirectToLogin('changed', null);
+      expect(loginRedirectPending()).toBe(true);
+
+      // An unload nobody cancelled keeps the lock; one cancelled at a "leave site?" prompt releases it.
+      fire('beforeunload', { defaultPrevented: false });
+      redirectToLogin('expired');
+      expect(replace).toHaveBeenCalledTimes(1);
+      fire('pageshow', { persisted: true });
+      redirectToLogin('expired');
       expect(replace).toHaveBeenCalledTimes(2);
+      fire('beforeunload', { defaultPrevented: true });
+      expect(loginRedirectPending()).toBe(false);
+      redirectToLogin('changed', null);
+      expect(replace).toHaveBeenCalledTimes(3);
       expect(replace).toHaveBeenLastCalledWith('/admin?reason=changed');
     });
   });
