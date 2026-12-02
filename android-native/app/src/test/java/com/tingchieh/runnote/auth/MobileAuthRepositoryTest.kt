@@ -286,6 +286,97 @@ class MobileAuthRepositoryTest {
     }
 
     @Test
+    fun logoutRefreshesExpiredAccessTokenAndRetriesServerLogout() = runTest {
+        tokenStore.saveSession(
+            StoredAuthSession(
+                serverUrl = serverUrl,
+                accessToken = "access-expired",
+                accessExpiresAt = "2026-12-02T13:00:00Z",
+                refreshToken = "refresh-still-valid",
+                refreshExpiresAt = "2027-03-02T14:00:00Z",
+                user = MobileUser("11111111-1111-1111-1111-111111111111", "runner@example.test", "runner1", "Runner One"),
+            ),
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(401)
+                .setBody("""{"data":null,"error":{"code":"AUTH_REQUIRED","message":"登录已过期","details":[]},"meta":{"request_id":"req-1"}}"""),
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(authEnvelopeJson(accessToken = "access-refreshed", refreshToken = "refresh-rotated")),
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"data":{"logged_out":true},"error":null,"meta":{"request_id":"req-out"}}"""),
+        )
+
+        val result = repository.logout()
+        assertTrue(result.serverRevoked)
+        assertNull(result.warningMessage)
+        assertNull(tokenStore.readSession())
+
+        val firstLogout = server.takeRequest(2, TimeUnit.SECONDS)!!
+        assertEquals("/api/v1/mobile/auth/logout", firstLogout.path)
+        assertEquals("Bearer access-expired", firstLogout.getHeader("Authorization"))
+
+        val refreshReq = server.takeRequest(2, TimeUnit.SECONDS)!!
+        assertEquals("/api/v1/mobile/auth/refresh", refreshReq.path)
+
+        val retryLogout = server.takeRequest(2, TimeUnit.SECONDS)!!
+        assertEquals("/api/v1/mobile/auth/logout", retryLogout.path)
+        assertEquals("Bearer access-refreshed", retryLogout.getHeader("Authorization"))
+    }
+
+    @Test
+    fun logoutReportsWarningWhenExpiredAccessTokenCannotBeRefreshedDueToServerError() = runTest {
+        tokenStore.saveSession(
+            StoredAuthSession(
+                serverUrl = serverUrl,
+                accessToken = "access-expired",
+                accessExpiresAt = "2026-12-02T13:00:00Z",
+                refreshToken = "refresh-still-valid",
+                refreshExpiresAt = "2027-03-02T14:00:00Z",
+                user = MobileUser("11111111-1111-1111-1111-111111111111", "runner@example.test", "runner1", "Runner One"),
+            ),
+        )
+        server.enqueue(MockResponse().setResponseCode(401).setBody(""))
+        server.enqueue(MockResponse().setResponseCode(503).setBody(""))
+
+        val result = repository.logout()
+        assertEquals(false, result.serverRevoked)
+        assertEquals("已清除本机登录状态，但未能通知服务器注销", result.warningMessage)
+        assertNull(tokenStore.readSession())
+    }
+
+    @Test
+    fun logoutTreatsSessionAsRevokedWhenBothLogoutAndRefreshReturn401() = runTest {
+        tokenStore.saveSession(
+            StoredAuthSession(
+                serverUrl = serverUrl,
+                accessToken = "access-revoked",
+                accessExpiresAt = "2026-12-02T13:00:00Z",
+                refreshToken = "refresh-revoked",
+                refreshExpiresAt = "2027-03-02T14:00:00Z",
+                user = MobileUser("11111111-1111-1111-1111-111111111111", "runner@example.test", "runner1", "Runner One"),
+            ),
+        )
+        server.enqueue(MockResponse().setResponseCode(401).setBody(""))
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(401)
+                .setBody("""{"data":null,"error":{"code":"INVALID_REFRESH_TOKEN","message":"登录已过期","details":[]},"meta":{"request_id":"req-2"}}"""),
+        )
+
+        val result = repository.logout()
+        assertTrue(result.serverRevoked)
+        assertNull(result.warningMessage)
+        assertNull(tokenStore.readSession())
+    }
+
+    @Test
     fun logoutClearsLocalStoreEvenWhenServerFails() = runTest {
         tokenStore.saveSession(
             StoredAuthSession(

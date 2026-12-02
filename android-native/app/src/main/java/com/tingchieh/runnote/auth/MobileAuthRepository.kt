@@ -168,13 +168,40 @@ class MobileAuthRepository(
                 revokeAllDevices = revokeAllDevices,
             )
             LogoutResult(serverRevoked = true)
-        } catch (ex: AuthApiException.Unauthorized) {
-            // Access token already expired/revoked on server; local clear completes logout.
-            LogoutResult(serverRevoked = true)
-        } catch (ex: AuthApiException) {
+        } catch (_: AuthApiException.Unauthorized) {
+            // Access token may have expired (30m TTL) while the 90d refresh token is still active.
+            // Attempt one refresh and retry /logout so the server revokes the token family.
+            when (val refreshed = refreshInternal(stored, stored.serverUrl)) {
+                is RefreshResult.Success -> {
+                    try {
+                        api.logout(
+                            serverUrl = refreshed.session.serverUrl,
+                            accessToken = refreshed.session.accessToken,
+                            revokeAllDevices = revokeAllDevices,
+                        )
+                        LogoutResult(serverRevoked = true)
+                    } catch (_: AuthApiException) {
+                        LogoutResult(
+                            serverRevoked = false,
+                            warningMessage = LOGOUT_SERVER_WARNING,
+                        )
+                    }
+                }
+                is RefreshResult.SessionExpired -> {
+                    // Refresh token itself was rejected (401), so the session is already invalid.
+                    LogoutResult(serverRevoked = true)
+                }
+                is RefreshResult.Failure -> {
+                    LogoutResult(
+                        serverRevoked = false,
+                        warningMessage = LOGOUT_SERVER_WARNING,
+                    )
+                }
+            }
+        } catch (_: AuthApiException) {
             LogoutResult(
                 serverRevoked = false,
-                warningMessage = "已清除本机登录状态，但未能通知服务器注销",
+                warningMessage = LOGOUT_SERVER_WARNING,
             )
         } finally {
             tokenStore.clearSession()
@@ -188,6 +215,7 @@ class MobileAuthRepository(
     companion object {
         const val PASSWORD_MIN_LENGTH = 12
         const val PASSWORD_MAX_LENGTH = 128
+        private const val LOGOUT_SERVER_WARNING = "已清除本机登录状态，但未能通知服务器注销"
         private val EMAIL_PATTERN = Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")
     }
 }
