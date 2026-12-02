@@ -374,6 +374,8 @@ test('a background sync 401 keeps the privacy draft and returns to preferences a
   // Reconnecting triggers the background sync, whose 401 is the only expiry signal here (the session itself is valid).
   const synced = page.waitForRequest('**/api/v1/activities/sync?**');
   await page.context().setOffline(true);
+  // The layout must have seen the offline state, else going back online is not a reconnect.
+  await expect(page.getByTestId('offline-banner')).toBeVisible();
   await page.context().setOffline(false);
   await synced;
   await expect(page).toHaveURL(/\/admin\?reason=expired&next=%2Fsettings%2Fpreferences$/);
