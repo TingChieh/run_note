@@ -1,6 +1,6 @@
 {
   "name": "runnote-android",
-  "version": "2.7.1",
+  "version": "2.7.2",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@11.28.13",

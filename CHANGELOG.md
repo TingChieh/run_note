@@ -12,6 +12,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [2.7.2] - 2026-12-02
+
+### Changed
+- **Editorial Receipt Web UI**: Receipt-first redesigns of the together map (#191), AI assistant (#193), wellbeing (#194), admin (#196), and privacy policy (#197) pages.
+- CI: sharded and rebalanced the Playwright UI suite across 4 shards (#195).
+
+### Fixed
+- Resolved UI audit P2 issues RN195-03 and RN195-04 (#199).
+- Pinned wellbeing history clock dates in tests (#192).
+
+### Upgrade notes
+- No database migration is required when upgrading from `2.7.1`.
+
 ## [2.7.1] - 2026-11-28
 
 ### Fixed
