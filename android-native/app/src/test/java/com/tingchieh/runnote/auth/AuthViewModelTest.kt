@@ -140,6 +140,31 @@ class AuthViewModelTest {
 
         val signedOut = vm.uiState.value as AuthUiState.Unauthenticated
         assertEquals("已退出登录", signedOut.noticeMessage)
+        assertNull(signedOut.warningMessage)
+        assertNull(store.readSession())
+    }
+
+    @Test
+    fun logoutServerFailureSetsWarningMessageInsteadOfSuccessNotice() = runTest {
+        val api = FakeMobileAuthApi()
+        val store = FakeTokenStore()
+        val repo = MobileAuthRepository(api, store, "Test", "2.7.2", true)
+        val vm = AuthViewModel(repo, "http://10.0.2.2:8000")
+        advanceUntilIdle()
+
+        vm.onEmailChange("runner@example.test")
+        vm.onPasswordChange("valid-password-12345")
+        api.nextLogin = Result.success(sampleAuthData("access-1", "refresh-1"))
+        vm.submitLogin()
+        advanceUntilIdle()
+
+        api.nextLogout = Result.failure(AuthApiException.ServerError(503, null, "服务暂不可用"))
+        vm.logout()
+        advanceUntilIdle()
+
+        val signedOut = vm.uiState.value as AuthUiState.Unauthenticated
+        assertNull(signedOut.noticeMessage)
+        assertEquals(MobileAuthRepository.LOGOUT_SERVER_WARNING, signedOut.warningMessage)
         assertNull(store.readSession())
     }
 }

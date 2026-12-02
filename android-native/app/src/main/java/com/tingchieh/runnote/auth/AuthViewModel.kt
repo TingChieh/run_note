@@ -21,6 +21,7 @@ sealed interface AuthUiState {
         val passwordVisible: Boolean = false,
         val isSubmitting: Boolean = false,
         val errorMessage: String? = null,
+        val warningMessage: String? = null,
         val noticeMessage: String? = null,
     ) : AuthUiState {
         val canSubmit: Boolean
@@ -97,7 +98,7 @@ class AuthViewModel(
     fun onServerUrlChange(value: String) {
         _uiState.update { state ->
             if (state is AuthUiState.Unauthenticated && !state.isSubmitting) {
-                state.copy(serverUrl = value, errorMessage = null, noticeMessage = null)
+                state.copy(serverUrl = value, errorMessage = null, warningMessage = null, noticeMessage = null)
             } else {
                 state
             }
@@ -107,7 +108,7 @@ class AuthViewModel(
     fun onEmailChange(value: String) {
         _uiState.update { state ->
             if (state is AuthUiState.Unauthenticated && !state.isSubmitting) {
-                state.copy(email = value, errorMessage = null, noticeMessage = null)
+                state.copy(email = value, errorMessage = null, warningMessage = null, noticeMessage = null)
             } else {
                 state
             }
@@ -117,7 +118,7 @@ class AuthViewModel(
     fun onPasswordChange(value: String) {
         _uiState.update { state ->
             if (state is AuthUiState.Unauthenticated && !state.isSubmitting) {
-                state.copy(password = value, errorMessage = null, noticeMessage = null)
+                state.copy(password = value, errorMessage = null, warningMessage = null, noticeMessage = null)
             } else {
                 state
             }
@@ -141,6 +142,7 @@ class AuthViewModel(
         _uiState.value = current.copy(
             isSubmitting = true,
             errorMessage = null,
+            warningMessage = null,
             noticeMessage = null,
         )
         viewModelScope.launch {
@@ -153,6 +155,8 @@ class AuthViewModel(
                     _uiState.value = current.copy(
                         isSubmitting = false,
                         errorMessage = result.message,
+                        warningMessage = null,
+                        noticeMessage = null,
                     )
                 }
             }
@@ -209,7 +213,12 @@ class AuthViewModel(
             val result = repository.logout(revokeAllDevices = false)
             _uiState.value = AuthUiState.Unauthenticated(
                 serverUrl = current.session.serverUrl,
-                noticeMessage = result.warningMessage ?: "已退出登录",
+                warningMessage = if (!result.serverRevoked) {
+                    result.warningMessage ?: MobileAuthRepository.LOGOUT_SERVER_WARNING
+                } else {
+                    null
+                },
+                noticeMessage = if (result.serverRevoked) "已退出登录" else null,
             )
         }
     }

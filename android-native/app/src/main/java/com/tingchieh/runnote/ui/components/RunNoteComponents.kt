@@ -132,6 +132,7 @@ fun ReceiptCardContainer(
 
 enum class StatusStripTone {
     Error,
+    Warning,
     Success,
 }
 
@@ -152,6 +153,12 @@ fun RunNoteStatusStrip(
             containerColor = colors.statusErrorSoft
             contentColor = colors.statusError
             accentBorderColor = colors.statusErrorBorder
+            liveRegionMode = LiveRegionMode.Assertive
+        }
+        StatusStripTone.Warning -> {
+            containerColor = colors.statusWarningSoft
+            contentColor = colors.statusWarning
+            accentBorderColor = colors.statusWarningBorder
             liveRegionMode = LiveRegionMode.Assertive
         }
         StatusStripTone.Success -> {

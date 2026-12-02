@@ -102,6 +102,12 @@ fun LoginScreen(
                     tone = StatusStripTone.Error,
                     modifier = Modifier.testTag("login_error_banner"),
                 )
+            } else if (!state.warningMessage.isNullOrBlank()) {
+                RunNoteStatusStrip(
+                    message = state.warningMessage,
+                    tone = StatusStripTone.Warning,
+                    modifier = Modifier.testTag("login_warning_banner"),
+                )
             } else if (!state.noticeMessage.isNullOrBlank()) {
                 RunNoteStatusStrip(
                     message = state.noticeMessage,

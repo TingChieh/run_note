@@ -42,10 +42,43 @@ class MobileAuthRepository(
     // cannot write stale rotated credentials back or clear a newer session.
     private val sessionEpoch = AtomicLong(0L)
     private val storeLock = Any()
-    // Coordinates server revocation scope and rotated-token handoff if logout races an in-flight refresh.
-    private var activeLogoutForEpoch: Pair<Long, Boolean>? = null
-    private var lastLogoutScopeForEpoch: Pair<Long, Boolean>? = null
-    private var handedOffAccessTokenForEpoch: Pair<Long, String>? = null
+    // Preserves revocation scope, confirmation status, and in-memory credentials for the
+    // logged-out epoch until all-device revocation is confirmed or a new login/clear occurs.
+    private var logoutState: LogoutState? = null
+
+    private data class LogoutState(
+        val originEpoch: Long,
+        val logoutEpoch: Long,
+        val serverUrl: String,
+        val session: StoredAuthSession?,
+        val handedOffAccessToken: String? = null,
+        val activeLogouts: Int = 0,
+        val currentDeviceRevoked: Boolean = false,
+        val allDevicesRevoked: Boolean = false,
+    )
+
+    private sealed interface LogoutAttempt {
+        data object AlreadyConfirmed : LogoutAttempt
+        data object Unavailable : LogoutAttempt
+        data class Execute(
+            val originEpoch: Long,
+            val logoutEpoch: Long,
+            val session: StoredAuthSession,
+        ) : LogoutAttempt
+    }
+
+    private sealed interface RetryTokenResolution {
+        data object Superseded : RetryTokenResolution
+        data object AlreadyConfirmed : RetryTokenResolution
+        data class UseToken(val accessToken: String) : RetryTokenResolution
+        data object NeedRefresh : RetryTokenResolution
+    }
+
+    private sealed interface RetryTokenOutcome {
+        data object AlreadyConfirmed : RetryTokenOutcome
+        data object Failed : RetryTokenOutcome
+        data class Ready(val accessToken: String) : RetryTokenOutcome
+    }
 
     fun defaultServerUrl(buildDefaultUrl: String): String =
         synchronized(storeLock) {
@@ -119,6 +152,7 @@ class MobileAuthRepository(
             synchronized(storeLock) {
                 sessionEpoch.incrementAndGet()
                 tokenStore.saveSession(session)
+                logoutState = null
             }
             LoginResult.Success(session)
         } catch (ex: AuthApiException.Unauthorized) {
@@ -179,23 +213,28 @@ class MobileAuthRepository(
                     refreshExpiresAt = data.refreshExpiresAt,
                     user = data.user,
                 )
-                var compensateScope: Boolean? = null
                 val persisted = synchronized(storeLock) {
                     if (sessionEpoch.get() != startEpoch) {
-                        val activeLogout = activeLogoutForEpoch
-                        if (activeLogout != null && activeLogout.first == startEpoch) {
-                            // Hand the rotated access token to the active logout call so it can
-                            // revoke with the caller's exact revokeAllDevices scope without replay.
-                            handedOffAccessTokenForEpoch = startEpoch to updated.accessToken
-                        } else {
-                            // Logout already finished (e.g., after 503) or session was cleared;
-                            // compensate using the recorded scope (defaulting to current device).
-                            val recorded = lastLogoutScopeForEpoch
-                            compensateScope = if (recorded != null && recorded.first == startEpoch) {
-                                recorded.second
-                            } else {
-                                false
-                            }
+                        val state = logoutState
+                        // Only update in-memory logout state if we are still in the exact
+                        // logged-out epoch created from startEpoch (no fresh login/clear has
+                        // happened) and all-device revocation is not already confirmed.
+                        // Never trigger a post-return background api.logout() here so a logout
+                        // that already returned can never later revoke newly created sessions.
+                        if (
+                            state != null &&
+                            state.originEpoch == startEpoch &&
+                            sessionEpoch.get() == state.logoutEpoch &&
+                            !state.allDevicesRevoked
+                        ) {
+                            logoutState = state.copy(
+                                session = updated,
+                                handedOffAccessToken = if (state.activeLogouts > 0) {
+                                    updated.accessToken
+                                } else {
+                                    state.handedOffAccessToken
+                                },
+                            )
                         }
                         false
                     } else {
@@ -204,15 +243,6 @@ class MobileAuthRepository(
                     }
                 }
                 if (!persisted) {
-                    compensateScope?.let { revokeAll ->
-                        runCatching {
-                            api.logout(
-                                serverUrl = serverUrl,
-                                accessToken = updated.accessToken,
-                                revokeAllDevices = revokeAll,
-                            )
-                        }
-                    }
                     RefreshResult.SessionExpired("登录已过期，请重新登录")
                 } else {
                     RefreshResult.Success(updated)
@@ -229,27 +259,75 @@ class MobileAuthRepository(
     }
 
     suspend fun logout(revokeAllDevices: Boolean = false): LogoutResult = withContext(NonCancellable) {
-        // Immediately bump sessionEpoch and clear local storage so no in-flight refresh
-        // started before logout can ever persist rotated credentials back to disk.
-        val (targetEpoch, stored) = synchronized(storeLock) {
-            val epochBeforeLogout = sessionEpoch.getAndIncrement()
-            val snapshot = tokenStore.readSession()
-            tokenStore.clearSession()
-            if (snapshot != null) {
-                activeLogoutForEpoch = epochBeforeLogout to revokeAllDevices
-                lastLogoutScopeForEpoch = epochBeforeLogout to revokeAllDevices
-                handedOffAccessTokenForEpoch = null
-            }
-            epochBeforeLogout to snapshot
-        }
-        if (stored == null) {
-            return@withContext LogoutResult(serverRevoked = true)
-        }
         val failureWarning = if (revokeAllDevices) {
             LOGOUT_ALL_DEVICES_WARNING
         } else {
             LOGOUT_SERVER_WARNING
         }
+
+        // Immediately bump sessionEpoch and clear local storage so no in-flight refresh
+        // started before logout can ever persist rotated credentials back to disk.
+        // Preserve in-memory revocation scope and credentials for this session epoch so a
+        // subsequent or concurrent logout(revokeAllDevices = true) still attempts HTTP and
+        // never falsely reports serverRevoked = true without server confirmation.
+        val attempt = synchronized(storeLock) {
+            val stored = tokenStore.readSession()
+            if (stored != null) {
+                val originEpoch = sessionEpoch.getAndIncrement()
+                val logoutEpoch = originEpoch + 1L
+                tokenStore.clearSession()
+                logoutState = LogoutState(
+                    originEpoch = originEpoch,
+                    logoutEpoch = logoutEpoch,
+                    serverUrl = stored.serverUrl,
+                    session = stored,
+                    activeLogouts = 1,
+                )
+                LogoutAttempt.Execute(
+                    originEpoch = originEpoch,
+                    logoutEpoch = logoutEpoch,
+                    session = stored,
+                )
+            } else {
+                val state = logoutState
+                val currentEpoch = sessionEpoch.get()
+                if (state != null && currentEpoch == state.logoutEpoch) {
+                    if (isScopeConfirmed(state, revokeAllDevices)) {
+                        LogoutAttempt.AlreadyConfirmed
+                    } else {
+                        val retainedSession = state.session
+                        if (retainedSession != null) {
+                            logoutState = state.copy(activeLogouts = state.activeLogouts + 1)
+                            LogoutAttempt.Execute(
+                                originEpoch = state.originEpoch,
+                                logoutEpoch = state.logoutEpoch,
+                                session = retainedSession,
+                            )
+                        } else {
+                            LogoutAttempt.Unavailable
+                        }
+                    }
+                } else {
+                    // No active session and no logout state for this epoch: never claim
+                    // all-device revocation succeeded without a confirmed server response.
+                    if (revokeAllDevices) LogoutAttempt.Unavailable else LogoutAttempt.AlreadyConfirmed
+                }
+            }
+        }
+
+        when (attempt) {
+            LogoutAttempt.AlreadyConfirmed -> return@withContext LogoutResult(serverRevoked = true)
+            LogoutAttempt.Unavailable -> return@withContext LogoutResult(
+                serverRevoked = false,
+                warningMessage = failureWarning,
+            )
+            is LogoutAttempt.Execute -> Unit
+        }
+
+        val targetEpoch = attempt.originEpoch
+        val expectedLogoutEpoch = attempt.logoutEpoch
+        val stored = attempt.session
+
         try {
             try {
                 api.logout(
@@ -257,9 +335,11 @@ class MobileAuthRepository(
                     accessToken = stored.accessToken,
                     revokeAllDevices = revokeAllDevices,
                 )
+                recordLogoutConfirmed(targetEpoch, expectedLogoutEpoch, revokeAllDevices)
                 return@withContext LogoutResult(serverRevoked = true)
             } catch (_: AuthApiException.Unauthorized) {
-                // Access token may have expired (30m TTL) or been rotated by a racing refresh.
+                // Access token may have expired (30m TTL), been rotated by a racing refresh,
+                // or already been revoked by another concurrent logout.
             } catch (_: AuthApiException) {
                 return@withContext LogoutResult(
                     serverRevoked = false,
@@ -269,39 +349,118 @@ class MobileAuthRepository(
 
             // Wait for any in-flight refresh (which may hand off a rotated access token for
             // targetEpoch), or perform an in-memory refresh without writing back to tokenStore.
-            val retryAccessToken = try {
+            val retryOutcome = try {
                 refreshMutex.withLock {
-                    val handedOff = synchronized(storeLock) {
-                        val candidate = handedOffAccessTokenForEpoch
-                        if (candidate != null && candidate.first == targetEpoch) {
-                            handedOffAccessTokenForEpoch = null
-                            candidate.second
-                        } else {
-                            null
+                    val resolution = synchronized(storeLock) {
+                        val currentEpoch = sessionEpoch.get()
+                        val state = logoutState
+                        when {
+                            currentEpoch != expectedLogoutEpoch ||
+                                state == null ||
+                                state.originEpoch != targetEpoch -> {
+                                // A fresh login or clearLocalSession superseded this logout epoch.
+                                RetryTokenResolution.Superseded
+                            }
+                            isScopeConfirmed(state, revokeAllDevices) -> {
+                                // Another concurrent logout already confirmed the requested scope.
+                                RetryTokenResolution.AlreadyConfirmed
+                            }
+                            state.handedOffAccessToken != null -> {
+                                val token = state.handedOffAccessToken
+                                logoutState = state.copy(handedOffAccessToken = null)
+                                RetryTokenResolution.UseToken(token)
+                            }
+                            state.session != null && state.session.refreshToken != stored.refreshToken -> {
+                                // Another racing refresh/logout already rotated the session in memory.
+                                RetryTokenResolution.UseToken(state.session.accessToken)
+                            }
+                            else -> RetryTokenResolution.NeedRefresh
                         }
                     }
-                    handedOff ?: api.refresh(
-                        serverUrl = stored.serverUrl,
-                        refreshToken = stored.refreshToken,
-                        clientVersion = clientVersion,
-                    ).accessToken
+                    when (resolution) {
+                        RetryTokenResolution.Superseded -> RetryTokenOutcome.Failed
+                        RetryTokenResolution.AlreadyConfirmed -> RetryTokenOutcome.AlreadyConfirmed
+                        is RetryTokenResolution.UseToken -> RetryTokenOutcome.Ready(resolution.accessToken)
+                        RetryTokenResolution.NeedRefresh -> {
+                            val refreshed = api.refresh(
+                                serverUrl = stored.serverUrl,
+                                refreshToken = stored.refreshToken,
+                                clientVersion = clientVersion,
+                            )
+                            val rotatedSession = StoredAuthSession(
+                                serverUrl = stored.serverUrl,
+                                accessToken = refreshed.accessToken,
+                                accessExpiresAt = refreshed.accessExpiresAt,
+                                refreshToken = refreshed.refreshToken,
+                                refreshExpiresAt = refreshed.refreshExpiresAt,
+                                user = refreshed.user,
+                            )
+                            val stillCurrent = synchronized(storeLock) {
+                                val currentEpoch = sessionEpoch.get()
+                                val state = logoutState
+                                if (
+                                    currentEpoch == expectedLogoutEpoch &&
+                                    state != null &&
+                                    state.originEpoch == targetEpoch
+                                ) {
+                                    if (!state.allDevicesRevoked) {
+                                        logoutState = state.copy(session = rotatedSession)
+                                    }
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
+                            if (stillCurrent) {
+                                RetryTokenOutcome.Ready(refreshed.accessToken)
+                            } else {
+                                RetryTokenOutcome.Failed
+                            }
+                        }
+                    }
                 }
             } catch (ex: AuthApiException.Unauthorized) {
                 // Only treat 401 from /refresh as confirmed revocation when:
                 // 1) the caller only requested revoking the current device (not all devices), AND
                 // 2) the backend specifically returned INVALID_REFRESH_TOKEN.
                 if (!revokeAllDevices && ex.code == CODE_INVALID_REFRESH_TOKEN) {
-                    return@withContext LogoutResult(serverRevoked = true)
+                    recordLogoutConfirmed(targetEpoch, expectedLogoutEpoch, revokeAllDevices = false)
+                    RetryTokenOutcome.AlreadyConfirmed
+                } else {
+                    RetryTokenOutcome.Failed
                 }
-                return@withContext LogoutResult(
-                    serverRevoked = false,
-                    warningMessage = failureWarning,
-                )
             } catch (_: AuthApiException) {
-                return@withContext LogoutResult(
+                RetryTokenOutcome.Failed
+            }
+
+            val retryAccessToken = when (retryOutcome) {
+                RetryTokenOutcome.AlreadyConfirmed -> return@withContext LogoutResult(serverRevoked = true)
+                RetryTokenOutcome.Failed -> return@withContext LogoutResult(
                     serverRevoked = false,
                     warningMessage = failureWarning,
                 )
+                is RetryTokenOutcome.Ready -> retryOutcome.accessToken
+            }
+
+            // Re-check epoch fence right before sending the retried /logout so a fresh login
+            // that completed while waiting on refreshMutex cannot be revoked by a stale logout.
+            val preRetryGate = synchronized(storeLock) {
+                val state = logoutState
+                when {
+                    sessionEpoch.get() != expectedLogoutEpoch ||
+                        state == null ||
+                        state.originEpoch != targetEpoch -> RetryTokenOutcome.Failed
+                    isScopeConfirmed(state, revokeAllDevices) -> RetryTokenOutcome.AlreadyConfirmed
+                    else -> RetryTokenOutcome.Ready(retryAccessToken)
+                }
+            }
+            when (preRetryGate) {
+                RetryTokenOutcome.AlreadyConfirmed -> return@withContext LogoutResult(serverRevoked = true)
+                RetryTokenOutcome.Failed -> return@withContext LogoutResult(
+                    serverRevoked = false,
+                    warningMessage = failureWarning,
+                )
+                is RetryTokenOutcome.Ready -> Unit
             }
 
             // Retry /logout with the fresh access token in its own try/catch so a 401 from the
@@ -312,6 +471,7 @@ class MobileAuthRepository(
                     accessToken = retryAccessToken,
                     revokeAllDevices = revokeAllDevices,
                 )
+                recordLogoutConfirmed(targetEpoch, expectedLogoutEpoch, revokeAllDevices)
                 LogoutResult(serverRevoked = true)
             } catch (_: AuthApiException) {
                 LogoutResult(
@@ -320,24 +480,17 @@ class MobileAuthRepository(
                 )
             }
         } finally {
-            val unusedHandedOff = synchronized(storeLock) {
-                if (activeLogoutForEpoch?.first == targetEpoch) {
-                    activeLogoutForEpoch = null
-                }
-                val leftover = handedOffAccessTokenForEpoch
-                if (leftover != null && leftover.first == targetEpoch) {
-                    handedOffAccessTokenForEpoch = null
-                    leftover.second
-                } else {
-                    null
-                }
-            }
-            if (unusedHandedOff != null) {
-                runCatching {
-                    api.logout(
-                        serverUrl = stored.serverUrl,
-                        accessToken = unusedHandedOff,
-                        revokeAllDevices = revokeAllDevices,
+            synchronized(storeLock) {
+                val state = logoutState
+                if (
+                    state != null &&
+                    state.originEpoch == targetEpoch &&
+                    state.logoutEpoch == expectedLogoutEpoch
+                ) {
+                    val remaining = (state.activeLogouts - 1).coerceAtLeast(0)
+                    logoutState = state.copy(
+                        activeLogouts = remaining,
+                        handedOffAccessToken = if (remaining == 0) null else state.handedOffAccessToken,
                     )
                 }
             }
@@ -348,6 +501,7 @@ class MobileAuthRepository(
         synchronized(storeLock) {
             sessionEpoch.incrementAndGet()
             tokenStore.clearSession()
+            logoutState = null
         }
     }
 
@@ -356,6 +510,33 @@ class MobileAuthRepository(
             if (sessionEpoch.get() == expectedEpoch) {
                 sessionEpoch.incrementAndGet()
                 tokenStore.clearSession()
+                logoutState = null
+            }
+        }
+    }
+
+    private fun isScopeConfirmed(state: LogoutState, revokeAllDevices: Boolean): Boolean =
+        if (revokeAllDevices) state.allDevicesRevoked else state.currentDeviceRevoked
+
+    private fun recordLogoutConfirmed(
+        originEpoch: Long,
+        logoutEpoch: Long,
+        revokeAllDevices: Boolean,
+    ) {
+        synchronized(storeLock) {
+            val state = logoutState
+            if (
+                state != null &&
+                state.originEpoch == originEpoch &&
+                state.logoutEpoch == logoutEpoch
+            ) {
+                val allConfirmed = state.allDevicesRevoked || revokeAllDevices
+                logoutState = state.copy(
+                    currentDeviceRevoked = true,
+                    allDevicesRevoked = allConfirmed,
+                    session = if (allConfirmed) null else state.session,
+                    handedOffAccessToken = if (allConfirmed) null else state.handedOffAccessToken,
+                )
             }
         }
     }
@@ -364,8 +545,8 @@ class MobileAuthRepository(
         const val PASSWORD_MIN_LENGTH = 12
         const val PASSWORD_MAX_LENGTH = 128
         private const val CODE_INVALID_REFRESH_TOKEN = "INVALID_REFRESH_TOKEN"
-        private const val LOGOUT_SERVER_WARNING = "已清除本机登录状态，但未能通知服务器注销"
-        private const val LOGOUT_ALL_DEVICES_WARNING = "已清除本机登录状态，但未能确认所有设备均已注销"
+        internal const val LOGOUT_SERVER_WARNING = "已在本机退出登录，但暂未确认服务器完成退出"
+        internal const val LOGOUT_ALL_DEVICES_WARNING = "已在本机退出登录，但暂未确认所有设备均已退出"
         private val EMAIL_PATTERN = Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")
     }
 }

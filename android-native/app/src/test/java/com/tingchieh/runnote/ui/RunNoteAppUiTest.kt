@@ -108,6 +108,33 @@ class RunNoteAppUiTest {
     }
 
     @Test
+    fun loginScreenWarningStateDisplaysAssertiveWarningBannerInsteadOfSuccessNotice() {
+        val warningText = "已在本机退出登录，但暂未确认服务器完成退出"
+        composeRule.setContent {
+            RunNoteTheme(darkTheme = false) {
+                LoginScreen(
+                    state = AuthUiState.Unauthenticated(
+                        serverUrl = "https://run.example.test",
+                        warningMessage = warningText,
+                    ),
+                    onServerUrlChange = {},
+                    onEmailChange = {},
+                    onPasswordChange = {},
+                    onTogglePasswordVisibility = {},
+                    onSubmit = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("login_warning_banner")
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Assertive))
+        composeRule.onNodeWithText(warningText).assertIsDisplayed()
+        composeRule.onNodeWithTag("login_notice_banner").assertDoesNotExist()
+        composeRule.onNodeWithTag("login_error_banner").assertDoesNotExist()
+    }
+
+    @Test
     fun loginScreenDarkModeSubmittingStateDisablesControls() {
         composeRule.mainClock.autoAdvance = false
         composeRule.setContent {
