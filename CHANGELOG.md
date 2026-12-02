@@ -12,6 +12,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [2.7.3] - 2026-12-02
+
+### Added
+- Cross-platform design system source of truth: tokens, component specs, assets and reference docs (#201).
+
+### Fixed
+- Activity share image: Save PNG / Share stay disabled until the redrawn image matches the current style and data; failed redraws offer a retry (#202).
+- Session expiry keeps unsaved drafts on wellbeing, activity edit, profile, goals/privacy and running goal forms, and wellbeing restores over a newer save show a conflict instead of overwriting (#202).
+
+### Upgrade notes
+- No database migration is required when upgrading from `2.7.2`.
+
 ## [2.7.2] - 2026-12-02
 
 ### Changed
