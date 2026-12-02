@@ -1,0 +1,808 @@
+{
+  "$description": "RunNote dark theme: semantic colour → primitive reference and resolved value. Generated; do not hand-edit.",
+  "mode": "dark",
+  "version": "1.0.0",
+  "baseline": "4f4892c33bfbd5706c5ef56fe3e1316e0779b323",
+  "selector": ":root[data-theme='dark'], :root[data-theme='dark'] .sport-theme, [data-poster-theme='dark']",
+  "color": {
+    "border.control": {
+      "value": "#827d77",
+      "ref": "{color.neutral.408}",
+      "source": "frontend/src/app.css:2037"
+    },
+    "border.control-hover": {
+      "value": "#8b8680",
+      "ref": "{color.neutral.377}",
+      "source": "frontend/src/app.css:1988"
+    },
+    "border.default": {
+      "value": "#46433f",
+      "ref": "{color.neutral.616}",
+      "source": "frontend/src/app.css:1975"
+    },
+    "border.focus": {
+      "value": "#d9d5cf",
+      "ref": "{color.neutral.126}",
+      "source": "frontend/src/app.css:1976"
+    },
+    "border.hero": {
+      "value": "#46433f",
+      "ref": "{color.neutral.616}",
+      "source": "frontend/src/app.css:2005",
+      "web": "var(--border)"
+    },
+    "border.rule": {
+      "value": "#f2f0ee",
+      "ref": "{color.neutral.044}",
+      "source": "frontend/src/app.css:2085",
+      "web": "var(--foreground)"
+    },
+    "brand.action": {
+      "value": "#8a847d",
+      "ref": "{color.stone.384}",
+      "source": "frontend/src/app.css:1992"
+    },
+    "brand.action-hover": {
+      "value": "#a39d95",
+      "ref": "{color.stone.301}",
+      "source": "frontend/src/app.css:1993"
+    },
+    "brand.logo": {
+      "value": "#f2f0ee",
+      "ref": "{color.neutral.044}",
+      "source": "frontend/src/app.css:1990"
+    },
+    "brand.on-logo": {
+      "value": "#1d1c1a",
+      "ref": "{color.neutral.773}",
+      "source": "frontend/src/app.css:1991"
+    },
+    "brand.on-primary": {
+      "value": "#10251b",
+      "ref": "{color.sage.757}",
+      "source": "frontend/src/app.css:1972"
+    },
+    "brand.primary": {
+      "value": "#77d4ac",
+      "ref": "{color.green.199}",
+      "source": "frontend/src/app.css:1969"
+    },
+    "brand.primary-hover": {
+      "value": "#9ce4c3",
+      "ref": "{color.green.138}",
+      "source": "frontend/src/app.css:1970"
+    },
+    "brand.primary-soft": {
+      "value": "#2c3a32",
+      "ref": "{color.sage.667}",
+      "source": "frontend/src/app.css:1971"
+    },
+    "chart.calendar-0": {
+      "value": "#3e3b39",
+      "ref": "{color.neutral.645}",
+      "source": "frontend/src/app.css:2013"
+    },
+    "chart.calendar-1": {
+      "value": "#347247",
+      "ref": "{color.green.501}",
+      "source": "frontend/src/app.css:2014"
+    },
+    "chart.calendar-2": {
+      "value": "#60aa72",
+      "ref": "{color.green.325}",
+      "source": "frontend/src/app.css:2015"
+    },
+    "chart.calendar-3": {
+      "value": "#90cc96",
+      "ref": "{color.green.210-2}",
+      "source": "frontend/src/app.css:2016"
+    },
+    "chart.calendar-4": {
+      "value": "#c7edb5",
+      "ref": "{color.green.095}",
+      "source": "frontend/src/app.css:2017"
+    },
+    "chart.calendar-active-label": {
+      "value": "#10231c",
+      "ref": "{color.sage.763}",
+      "source": "frontend/src/app.css:2020"
+    },
+    "chart.calendar-label": {
+      "value": "#f2f0ee",
+      "ref": "{color.neutral.044}",
+      "source": "frontend/src/app.css:2019"
+    },
+    "chart.calendar-ring": {
+      "value": "#f2f0ee",
+      "ref": "{color.neutral.044}",
+      "source": "frontend/src/app.css:2018"
+    },
+    "chart.calendar-strong-label": {
+      "value": "#10231c",
+      "ref": "{color.sage.763}",
+      "source": "frontend/src/app.css:2021"
+    },
+    "chart.comparison-down": {
+      "value": "#ffadb1",
+      "ref": "{color.red.172}",
+      "source": "frontend/src/app.css:2025"
+    },
+    "chart.peak": {
+      "value": "#f5c519",
+      "ref": "{color.yellow.158}",
+      "source": "frontend/src/app.css:2039"
+    },
+    "chart.series": {
+      "value": "#77d4ac",
+      "ref": "{color.green.199}",
+      "source": "frontend/src/app.css:2026"
+    },
+    "control.accent": {
+      "value": "#d9d5cf",
+      "ref": "{color.neutral.126}",
+      "source": "frontend/src/app.css:1997"
+    },
+    "control.accent-soft": {
+      "value": "#46433f",
+      "ref": "{color.neutral.616}",
+      "source": "frontend/src/app.css:1998"
+    },
+    "decorative.blue": {
+      "value": "#4bb6df",
+      "ref": "{color.blue.269}",
+      "source": "frontend/src/app.css:1509"
+    },
+    "decorative.coral": {
+      "value": "#f06373",
+      "ref": "{color.red.319}",
+      "source": "frontend/src/app.css:1510"
+    },
+    "decorative.green": {
+      "value": "#86a912",
+      "ref": "{color.lime.316}",
+      "source": "frontend/src/app.css:1506"
+    },
+    "decorative.heading-border": {
+      "value": "#9c884f",
+      "ref": "{color.yellow.368}",
+      "source": "frontend/src/app.css:2012"
+    },
+    "decorative.ink": {
+      "value": "#20332b",
+      "ref": "{color.sage.698}",
+      "source": "frontend/src/app.css:1511"
+    },
+    "decorative.poster-heading-ink": {
+      "value": "#ffe9a5",
+      "ref": "{color.yellow.064}",
+      "source": "frontend/src/app.css:2010"
+    },
+    "decorative.poster-yellow": {
+      "value": "#54451d",
+      "ref": "{color.yellow.603}",
+      "source": "frontend/src/app.css:2009"
+    },
+    "decorative.yellow": {
+      "value": "#f5c519",
+      "ref": "{color.yellow.158}",
+      "source": "frontend/src/app.css:1508"
+    },
+    "glass.action-foreground": {
+      "value": "#f2f0ee",
+      "ref": "{color.neutral.044}",
+      "source": "frontend/src/app.css:2073"
+    },
+    "glass.danger-foreground": {
+      "value": "#301318",
+      "ref": "{color.red.768}",
+      "source": "frontend/src/app.css:2070"
+    },
+    "glass.edge": {
+      "value": "#ffffff40",
+      "ref": "{color.alpha.white-a25}",
+      "source": "frontend/src/app.css:2064"
+    },
+    "glass.fill-base": {
+      "value": "#474544",
+      "ref": "{color.neutral.608}",
+      "source": "frontend/src/app.css:2071"
+    },
+    "glass.reflection": {
+      "value": "#ffffff05",
+      "ref": "{color.alpha.white-a02}",
+      "source": "frontend/src/app.css:2066"
+    },
+    "glass.rim": {
+      "value": "#00000038",
+      "ref": "{color.alpha.black-a22}",
+      "source": "frontend/src/app.css:2067"
+    },
+    "glass.shadow": {
+      "value": "#00000047",
+      "ref": "{color.alpha.black-a28}",
+      "source": "frontend/src/app.css:2068"
+    },
+    "glass.sheen": {
+      "value": "#ffffff2e",
+      "ref": "{color.alpha.white-a18}",
+      "source": "frontend/src/app.css:2065"
+    },
+    "glass.surface": {
+      "value": "#47454466",
+      "ref": "{color.alpha.neutral-608-a40}",
+      "source": "frontend/src/app.css:2062"
+    },
+    "glass.surface-hover": {
+      "value": "#47454499",
+      "ref": "{color.alpha.neutral-608-a60}",
+      "source": "frontend/src/app.css:2063"
+    },
+    "map.footprint-route-1": {
+      "value": "#77d4ac",
+      "ref": "{color.green.199}",
+      "source": "frontend/src/lib/api/map-style.ts:141"
+    },
+    "map.footprint-route-2": {
+      "value": "#94baff",
+      "ref": "{color.blue.212}",
+      "source": "frontend/src/lib/api/map-style.ts:143"
+    },
+    "map.footprint-route-3": {
+      "value": "#f2b087",
+      "ref": "{color.orange.190}",
+      "source": "frontend/src/lib/api/map-style.ts:145"
+    },
+    "map.footprint-route-4": {
+      "value": "#d3a2ed",
+      "ref": "{color.purple.217}",
+      "source": "frontend/src/lib/api/map-style.ts:147"
+    },
+    "map.footprint-route-5": {
+      "value": "#8bd0d9",
+      "ref": "{color.teal.185}",
+      "source": "frontend/src/lib/api/map-style.ts:149"
+    },
+    "map.footprint-route-6": {
+      "value": "#f29bbb",
+      "ref": "{color.pink.214}",
+      "source": "frontend/src/lib/api/map-style.ts:151"
+    },
+    "map.globe-border": {
+      "value": "#33302d",
+      "ref": "{color.neutral.689}",
+      "source": "frontend/src/lib/map/footprint-colors.ts:59"
+    },
+    "map.globe-dot": {
+      "value": "#4d4945",
+      "ref": "{color.neutral.592}",
+      "source": "frontend/src/lib/map/footprint-colors.ts:56"
+    },
+    "map.globe-dot-region": {
+      "value": "#4f9a69",
+      "ref": "{color.green.376}",
+      "source": "frontend/src/lib/map/footprint-colors.ts:66"
+    },
+    "map.globe-dot-region-selected": {
+      "value": "#76c992",
+      "ref": "{color.green.232}",
+      "source": "frontend/src/lib/map/footprint-colors.ts:67"
+    },
+    "map.globe-halo": {
+      "value": "#3a4540",
+      "ref": "{color.sage.621}",
+      "source": "frontend/src/lib/map/footprint-colors.ts:60"
+    },
+    "map.globe-land": {
+      "value": "#3b3835",
+      "ref": "{color.neutral.657}",
+      "source": "frontend/src/lib/map/footprint-colors.ts:57"
+    },
+    "map.globe-land-shadow": {
+      "value": "#1a1918",
+      "ref": "{color.neutral.786}",
+      "source": "frontend/src/lib/map/footprint-colors.ts:58"
+    },
+    "map.globe-limb": {
+      "value": "#000000",
+      "ref": "{color.neutral.black}",
+      "source": "frontend/src/lib/map/footprint-colors.ts:61"
+    },
+    "map.globe-ocean": {
+      "value": "#252321",
+      "ref": "{color.neutral.742}",
+      "source": "frontend/src/lib/map/footprint-colors.ts:55"
+    },
+    "map.globe-region": {
+      "value": "#3a5143",
+      "ref": "{color.green.589}",
+      "source": "frontend/src/lib/map/footprint-colors.ts:63"
+    },
+    "map.globe-region-selected": {
+      "value": "#4b6d58",
+      "ref": "{color.green.498}",
+      "source": "frontend/src/lib/map/footprint-colors.ts:64"
+    },
+    "map.globe-space": {
+      "value": "#292725",
+      "ref": "{color.neutral.726}",
+      "source": "frontend/src/lib/map/footprint-colors.ts:54"
+    },
+    "map.heat-1": {
+      "value": "#c0dfac",
+      "ref": "{color.lime.132}",
+      "source": "frontend/src/lib/map/footprint-colors.ts:21"
+    },
+    "map.heat-16": {
+      "value": "#bd432c",
+      "ref": "{color.red.450}",
+      "source": "frontend/src/lib/map/footprint-colors.ts:25"
+    },
+    "map.heat-2": {
+      "value": "#72b78a",
+      "ref": "{color.green.279}",
+      "source": "frontend/src/lib/map/footprint-colors.ts:22"
+    },
+    "map.heat-4": {
+      "value": "#2d9474",
+      "ref": "{color.green.401}",
+      "source": "frontend/src/lib/map/footprint-colors.ts:23"
+    },
+    "map.heat-8": {
+      "value": "#e69338",
+      "ref": "{color.orange.267}",
+      "source": "frontend/src/lib/map/footprint-colors.ts:24"
+    },
+    "map.local-background": {
+      "value": "#302e2c",
+      "ref": "{color.neutral.697}",
+      "source": "frontend/src/lib/api/map-style.ts:117"
+    },
+    "map.participant-01": {
+      "value": "#b15b58",
+      "ref": "{color.red.427}",
+      "source": "frontend/src/lib/map/together-colors.ts:3"
+    },
+    "map.participant-02": {
+      "value": "#6f609b",
+      "ref": "{color.purple.472}",
+      "source": "frontend/src/lib/map/together-colors.ts:3"
+    },
+    "map.participant-03": {
+      "value": "#d13b42",
+      "ref": "{color.red.422}",
+      "source": "frontend/src/lib/map/together-colors.ts:3"
+    },
+    "map.participant-04": {
+      "value": "#487c3c",
+      "ref": "{color.green.466}",
+      "source": "frontend/src/lib/map/together-colors.ts:3"
+    },
+    "map.participant-05": {
+      "value": "#cf4c8a",
+      "ref": "{color.pink.389}",
+      "source": "frontend/src/lib/map/together-colors.ts:4"
+    },
+    "map.participant-06": {
+      "value": "#5d72a0",
+      "ref": "{color.blue.446-2}",
+      "source": "frontend/src/lib/map/together-colors.ts:4"
+    },
+    "map.participant-07": {
+      "value": "#a54477",
+      "ref": "{color.pink.469}",
+      "source": "frontend/src/lib/map/together-colors.ts:4"
+    },
+    "map.participant-08": {
+      "value": "#007eaa",
+      "ref": "{color.blue.443}",
+      "source": "frontend/src/lib/map/together-colors.ts:4"
+    },
+    "map.participant-09": {
+      "value": "#827043",
+      "ref": "{color.yellow.449}",
+      "source": "frontend/src/lib/map/together-colors.ts:5"
+    },
+    "map.participant-10": {
+      "value": "#526ac7",
+      "ref": "{color.blue.447}",
+      "source": "frontend/src/lib/map/together-colors.ts:5"
+    },
+    "map.participant-11": {
+      "value": "#788000",
+      "ref": "{color.lime.426}",
+      "source": "frontend/src/lib/map/together-colors.ts:5"
+    },
+    "map.participant-12": {
+      "value": "#00828c",
+      "ref": "{color.teal.447}",
+      "source": "frontend/src/lib/map/together-colors.ts:5"
+    },
+    "map.participant-13": {
+      "value": "#a26700",
+      "ref": "{color.yellow.436}",
+      "source": "frontend/src/lib/map/together-colors.ts:6"
+    },
+    "map.participant-14": {
+      "value": "#9a5ac7",
+      "ref": "{color.purple.413}",
+      "source": "frontend/src/lib/map/together-colors.ts:6"
+    },
+    "map.participant-15": {
+      "value": "#c05419",
+      "ref": "{color.orange.424}",
+      "source": "frontend/src/lib/map/together-colors.ts:6"
+    },
+    "map.participant-16": {
+      "value": "#008474",
+      "ref": "{color.teal.450-2}",
+      "source": "frontend/src/lib/map/together-colors.ts:6"
+    },
+    "map.province-sea": {
+      "value": "#6f7a74",
+      "ref": "{color.sage.432}",
+      "source": "frontend/src/app.css:2024"
+    },
+    "map.province-unvisited": {
+      "value": "#45423e",
+      "ref": "{color.neutral.619}",
+      "source": "frontend/src/app.css:2023"
+    },
+    "map.replay-travelled": {
+      "value": "#77d4ac",
+      "ref": "{color.green.199}",
+      "source": "frontend/src/lib/api/map-style.ts:162"
+    },
+    "map.replay-untravelled": {
+      "value": "#6f6a64",
+      "ref": "{color.neutral.473}",
+      "source": "frontend/src/lib/api/map-style.ts:161"
+    },
+    "map.route": {
+      "value": "#77d4ac",
+      "ref": "{color.green.199}",
+      "source": "frontend/src/lib/api/map-style.ts:132"
+    },
+    "map.route-thumbnail": {
+      "value": "#2c3a31",
+      "ref": "{color.sage.667-2}",
+      "source": "frontend/src/app.css:2022"
+    },
+    "nav.active": {
+      "value": "#4d4644",
+      "ref": "{color.neutral.600}",
+      "source": "frontend/src/app.css:2007"
+    },
+    "nav.header-tab-track": {
+      "value": "#292725",
+      "ref": "{color.neutral.726}",
+      "source": "frontend/src/app.css:2003",
+      "web": "var(--background)"
+    },
+    "nav.hover": {
+      "value": "#ffffff12",
+      "ref": "{color.alpha.white-a07}",
+      "source": "frontend/src/app.css:2006"
+    },
+    "nav.on-active": {
+      "value": "#f2f0ee",
+      "ref": "{color.neutral.044}",
+      "source": "frontend/src/app.css:2008"
+    },
+    "nav.on-segment-lens": {
+      "value": "#f2f0ee",
+      "ref": "{color.neutral.044}",
+      "source": "frontend/src/app.css:1995"
+    },
+    "nav.segment-lens": {
+      "value": "#5a5552",
+      "ref": "{color.neutral.547}",
+      "source": "frontend/src/app.css:1994"
+    },
+    "nav.segment-track": {
+      "value": "#3e3b39",
+      "ref": "{color.neutral.645}",
+      "source": "frontend/src/app.css:1996"
+    },
+    "overlay.scrim": {
+      "value": "#00000080",
+      "ref": "{color.alpha.black-a50}",
+      "source": "frontend/src/app.css:204"
+    },
+    "overlay.scrollbar-thumb": {
+      "value": "#b1aca675",
+      "ref": "{color.alpha.neutral-253-a46}",
+      "source": "frontend/src/app.css:1977",
+      "web": "color-mix(in srgb, var(--muted-foreground) 46%, transparent)"
+    },
+    "overlay.shadow-popover": {
+      "value": "#1e302b26",
+      "ref": "{color.alpha.sage-708-a15}",
+      "source": "frontend/src/app.css:205"
+    },
+    "recap.dock-tint": {
+      "value": "#37332e",
+      "ref": "{color.neutral.676}",
+      "source": "frontend/src/app.css:2036"
+    },
+    "recap.forest": {
+      "value": "#1e2421",
+      "ref": "{color.neutral.747}",
+      "source": "frontend/src/app.css:2027"
+    },
+    "recap.forest-deep": {
+      "value": "#151917",
+      "ref": "{color.neutral.792}",
+      "source": "frontend/src/app.css:2028"
+    },
+    "recap.forest-ink": {
+      "value": "#f2f0ee",
+      "ref": "{color.neutral.044}",
+      "source": "frontend/src/app.css:2029"
+    },
+    "recap.forest-muted": {
+      "value": "#a9b6ae",
+      "ref": "{color.sage.236}",
+      "source": "frontend/src/app.css:2030"
+    },
+    "recap.hero-number": {
+      "value": "#77d4ac",
+      "ref": "{color.green.199}",
+      "source": "frontend/src/app.css:2035"
+    },
+    "receipt.cap-accent": {
+      "value": "#77d4ac",
+      "ref": "{color.green.199}",
+      "source": "frontend/src/app.css:2045"
+    },
+    "receipt.cap-bg": {
+      "value": "#1c1b19",
+      "ref": "{color.neutral.778}",
+      "source": "frontend/src/app.css:2043"
+    },
+    "receipt.cap-border": {
+      "value": "#3c3935",
+      "ref": "{color.neutral.654}",
+      "source": "frontend/src/app.css:2047"
+    },
+    "receipt.cap-ink": {
+      "value": "#f2f0ee",
+      "ref": "{color.neutral.044}",
+      "source": "frontend/src/app.css:2044"
+    },
+    "receipt.cap-muted": {
+      "value": "#a9b6ae",
+      "ref": "{color.sage.236}",
+      "source": "frontend/src/app.css:2046"
+    },
+    "receipt.edge": {
+      "value": "#4a4641",
+      "ref": "{color.neutral.604}",
+      "source": "frontend/src/app.css:2040"
+    },
+    "receipt.ink": {
+      "value": "#1c1b19",
+      "ref": "{color.neutral.778}",
+      "source": "frontend/src/app.css:2038"
+    },
+    "receipt.leader": {
+      "value": "#524d47",
+      "ref": "{color.neutral.577}",
+      "source": "frontend/src/app.css:2042"
+    },
+    "receipt.mark": {
+      "value": "#f5c519",
+      "ref": "{color.yellow.158}",
+      "source": "frontend/src/app.css:2039"
+    },
+    "receipt.perforation": {
+      "value": "#56514b",
+      "ref": "{color.neutral.562}",
+      "source": "frontend/src/app.css:2041"
+    },
+    "receipt.yellow": {
+      "value": "#f5d36c",
+      "ref": "{color.yellow.125}",
+      "source": "frontend/src/app.css:2088",
+      "web": "var(--recap-gold)"
+    },
+    "status.error": {
+      "value": "#ffadb1",
+      "ref": "{color.red.172}",
+      "source": "frontend/src/app.css:1979"
+    },
+    "status.error-border": {
+      "value": "#91525c",
+      "ref": "{color.red.485}",
+      "source": "frontend/src/app.css:1981"
+    },
+    "status.error-soft": {
+      "value": "#40252a",
+      "ref": "{color.red.699}",
+      "source": "frontend/src/app.css:1980"
+    },
+    "status.success": {
+      "value": "#9fe1b6",
+      "ref": "{color.green.146}",
+      "source": "frontend/src/app.css:1982"
+    },
+    "status.success-border": {
+      "value": "#4c8362",
+      "ref": "{color.green.438}",
+      "source": "frontend/src/app.css:1984"
+    },
+    "status.success-soft": {
+      "value": "#24392d",
+      "ref": "{color.sage.677}",
+      "source": "frontend/src/app.css:1983"
+    },
+    "status.warning": {
+      "value": "#f5d391",
+      "ref": "{color.yellow.119}",
+      "source": "frontend/src/app.css:1985"
+    },
+    "status.warning-border": {
+      "value": "#806b41",
+      "ref": "{color.yellow.462}",
+      "source": "frontend/src/app.css:1987"
+    },
+    "status.warning-soft": {
+      "value": "#3a3020",
+      "ref": "{color.stone.685}",
+      "source": "frontend/src/app.css:1986"
+    },
+    "surface.background": {
+      "value": "#292725",
+      "ref": "{color.neutral.726}",
+      "source": "frontend/src/app.css:1966"
+    },
+    "surface.default": {
+      "value": "#33312f",
+      "ref": "{color.neutral.685}",
+      "source": "frontend/src/app.css:1967"
+    },
+    "surface.desk": {
+      "value": "#201e1c",
+      "ref": "{color.neutral.764}",
+      "source": "frontend/src/app.css:2087",
+      "web": "var(--recap-desk)"
+    },
+    "surface.header": {
+      "value": "#3a3735",
+      "ref": "{color.neutral.661}",
+      "source": "frontend/src/app.css:1999"
+    },
+    "surface.hero": {
+      "value": "#33312f",
+      "ref": "{color.neutral.685}",
+      "source": "frontend/src/app.css:2000",
+      "web": "var(--surface)"
+    },
+    "surface.muted": {
+      "value": "#3e3b39",
+      "ref": "{color.neutral.645}",
+      "source": "frontend/src/app.css:1973"
+    },
+    "surface.paper": {
+      "value": "#312f2c",
+      "ref": "{color.neutral.694}",
+      "source": "frontend/src/app.css:2086",
+      "web": "var(--recap-paper)"
+    },
+    "surface.recording": {
+      "value": "#161514",
+      "ref": "{color.neutral.804}",
+      "source": "frontend/src/app.css:2049"
+    },
+    "surface.well": {
+      "value": "#272523",
+      "ref": "{color.neutral.734}",
+      "source": "frontend/src/app.css:2089",
+      "web": "var(--recap-well)"
+    },
+    "swatch.dark-bg": {
+      "value": "#292725",
+      "ref": "{color.neutral.726}",
+      "source": "frontend/src/app.css:132"
+    },
+    "swatch.dark-fg": {
+      "value": "#f2f0ee",
+      "ref": "{color.neutral.044}",
+      "source": "frontend/src/app.css:133"
+    },
+    "swatch.light-bg": {
+      "value": "#f6f7f4",
+      "ref": "{color.neutral.025}",
+      "source": "frontend/src/app.css:130"
+    },
+    "swatch.light-fg": {
+      "value": "#202d23",
+      "ref": "{color.sage.718}",
+      "source": "frontend/src/app.css:131"
+    },
+    "text.default": {
+      "value": "#f2f0ee",
+      "ref": "{color.neutral.044}",
+      "source": "frontend/src/app.css:1968"
+    },
+    "text.detail": {
+      "value": "#ffe9a5",
+      "ref": "{color.yellow.064}",
+      "source": "frontend/src/app.css:2011"
+    },
+    "text.header": {
+      "value": "#f2f0ee",
+      "ref": "{color.neutral.044}",
+      "source": "frontend/src/app.css:2001"
+    },
+    "text.header-muted": {
+      "value": "#b1aca6",
+      "ref": "{color.neutral.253}",
+      "source": "frontend/src/app.css:2002"
+    },
+    "text.muted": {
+      "value": "#b1aca6",
+      "ref": "{color.neutral.253}",
+      "source": "frontend/src/app.css:1974"
+    },
+    "text.recording": {
+      "value": "#f6f4f1",
+      "ref": "{color.neutral.032}",
+      "source": "frontend/src/app.css:2050"
+    },
+    "wellbeing.anxiety": {
+      "value": "#ffab80",
+      "ref": "{color.orange.186}",
+      "source": "frontend/src/app.css:2052"
+    },
+    "wellbeing.dose": {
+      "value": "#c3e66b",
+      "ref": "{color.lime.125}",
+      "source": "frontend/src/app.css:2061"
+    },
+    "wellbeing.effect": {
+      "value": "#ff9aa8",
+      "ref": "{color.red.206}",
+      "source": "frontend/src/app.css:2059"
+    },
+    "wellbeing.energy": {
+      "value": "#ffd75e",
+      "ref": "{color.yellow.109}",
+      "source": "frontend/src/app.css:2053"
+    },
+    "wellbeing.focus": {
+      "value": "#7cc7f2",
+      "ref": "{color.blue.203}",
+      "source": "frontend/src/app.css:2054"
+    },
+    "wellbeing.function": {
+      "value": "#7fdba5",
+      "ref": "{color.green.181}",
+      "source": "frontend/src/app.css:2055"
+    },
+    "wellbeing.mood": {
+      "value": "#b3a8ff",
+      "ref": "{color.purple.226}",
+      "source": "frontend/src/app.css:2051"
+    },
+    "wellbeing.note": {
+      "value": "#f2a1c8",
+      "ref": "{color.pink.200}",
+      "source": "frontend/src/app.css:2060"
+    },
+    "wellbeing.sleep": {
+      "value": "#6fe0dc",
+      "ref": "{color.teal.160}",
+      "source": "frontend/src/app.css:2056"
+    },
+    "wellbeing.sleep-quality": {
+      "value": "#9db1ff",
+      "ref": "{color.blue.225}",
+      "source": "frontend/src/app.css:2057"
+    },
+    "wellbeing.wakeups": {
+      "value": "#bba8ff",
+      "ref": "{color.purple.220}",
+      "source": "frontend/src/app.css:2058"
+    }
+  }
+}

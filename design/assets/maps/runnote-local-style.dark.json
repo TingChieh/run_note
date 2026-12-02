@@ -1,0 +1,146 @@
+{
+  "version": 8,
+  "name": "RunNote local (dark)",
+  "metadata": {
+    "runnote:description": "Reference only. The Web app builds this style in code (createRouteMapStyle) and adds layers at runtime; external basemaps (OpenFreeMap positron/dark/liberty) are inserted below these layers by basemap-controller.ts and may fail without blocking the route.",
+    "runnote:sources": {
+      "background": "frontend/src/lib/api/map-style.ts:117",
+      "route-color": "frontend/src/lib/api/map-style.ts:132",
+      "route-width": "frontend/src/lib/components/RouteMap.svelte:165",
+      "route-point-radius": "frontend/src/lib/components/RouteMap.svelte:173",
+      "end-marker": "frontend/src/lib/components/RouteMap.svelte:178",
+      "footprint-palette-light": "frontend/src/lib/components/FootprintMap.svelte:579",
+      "footprint-palette-dark": "frontend/src/lib/api/map-style.ts:138",
+      "footprint-line": "frontend/src/lib/components/FootprintMap.svelte:741",
+      "footprint-casing": "frontend/src/lib/components/FootprintMap.svelte:733",
+      "replay": "frontend/src/lib/api/map-style.ts:161",
+      "replay-width": "frontend/src/lib/replay/replay-map.ts:65"
+    },
+    "runnote:markers": {
+      "start": {
+        "label": "起",
+        "color": "#77d4ac",
+        "size": 28,
+        "border": "2px #ffffff",
+        "shape": "circle"
+      },
+      "end": {
+        "label": "终",
+        "color": "#bd4d29",
+        "size": 28,
+        "border": "2px #ffffff",
+        "shape": "circle"
+      }
+    },
+    "runnote:footprint-palette": [
+      "#77d4ac",
+      "#94baff",
+      "#f2b087",
+      "#d3a2ed",
+      "#8bd0d9",
+      "#f29bbb"
+    ],
+    "runnote:replay": {
+      "untravelled": "#6f6a64",
+      "travelled": "#77d4ac"
+    }
+  },
+  "sources": {
+    "route": {
+      "type": "geojson",
+      "data": {
+        "type": "FeatureCollection",
+        "features": []
+      }
+    },
+    "footprints": {
+      "type": "geojson",
+      "data": {
+        "type": "FeatureCollection",
+        "features": []
+      }
+    }
+  },
+  "layers": [
+    {
+      "id": "background",
+      "type": "background",
+      "paint": {
+        "background-color": "#302e2c"
+      }
+    },
+    {
+      "id": "footprint-casing",
+      "type": "line",
+      "source": "footprints",
+      "filter": [
+        "==",
+        "$type",
+        "LineString"
+      ],
+      "paint": {
+        "line-color": "#302e2c",
+        "line-width": 5,
+        "line-opacity": 0.65
+      },
+      "layout": {
+        "line-join": "round",
+        "line-cap": "round"
+      }
+    },
+    {
+      "id": "footprint-lines",
+      "type": "line",
+      "source": "footprints",
+      "filter": [
+        "==",
+        "$type",
+        "LineString"
+      ],
+      "paint": {
+        "line-color": [
+          "get",
+          "color"
+        ],
+        "line-width": 3,
+        "line-opacity": 0.8
+      },
+      "layout": {
+        "line-join": "round",
+        "line-cap": "round"
+      }
+    },
+    {
+      "id": "route-lines",
+      "type": "line",
+      "source": "route",
+      "filter": [
+        "==",
+        "$type",
+        "LineString"
+      ],
+      "paint": {
+        "line-color": "#77d4ac",
+        "line-width": 4
+      },
+      "layout": {
+        "line-join": "round",
+        "line-cap": "round"
+      }
+    },
+    {
+      "id": "route-points",
+      "type": "circle",
+      "source": "route",
+      "filter": [
+        "==",
+        "$type",
+        "Point"
+      ],
+      "paint": {
+        "circle-radius": 5,
+        "circle-color": "#77d4ac"
+      }
+    }
+  ]
+}

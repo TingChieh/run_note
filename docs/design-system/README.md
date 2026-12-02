@@ -21,6 +21,7 @@
 | 落地规则、迁移进度与负责人决定 | [brand.md](brand.md)（已实施的令牌同步在 [tokens.md](tokens.md)） |
 | 当前令牌实际值 | [tokens.md](tokens.md) → `frontend/src/app.css` |
 | 移动端信息架构与记录流状态机 | [移动端方案](../mobile-ui-design/README.md)（视觉以 brand.md 为准） |
+| 跨平台（Android / iOS）设计语言、tokens、资产与验收 | [`design/`](../../design/README.md)：跨端单一事实来源；本目录的 brand / tokens / components / patterns 继续是 Web 实现规范 |
 
 迁移方式：页面根元素加 `.editorial-page`，共享组件用可选外观（如 `TrendChart appearance="receipt"`、`ProvinceMap appearance="ledger"`、`MetricSummary appearance="receipt"`）进入新样式，未迁移的调用方保持原样；不做全局换肤。
 
