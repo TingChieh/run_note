@@ -1,7 +1,11 @@
 package com.tingchieh.runnote.auth
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -255,6 +259,36 @@ class MobileAuthRepositoryTest {
 
         assertEquals(1, server.requestCount)
         assertTrue(results.all { it is RefreshResult.Success && it.session.refreshToken == "refresh-rotated" })
+    }
+
+    @Test
+    fun refreshPersistsRotatedTokensEvenWhenCallerScopeIsCancelled() = runBlocking {
+        tokenStore.saveSession(
+            StoredAuthSession(
+                serverUrl = serverUrl,
+                accessToken = "access-old",
+                accessExpiresAt = "2026-12-02T13:00:00Z",
+                refreshToken = "refresh-old",
+                refreshExpiresAt = "2027-03-02T14:00:00Z",
+                user = MobileUser("11111111-1111-1111-1111-111111111111", "runner@example.test", "runner1", "Runner One"),
+            ),
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBodyDelay(150, TimeUnit.MILLISECONDS)
+                .setBody(authEnvelopeJson(accessToken = "access-after-cancel", refreshToken = "refresh-after-cancel")),
+        )
+
+        val callerJob = launch(Dispatchers.Default) {
+            repository.refreshSession()
+        }
+        delay(40)
+        callerJob.cancel()
+        callerJob.join()
+
+        assertEquals("access-after-cancel", tokenStore.readSession()?.accessToken)
+        assertEquals("refresh-after-cancel", tokenStore.readSession()?.refreshToken)
     }
 
     @Test

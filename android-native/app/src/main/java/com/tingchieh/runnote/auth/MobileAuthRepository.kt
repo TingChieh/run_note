@@ -1,7 +1,9 @@
 package com.tingchieh.runnote.auth
 
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 sealed interface RestoreResult {
     data class Authenticated(val session: StoredAuthSession) : RestoreResult
@@ -122,36 +124,40 @@ class MobileAuthRepository(
     private suspend fun refreshInternal(
         initialSession: StoredAuthSession,
         serverUrl: String,
-    ): RefreshResult = refreshMutex.withLock {
-        val latest = tokenStore.readSession()
-            ?: return RefreshResult.SessionExpired("登录已过期，请重新登录")
-        // If another caller already rotated the token while we waited on the mutex, reuse it.
-        if (latest.refreshToken != initialSession.refreshToken) {
-            return RefreshResult.Success(latest)
-        }
-        return try {
-            val data = api.refresh(
-                serverUrl = serverUrl,
-                refreshToken = latest.refreshToken,
-                clientVersion = clientVersion,
-            )
-            val updated = StoredAuthSession(
-                serverUrl = serverUrl,
-                accessToken = data.accessToken,
-                accessExpiresAt = data.accessExpiresAt,
-                refreshToken = data.refreshToken,
-                refreshExpiresAt = data.refreshExpiresAt,
-                user = data.user,
-            )
-            tokenStore.saveSession(updated)
-            RefreshResult.Success(updated)
-        } catch (ex: AuthApiException.Unauthorized) {
-            tokenStore.clearSession()
-            RefreshResult.SessionExpired(ex.message)
-        } catch (ex: AuthApiException) {
-            RefreshResult.Failure(ex.message)
-        } catch (ex: SecureStorageException) {
-            RefreshResult.Failure(ex.message ?: "无法更新本机安全存储中的凭据")
+    ): RefreshResult = withContext(NonCancellable) {
+        // Keep refresh-and-persist atomic against UI-scope cancellation so a completed
+        // server-side rotation is never discarded (which would trigger replay revocation).
+        refreshMutex.withLock {
+            val latest = tokenStore.readSession()
+                ?: return@withLock RefreshResult.SessionExpired("登录已过期，请重新登录")
+            // If another caller already rotated the token while we waited on the mutex, reuse it.
+            if (latest.refreshToken != initialSession.refreshToken) {
+                return@withLock RefreshResult.Success(latest)
+            }
+            try {
+                val data = api.refresh(
+                    serverUrl = serverUrl,
+                    refreshToken = latest.refreshToken,
+                    clientVersion = clientVersion,
+                )
+                val updated = StoredAuthSession(
+                    serverUrl = serverUrl,
+                    accessToken = data.accessToken,
+                    accessExpiresAt = data.accessExpiresAt,
+                    refreshToken = data.refreshToken,
+                    refreshExpiresAt = data.refreshExpiresAt,
+                    user = data.user,
+                )
+                tokenStore.saveSession(updated)
+                RefreshResult.Success(updated)
+            } catch (ex: AuthApiException.Unauthorized) {
+                tokenStore.clearSession()
+                RefreshResult.SessionExpired(ex.message)
+            } catch (ex: AuthApiException) {
+                RefreshResult.Failure(ex.message)
+            } catch (ex: SecureStorageException) {
+                RefreshResult.Failure(ex.message ?: "无法更新本机安全存储中的凭据")
+            }
         }
     }
 

@@ -36,10 +36,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 BACKEND = ROOT / "backend"
 FRONTEND = ROOT / "frontend"
+ANDROID_NATIVE = ROOT / "android-native"
 PYTHON = BACKEND / ".venv/bin/python"
 NODE_MAJOR = 24
 NODE_CANDIDATES = ("/opt/homebrew/opt/node@24/bin", "/usr/local/opt/node@24/bin")
-AREAS = ("backend", "frontend", "infra")
+AREAS = ("backend", "frontend", "infra", "android_native")
 
 # The isolated test database's variables, derived from .env's DATABASE_URL exactly like docs/09
 # "运行测试". They are passed to child processes only and never printed.
@@ -108,6 +109,14 @@ def node_path() -> tuple[dict, str]:
         if directory and major(str(Path(directory) / "node")) == NODE_MAJOR:
             return {"PATH": f"{directory}{os.pathsep}{os.environ['PATH']}"}, directory
     return {}, "missing"
+
+
+def has_android_sdk() -> bool:
+    for var in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
+        value = os.environ.get(var, "").strip()
+        if value and Path(value).is_dir():
+            return True
+    return False
 
 
 def test_database_env(name: str) -> dict:
@@ -268,6 +277,47 @@ def plan(
         else:
             notes.append(("infra", "shellcheck", "shellcheck not installed: not run"))
         notes.append(("infra", "deploy/backup rehearsals", "CI only (ops-e2e*.sh, offsite, caddy)"))
+    if "android_native" in areas:
+        if "frontend" not in areas:
+            steps.append(
+                Step(
+                    "android_native",
+                    "design tokens match Web source",
+                    ["python3", "design/tokens/tools/build_tokens.py", "--check"],
+                    ROOT,
+                )
+            )
+        steps.append(
+            Step(
+                "android_native",
+                "generated Compose tokens are current",
+                ["python3", "design/tokens/tools/build_android_tokens.py", "--check"],
+                ROOT,
+            )
+        )
+        if has_android_sdk():
+            steps.append(
+                Step(
+                    "android_native",
+                    "Gradle verify/test/assembleDebug",
+                    [
+                        "./gradlew",
+                        "--no-daemon",
+                        "verifyDesignTokens",
+                        "testDebugUnitTest",
+                        "assembleDebug",
+                    ],
+                    ANDROID_NATIVE,
+                )
+            )
+        else:
+            notes.append(
+                (
+                    "android_native",
+                    "Gradle tests + assembleDebug",
+                    "ANDROID_HOME / ANDROID_SDK_ROOT not set: not run",
+                )
+            )
     return steps, notes
 
 
