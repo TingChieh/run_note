@@ -134,3 +134,31 @@ export function purgeForeignSessionDrafts(userId: string | null | undefined): vo
 export function clearAllSessionDrafts(): void {
   purgeForeignSessionDrafts(null);
 }
+
+/** Writes a form's unsaved edits as a session draft; returns true when it wrote one. */
+type DraftKeeper = () => boolean;
+const keepers = new Set<DraftKeeper>();
+
+/**
+ * Lets a mounted form keep its unsaved edits when the session ends outside its own requests
+ * (the layout's focus/visibility identity check or a background 401). Returns the unregister function.
+ */
+export function registerSessionDraftKeeper(keep: DraftKeeper): () => void {
+  keepers.add(keep);
+  return () => {
+    keepers.delete(keep);
+  };
+}
+
+/** Asks every mounted form to keep its unsaved edits; true when at least one draft was written. */
+export function keepSessionDrafts(): boolean {
+  let kept = false;
+  for (const keep of keepers) {
+    try {
+      kept = keep() || kept;
+    } catch {
+      // One broken form must not stop the others from keeping their drafts.
+    }
+  }
+  return kept;
+}

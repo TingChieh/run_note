@@ -14,7 +14,7 @@
   } from '#lib/api/activities.ts';
   import { redirectToLogin } from '#lib/api/auth.ts';
   import { HealthSyncError, readHealthSyncSettings } from '#lib/api/health-sync.ts';
-  import { clearSessionDraft, readSessionDraft, saveSessionDraft } from '#lib/session-draft.ts';
+  import { clearSessionDraft, readSessionDraft, registerSessionDraftKeeper, saveSessionDraft } from '#lib/session-draft.ts';
   import ActivityHealthFillPreview from './ActivityHealthFillPreview.svelte';
   import FeedbackState from './FeedbackState.svelte';
 
@@ -47,7 +47,8 @@
     saveToken = 0,
     saveAbortController: AbortController | null = null,
     initialTags: string[] = [],
-    initialTagText = '';
+    initialTagText = '',
+    baseline: ActivityEditDraft | null = null;
 
   const draftKey = () => `activity-edit:${activity.id}`;
   interface ActivityEditDraft {
@@ -74,6 +75,18 @@
     saveSessionDraft(draftKey(), page.data.user?.id, { title, notes, category, tagText });
     redirectToLogin('expired');
   }
+  /** Session ended outside this form (layout check): keep the edits only when there are any. */
+  function keepDraft() {
+    if (
+      !baseline ||
+      (title === baseline.title &&
+        notes === baseline.notes &&
+        category === baseline.category &&
+        tagText === baseline.tagText)
+    )
+      return false;
+    return saveSessionDraft(draftKey(), page.data.user?.id, { title, notes, category, tagText });
+  }
   function handleCancel() {
     clearSessionDraft(draftKey());
     draftRestored = false;
@@ -87,6 +100,7 @@
     const baseTagText = (activity.tags ?? []).join(', ');
     initialTags = [...(activity.tags ?? [])];
     initialTagText = baseTagText;
+    baseline = { title: baseTitle, notes: baseNotes, category: baseCategory, tagText: baseTagText };
     const restored = readSessionDraft(draftKey(), page.data.user?.id, parseActivityEditDraft);
     if (
       restored &&
@@ -109,7 +123,9 @@
       draftRestored = false;
     }
     (initialFocus === 'notes' ? notesInput : titleInput).focus();
+    const unregister = registerSessionDraftKeeper(keepDraft);
     return () => {
+      unregister();
       disposed = true;
       saveToken++;
       saveAbortController?.abort();

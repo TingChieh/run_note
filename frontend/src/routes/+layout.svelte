@@ -19,7 +19,7 @@
   import { provideSettingsHeader } from '#lib/settings-header.svelte.ts';
   import FeedbackState from '#lib/components/FeedbackState.svelte';
   import PageSkeleton from '#lib/components/PageSkeleton.svelte';
-  import { AuthError, authWrite, isProtected, readSession } from '#lib/api/auth.ts';
+  import { AuthError, authWrite, isProtected, readSession, redirectToLogin } from '#lib/api/auth.ts';
   import { liquidGlass } from '#lib/styles/liquid-glass.ts';
   import { installDialogScrollLock } from '#lib/styles/dialog-scroll-lock.ts';
   import ThemeToggle from '#lib/components/ThemeToggle.svelte';
@@ -30,7 +30,7 @@
   import { isCapacitorNative } from '#lib/capacitor-env.ts';
   import { installCapacitorThemeSync } from '#lib/capacitor-theme.ts';
   import { clearHealthGrantHistory } from '#lib/capacitor-health.ts';
-  import { clearAllSessionDrafts, purgeForeignSessionDrafts } from '#lib/session-draft.ts';
+  import { clearAllSessionDrafts, keepSessionDrafts, purgeForeignSessionDrafts } from '#lib/session-draft.ts';
   import { clearNativeAccountSessions, nativeIdentityCleanupScope } from '#lib/capacitor-recorder.ts';
   import {
     RECORDING_CLAIM_CONTEXT,
@@ -288,8 +288,9 @@
       void syncCompanionActivities({ namespace }).then((outcome) => {
         if (syncDisposed) return;
         window.dispatchEvent(new CustomEvent('runnote-cache-updated'));
-        if (outcome.status === 'auth_expired' && isProtected(page.url.pathname)) {
-          window.location.replace('/admin?reason=changed');
+        if (outcome.status === 'auth_expired') {
+          // Keep unsaved form edits and come back here after signing in; a public page without edits stays put.
+          if (keepSessionDrafts() || isProtected(page.url.pathname)) redirectToLogin('expired');
         }
       });
     };
@@ -441,7 +442,9 @@
     let inFlight = false,
       pending = false,
       disposed = false,
-      preemptRetries = 0;
+      preemptRetries = 0,
+      // Set by another tab's logout or account switch: the session ended on purpose, so drafts are dropped.
+      accountChangeSignalled = false;
     const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('runnote-auth');
     async function verifyIdentity() {
       if (disposed || busy) return;
@@ -465,6 +468,10 @@
         if ((current?.id ?? null) !== (page.data.user?.id ?? null)) {
           revokePageRecordingClaim();
           const staleUserId = page.data.user?.id ?? null;
+          // The session simply ran out (no other account, no logout broadcast): keep unsaved form edits
+          // first, while the page still belongs to that account, so signing in again restores them.
+          const expired = !current && !!staleUserId && !accountChangeSignalled;
+          const keptDrafts = expired && keepSessionDrafts();
           if (staleUserId) {
             abortAllRecordingUploads(staleUserId);
             if (snapshotBeforeVerify) {
@@ -499,11 +506,14 @@
           );
           clearHealthGrantHistory();
           if (current?.id) purgeForeignSessionDrafts(current.id);
+          else if (!expired) clearAllSessionDrafts();
           identityBlocked = true;
-          if (isProtected(page.url.pathname) && !current) window.location.replace('/admin?reason=changed');
+          if (expired && (keptDrafts || isProtected(page.url.pathname))) redirectToLogin('expired');
+          else if (isProtected(page.url.pathname) && !current) redirectToLogin('changed', null);
           else window.location.reload();
           return;
         }
+        accountChangeSignalled = false;
         if (current?.id) {
           let reconciled: Awaited<ReturnType<typeof reconcileVerifiedRecordingAccount>> | null = null;
           try {
@@ -529,7 +539,7 @@
             clearHealthGrantHistory();
             identityBlocked = true;
             if (isProtected(page.url.pathname) && !reconciled.confirmedAccountId) {
-              window.location.replace('/admin?reason=changed');
+              redirectToLogin('changed', null);
             } else {
               window.location.reload();
             }
@@ -598,6 +608,7 @@
     if (channel) {
       channel.onmessage = (event) => {
         if (isAccountChangeAuthBroadcast(event.data)) {
+          accountChangeSignalled = true;
           revokePageRecordingClaim();
           abortAllRecordingUploads(page.data.user?.id ?? undefined);
           checking = true;
