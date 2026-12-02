@@ -399,7 +399,8 @@ jobs:
         run: backend/.venv/bin/python -m unittest discover -s infra/native/tests -v
       - name: Validate the Caddyfile
         run: |
-          sudo apt-get install -y debian-keyring debian-archive-keyring apt-transport-https curl
+          # curl, gpg, and apt HTTPS support are preinstalled on ubuntu-24.04; avoid downloading
+          # 31.5 MB of unused debian-keyring packages from throttled Ubuntu mirrors.
           curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | sudo gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
           curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' | sudo tee /etc/apt/sources.list.d/caddy-stable.list
           sudo apt-get update && sudo apt-get install -y caddy
