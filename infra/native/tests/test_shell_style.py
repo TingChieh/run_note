@@ -12,7 +12,14 @@ import unittest
 from pathlib import Path
 
 NATIVE = Path(__file__).resolve().parents[1]
-SCRIPTS = sorted([*(NATIVE / "ops").glob("*.sh"), *(NATIVE / "tests").glob("*.sh")])
+REPO = NATIVE.parents[1]
+SCRIPTS = sorted(
+    [
+        *(NATIVE / "ops").glob("*.sh"),
+        *(NATIVE / "tests").glob("*.sh"),
+        *(REPO / ".github" / "scripts").glob("*.sh"),
+    ]
+)
 CONDITION = re.compile(r"^\s*(if|elif|while|until)\b")
 
 

@@ -221,13 +221,27 @@ jobs:
         with:
           node-version: '24'
       - run: pnpm install --frozen-lockfile
-      - name: Cache Noto CJK font archive
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      - name: Restore Noto CJK font archive cache
+        id: cjk-font-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/ci-fonts-noto-cjk
-          key: fonts-noto-cjk-ubuntu-24.04-v1
+          key: fonts-noto-cjk-ubuntu-24.04-v2-latest
+          restore-keys: |
+            fonts-noto-cjk-ubuntu-24.04-v2-
       - name: Install and verify CJK fonts
+        id: install-cjk-fonts
+        timeout-minutes: 6
+        env:
+          CJK_FONTS_MATCHED_CACHE_KEY: ${{ steps.cjk-font-cache.outputs.cache-matched-key }}
         run: bash ../.github/scripts/install_cjk_fonts.sh
+      - name: Save Noto CJK font archive cache
+        if: steps.install-cjk-fonts.outputs.cache_save_needed == 'true' && steps.install-cjk-fonts.outputs.cache_key_suffix != ''
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/ci-fonts-noto-cjk
+          key: fonts-noto-cjk-ubuntu-24.04-v2-${{ steps.install-cjk-fonts.outputs.cache_key_suffix }}
       # `github` reporter adds per-failure annotations (readable without log access).
       - run: pnpm exec playwright test --config playwright.ui.config.ts --shard="$SHARD_INDEX/6" --reporter=list,github
       - name: Keep synthetic recap screenshots and PNGs
@@ -286,13 +300,27 @@ jobs:
         with:
           node-version: '24'
       - run: pnpm install --frozen-lockfile
-      - name: Cache Noto CJK font archive
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      - name: Restore Noto CJK font archive cache
+        id: cjk-font-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/ci-fonts-noto-cjk
-          key: fonts-noto-cjk-ubuntu-24.04-v1
+          key: fonts-noto-cjk-ubuntu-24.04-v2-latest
+          restore-keys: |
+            fonts-noto-cjk-ubuntu-24.04-v2-
       - name: Install and verify CJK fonts
+        id: install-cjk-fonts
+        timeout-minutes: 6
+        env:
+          CJK_FONTS_MATCHED_CACHE_KEY: ${{ steps.cjk-font-cache.outputs.cache-matched-key }}
         run: bash ../.github/scripts/install_cjk_fonts.sh
+      - name: Save Noto CJK font archive cache
+        if: steps.install-cjk-fonts.outputs.cache_save_needed == 'true' && steps.install-cjk-fonts.outputs.cache_key_suffix != ''
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/ci-fonts-noto-cjk
+          key: fonts-noto-cjk-ubuntu-24.04-v2-${{ steps.install-cjk-fonts.outputs.cache_key_suffix }}
       - run: pnpm exec playwright test --config playwright.ui-extended.config.ts --reporter=list,github
       - name: Keep Playwright evidence on failure
         if: failure()
@@ -390,7 +418,7 @@ jobs:
         with:
           python-version: '3.14'
       - name: shellcheck
-        run: shellcheck -x --source-path=SCRIPTDIR infra/native/ops/*.sh infra/native/tests/*.sh
+        run: shellcheck -x --source-path=SCRIPTDIR infra/native/ops/*.sh infra/native/tests/*.sh .github/scripts/*.sh
       - name: Backend virtualenv (also used by the ops unit tests)
         run: |
           python -m venv backend/.venv

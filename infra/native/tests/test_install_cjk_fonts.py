@@ -1,0 +1,470 @@
+"""Offline tests for .github/scripts/install_cjk_fonts.sh and its CI cache wiring.
+
+backend/.venv/bin/python -m unittest discover -s infra/native/tests -v
+"""
+
+import os
+import stat
+import subprocess
+import tempfile
+import textwrap
+import time
+import unittest
+from pathlib import Path
+
+import yaml
+
+REPO = Path(__file__).resolve().parents[3]
+SCRIPT = REPO / ".github" / "scripts" / "install_cjk_fonts.sh"
+CI_YML = REPO / ".github" / "workflows" / "ci.yml"
+DEFAULT_MIRROR = "http://us-west-2.ec2.archive.ubuntu.com/ubuntu/"
+FALLBACK_MIRROR = "http://archive.ubuntu.com/ubuntu/"
+
+
+def write_executable(path: Path, body: str) -> None:
+    path.write_text(textwrap.dedent(body).lstrip(), encoding="utf-8")
+    path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+
+def parse_github_output(path: Path) -> dict[str, str]:
+    if not path.exists():
+        return {}
+    result = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if "=" in line:
+            key, value = line.split("=", 1)
+            result[key] = value
+    return result
+
+
+class InstallCjkFontsTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.bin_dir = self.root / "bin"
+        self.cache_dir = self.root / "cache"
+        self.etc_dir = self.root / "etc"
+        self.bin_dir.mkdir()
+        self.cache_dir.mkdir()
+        self.etc_dir.mkdir()
+
+        self.apt_conf = self.etc_dir / "99ci-network"
+        self.apt_mirrors = self.etc_dir / "apt-mirrors.txt"
+        self.apt_sources = self.etc_dir / "ubuntu.sources"
+        self.apt_legacy_sources = self.etc_dir / "sources.list"
+        self.call_log = self.root / "calls.log"
+        self.github_output = self.root / "github_output.txt"
+
+        self.apt_mirrors.write_text(f"{DEFAULT_MIRROR}\n", encoding="utf-8")
+        self._install_fake_tools()
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _install_fake_tools(self) -> None:
+        write_executable(
+            self.bin_dir / "sudo",
+            """
+            #!/usr/bin/env bash
+            exec "$@"
+            """,
+        )
+        write_executable(
+            self.bin_dir / "dpkg-deb",
+            """
+            #!/usr/bin/env bash
+            set -euo pipefail
+            if [ "${1:-}" = "--info" ] && [ -f "${2:-}" ] && grep -q '^VALID-DEB$' "$2"; then
+              exit 0
+            fi
+            exit 2
+            """,
+        )
+        write_executable(
+            self.bin_dir / "dpkg",
+            """
+            #!/usr/bin/env bash
+            set -euo pipefail
+            printf 'dpkg %s\n' "$*" >> "$FAKE_CALL_LOG"
+            if [ "${FAKE_DPKG_FAIL:-0}" = "1" ]; then
+              exit 1
+            fi
+            exit 0
+            """,
+        )
+        write_executable(
+            self.bin_dir / "fc-cache",
+            """
+            #!/usr/bin/env bash
+            printf 'fc-cache %s\n' "$*" >> "$FAKE_CALL_LOG"
+            exit 0
+            """,
+        )
+        write_executable(
+            self.bin_dir / "fc-list",
+            """
+            #!/usr/bin/env bash
+            printf 'fc-list %s\n' "$*" >> "$FAKE_CALL_LOG"
+            if [ "${FAKE_FC_LIST_EMPTY:-0}" = "1" ]; then
+              exit 0
+            fi
+            echo '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc: Noto Sans CJK SC'
+            """,
+        )
+        write_executable(
+            self.bin_dir / "apt-get",
+            """
+            #!/usr/bin/env bash
+            set -euo pipefail
+
+            active_mirror="unknown"
+            if [ -f "$CJK_FONTS_APT_MIRRORS_FILE" ]; then
+              active_mirror="$(head -n 1 "$CJK_FONTS_APT_MIRRORS_FILE" | tr -d '\\r')"
+            elif [ -f "$CJK_FONTS_APT_SOURCES_FILE" ]; then
+              active_mirror="$(awk '/^[[:space:]]*URIs:/ {print $2; exit}' "$CJK_FONTS_APT_SOURCES_FILE")"
+            fi
+
+            subcmd="${1:-}"
+            printf 'apt-get %s mirror=%s\n' "$subcmd" "$active_mirror" >> "$FAKE_CALL_LOG"
+
+            is_fallback=0
+            if [ "$active_mirror" = "${CJK_FONTS_FALLBACK_MIRROR:-http://archive.ubuntu.com/ubuntu/}" ]; then
+              is_fallback=1
+            fi
+
+            run_behavior() {
+              local behavior="$1"
+              case "$behavior" in
+                ok)
+                  if [ "$subcmd" = "download" ]; then
+                    printf 'VALID-DEB\n' > fonts-noto-cjk_1%3a20230817+repack1-3_all.deb
+                  fi
+                  exit 0
+                  ;;
+                invalid_deb)
+                  printf 'CORRUPT-DEB\n' > fonts-noto-cjk_1%3a20230817+repack1-3_all.deb
+                  exit 0
+                  ;;
+                fail100)
+                  exit 100
+                  ;;
+                hang)
+                  sleep 30
+                  exit 0
+                  ;;
+                sleep1_ok)
+                  sleep 1
+                  if [ "$subcmd" = "download" ]; then
+                    printf 'VALID-DEB\n' > fonts-noto-cjk_1%3a20230817+repack1-3_all.deb
+                  fi
+                  exit 0
+                  ;;
+                sleep1_fail100)
+                  sleep 1
+                  exit 100
+                  ;;
+                *)
+                  echo "unknown fake behavior: $behavior" >&2
+                  exit 99
+                  ;;
+              esac
+            }
+
+            case "$subcmd" in
+              update)
+                if [ "$is_fallback" -eq 1 ]; then
+                  run_behavior "${FAKE_FALLBACK_UPDATE:-ok}"
+                else
+                  run_behavior "${FAKE_PRIMARY_UPDATE:-ok}"
+                fi
+                ;;
+              download)
+                if [ "$is_fallback" -eq 1 ]; then
+                  run_behavior "${FAKE_FALLBACK_DOWNLOAD:-ok}"
+                else
+                  run_behavior "${FAKE_PRIMARY_DOWNLOAD:-ok}"
+                fi
+                ;;
+              install)
+                if [ "$is_fallback" -eq 1 ]; then
+                  run_behavior "${FAKE_FALLBACK_INSTALL:-ok}"
+                else
+                  run_behavior "${FAKE_PRIMARY_INSTALL:-ok}"
+                fi
+                ;;
+              *)
+                exit 0
+                ;;
+            esac
+            """,
+        )
+
+    def _run_script(self, extra_env: dict[str, str] | None = None) -> tuple[subprocess.CompletedProcess, float]:
+        env = {
+            "PATH": f"{self.bin_dir}{os.pathsep}{os.environ['PATH']}",
+            "HOME": str(self.root),
+            "CJK_FONTS_CACHE_DIR": str(self.cache_dir),
+            "CJK_FONTS_APT_CONF_FILE": str(self.apt_conf),
+            "CJK_FONTS_APT_MIRRORS_FILE": str(self.apt_mirrors),
+            "CJK_FONTS_APT_SOURCES_FILE": str(self.apt_sources),
+            "CJK_FONTS_APT_LEGACY_SOURCES_FILE": str(self.apt_legacy_sources),
+            "CJK_FONTS_FALLBACK_MIRROR": FALLBACK_MIRROR,
+            "CJK_FONTS_TOTAL_TIMEOUT": "6",
+            "CJK_FONTS_UPDATE_TIMEOUT": "2",
+            "CJK_FONTS_DOWNLOAD_TIMEOUT": "1",
+            "CJK_FONTS_FALLBACK_DOWNLOAD_TIMEOUT": "1",
+            "CJK_FONTS_INSTALL_TIMEOUT": "1",
+            "CJK_FONTS_KILL_AFTER": "1",
+            "FAKE_CALL_LOG": str(self.call_log),
+            "GITHUB_OUTPUT": str(self.github_output),
+            "GITHUB_RUN_ID": "123456",
+            "GITHUB_RUN_ATTEMPT": "2",
+        }
+        if extra_env:
+            env.update(extra_env)
+        started = time.monotonic()
+        done = subprocess.run(
+            ["bash", str(SCRIPT)],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=20,
+        )
+        elapsed = time.monotonic() - started
+        return done, elapsed
+
+    def _calls(self) -> list[str]:
+        if not self.call_log.exists():
+            return []
+        return self.call_log.read_text(encoding="utf-8").splitlines()
+
+    def test_valid_cached_deb_skips_network_and_does_not_resave_cache(self) -> None:
+        cached = self.cache_dir / "fonts-noto-cjk_1%3a20230817+repack1-3_all.deb"
+        cached.write_text("VALID-DEB\n", encoding="utf-8")
+
+        done, _ = self._run_script({"CJK_FONTS_MATCHED_CACHE_KEY": "fonts-noto-cjk-ubuntu-24.04-v2-abc"})
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        calls = self._calls()
+        self.assertFalse(any(c.startswith("apt-get ") for c in calls), calls)
+        self.assertTrue(any(c.startswith("dpkg -i ") for c in calls), calls)
+        outputs = parse_github_output(self.github_output)
+        self.assertEqual(outputs.get("cache_save_needed"), "false")
+
+    def test_corrupted_cached_deb_is_discarded_repaired_and_requests_new_cache_key(self) -> None:
+        cached = self.cache_dir / "fonts-noto-cjk_1%3a20230817+repack1-3_all.deb"
+        cached.write_text("CORRUPT-DATA\n", encoding="utf-8")
+
+        done, _ = self._run_script({"CJK_FONTS_MATCHED_CACHE_KEY": "fonts-noto-cjk-ubuntu-24.04-v2-broken"})
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("Discarding invalid cached archive", done.stdout)
+        self.assertEqual(cached.read_text(encoding="utf-8"), "VALID-DEB\n")
+
+        outputs = parse_github_output(self.github_output)
+        self.assertEqual(outputs.get("cache_save_needed"), "true")
+        self.assertTrue(outputs.get("cache_key_suffix", "").endswith("-r123456-2"), outputs)
+
+    def test_empty_restored_cache_triggers_repaired_cache_key(self) -> None:
+        done, _ = self._run_script({"CJK_FONTS_MATCHED_CACHE_KEY": "fonts-noto-cjk-ubuntu-24.04-v2-empty"})
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+        outputs = parse_github_output(self.github_output)
+        self.assertEqual(outputs.get("cache_save_needed"), "true")
+        self.assertTrue(outputs.get("cache_key_suffix", "").endswith("-r123456-2"), outputs)
+
+    def test_index_update_failure_switches_apt_mirrors_file_and_succeeds(self) -> None:
+        done, _ = self._run_script(
+            {
+                "FAKE_PRIMARY_UPDATE": "fail100",
+                "FAKE_FALLBACK_UPDATE": "ok",
+                "FAKE_FALLBACK_DOWNLOAD": "ok",
+            }
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(self.apt_mirrors.read_text(encoding="utf-8").strip(), FALLBACK_MIRROR)
+        self.assertEqual(
+            [c for c in self._calls() if c.startswith("apt-get ")],
+            [
+                f"apt-get update mirror={DEFAULT_MIRROR}",
+                f"apt-get update mirror={FALLBACK_MIRROR}",
+                f"apt-get download mirror={FALLBACK_MIRROR}",
+            ],
+        )
+        outputs = parse_github_output(self.github_output)
+        self.assertEqual(outputs.get("cache_save_needed"), "true")
+        self.assertTrue(outputs.get("cache_key_suffix"))
+
+    def test_index_update_failure_switches_ubuntu_sources_when_mirrors_file_absent(self) -> None:
+        self.apt_mirrors.unlink()
+        self.apt_sources.write_text(
+            textwrap.dedent(
+                """\
+                Types: deb
+                URIs: http://azure.archive.ubuntu.com/ubuntu/
+                Suites: noble noble-updates
+
+                Types: deb
+                URIs: http://security.ubuntu.com/ubuntu/
+                Suites: noble-security
+                """
+            ),
+            encoding="utf-8",
+        )
+
+        done, _ = self._run_script(
+            {
+                "FAKE_PRIMARY_UPDATE": "fail100",
+                "FAKE_FALLBACK_UPDATE": "ok",
+                "FAKE_FALLBACK_DOWNLOAD": "ok",
+            }
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        updated_sources = self.apt_sources.read_text(encoding="utf-8")
+        self.assertIn(f"URIs: {FALLBACK_MIRROR}", updated_sources)
+        self.assertIn("URIs: http://security.ubuntu.com/ubuntu/", updated_sources)
+        self.assertNotIn("azure.archive.ubuntu.com", updated_sources)
+        self.assertEqual(
+            [c for c in self._calls() if c.startswith("apt-get ")],
+            [
+                "apt-get update mirror=http://azure.archive.ubuntu.com/ubuntu/",
+                f"apt-get update mirror={FALLBACK_MIRROR}",
+                f"apt-get download mirror={FALLBACK_MIRROR}",
+            ],
+        )
+
+    def test_both_deb_downloads_time_out_fails_fast_within_overall_budget(self) -> None:
+        done, elapsed = self._run_script(
+            {
+                "FAKE_PRIMARY_UPDATE": "ok",
+                "FAKE_PRIMARY_DOWNLOAD": "hang",
+                "FAKE_FALLBACK_UPDATE": "ok",
+                "FAKE_FALLBACK_DOWNLOAD": "hang",
+                "FAKE_PRIMARY_INSTALL": "hang",
+                "FAKE_FALLBACK_INSTALL": "hang",
+            }
+        )
+        self.assertNotEqual(done.returncode, 0, "expected failure when both deb downloads time out")
+        self.assertLess(elapsed, 5.5, f"expected fail-fast within budget, took {elapsed:.2f}s")
+        self.assertEqual(self.apt_mirrors.read_text(encoding="utf-8").strip(), FALLBACK_MIRROR)
+        apt_calls = [c for c in self._calls() if c.startswith("apt-get ")]
+        self.assertEqual(
+            apt_calls,
+            [
+                f"apt-get update mirror={DEFAULT_MIRROR}",
+                f"apt-get download mirror={DEFAULT_MIRROR}",
+                f"apt-get update mirror={FALLBACK_MIRROR}",
+                f"apt-get download mirror={FALLBACK_MIRROR}",
+            ],
+        )
+        self.assertFalse(any(c.startswith("fc-cache ") for c in self._calls()))
+        self.assertEqual(parse_github_output(self.github_output), {})
+
+    def test_fallback_mirror_index_update_failure_reports_failure(self) -> None:
+        done, _ = self._run_script(
+            {
+                "FAKE_PRIMARY_UPDATE": "fail100",
+                "FAKE_FALLBACK_UPDATE": "fail100",
+            }
+        )
+        self.assertNotEqual(done.returncode, 0, "expected failure when fallback apt-get update fails")
+        self.assertIn("::error::", done.stdout)
+        self.assertEqual(self.apt_mirrors.read_text(encoding="utf-8").strip(), FALLBACK_MIRROR)
+        self.assertEqual(
+            [c for c in self._calls() if c.startswith("apt-get ")],
+            [
+                f"apt-get update mirror={DEFAULT_MIRROR}",
+                f"apt-get update mirror={FALLBACK_MIRROR}",
+            ],
+        )
+        self.assertFalse(any(c.startswith("fc-cache ") for c in self._calls()))
+
+    def test_fallback_mirror_download_failure_reports_failure(self) -> None:
+        done, _ = self._run_script(
+            {
+                "FAKE_PRIMARY_UPDATE": "ok",
+                "FAKE_PRIMARY_DOWNLOAD": "fail100",
+                "FAKE_FALLBACK_UPDATE": "ok",
+                "FAKE_FALLBACK_DOWNLOAD": "fail100",
+            }
+        )
+        self.assertNotEqual(done.returncode, 0, "expected failure when fallback download fails")
+        self.assertIn("::error::", done.stdout)
+        self.assertEqual(
+            [c for c in self._calls() if c.startswith("apt-get ")],
+            [
+                f"apt-get update mirror={DEFAULT_MIRROR}",
+                f"apt-get download mirror={DEFAULT_MIRROR}",
+                f"apt-get update mirror={FALLBACK_MIRROR}",
+                f"apt-get download mirror={FALLBACK_MIRROR}",
+            ],
+        )
+        self.assertFalse(any(c.startswith("fc-cache ") for c in self._calls()))
+
+    def test_dpkg_failure_bounded_apt_install_fallback_switches_mirror_and_respects_timeout(self) -> None:
+        done, elapsed = self._run_script(
+            {
+                "FAKE_DPKG_FAIL": "1",
+                "FAKE_PRIMARY_UPDATE": "ok",
+                "FAKE_PRIMARY_DOWNLOAD": "ok",
+                "FAKE_PRIMARY_INSTALL": "hang",
+                "FAKE_FALLBACK_UPDATE": "ok",
+                "FAKE_FALLBACK_INSTALL": "hang",
+            }
+        )
+        self.assertNotEqual(done.returncode, 0, "expected failure when bounded apt-get install times out")
+        self.assertLess(elapsed, 5.5, f"expected bounded apt-get install fallback, took {elapsed:.2f}s")
+        self.assertEqual(
+            [c for c in self._calls() if c.startswith("apt-get ")],
+            [
+                f"apt-get update mirror={DEFAULT_MIRROR}",
+                f"apt-get download mirror={DEFAULT_MIRROR}",
+                f"apt-get install mirror={DEFAULT_MIRROR}",
+                f"apt-get update mirror={FALLBACK_MIRROR}",
+                f"apt-get install mirror={FALLBACK_MIRROR}",
+            ],
+        )
+
+    def test_overall_timeout_stops_before_exceeding_budget(self) -> None:
+        done, elapsed = self._run_script(
+            {
+                "CJK_FONTS_TOTAL_TIMEOUT": "2",
+                "CJK_FONTS_UPDATE_TIMEOUT": "2",
+                "CJK_FONTS_DOWNLOAD_TIMEOUT": "2",
+                "CJK_FONTS_FALLBACK_DOWNLOAD_TIMEOUT": "2",
+                "FAKE_PRIMARY_UPDATE": "sleep1_ok",
+                "FAKE_PRIMARY_DOWNLOAD": "sleep1_fail100",
+                "FAKE_FALLBACK_UPDATE": "ok",
+                "FAKE_FALLBACK_DOWNLOAD": "ok",
+            }
+        )
+        self.assertNotEqual(done.returncode, 0)
+        self.assertLess(elapsed, 4.0, f"expected overall deadline cutoff, took {elapsed:.2f}s")
+        self.assertIn("exceeded overall time limit", done.stdout)
+        # Budget expired after primary update (1s) + primary download (1s), so fallback apt-get update is not launched.
+        self.assertEqual(
+            [c for c in self._calls() if c.startswith("apt-get ")],
+            [
+                f"apt-get update mirror={DEFAULT_MIRROR}",
+                f"apt-get download mirror={DEFAULT_MIRROR}",
+            ],
+        )
+
+    def test_ci_workflow_font_cache_and_step_timeout_configuration(self) -> None:
+        workflow = yaml.safe_load(CI_YML.read_text(encoding="utf-8"))
+        for job_name in ("frontend-ui-shard", "frontend-ui-extended"):
+            steps = workflow["jobs"][job_name]["steps"]
+            restore_step = next(s for s in steps if s.get("id") == "cjk-font-cache")
+            install_step = next(s for s in steps if s.get("id") == "install-cjk-fonts")
+            save_step = next(s for s in steps if s.get("name") == "Save Noto CJK font archive cache")
+
+            self.assertIn("actions/cache/restore@", restore_step["uses"])
+            self.assertIn("restore-keys", restore_step["with"])
+            self.assertLessEqual(install_step["timeout-minutes"], 6)
+            self.assertIn("CJK_FONTS_MATCHED_CACHE_KEY", install_step["env"])
+            self.assertIn("actions/cache/save@", save_step["uses"])
+            self.assertIn("cache_save_needed == 'true'", save_step["if"])
+            self.assertIn("cache_key_suffix", save_step["with"]["key"])
+
+
+if __name__ == "__main__":
+    unittest.main()
