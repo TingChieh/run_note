@@ -8,6 +8,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.Dispatcher
@@ -21,6 +22,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -543,6 +545,222 @@ class MobileAuthRepositoryTest {
 
         assertTrue(refreshResult is RefreshResult.SessionExpired)
         assertNull("Storage must remain cleared after delayed refresh settles", tokenStore.readSession())
+    }
+
+    @Test
+    fun delayedRefreshRacingLogoutAllDevicesHandsOffRotatedTokenAndRevokesAllDevices() = runBlocking {
+        tokenStore.saveSession(
+            StoredAuthSession(
+                serverUrl = serverUrl,
+                accessToken = "access-initial",
+                accessExpiresAt = "2026-12-02T13:00:00Z",
+                refreshToken = "refresh-initial",
+                refreshExpiresAt = "2027-03-02T14:00:00Z",
+                user = MobileUser("11111111-1111-1111-1111-111111111111", "runner@example.test", "runner1", "Runner One"),
+            ),
+        )
+
+        val refreshInFlight = CountDownLatch(1)
+        val firstLogoutDone = CountDownLatch(1)
+        val releaseRefresh = CountDownLatch(1)
+        val recordedLog = Collections.synchronizedList(mutableListOf<String>())
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val body = request.body.readUtf8()
+                val auth = request.getHeader("Authorization")
+                return when (request.path) {
+                    "/api/v1/mobile/auth/refresh" -> {
+                        val payload = Json.parseToJsonElement(body).jsonObject
+                        recordedLog.add("refresh:${payload["refresh_token"]!!.jsonPrimitive.content}")
+                        refreshInFlight.countDown()
+                        assertTrue(releaseRefresh.await(5, TimeUnit.SECONDS))
+                        MockResponse()
+                            .setResponseCode(200)
+                            .setBody(authEnvelopeJson(accessToken = "access-rotated", refreshToken = "refresh-rotated"))
+                    }
+                    "/api/v1/mobile/auth/logout" -> {
+                        val payload = Json.parseToJsonElement(body).jsonObject
+                        val revokeAll = payload["revoke_all_devices"]!!.jsonPrimitive.boolean
+                        recordedLog.add("logout:$auth:$revokeAll")
+                        if (auth == "Bearer access-initial") {
+                            firstLogoutDone.countDown()
+                            MockResponse()
+                                .setResponseCode(401)
+                                .setBody("""{"data":null,"error":{"code":"AUTH_REQUIRED","message":"登录已过期","details":[]},"meta":{"request_id":"r1"}}""")
+                        } else if (auth == "Bearer access-rotated" && revokeAll) {
+                            MockResponse()
+                                .setResponseCode(200)
+                                .setBody("""{"data":{"logged_out":true},"error":null,"meta":{"request_id":"r2"}}""")
+                        } else {
+                            MockResponse().setResponseCode(400)
+                        }
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        val refreshDeferred = async(Dispatchers.IO) { repository.refreshSession() }
+        assertTrue(refreshInFlight.await(5, TimeUnit.SECONDS))
+
+        val logoutDeferred = async(Dispatchers.IO) { repository.logout(revokeAllDevices = true) }
+        assertTrue(firstLogoutDone.await(5, TimeUnit.SECONDS))
+
+        // Release the delayed refresh; it must hand off access-rotated to logout(true)
+        // instead of issuing logout(false) or causing logout(true) to replay refresh-initial.
+        releaseRefresh.countDown()
+
+        val refreshResult = refreshDeferred.await()
+        val logoutResult = logoutDeferred.await()
+
+        assertTrue(refreshResult is RefreshResult.SessionExpired)
+        assertTrue(logoutResult.serverRevoked)
+        assertNull(logoutResult.warningMessage)
+        assertNull(tokenStore.readSession())
+        assertEquals(
+            listOf(
+                "refresh:refresh-initial",
+                "logout:Bearer access-initial:true",
+                "logout:Bearer access-rotated:true",
+            ),
+            recordedLog.toList(),
+        )
+    }
+
+    @Test
+    fun delayedRefreshRacingLogoutAllDevicesReportsFailureWhenRotatedLogoutReturns401() = runBlocking {
+        tokenStore.saveSession(
+            StoredAuthSession(
+                serverUrl = serverUrl,
+                accessToken = "access-initial",
+                accessExpiresAt = "2026-12-02T13:00:00Z",
+                refreshToken = "refresh-initial",
+                refreshExpiresAt = "2027-03-02T14:00:00Z",
+                user = MobileUser("11111111-1111-1111-1111-111111111111", "runner@example.test", "runner1", "Runner One"),
+            ),
+        )
+
+        val refreshInFlight = CountDownLatch(1)
+        val firstLogoutDone = CountDownLatch(1)
+        val releaseRefresh = CountDownLatch(1)
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/v1/mobile/auth/refresh" -> {
+                    refreshInFlight.countDown()
+                    assertTrue(releaseRefresh.await(5, TimeUnit.SECONDS))
+                    MockResponse()
+                        .setResponseCode(200)
+                        .setBody(authEnvelopeJson(accessToken = "access-rotated", refreshToken = "refresh-rotated"))
+                }
+                "/api/v1/mobile/auth/logout" -> {
+                    if (request.getHeader("Authorization") == "Bearer access-initial") {
+                        firstLogoutDone.countDown()
+                    }
+                    MockResponse()
+                        .setResponseCode(401)
+                        .setBody("""{"data":null,"error":{"code":"AUTH_REQUIRED","message":"登录已过期","details":[]},"meta":{"request_id":"r1"}}""")
+                }
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+
+        val refreshDeferred = async(Dispatchers.IO) { repository.refreshSession() }
+        assertTrue(refreshInFlight.await(5, TimeUnit.SECONDS))
+
+        val logoutDeferred = async(Dispatchers.IO) { repository.logout(revokeAllDevices = true) }
+        assertTrue(firstLogoutDone.await(5, TimeUnit.SECONDS))
+        releaseRefresh.countDown()
+
+        val refreshResult = refreshDeferred.await()
+        val logoutResult = logoutDeferred.await()
+
+        assertTrue(refreshResult is RefreshResult.SessionExpired)
+        assertFalse("Must not claim all devices revoked when rotated logout returns 401", logoutResult.serverRevoked)
+        assertEquals("已清除本机登录状态，但未能确认所有设备均已注销", logoutResult.warningMessage)
+        assertNull(tokenStore.readSession())
+    }
+
+    @Test
+    fun logoutAllDevicesDoesNotClaimSuccessWhenRefreshReturnsInvalidRefreshToken401() = runTest {
+        tokenStore.saveSession(
+            StoredAuthSession(
+                serverUrl = serverUrl,
+                accessToken = "access-expired",
+                accessExpiresAt = "2026-12-02T13:00:00Z",
+                refreshToken = "refresh-revoked",
+                refreshExpiresAt = "2027-03-02T14:00:00Z",
+                user = MobileUser("11111111-1111-1111-1111-111111111111", "runner@example.test", "runner1", "Runner One"),
+            ),
+        )
+        server.enqueue(MockResponse().setResponseCode(401).setBody(""))
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(401)
+                .setBody("""{"data":null,"error":{"code":"INVALID_REFRESH_TOKEN","message":"登录已过期","details":[]},"meta":{"request_id":"r2"}}"""),
+        )
+
+        val result = repository.logout(revokeAllDevices = true)
+        assertFalse("Current refresh 401 cannot confirm other devices were revoked", result.serverRevoked)
+        assertEquals("已清除本机登录状态，但未能确认所有设备均已注销", result.warningMessage)
+        assertNull(tokenStore.readSession())
+    }
+
+    @Test
+    fun logoutCurrentDeviceDoesNotClaimSuccessOnGeneral401FromRefresh() = runTest {
+        tokenStore.saveSession(
+            StoredAuthSession(
+                serverUrl = serverUrl,
+                accessToken = "access-expired",
+                accessExpiresAt = "2026-12-02T13:00:00Z",
+                refreshToken = "refresh-live",
+                refreshExpiresAt = "2027-03-02T14:00:00Z",
+                user = MobileUser("11111111-1111-1111-1111-111111111111", "runner@example.test", "runner1", "Runner One"),
+            ),
+        )
+        server.enqueue(MockResponse().setResponseCode(401).setBody(""))
+        // General 401 without INVALID_REFRESH_TOKEN (e.g., gateway/auth middleware 401).
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(401)
+                .setBody("""{"data":null,"error":{"code":"AUTH_REQUIRED","message":"未授权","details":[]},"meta":{"request_id":"r2"}}"""),
+        )
+
+        val result = repository.logout(revokeAllDevices = false)
+        assertFalse("General 401 on refresh must not be misclassified as confirmed revocation", result.serverRevoked)
+        assertEquals("已清除本机登录状态，但未能通知服务器注销", result.warningMessage)
+        assertNull(tokenStore.readSession())
+    }
+
+    @Test
+    fun logoutDoesNotClaimSuccessWhenRetriedLogoutReturns401() = runTest {
+        tokenStore.saveSession(
+            StoredAuthSession(
+                serverUrl = serverUrl,
+                accessToken = "access-expired",
+                accessExpiresAt = "2026-12-02T13:00:00Z",
+                refreshToken = "refresh-live",
+                refreshExpiresAt = "2027-03-02T14:00:00Z",
+                user = MobileUser("11111111-1111-1111-1111-111111111111", "runner@example.test", "runner1", "Runner One"),
+            ),
+        )
+        server.enqueue(MockResponse().setResponseCode(401).setBody(""))
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(authEnvelopeJson(accessToken = "access-refreshed", refreshToken = "refresh-rotated")),
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(401)
+                .setBody("""{"data":null,"error":{"code":"AUTH_REQUIRED","message":"未授权","details":[]},"meta":{"request_id":"r3"}}"""),
+        )
+
+        val result = repository.logout(revokeAllDevices = false)
+        assertFalse("Retried logout 401 must not be misclassified as confirmed revocation", result.serverRevoked)
+        assertEquals("已清除本机登录状态，但未能通知服务器注销", result.warningMessage)
+        assertNull(tokenStore.readSession())
     }
 
     @Test
