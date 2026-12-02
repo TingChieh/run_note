@@ -22,11 +22,18 @@
   let dialog = $state<HTMLDialogElement>(null!), trigger = $state<HTMLButtonElement>(null!), themeProbe = $state<HTMLElement>(null!);
   let mounted = $state(false), visible = $state(false), loading = $state(false), sharing = $state(false), canShare = $state(false), nativeApp = $state(false);
   let image = $state(''), error = $state(''), style = $state<ActivityPosterStyle>('trace'), theme = $state<'auto' | 'light' | 'dark'>('auto');
-  let data = $state.raw<ActivityPosterData | null>(null), dataFor = '';
+  let data = $state.raw<ActivityPosterData | null>(null), dataFor = '', dataVersion = $state(0);
   const themes = [{ id: 'auto', name: '跟随网站' }, { id: 'light', name: '日间' }, { id: 'dark', name: '夜间' }] as const;
   const routed = $derived(activityPosterHasRoute(style));
   let controller: AbortController | null = null;
-  let blob: Blob | null = null, disposed = false, loadToken = 0, renderToken = 0, appearance = 0;
+  let blob = $state.raw<Blob | null>(null), disposed = false, loadToken = 0, renderToken = 0;
+  let rendering = $state(false), renderFailed = $state(false), renderedFor = $state(''), appearance = $state(0);
+  // What the preview must show for the current choices; export waits until the finished PNG matches it,
+  // so a redraw (e.g. switching to a route-free style) can never hand out the previous image.
+  const selectionKey = (activeStyle: ActivityPosterStyle, activeTheme: typeof theme, version: number, source: number) =>
+    `${activeStyle}|${activeTheme === 'auto' ? `auto:${version}` : activeTheme}|${source}`;
+  const currentSelection = $derived(selectionKey(style, theme, appearance, dataVersion));
+  const exportReady = $derived(!rendering && !sharing && !!image && !!blob && renderedFor === currentSelection);
   let logo: ImageBitmap | null = null, logoFor: string | null | undefined, logoLoad: Promise<void> = Promise.resolve(), logoToken = 0;
   function ensureLogo() {
     const url = page.data.site?.logo_url ?? null;
@@ -39,8 +46,8 @@
     });
   }
   const filename = () => `runnote-${activityId.slice(0, 8)}.png`;
-  function release() { if (image) URL.revokeObjectURL(image); image = ''; blob = null; canShare = false; }
-  function stop() { controller?.abort(); controller = null; ++loadToken; ++renderToken; loading = false; error = ''; release(); data = null; dataFor = ''; }
+  function release() { if (image) URL.revokeObjectURL(image); image = ''; blob = null; canShare = false; renderedFor = ''; }
+  function stop() { controller?.abort(); controller = null; ++loadToken; ++renderToken; loading = false; rendering = false; renderFailed = false; error = ''; release(); data = null; dataFor = ''; }
   // Leaving one's own view (logout, another subject) or switching record drops cached data and images.
   $effect(() => { if (!allowed || (dataFor && dataFor !== activityId)) { stop(); visible = false; if (dialog?.open) dialog.close(); } });
   let returnFocus: HTMLElement | null = null;
@@ -57,7 +64,7 @@
       const result = await loadActivityPoster({ id, withRoute: true, cancelled,
         fetcher: (input, init) => ownFetch(input, { ...init, signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal }) });
       if (cancelled()) return;
-      data = result; dataFor = id; loading = false; controller = null;
+      data = result; dataFor = id; ++dataVersion; loading = false; controller = null;
       void render();
     } catch (cause) {
       if (cancelled()) return;
@@ -71,31 +78,40 @@
   /** Local redraw only: never fetches. */
   async function render() {
     if (!visible || !data) return;
-    const request = ++renderToken, source = data;
-    let output: Blob, version: number;
+    const request = ++renderToken, source = data, sourceVersion = dataVersion;
+    rendering = true;
+    if (renderFailed) error = '';
+    renderFailed = false;
+    let output: Blob, target: string, version: number;
     try {
       do {
         version = appearance;
         await ensureLogo(); await tick();
         if (disposed || !visible || request !== renderToken) return;
-        output = await renderActivityPoster(source, posterPalette(theme === 'auto' ? dialog : themeProbe), style, { title: page.data.site?.title || 'RunNote', logo });
+        const activeTheme = theme, activeStyle = style;
+        target = selectionKey(activeStyle, activeTheme, version, sourceVersion);
+        output = await renderActivityPoster(source, posterPalette(activeTheme === 'auto' ? dialog : themeProbe), activeStyle, { title: page.data.site?.title || 'RunNote', logo });
         if (disposed || !visible || request !== renderToken) return;
-      } while (version !== appearance);
-    } catch { if (request === renderToken) error = '图片绘制失败，请重试'; return; }
+      } while (theme === 'auto' && version !== appearance);
+    } catch {
+      // Never fall back to the previous image: its style (and route) no longer matches the choice.
+      if (!disposed && visible && request === renderToken) { release(); rendering = false; renderFailed = true; error = '图片绘制失败，请重试'; }
+      return;
+    }
     release();
-    blob = output; image = URL.createObjectURL(output);
+    blob = output; image = URL.createObjectURL(output); renderedFor = target; rendering = false;
     try {
       canShare = typeof navigator.share === 'function' && typeof navigator.canShare === 'function' &&
         navigator.canShare({ files: [new File([output], filename(), { type: 'image/png' })] });
     } catch { canShare = false; }
   }
   function download() {
-    if (!image || !blob) return;
+    if (!exportReady || !image || !blob) return;
     const link = document.createElement('a'); link.href = image; link.download = filename();
     document.body.append(link); link.click(); link.remove();
   }
   async function share() {
-    if (!blob || !canShare || sharing) return;
+    if (!exportReady || !blob || !canShare) return;
     const request = renderToken, file = new File([blob], filename(), { type: 'image/png' });
     sharing = true; error = '';
     try { await navigator.share({ files: [file] }); }
@@ -106,7 +122,7 @@
   onMount(() => {
     mounted = true;
     nativeApp = isCapacitorNative();
-    const unwatch = watchSystemTheme(() => { ++appearance; void render(); });
+    const unwatch = watchSystemTheme(() => { ++appearance; if (visible && theme === 'auto') void render(); });
     return () => { disposed = true; unwatch(); stop(); ++logoToken; logo?.close(); logo = null; };
   });
 </script>
@@ -178,18 +194,19 @@
         </div>
       </fieldset>
       <p class="poster-help">1080 × 1920 高清 PNG</p>
-      {#if loading}<p role="status" aria-live="polite">正在读取这次跑步…</p>{/if}
-      {#if error}<p role="alert">{error}</p>{#if !data && !loading}<button type="button" class="button-secondary" onclick={() => void load()}>重新读取</button>{/if}{/if}
+      {#if loading}<p role="status" aria-live="polite">正在读取这次跑步…</p>{:else if rendering}<p role="status" aria-live="polite">正在绘制图片…</p>{/if}
+      {#if error}<p role="alert">{error}</p>{#if !data && !loading}<button type="button" class="button-secondary" onclick={() => void load()}>重新读取</button>
+        {:else if renderFailed && !rendering && !loading}<button type="button" class="button-secondary" onclick={() => void render()}>重新绘制</button>{/if}{/if}
       <p class="poster-privacy">{routed ? '图片包含路线形状和起终点，请确认后分享。' : '图片只包含统计数字，不含路线形状。'}图片在本机生成，不会自动发送。</p>
       <div class="poster-save">
-        {#if !nativeApp}<button type="button" class="button-secondary" disabled={!image || sharing} onclick={download}>保存 PNG</button>{/if}
-        {#if canShare}<button type="button" class="button-secondary" disabled={sharing} onclick={() => void share()}>{sharing ? '正在分享…' : '分享图片'}</button>{/if}
+        {#if !nativeApp}<button type="button" class="button-secondary" disabled={!exportReady} onclick={download}>保存 PNG</button>{/if}
+        {#if canShare}<button type="button" class="button-secondary" disabled={!exportReady} onclick={() => void share()}>{sharing ? '正在分享…' : '分享图片'}</button>{/if}
       </div>
       {#if nativeApp && !canShare}<p class="poster-help" role="status">当前客户端暂不支持直接保存图片文件，请在浏览器中打开保存 PNG。</p>{/if}
     </div>
-    <div class="poster-preview" aria-busy={loading}>
+    <div class="poster-preview" aria-busy={loading || rendering} data-rendering={rendering ? 'true' : 'false'}>
       {#if image}<img src={image} alt="单次跑步分享图预览" width="1080" height="1920" />
-      {:else}<div class="poster-placeholder"><p>{loading ? '正在读取…' : '正在绘制预览…'}</p></div>{/if}
+      {:else}<div class="poster-placeholder"><p>{loading ? '正在读取…' : renderFailed ? '图片绘制失败，请重试。' : '正在绘制预览…'}</p></div>{/if}
     </div>
   </div>
 </dialog>
@@ -202,7 +219,7 @@
   dialog::backdrop{background:var(--surface-backdrop);opacity:0;transition:opacity 260ms ease,overlay 320ms allow-discrete,display 320ms allow-discrete;}
   dialog[open]::backdrop{opacity:1;}
   @starting-style{dialog[open]{opacity:0;transform:translateY(1rem) scale(.97);}dialog[open]::backdrop{opacity:0;}}
-  @media(prefers-reduced-motion:reduce){dialog,dialog::backdrop{transition:none;}}
+  @media(prefers-reduced-motion:reduce){dialog,dialog::backdrop,.poster-preview[data-rendering='true'] img{transition:none;}}
   .poster-heading{display:flex;align-items:center;justify-content:space-between;gap:var(--space-4);}.poster-heading h2{font-size: var(--text-section);font-weight: var(--weight-semibold);}
   .poster-workspace{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);}
   .poster-options{display:grid;gap:var(--space-4);min-width:0;}
@@ -215,7 +232,7 @@
   .poster-style input{position:absolute;right:var(--space-2);top:var(--space-2);width:1rem;height:1rem;margin:0;}.poster-style svg{width:100%;}.poster-style-name{font-size:var(--text-small);font-weight: var(--weight-semibold);}
   .mini-background{fill:var(--background);}.mini-heading{fill:var(--sport-yellow);}.mini-heading-ink{fill:var(--sport-heading-ink);}.mini-primary{fill:var(--primary);}.mini-primary-ink{fill:var(--primary-foreground);}.mini-ink{fill:var(--foreground);}.mini-muted{fill:var(--muted-foreground);}.mini-divider{stroke:var(--border);}.mini-card{fill:var(--surface);stroke:var(--border);}.mini-dash{fill:none;stroke:var(--border);stroke-dasharray:3 2;}.mini-route,.mini-route-light{fill:none;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round;}.mini-route{stroke:var(--primary);}.mini-route-light{stroke:var(--sport-yellow);}.mini-start{fill:var(--success);}.mini-end{fill:var(--foreground);}
   .poster-save{display:flex;flex-wrap:wrap;gap:var(--space-3);padding-bottom:calc(var(--space-2) + var(--safe-bottom));}.poster-preview{min-width:0;border-radius:var(--radius-sheet);background:var(--desk);border:1px solid var(--border);}
-  .poster-preview :global(img){border-radius:var(--radius-sheet);}
+  .poster-preview :global(img){border-radius:var(--radius-sheet);}.poster-preview[data-rendering='true'] :global(img){opacity:.65;transition:opacity 120ms ease;}
   .poster-placeholder{min-height:24rem;display:flex;align-items:center;justify-content:center;padding:var(--space-6);border:1px dashed var(--border);border-radius:var(--radius-sheet);color:var(--muted-foreground);}
   @media(max-width:719px),(max-height:500px){dialog{padding:var(--space-4);}.poster-appearance-options label{gap:var(--space-1);padding-inline:var(--space-2);white-space:nowrap;}.poster-workspace{grid-template-columns:minmax(0,1fr);}.poster-placeholder{min-height:12rem;}.poster-save>button{flex:1;}}
 </style>
