@@ -174,11 +174,11 @@ jobs:
       - run: pnpm check
       - run: pnpm build
 
-  # Synthetic-API browser tests (no backend, no database). Sharded across 4 isolated runners
-  # (each with its own ui-api.mjs process and ports) so PR CI completes around ~10m.
-  # The runner preinstalls Chrome but lacks CJK fonts.
+  # Synthetic-API browser tests (no backend, no database). Sharded across 6 isolated runners
+  # (each with its own ui-api.mjs process and ports) so every shard finishes in ~5-6m with wide
+  # headroom below the 25m timeout. The runner preinstalls Chrome but lacks CJK fonts.
   frontend-ui-shard:
-    name: frontend-ui (shard ${{ matrix.shard }}/4)
+    name: frontend-ui (shard ${{ matrix.shard }}/6)
     needs: changes
     if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-24.04
@@ -199,6 +199,12 @@ jobs:
           - shard: 4
             api_port: 8194
             web_port: 5194
+          - shard: 5
+            api_port: 8195
+            web_port: 5195
+          - shard: 6
+            api_port: 8196
+            web_port: 5196
     env:
       SHARD_INDEX: ${{ matrix.shard }}
       UI_API_PORT: ${{ matrix.api_port }}
@@ -215,20 +221,15 @@ jobs:
         with:
           node-version: '24'
       - run: pnpm install --frozen-lockfile
+      - name: Cache Noto CJK font archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/ci-fonts-noto-cjk
+          key: fonts-noto-cjk-ubuntu-24.04-v1
       - name: Install and verify CJK fonts
-        run: |
-          printf 'Acquire::http::Timeout "30";\nAcquire::https::Timeout "30";\nAcquire::Retries "3";\nAcquire::ForceIPv4 "true";\n' | sudo tee /etc/apt/apt.conf.d/99ci-network >/dev/null
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
-          fc-cache -f
-          zh_fonts=$(fc-list :lang=zh)
-          if [ -z "$zh_fonts" ]; then
-            echo '::error::fc-list :lang=zh returned no fonts'
-            exit 1
-          fi
-          printf '%s\n' "$zh_fonts"
+        run: bash ../.github/scripts/install_cjk_fonts.sh
       # `github` reporter adds per-failure annotations (readable without log access).
-      - run: pnpm exec playwright test --config playwright.ui.config.ts --shard="$SHARD_INDEX/4" --reporter=list,github
+      - run: pnpm exec playwright test --config playwright.ui.config.ts --shard="$SHARD_INDEX/6" --reporter=list,github
       - name: Keep synthetic recap screenshots and PNGs
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -262,17 +263,17 @@ jobs:
             echo "::error::frontend-ui-shard ended with '$SHARD_RESULT'; every shard must pass."
             exit 1
           fi
-          echo "All 4 frontend-ui shards passed."
+          echo "All 6 frontend-ui shards passed."
 
-  # Parallel synthetic-API browser job rebalanced by duration alongside the 4 frontend-ui shards.
+  # Parallel synthetic-API browser job rebalanced by duration alongside the 6 frontend-ui shards.
   frontend-ui-extended:
     needs: changes
     if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
-      UI_API_PORT: 8195
-      UI_WEB_PORT: 5195
+      UI_API_PORT: 8197
+      UI_WEB_PORT: 5197
     defaults:
       run:
         working-directory: frontend
@@ -285,18 +286,13 @@ jobs:
         with:
           node-version: '24'
       - run: pnpm install --frozen-lockfile
+      - name: Cache Noto CJK font archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/ci-fonts-noto-cjk
+          key: fonts-noto-cjk-ubuntu-24.04-v1
       - name: Install and verify CJK fonts
-        run: |
-          printf 'Acquire::http::Timeout "30";\nAcquire::https::Timeout "30";\nAcquire::Retries "3";\nAcquire::ForceIPv4 "true";\n' | sudo tee /etc/apt/apt.conf.d/99ci-network >/dev/null
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
-          fc-cache -f
-          zh_fonts=$(fc-list :lang=zh)
-          if [ -z "$zh_fonts" ]; then
-            echo '::error::fc-list :lang=zh returned no fonts'
-            exit 1
-          fi
-          printf '%s\n' "$zh_fonts"
+        run: bash ../.github/scripts/install_cjk_fonts.sh
       - run: pnpm exec playwright test --config playwright.ui-extended.config.ts --reporter=list,github
       - name: Keep Playwright evidence on failure
         if: failure()
