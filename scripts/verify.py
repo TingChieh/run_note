@@ -188,6 +188,12 @@ def plan(
             )
     if "frontend" in areas:
         steps += [
+            Step(
+                "frontend",
+                "design tokens match Web source",
+                ["python3", "design/tokens/tools/build_tokens.py", "--check"],
+                ROOT,
+            ),
             Step("frontend", "vitest", ["pnpm", "test"], FRONTEND),
             Step("frontend", "svelte-check", ["pnpm", "check"], FRONTEND),
         ]

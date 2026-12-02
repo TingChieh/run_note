@@ -1,0 +1,306 @@
+package com.tingchieh.runnote.auth
+
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.util.concurrent.TimeUnit
+
+private class InMemoryTokenStore(
+    private var session: StoredAuthSession? = null,
+    private var lastServerUrl: String? = null,
+) : TokenStore {
+    override fun readSession(): StoredAuthSession? = session
+    override fun saveSession(session: StoredAuthSession) {
+        this.session = session
+        this.lastServerUrl = session.serverUrl
+    }
+    override fun clearSession() {
+        this.session = null
+    }
+    override fun readLastServerUrl(): String? = lastServerUrl
+    override fun saveLastServerUrl(serverUrl: String) {
+        this.lastServerUrl = serverUrl
+    }
+}
+
+class MobileAuthRepositoryTest {
+
+    private lateinit var server: MockWebServer
+    private lateinit var serverUrl: String
+    private lateinit var tokenStore: InMemoryTokenStore
+    private lateinit var repository: MobileAuthRepository
+
+    @Before
+    fun setUp() {
+        server = MockWebServer()
+        server.start()
+        serverUrl = "http://127.0.0.1:${server.port}"
+        tokenStore = InMemoryTokenStore()
+        repository = MobileAuthRepository(
+            api = OkHttpMobileAuthApi(),
+            tokenStore = tokenStore,
+            deviceLabel = "Pixel 9",
+            clientVersion = "2.7.2",
+            allowDebugLoopbackHttp = true,
+        )
+    }
+
+    @After
+    fun tearDown() {
+        server.shutdown()
+    }
+
+    private fun authEnvelopeJson(
+        accessToken: String = "access-1",
+        refreshToken: String = "refresh-1",
+        accessExpiresAt: String = "2026-12-02T14:30:00Z",
+        refreshExpiresAt: String = "2027-03-02T14:00:00Z",
+    ): String = """
+        {
+          "data": {
+            "token_type": "Bearer",
+            "access_token": "$accessToken",
+            "access_expires_at": "$accessExpiresAt",
+            "refresh_token": "$refreshToken",
+            "refresh_expires_at": "$refreshExpiresAt",
+            "user": {
+              "id": "11111111-1111-1111-1111-111111111111",
+              "email": "runner@example.test",
+              "username": "runner1",
+              "display_name": "Runner One",
+              "timezone": "Asia/Shanghai",
+              "is_admin": false
+            }
+          },
+          "error": null,
+          "meta": { "request_id": "req-1" }
+        }
+    """.trimIndent()
+
+    @Test
+    fun loginSuccessPersistsTokensAndSendsExpectedPayload() = runTest {
+        server.enqueue(MockResponse().setResponseCode(200).setBody(authEnvelopeJson()))
+
+        val result = repository.login(serverUrl, "  runner@example.test ", "correct-horse-battery-staple")
+        assertTrue(result is LoginResult.Success)
+        val session = (result as LoginResult.Success).session
+        assertEquals("access-1", session.accessToken)
+        assertEquals("refresh-1", session.refreshToken)
+        assertEquals("runner1", session.user.username)
+        assertEquals(session, tokenStore.readSession())
+
+        val recorded = server.takeRequest(2, TimeUnit.SECONDS)!!
+        assertEquals("/api/v1/mobile/auth/login", recorded.path)
+        assertEquals("POST", recorded.method)
+        assertNull(recorded.getHeader("Authorization"))
+        val payload = Json.parseToJsonElement(recorded.body.readUtf8()).jsonObject
+        assertEquals("runner@example.test", payload["email"]!!.jsonPrimitive.content)
+        assertEquals("correct-horse-battery-staple", payload["password"]!!.jsonPrimitive.content)
+        assertEquals("Pixel 9", payload["device_label"]!!.jsonPrimitive.content)
+        assertEquals("2.7.2", payload["client_version"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun loginUnauthorized401ReturnsErrorAndDoesNotStoreSession() = runTest {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(401)
+                .setBody(
+                    """
+                    {
+                      "data": null,
+                      "error": { "code": "INVALID_CREDENTIALS", "message": "邮箱或密码不正确", "details": [] },
+                      "meta": { "request_id": "req-401" }
+                    }
+                    """.trimIndent(),
+                ),
+        )
+
+        val result = repository.login(serverUrl, "runner@example.test", "wrong-password-12345")
+        assertTrue(result is LoginResult.Failure)
+        val failure = result as LoginResult.Failure
+        assertTrue(failure.isUnauthorized)
+        assertEquals("邮箱或密码不正确", failure.message)
+        assertNull(tokenStore.readSession())
+    }
+
+    @Test
+    fun loginRejectsInvalidInputsLocallyBeforeNetwork() = runTest {
+        val badPassword = repository.login(serverUrl, "runner@example.test", "short")
+        assertTrue(badPassword is LoginResult.Failure)
+        assertEquals(0, server.requestCount)
+
+        val badUrl = repository.login("http://public.example.com", "runner@example.test", "valid-password-123")
+        assertTrue(badUrl is LoginResult.Failure)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun restoreSessionRefreshesAndRotatesTokens() = runTest {
+        tokenStore.saveSession(
+            StoredAuthSession(
+                serverUrl = serverUrl,
+                accessToken = "access-old",
+                accessExpiresAt = "2026-12-02T13:00:00Z",
+                refreshToken = "refresh-old",
+                refreshExpiresAt = "2027-03-02T13:00:00Z",
+                user = MobileUser("11111111-1111-1111-1111-111111111111", "runner@example.test", "runner1", "Runner One"),
+            ),
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(authEnvelopeJson(accessToken = "access-new", refreshToken = "refresh-new")),
+        )
+
+        val restored = repository.restoreSession()
+        assertTrue(restored is RestoreResult.Authenticated)
+        val session = (restored as RestoreResult.Authenticated).session
+        assertEquals("access-new", session.accessToken)
+        assertEquals("refresh-new", session.refreshToken)
+        assertEquals("refresh-new", tokenStore.readSession()?.refreshToken)
+
+        val recorded = server.takeRequest(2, TimeUnit.SECONDS)!!
+        assertEquals("/api/v1/mobile/auth/refresh", recorded.path)
+        val payload = Json.parseToJsonElement(recorded.body.readUtf8()).jsonObject
+        assertEquals("refresh-old", payload["refresh_token"]!!.jsonPrimitive.content)
+        assertEquals("2.7.2", payload["client_version"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun restoreSession401ClearsTokensAndSignalsSessionExpired() = runTest {
+        tokenStore.saveSession(
+            StoredAuthSession(
+                serverUrl = serverUrl,
+                accessToken = "access-old",
+                accessExpiresAt = "2026-12-02T13:00:00Z",
+                refreshToken = "refresh-revoked",
+                refreshExpiresAt = "2027-03-02T13:00:00Z",
+                user = MobileUser("11111111-1111-1111-1111-111111111111", "runner@example.test", "runner1", "Runner One"),
+            ),
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(401)
+                .setBody(
+                    """
+                    {
+                      "data": null,
+                      "error": { "code": "INVALID_REFRESH_TOKEN", "message": "登录已过期，请重新登录", "details": [] },
+                      "meta": { "request_id": "req-expired" }
+                    }
+                    """.trimIndent(),
+                ),
+        )
+
+        val restored = repository.restoreSession()
+        assertTrue(restored is RestoreResult.SessionExpired)
+        assertEquals("登录已过期，请重新登录", (restored as RestoreResult.SessionExpired).message)
+        assertNull("Expired refresh must wipe stored session", tokenStore.readSession())
+        assertEquals(serverUrl, restored.lastServerUrl)
+    }
+
+    @Test
+    fun restoreSessionTransientServerErrorPreservesStoredSession() = runTest {
+        val initial = StoredAuthSession(
+            serverUrl = serverUrl,
+            accessToken = "access-old",
+            accessExpiresAt = "2026-12-02T13:00:00Z",
+            refreshToken = "refresh-valid",
+            refreshExpiresAt = "2027-03-02T13:00:00Z",
+            user = MobileUser("11111111-1111-1111-1111-111111111111", "runner@example.test", "runner1", "Runner One"),
+        )
+        tokenStore.saveSession(initial)
+        server.enqueue(MockResponse().setResponseCode(503).setBody(""))
+
+        val restored = repository.restoreSession()
+        assertTrue(restored is RestoreResult.TransientError)
+        assertEquals(initial, tokenStore.readSession())
+    }
+
+    @Test
+    fun concurrentRefreshCallsSerializeAndDoNotReplayRotatedToken() = runTest {
+        tokenStore.saveSession(
+            StoredAuthSession(
+                serverUrl = serverUrl,
+                accessToken = "access-old",
+                accessExpiresAt = "2026-12-02T13:00:00Z",
+                refreshToken = "refresh-old",
+                refreshExpiresAt = "2027-03-02T13:00:00Z",
+                user = MobileUser("11111111-1111-1111-1111-111111111111", "runner@example.test", "runner1", "Runner One"),
+            ),
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBodyDelay(100, TimeUnit.MILLISECONDS)
+                .setBody(authEnvelopeJson(accessToken = "access-rotated", refreshToken = "refresh-rotated")),
+        )
+
+        val results = listOf(
+            async { repository.refreshSession() },
+            async { repository.refreshSession() },
+        ).awaitAll()
+
+        assertEquals(1, server.requestCount)
+        assertTrue(results.all { it is RefreshResult.Success && it.session.refreshToken == "refresh-rotated" })
+    }
+
+    @Test
+    fun logoutSendsBearerTokenAndClearsLocalStore() = runTest {
+        tokenStore.saveSession(
+            StoredAuthSession(
+                serverUrl = serverUrl,
+                accessToken = "access-live",
+                accessExpiresAt = "2026-12-02T14:30:00Z",
+                refreshToken = "refresh-live",
+                refreshExpiresAt = "2027-03-02T14:00:00Z",
+                user = MobileUser("11111111-1111-1111-1111-111111111111", "runner@example.test", "runner1", "Runner One"),
+            ),
+        )
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"data":{"logged_out":true},"error":null,"meta":{"request_id":"req-out"}}"""),
+        )
+
+        val result = repository.logout()
+        assertTrue(result.serverRevoked)
+        assertNull(result.warningMessage)
+        assertNull(tokenStore.readSession())
+
+        val recorded = server.takeRequest(2, TimeUnit.SECONDS)!!
+        assertEquals("/api/v1/mobile/auth/logout", recorded.path)
+        assertEquals("Bearer access-live", recorded.getHeader("Authorization"))
+    }
+
+    @Test
+    fun logoutClearsLocalStoreEvenWhenServerFails() = runTest {
+        tokenStore.saveSession(
+            StoredAuthSession(
+                serverUrl = serverUrl,
+                accessToken = "access-live",
+                accessExpiresAt = "2026-12-02T14:30:00Z",
+                refreshToken = "refresh-live",
+                refreshExpiresAt = "2027-03-02T14:00:00Z",
+                user = MobileUser("11111111-1111-1111-1111-111111111111", "runner@example.test", "runner1", "Runner One"),
+            ),
+        )
+        server.enqueue(MockResponse().setResponseCode(500).setBody(""))
+
+        val result = repository.logout()
+        assertNull(tokenStore.readSession())
+        assertEquals(false, result.serverRevoked)
+    }
+}

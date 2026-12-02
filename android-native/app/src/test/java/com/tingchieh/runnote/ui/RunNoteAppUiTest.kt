@@ -1,0 +1,208 @@
+package com.tingchieh.runnote.ui
+
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
+import com.tingchieh.runnote.auth.AuthUiState
+import com.tingchieh.runnote.auth.MobileUser
+import com.tingchieh.runnote.auth.StoredAuthSession
+import com.tingchieh.runnote.ui.screens.LoginScreen
+import com.tingchieh.runnote.ui.screens.RestoringSessionScreen
+import com.tingchieh.runnote.ui.screens.SignedInPlaceholderScreen
+import com.tingchieh.runnote.ui.theme.RunNoteTheme
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
+class RunNoteAppUiTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    @Test
+    fun loginScreenLightModeRendersDisabledStateAnd48dpTouchTargets() {
+        composeRule.setContent {
+            RunNoteTheme(darkTheme = false) {
+                LoginScreen(
+                    state = AuthUiState.Unauthenticated(serverUrl = "https://run.example.test"),
+                    onServerUrlChange = {},
+                    onEmailChange = {},
+                    onPasswordChange = {},
+                    onTogglePasswordVisibility = {},
+                    onSubmit = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("RunNote").assertIsDisplayed()
+        composeRule.onNodeWithTag("server_url_input").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        composeRule.onNodeWithTag("email_input").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        composeRule.onNodeWithTag("password_input").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        composeRule.onNodeWithTag("password_visibility_toggle")
+            .assertIsDisplayed()
+            .assertWidthIsAtLeast(48.dp)
+            .assertHeightIsAtLeast(48.dp)
+            .assertContentDescriptionEquals("显示密码")
+        composeRule.onNodeWithTag("login_submit_button")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertIsNotEnabled()
+            .assertHeightIsAtLeast(48.dp)
+    }
+
+    @Test
+    fun loginScreenErrorStateDisplaysAssertiveBannerAndKeepsInputs() {
+        var submitted = false
+        composeRule.setContent {
+            RunNoteTheme(darkTheme = false) {
+                LoginScreen(
+                    state = AuthUiState.Unauthenticated(
+                        serverUrl = "https://run.example.test",
+                        email = "runner@example.test",
+                        password = "wrong-password-12345",
+                        errorMessage = "邮箱或密码不正确",
+                    ),
+                    onServerUrlChange = {},
+                    onEmailChange = {},
+                    onPasswordChange = {},
+                    onTogglePasswordVisibility = {},
+                    onSubmit = { submitted = true },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("login_error_banner")
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Assertive))
+        composeRule.onNodeWithText("邮箱或密码不正确").assertIsDisplayed()
+        composeRule.onNodeWithTag("email_input").assertTextContains("runner@example.test")
+        composeRule.onNodeWithTag("login_submit_button")
+            .performScrollTo()
+            .assertIsEnabled()
+            .performClick()
+        assertTrue(submitted)
+    }
+
+    @Test
+    fun loginScreenDarkModeSubmittingStateDisablesControls() {
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            RunNoteTheme(darkTheme = true) {
+                LoginScreen(
+                    state = AuthUiState.Unauthenticated(
+                        serverUrl = "https://run.example.test",
+                        email = "runner@example.test",
+                        password = "valid-password-12345",
+                        passwordVisible = true,
+                        isSubmitting = true,
+                    ),
+                    onServerUrlChange = {},
+                    onEmailChange = {},
+                    onPasswordChange = {},
+                    onTogglePasswordVisibility = {},
+                    onSubmit = {},
+                )
+            }
+        }
+        composeRule.mainClock.advanceTimeByFrame()
+
+        composeRule.onNodeWithTag("login_submit_button")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertIsNotEnabled()
+        composeRule.onNodeWithText("正在登录…").assertIsDisplayed()
+        composeRule.onNodeWithTag("email_input").assertIsNotEnabled()
+        composeRule.onNodeWithTag("password_input").assertIsNotEnabled()
+        composeRule.onNodeWithTag("password_visibility_toggle").assertContentDescriptionEquals("隐藏密码")
+    }
+
+    @Test
+    fun signedInPlaceholderScreenDarkModeShowsAccountAndActionsWith48dpTargets() {
+        var refreshed = false
+        var loggedOut = false
+        val session = StoredAuthSession(
+            serverUrl = "https://run.example.test",
+            accessToken = "tok-a",
+            accessExpiresAt = "2026-12-02T14:30:00Z",
+            refreshToken = "tok-r",
+            refreshExpiresAt = "2027-03-02T14:00:00Z",
+            user = MobileUser(
+                id = "11111111-1111-1111-1111-111111111111",
+                email = "runner@example.test",
+                username = "runner1",
+                displayName = "测试跑者",
+            ),
+        )
+
+        composeRule.setContent {
+            RunNoteTheme(darkTheme = true) {
+                SignedInPlaceholderScreen(
+                    state = AuthUiState.Authenticated(
+                        session = session,
+                        statusMessage = "会话令牌已刷新",
+                    ),
+                    onRefreshSession = { refreshed = true },
+                    onLogout = { loggedOut = true },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("测试跑者").assertIsDisplayed()
+        composeRule.onNodeWithText("@runner1 · SIGNED IN").assertIsDisplayed()
+        composeRule.onNodeWithText("runner@example.test").assertIsDisplayed()
+        composeRule.onNodeWithTag("placeholder_status_banner").assertIsDisplayed()
+        composeRule.onNodeWithTag("refresh_session_button")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp)
+            .performClick()
+        composeRule.onNodeWithTag("logout_button")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp)
+            .performClick()
+
+        assertTrue(refreshed)
+        assertTrue(loggedOut)
+    }
+
+    @Test
+    fun restoringSessionErrorOffersRetryAndReturnToLogin() {
+        var retried = false
+        var cancelled = false
+        composeRule.setContent {
+            RunNoteTheme(darkTheme = false) {
+                RestoringSessionScreen(
+                    state = AuthUiState.Restoring(errorMessage = "无法连接服务器"),
+                    onRetry = { retried = true },
+                    onCancelToLogin = { cancelled = true },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("restore_error_banner").assertIsDisplayed()
+        composeRule.onNodeWithTag("restore_retry_button").assertHeightIsAtLeast(48.dp).performClick()
+        composeRule.onNodeWithTag("restore_sign_out_button").assertHeightIsAtLeast(48.dp).performClick()
+        assertTrue(retried)
+        assertTrue(cancelled)
+    }
+}

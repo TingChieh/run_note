@@ -20,7 +20,7 @@ spec.loader.exec_module(verify)
 JOBS = ("backend", "frontend", "frontend-ui-shard", "frontend-ui-extended", "infra")
 CHECKS = re.compile(
     r"^(\.venv/bin/(ruff|pytest)|pnpm (test|check|build|exec playwright)|shellcheck|"
-    r"backend/\.venv/bin/python -m unittest)\b"
+    r"backend/\.venv/bin/python -m unittest|python3 design/tokens/tools/build_\w+\.py --check)\b"
 )
 # Output-only or CI-sharding flags that legitimately differ between CI and a single local run.
 NOISE = re.compile(r"^(-q|-v|-rs|--junitxml=.*|--reporter=.*|--shard=.*)$")
