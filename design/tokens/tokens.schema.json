@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://runnote.local/design/tokens.schema.json",
+  "title": "RunNote design tokens",
+  "description": "Structure of design/tokens/tokens.json: a tree of groups whose leaves are tokens ({$type, $value}). Close to the W3C Design Tokens Community Group draft format; RunNote metadata lives in $extensions.runnote.",
+  "type": "object",
+  "required": ["$extensions", "primitive", "color", "typography", "spacing", "radius", "border", "elevation", "opacity", "blur", "z-index", "motion", "breakpoint", "layout", "icon", "touch-target"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "$description": { "type": "string" },
+    "$extensions": {
+      "type": "object",
+      "required": ["runnote"],
+      "properties": {
+        "runnote": {
+          "type": "object",
+          "required": ["version", "baseline", "modes", "counts"],
+          "properties": {
+            "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" },
+            "baseline": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+            "modes": { "type": "array", "items": { "enum": ["light", "dark"] } },
+            "counts": { "type": "object", "additionalProperties": { "type": "integer" } },
+            "contrast": { "type": "object" },
+            "differences": { "type": "array" },
+            "unit": { "type": "object" }
+          }
+        }
+      }
+    },
+    "primitive": { "$ref": "#/$defs/group" },
+    "color": { "$ref": "#/$defs/semanticColorGroup" }
+  },
+  "additionalProperties": { "$ref": "#/$defs/group" },
+  "$defs": {
+    "reference": { "type": "string", "pattern": "^\\{[a-z0-9.-]+\\}$" },
+    "source": {
+      "description": "repo-relative file:line, or a list / per-mode map of them",
+      "oneOf": [
+        { "type": "string", "pattern": "^[A-Za-z0-9_./+\\[\\]-]+:\\d+$" },
+        { "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z0-9_./+\\[\\]-]+:\\d+$" } },
+        { "type": "object", "additionalProperties": { "type": "string", "pattern": "^[A-Za-z0-9_./+\\[\\]-]+:\\d+$" } }
+      ]
+    },
+    "token": {
+      "type": "object",
+      "required": ["$type", "$value"],
+      "properties": {
+        "$type": { "enum": ["color", "dimension", "fontFamily", "fontWeight", "number", "duration", "cubicBezier", "shadow", "typography", "string"] },
+        "$value": {},
+        "$description": { "type": "string" },
+        "$extensions": {
+          "type": "object",
+          "properties": {
+            "runnote": {
+              "type": "object",
+              "required": ["source"],
+              "properties": { "source": { "$ref": "#/$defs/source" }, "css": { "type": "string" } }
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "$type": { "const": "color" } } },
+          "then": { "properties": { "$value": { "oneOf": [{ "type": "string", "pattern": "^#[0-9a-f]{6}([0-9a-f]{2})?$" }, { "$ref": "#/$defs/reference" }] } } }
+        }
+      ]
+    },
+    "semanticColor": {
+      "allOf": [
+        { "$ref": "#/$defs/token" },
+        {
+          "properties": {
+            "$type": { "const": "color" },
+            "$value": { "$ref": "#/$defs/reference" },
+            "$extensions": {
+              "type": "object",
+              "required": ["runnote"],
+              "properties": {
+                "runnote": {
+                  "type": "object",
+                  "required": ["modes", "source"],
+                  "properties": {
+                    "modes": {
+                      "type": "object",
+                      "required": ["light", "dark"],
+                      "properties": { "light": { "$ref": "#/$defs/reference" }, "dark": { "$ref": "#/$defs/reference" } }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "group": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "oneOf": [{ "$ref": "#/$defs/token" }, { "$ref": "#/$defs/group" }]
+      },
+      "propertyNames": { "pattern": "^[a-z0-9][a-z0-9-]*$" }
+    },
+    "semanticColorGroup": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": { "$ref": "#/$defs/semanticColor" }
+      }
+    }
+  }
+}
