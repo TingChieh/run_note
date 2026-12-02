@@ -107,7 +107,9 @@ test('expired activity response redirects without retaining private content', as
   await installActivities(page); await loginRunner(page);
   await page.route(`**/api/v1/activities/${sampleActivity.id}`, route => route.fulfill({ status: 401, json: { error: { message: '登录已过期' } } }));
   await page.goto(`/activities/${sampleActivity.id}`);
-  await expect(page).toHaveURL(/\/admin\?reason=expired$/);
+  await expect(page).toHaveURL(
+    new RegExp(`/admin\\?reason=expired&next=${encodeURIComponent(`/activities/${sampleActivity.id}`)}$`),
+  );
   await expect(page.getByRole('heading', { name: '河畔晨跑' })).toHaveCount(0);
 });
 

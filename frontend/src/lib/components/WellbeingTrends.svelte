@@ -5,6 +5,7 @@
   import WellbeingChart from './WellbeingChart.svelte';
   import WellbeingSideEffects from './WellbeingSideEffects.svelte';
   import { ActivityError } from '#lib/api/activities.ts';
+  import { redirectToLogin } from '#lib/api/auth.ts';
   import { readTrends, type TrendDays, type Trends } from '#lib/api/wellbeing.ts';
   // Trend analysis over the last 7 / 14 / 30 account-local days. Charts show only what was recorded; every chart states which direction is better or worse.
   let days = $state<TrendDays>(7), data = $state<Trends | null>(null), loading = $state(true), message = $state('');
@@ -17,7 +18,7 @@
       data = result;
     } catch (cause) {
       if (disposed || mine !== token) return;
-      if (cause instanceof ActivityError && cause.status === 401) { disposed = true; token++; data = null; window.location.replace('/admin?reason=expired&next=' + encodeURIComponent(window.location.pathname)); return; }
+      if (cause instanceof ActivityError && cause.status === 401) { disposed = true; token++; data = null; redirectToLogin('expired'); return; }
       message = cause instanceof Error ? cause.message : '读取失败，请稍后重试';
     } finally { if (!disposed && mine === token) loading = false; }
   }

@@ -12,9 +12,10 @@
   import CompanionHealthPanel from '#lib/components/CompanionHealthPanel.svelte';
   import CompanionCachePanel from '#lib/components/CompanionCachePanel.svelte';
   import { ActivityError } from '#lib/api/activities.ts';
-  import { parseUser } from '#lib/api/auth.ts';
+  import { parseUser, redirectToLogin } from '#lib/api/auth.ts';
   import { sharingWrite } from '#lib/api/sharing.ts';
   import { readOwnGoals, saveGoal, validGoal, type GoalPeriod, type RunningGoals } from '#lib/api/running-goal.ts';
+  import { clearSessionDraft, readSessionDraft, saveSessionDraft } from '#lib/session-draft.ts';
 
   const view = useViewContext();
   const fetch = view.fetch;
@@ -31,6 +32,7 @@
   let goalsSaving = $state(false);
   let goalsMessage = $state('');
   let goalsError = $state('');
+  let goalsDraftRestored = $state(false);
   let goalsInvalidField = $state<GoalPeriod | null>(null);
   let savedGoals = $state<RunningGoals>({ week: null, month: null, year: null });
   let goalInputs = $state<Record<GoalPeriod, string>>({ week: '', month: '', year: '' });
@@ -48,6 +50,35 @@
   let privacyReady = $state(false);
   let privacyMessage = $state('');
   let privacyError = $state('');
+  let privacyDraftRestored = $state(false);
+
+  const GOALS_DRAFT_KEY = 'settings-preferences-goals';
+  const PRIVACY_DRAFT_KEY = 'settings-preferences-privacy';
+
+  function parseGoalsDraft(value: unknown): Record<GoalPeriod, string> | null {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    const v = value as Record<string, unknown>;
+    if (
+      typeof v.week !== 'string' ||
+      typeof v.month !== 'string' ||
+      typeof v.year !== 'string' ||
+      v.week.length > 20 ||
+      v.month.length > 20 ||
+      v.year.length > 20
+    ) {
+      return null;
+    }
+    return { week: v.week, month: v.month, year: v.year };
+  }
+
+  function parsePrivacyDraft(value: unknown): { enabled: boolean; together: boolean; wellbeing: boolean } | null {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    const v = value as Record<string, unknown>;
+    if (typeof v.enabled !== 'boolean' || typeof v.together !== 'boolean' || typeof v.wellbeing !== 'boolean') {
+      return null;
+    }
+    return { enabled: v.enabled, together: v.together, wellbeing: v.wellbeing };
+  }
 
   let disposed = false;
   let goalsToken = 0;
@@ -67,9 +98,23 @@
     if (goalsDirty) goalsMessage = '';
   });
 
+  function redirectExpired() {
+    if (goalsDirty) {
+      saveSessionDraft(GOALS_DRAFT_KEY, page.data.user?.id, {
+        week: goalInputs.week,
+        month: goalInputs.month,
+        year: goalInputs.year,
+      });
+    }
+    if (privacyDirty) {
+      saveSessionDraft(PRIVACY_DRAFT_KEY, page.data.user?.id, { enabled, together, wellbeing });
+    }
+    redirectToLogin('expired');
+  }
+
   function expired(cause: unknown): boolean {
     if (!(cause instanceof ActivityError) || cause.status !== 401) return false;
-    window.location.replace('/admin?reason=expired');
+    redirectExpired();
     return true;
   }
 
@@ -82,11 +127,20 @@
       const data = await readOwnGoals(fetch);
       if (disposed || token !== goalsToken) return;
       savedGoals = data;
-      goalInputs = {
+      const baseInputs: Record<GoalPeriod, string> = {
         week: data.week?.toString() ?? '',
         month: data.month?.toString() ?? '',
         year: data.year?.toString() ?? '',
       };
+      const restored = readSessionDraft(GOALS_DRAFT_KEY, page.data.user?.id, parseGoalsDraft);
+      if (restored && GOAL_PERIODS.some(({ key }) => restored[key].trim() !== baseInputs[key])) {
+        goalInputs = restored;
+        goalsDraftRestored = true;
+      } else {
+        if (restored) clearSessionDraft(GOALS_DRAFT_KEY);
+        goalInputs = baseInputs;
+        goalsDraftRestored = false;
+      }
     } catch (cause) {
       if (disposed || token !== goalsToken || expired(cause)) return;
       goalsLoadError = cause instanceof Error ? cause.message : '暂时无法读取跑量目标';
@@ -149,6 +203,8 @@
         window.dispatchEvent(new CustomEvent('runnote-goals-changed'));
       }
       if (failed.length === 0) {
+        clearSessionDraft(GOALS_DRAFT_KEY);
+        goalsDraftRestored = false;
         goalsMessage = '跑量目标已保存并同步。';
       } else if (succeeded.length > 0) {
         goalsInvalidField = failed[0].period;
@@ -163,6 +219,8 @@
   }
 
   function discardPrivacy() {
+    clearSessionDraft(PRIVACY_DRAFT_KEY);
+    privacyDraftRestored = false;
     enabled = baseline.enabled;
     together = baseline.together;
     wellbeing = baseline.wellbeing;
@@ -185,6 +243,8 @@
       };
       const saved = parseUser(await sharingWrite<unknown>('/api/v1/me', 'PATCH', changes));
       if (disposed) return;
+      clearSessionDraft(PRIVACY_DRAFT_KEY);
+      privacyDraftRestored = false;
       enabled = saved.profile_is_public;
       together = saved.together_enabled;
       wellbeing = saved.wellbeing_enabled;
@@ -211,6 +271,22 @@
 
   onMount(() => {
     privacyReady = true;
+    const restoredPrivacy = readSessionDraft(PRIVACY_DRAFT_KEY, page.data.user?.id, parsePrivacyDraft);
+    if (restoredPrivacy) {
+      const nextWellbeing = page.data.user?.wellbeing_allowed ? restoredPrivacy.wellbeing : baseline.wellbeing;
+      if (
+        restoredPrivacy.enabled !== baseline.enabled ||
+        restoredPrivacy.together !== baseline.together ||
+        nextWellbeing !== baseline.wellbeing
+      ) {
+        enabled = restoredPrivacy.enabled;
+        together = restoredPrivacy.together;
+        wellbeing = nextWellbeing;
+        privacyDraftRestored = true;
+      } else {
+        clearSessionDraft(PRIVACY_DRAFT_KEY);
+      }
+    }
     void loadGoals();
     const syncGoals = () => {
       if (!goalsSaving) void loadGoals();
@@ -245,6 +321,11 @@
           </FeedbackState>
         {:else}
           <form onsubmit={submitGoals} class="goals-form" novalidate>
+            {#if goalsDraftRestored}
+              <p class="status-strip" role="status" data-testid="goals-draft-restored">
+                已恢复登录过期前未保存的跑量目标草稿，请核对后重新保存。
+              </p>
+            {/if}
             <ReceiptSurface variant="well" class="goals-well">
               <div class="goal-fields-grid">
                 {#each GOAL_PERIODS as item (item.key)}
@@ -302,6 +383,11 @@
         <p class="block-hint">展示页始终只读；跑鞋、私人备注与身心健康永不公开。</p>
       </div>
       <div class="settings-editorial-body toggle-list">
+        {#if privacyDraftRestored}
+          <p class="status-strip" role="status" data-testid="privacy-draft-restored">
+            已恢复登录过期前未保存的隐私与功能设置草稿，请核对后重新保存。
+          </p>
+        {/if}
         <div id="privacy" class="toggle-item">
           <div class="block-title-row">
             <div class="min-w-0">
@@ -412,7 +498,7 @@
       timezone={page.data.user.timezone}
       fetcher={fetch}
       onauthrequired={() => {
-        window.location.replace('/admin?reason=expired');
+        redirectExpired();
       }}
     />
 
@@ -423,7 +509,7 @@
       timezone={page.data.user.timezone}
       fetcher={fetch}
       onauthrequired={() => {
-        window.location.replace('/admin?reason=expired');
+        redirectExpired();
       }}
     />
 

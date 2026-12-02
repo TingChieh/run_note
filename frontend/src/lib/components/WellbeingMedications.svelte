@@ -6,6 +6,7 @@
   import WellbeingStockRing from './WellbeingStockRing.svelte';
   import WellbeingTile from './WellbeingTile.svelte';
   import { ActivityError } from '#lib/api/activities.ts';
+  import { redirectToLogin } from '#lib/api/auth.ts';
   import {
     COMMON_SYMPTOMS, COMMON_UNITS, COUNT_UNITS, addDays, batchDoses, countMedication, createDose, createMedication, deleteDose, deleteMedication, doseText, pillsText, readMedications,
     restockMedication, shortDay, stockText, supplyText, timeLabel, updateMedication, type Medication, type Regimen
@@ -37,7 +38,7 @@
   const ringNumber = (med: Medication) => med.stock ? String(+Math.max(0, med.stock.pills).toFixed(2)) : '—';
   let disposed = false, token = 0;
 
-  function expired() { disposed = true; token++; window.location.replace('/admin?reason=expired&next=' + encodeURIComponent(window.location.pathname)); }
+  function expired() { disposed = true; token++; redirectToLogin('expired'); }
   async function load() {
     const mine = ++token; loading = true; loadError = '';
     try {

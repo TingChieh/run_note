@@ -11,6 +11,7 @@
   import { pageTitle } from '#lib/site.ts';
   import { useViewContext } from '#lib/view-context.ts';
   import { useSettingsHeader } from '#lib/settings-header.svelte.ts';
+  import { redirectToLogin } from '#lib/api/auth.ts';
   import {
     deleteShoe,
     editShoe,
@@ -112,7 +113,7 @@
     editing = undefined;
     if (deleteDialog?.open) deleteDialog.close();
     if (retireDialog?.open) retireDialog.close();
-    window.location.replace('/admin?reason=expired');
+    redirectToLogin('expired');
   }
 
   function errorMessage(cause: unknown, fallback: string): string {

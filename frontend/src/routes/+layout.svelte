@@ -30,6 +30,7 @@
   import { isCapacitorNative } from '#lib/capacitor-env.ts';
   import { installCapacitorThemeSync } from '#lib/capacitor-theme.ts';
   import { clearHealthGrantHistory } from '#lib/capacitor-health.ts';
+  import { clearAllSessionDrafts, purgeForeignSessionDrafts } from '#lib/session-draft.ts';
   import { clearNativeAccountSessions, nativeIdentityCleanupScope } from '#lib/capacitor-recorder.ts';
   import {
     RECORDING_CLAIM_CONTEXT,
@@ -410,6 +411,7 @@
       await clearDepartingAccount();
       await clearNativeAccountSessions(nativeLogoutScope);
       clearHealthGrantHistory();
+      clearAllSessionDrafts();
       if (typeof BroadcastChannel !== 'undefined') {
         const ch = new BroadcastChannel('runnote-auth');
         ch.postMessage('account-changed');
@@ -425,6 +427,7 @@
         await clearDepartingAccount();
         await clearNativeAccountSessions(nativeLogoutScope);
         clearHealthGrantHistory();
+        clearAllSessionDrafts();
         checking = true;
         window.location.replace('/admin?reason=changed');
         return;
@@ -495,6 +498,7 @@
             nativeIdentityCleanupScope(current?.id ?? null, staleUserId, snapshotBeforeVerify),
           );
           clearHealthGrantHistory();
+          if (current?.id) purgeForeignSessionDrafts(current.id);
           identityBlocked = true;
           if (isProtected(page.url.pathname) && !current) window.location.replace('/admin?reason=changed');
           else window.location.reload();

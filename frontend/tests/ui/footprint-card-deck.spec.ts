@@ -827,7 +827,9 @@ test('list 401 clears detail and redirects to login', async ({ page }) => {
   await installActivities(page);
   await page.route('**/api/v1/showcase/activities?*', route => route.fulfill({ status: 401, json: { error: { message: '登录已过期' } } }));
   await loginRunner(page); await page.goto(`/activities/${sampleActivity.id}`);
-  await expect(page).toHaveURL(/\/admin\?reason=expired$/);
+  await expect(page).toHaveURL(
+    new RegExp(`/admin\\?reason=expired&next=${encodeURIComponent(`/activities/${sampleActivity.id}`)}$`),
+  );
   await expect(page.getByRole('heading', { name: sampleActivity.title, exact: true })).toHaveCount(0);
 });
 

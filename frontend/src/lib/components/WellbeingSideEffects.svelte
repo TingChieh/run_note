@@ -5,6 +5,7 @@
   import WellbeingTile from './WellbeingTile.svelte';
   import { OUTER, centre, polar, slice } from './wellbeing-wheel.ts';
   import { ActivityError } from '#lib/api/activities.ts';
+  import { redirectToLogin } from '#lib/api/auth.ts';
   import { readDay, type TrendDay } from '#lib/api/wellbeing.ts';
   // A wide widget: on the left the days of the chosen range (7 or 14 as one big circle of slices, 30 as the history calendar's small rings), on the right what was recorded on the chosen day (names only, no counts).
   let { series }: { series: TrendDay[] } = $props();
@@ -28,7 +29,7 @@
       names[date] = [...new Set(day.symptoms.map(item => item.symptom))];
     } catch (cause) {
       if (disposed || mine !== token) return;
-      if (cause instanceof ActivityError && cause.status === 401) { disposed = true; token++; window.location.replace('/admin?reason=expired&next=' + encodeURIComponent(window.location.pathname)); return; }
+      if (cause instanceof ActivityError && cause.status === 401) { disposed = true; token++; redirectToLogin('expired'); return; }
       message = cause instanceof Error ? cause.message : '读取失败，请稍后重试';
     } finally { if (!disposed && mine === token) loading = false; }
   }

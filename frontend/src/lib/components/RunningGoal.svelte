@@ -6,11 +6,14 @@
   const saveGoal = view.bind(scoped_saveGoal, 2);
 
   import { onMount, tick, untrack } from 'svelte';
+  import { page } from '$app/state';
   import { request, ActivityError } from '#lib/api/activities.ts';
+  import { redirectToLogin } from '#lib/api/auth.ts';
   import { dashboardDistance } from '#lib/api/dashboard-format.ts';
   import { validGoal, readGoals as scoped_readGoals, saveGoal as scoped_saveGoal, type GoalPeriod, type RunningGoals } from '#lib/api/running-goal.ts';
   import { comparisonWindow } from '#lib/api/milestones.ts';
   import type { ShowcaseProfile } from '#lib/api/showcase.ts';
+  import { clearSessionDraft, readSessionDraft, saveSessionDraft } from '#lib/session-draft.ts';
   import { goalInputPop } from '#lib/styles/goal-input-transition.ts';
   let { user, readonly = false, onprogress }: { user: ShowcaseProfile; readonly?: boolean; onprogress?: (value: { progress: number | null; period: GoalPeriod; loading: boolean }) => void } = $props();
   let period = $state<GoalPeriod>('week'), input = $state('');
@@ -18,7 +21,21 @@
   let target = $derived(goals[period]);
   let goalLoading = $state(true), goalError = $state(''), saving = $state(false);
   let active = false, goalToken = 0, distanceToken = 0, disposed = false;
-  let editing = $state(false), distance = $state<number | null>(null), loading = $state(true), error = $state(''), feedback = $state('');
+  let editing = $state(false), distance = $state<number | null>(null), loading = $state(true), error = $state(''), feedback = $state(''), draftRestored = $state(false);
+  let draftChecked = false;
+  const GOAL_DRAFT_KEY = 'running-goal';
+  function parseGoalDraft(value: unknown): { period: GoalPeriod; input: string } | null {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    const v = value as Record<string, unknown>;
+    if ((v.period !== 'week' && v.period !== 'month' && v.period !== 'year') || typeof v.input !== 'string' || v.input.length > 20) return null;
+    return { period: v.period, input: v.input };
+  }
+  function expireWithDraft() {
+    if (!readonly && editing) {
+      saveSessionDraft(GOAL_DRAFT_KEY, page.data.user?.id, { period, input });
+    }
+    redirectToLogin('expired');
+  }
   let range = $state({ from: '', to: '' });
   let refresh = $state(0);
   const timezone = $derived(user.timezone); // value-deduped: a refreshed profile object with the same timezone must not refetch
@@ -49,25 +66,45 @@
     } catch (cause) {
       if (disposed) return;
       if (cause instanceof ActivityError && cause.status === 401) {
+        const keepDraft = !readonly && editing ? { period, input } : null;
         distance = null; goals = {week:null,month:null,year:null}; input = ''; editing = false;
-        window.location.replace('/admin?reason=expired'); return;
+        if (keepDraft) saveSessionDraft(GOAL_DRAFT_KEY, page.data.user?.id, keepDraft);
+        redirectToLogin('expired'); return;
       }
       if (token !== distanceToken) return;
       error = '暂时无法读取跑量';
     } finally { if (!disposed && token === distanceToken) loading = false; }
   }
   function failure(cause: unknown) {
-    if (cause instanceof ActivityError && cause.status === 401) { active = false; goals = {week:null,month:null,year:null}; window.location.replace('/admin?reason=expired'); return ''; }
+    if (cause instanceof ActivityError && cause.status === 401) { active = false; goals = {week:null,month:null,year:null}; expireWithDraft(); return ''; }
     return cause instanceof Error ? cause.message : '暂时无法保存目标，请重试';
   }
   async function loadGoals() {
     const token = ++goalToken;
-    try { const data = await readGoals(); if (active && token === goalToken) { goals = data; goalError = ''; } }
+    try {
+      const data = await readGoals();
+      if (active && token === goalToken) {
+        goals = data; goalError = '';
+        if (!readonly && !draftChecked) {
+          draftChecked = true;
+          const restored = readSessionDraft(GOAL_DRAFT_KEY, page.data.user?.id, parseGoalDraft);
+          if (restored) {
+            period = restored.period;
+            await tick();
+            if (!active || disposed) return;
+            editing = true;
+            input = restored.input;
+            draftRestored = true;
+          }
+        }
+      }
+    }
     catch (cause) { if (active && token === goalToken) goalError = failure(cause); }
     finally { if (active && token === goalToken) goalLoading = false; }
   }
   async function edit(next: boolean) {
     if (readonly || saving) return;
+    if (!next) { clearSessionDraft(GOAL_DRAFT_KEY); draftRestored = false; }
     editing = next; input = target?.toString() ?? ''; feedback = '';
     await tick();
     if (!active || editing !== next) return;
@@ -83,6 +120,7 @@
     try {
       const saved = await saveGoal(selected, parsed);
       if (!active) return;
+      clearSessionDraft(GOAL_DRAFT_KEY); draftRestored = false;
       goals[selected] = saved; editing = false; feedback = '';
       window.dispatchEvent(new CustomEvent('runnote-goals-changed'));
     } catch (cause) { if (active) feedback = failure(cause); }
@@ -121,6 +159,7 @@
   {/if}
   <details><summary>{labels[period]} · 统计范围</summary><p class="goal-note">{range.from} 至 {range.to}（不含结束日），截至今天。按活动当地日期归属；周一开始。目标仅供个人参考。</p></details>
   </div>
+  {#if draftRestored}<p role="status" class="goal-note" data-testid="running-goal-draft-restored">已恢复未保存的目标草稿，请核对后保存。</p>{/if}
   {#if feedback}<p id="goal-feedback" role="alert" class="goal-note">{feedback}</p>{/if}
   </form>
 </section>

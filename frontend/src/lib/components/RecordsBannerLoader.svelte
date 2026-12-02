@@ -3,6 +3,7 @@
   import { page } from '$app/state';
   import { useViewContext } from '#lib/view-context.ts';
   import { ActivityError } from '#lib/api/activities.ts';
+  import { redirectToLogin } from '#lib/api/auth.ts';
   import { currentYear } from '#lib/api/statistics.ts';
   import { readRecords as scoped_readRecords, type Records } from '#lib/api/records.ts';
   import FeedbackState from './FeedbackState.svelte';
@@ -21,7 +22,7 @@
       if (!disposed && mine === token) records = result;
     } catch (cause) {
       if (disposed) return;
-      if (cause instanceof ActivityError && cause.status === 401) { disposed = true; token++; records = null; window.location.replace('/admin?reason=expired&next=%2Fdashboard'); return; }
+      if (cause instanceof ActivityError && cause.status === 401) { disposed = true; token++; records = null; redirectToLogin('expired', '/dashboard'); return; }
       if (mine === token) { records = null; message = cause instanceof Error ? cause.message : '读取失败，请稍后重试'; }
     } finally { if (!disposed && mine === token) loading = false; }
   }

@@ -5,6 +5,7 @@
 
   import {onMount} from 'svelte';
   import {ActivityError,formatDate,formatDistance,formatDuration,formatStartTime} from '#lib/api/activities.ts';
+  import {redirectToLogin} from '#lib/api/auth.ts';
   import {matchTrackFiles,readPreparedFile,previewMifitness,saveMifitness,mifitnessWarningLabel,type PreparedRecord,type MifitnessPreview} from '#lib/api/mifitness.ts';
   import DeviceMetrics from './DeviceMetrics.svelte';
   let {disabled=false,onimported,onauthrequired,onbusy,ondrophandled}: {disabled?:boolean;onimported?:()=>void;onauthrequired?:(cause:ActivityError)=>void;onbusy?:(busy:boolean)=>void;ondrophandled?:()=>void}=$props();
@@ -23,7 +24,7 @@
   function handleError(cause:unknown,entry?:Entry){
     if(cause instanceof ActivityError&&cause.status===401){
       reset();if(summaryInput)summaryInput.value='';if(tracksInput)tracksInput.value='';summaryName='';trackNames=[];timezone='';
-      if(onauthrequired)onauthrequired(cause);else window.location.replace('/admin?reason=expired&next=%2Factivities');return;
+      if(onauthrequired)onauthrequired(cause);else redirectToLogin('expired');return;
     }
     const text=cause instanceof Error?cause.message:'导入失败，请重试';
     if(!entry){message=text;return;}

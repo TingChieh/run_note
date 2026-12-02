@@ -5,6 +5,7 @@
   import FeedbackState from './FeedbackState.svelte';
   import WellbeingDayEditor from './WellbeingDayEditor.svelte';
   import { ActivityError } from '#lib/api/activities.ts';
+  import { redirectToLogin } from '#lib/api/auth.ts';
   import { dateLabel, monthBounds, monthLabel, readMarks, shiftMonth, type DayMark } from '#lib/api/wellbeing.ts';
   // History: a month calendar. Choosing a day opens the same editor as "today", so past days can be viewed, edited, deleted or back-filled.
   let { today, timezone, onunsaved, onrequestswitch }: { today: string; timezone: string; onunsaved?: (unsaved: boolean) => void; onrequestswitch: () => boolean } = $props();
@@ -24,7 +25,7 @@
   const cells = $derived([...Array(bounds.first).fill(null), ...Array.from({ length: bounds.days }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`)] as (string | null)[]);
 
   function expired(cause: unknown) {
-    if (cause instanceof ActivityError && cause.status === 401) { disposed = true; marksToken++; window.location.replace('/admin?reason=expired&next=' + encodeURIComponent(window.location.pathname)); return true; }
+    if (cause instanceof ActivityError && cause.status === 401) { disposed = true; marksToken++; redirectToLogin('expired'); return true; }
     return false;
   }
   async function loadMarks() {

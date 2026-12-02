@@ -5,8 +5,11 @@
   const deleteActivity = view.bind(scoped_deleteActivity, 1);
 
   import { onMount, tick } from 'svelte';
+  import { page } from '$app/state';
   import { goto } from '$app/navigation';
   import { ActivityError, deleteActivity as scoped_deleteActivity, type Activity } from '#lib/api/activities.ts';
+  import { redirectToLogin } from '#lib/api/auth.ts';
+  import { hasSessionDraft } from '#lib/session-draft.ts';
   import FeedbackState from './FeedbackState.svelte';
   import ActivityEditor from './ActivityEditor.svelte';
   import ReceiptSection from './ReceiptSection.svelte';
@@ -52,7 +55,12 @@
       healthFillSkippedNotice = '';
       if (dialog?.open) dialog.close();
     }
-    currentActivityId = id;
+    if (id !== currentActivityId) {
+      currentActivityId = id;
+      if (!editing && hasSessionDraft(`activity-edit:${id}`, page.data.user?.id)) {
+        editing = true;
+      }
+    }
   });
   onMount(() => () => {
     disposed = true;
@@ -61,7 +69,7 @@
   });
 
   function fail(cause: unknown): string {
-    if (cause instanceof ActivityError && cause.status === 401) window.location.replace('/admin?reason=expired');
+    if (cause instanceof ActivityError && cause.status === 401) redirectToLogin('expired');
     return cause instanceof Error ? cause.message : '操作失败，请重试';
   }
   export function openEdit(

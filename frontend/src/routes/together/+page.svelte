@@ -21,6 +21,7 @@
     type Activity,
     type Route,
   } from '#lib/api/activities.ts';
+  import { redirectToLogin } from '#lib/api/auth.ts';
   import FootprintMap from '#lib/components/FootprintMap.svelte';
   import TogetherRecordSheet from '#lib/components/TogetherRecordSheet.svelte';
   import { participantColors } from '#lib/map/together-colors.ts';
@@ -190,7 +191,7 @@
       if (disposed || current !== token) return;
       data = null;
       if (cause instanceof TogetherError && cause.status === 401) {
-        window.location.replace('/admin?reason=expired');
+        redirectToLogin('expired');
         return;
       }
       error = cause instanceof Error ? cause.message : '读取失败';
@@ -214,7 +215,7 @@
       if (disposed || current !== token) return;
       if (cause instanceof TogetherError && cause.status === 401) {
         data = null;
-        window.location.replace('/admin?reason=expired');
+        redirectToLogin('expired');
         return;
       }
       feedError = cause instanceof Error ? cause.message : '动态加载失败，请重试';

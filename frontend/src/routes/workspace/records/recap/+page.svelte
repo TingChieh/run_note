@@ -3,6 +3,7 @@
   import { page } from '$app/state';
   import { onMount, untrack } from 'svelte';
   import { ActivityError } from '#lib/api/activities.ts';
+  import { redirectToLogin } from '#lib/api/auth.ts';
   import {
     currentMonthValue,
     formatReportRange,
@@ -276,9 +277,7 @@
       if (cause instanceof ActivityError && cause.status === 401) {
         report = null;
         disposed = true;
-        window.location.replace(
-          '/admin?reason=expired&next=' + encodeURIComponent(page.url.pathname + page.url.search),
-        );
+        redirectToLogin('expired', page.url.pathname + page.url.search);
         return;
       }
       report = result;

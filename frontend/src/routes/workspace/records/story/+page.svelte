@@ -3,6 +3,7 @@
   import { page } from '$app/state';
   import { onMount, untrack } from 'svelte';
   import { ActivityError } from '#lib/api/activities.ts';
+  import { redirectToLogin } from '#lib/api/auth.ts';
   import { readAnnualStory, type AnnualStory } from '#lib/api/annual-story.ts';
   import { currentYear } from '#lib/api/statistics.ts';
   import FeedbackState from '#lib/components/FeedbackState.svelte';
@@ -273,9 +274,7 @@
       if (cause instanceof ActivityError && cause.status === 401) {
         story = null;
         disposed = true;
-        window.location.replace(
-          '/admin?reason=expired&next=' + encodeURIComponent(page.url.pathname + page.url.search),
-        );
+        redirectToLogin('expired', page.url.pathname + page.url.search);
         return;
       }
       story = null;

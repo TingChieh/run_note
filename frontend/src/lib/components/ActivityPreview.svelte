@@ -11,6 +11,7 @@
   import Stamp from './Stamp.svelte';
   import ActivityPosterDialog from './ActivityPosterDialog.svelte';
   import { activityAchievement } from '#lib/api/activity-labels.ts';
+  import { redirectToLogin } from '#lib/api/auth.ts';
   import { ActivityError, readRoute as scoped_readRoute, formatDate, formatDistance, formatDuration, activityDuration, formatStartTime, formatPace, qualityLabel, type Activity, type Route } from '#lib/api/activities.ts';
   let { activity, manage = false, busy = false, appearance = 'default', onedit, ondelete, suppliedRoute, runner, href, routeColor }: { suppliedRoute?: Route | null; runner?: {name: string; color: string}; href?: string; routeColor?: string; activity: Activity; manage?: boolean; busy?: boolean; appearance?: 'default' | 'ledger'; onedit?: () => void; ondelete?: () => void } = $props();
   // The map keeps the previous route while the next record's route loads, so the MapLibre instance is updated in place instead of rebuilt.
@@ -32,7 +33,7 @@
     catch (cause) {
       if (disposed || request !== token) return;
       route = null;
-      if (cause instanceof ActivityError && cause.status === 401) { window.location.replace('/admin?reason=expired&next=%2Factivities'); return; }
+      if (cause instanceof ActivityError && cause.status === 401) { redirectToLogin('expired'); return; }
       error = cause instanceof Error ? cause.message : '无法读取路线';
     }
     finally { if (!disposed && request === token) loading = false; }

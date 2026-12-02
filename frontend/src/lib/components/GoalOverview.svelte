@@ -11,6 +11,7 @@
   import { onMount, tick, untrack } from 'svelte';
   import type { ShowcaseProfile } from '#lib/api/showcase.ts';
   import { ActivityError } from '#lib/api/activities.ts';
+  import { redirectToLogin } from '#lib/api/auth.ts';
   import {
     comparisonWindow,
     goalTotals,
@@ -102,7 +103,7 @@
         card.current = null;
         card.previous = null;
       });
-      window.location.replace('/admin?reason=expired&next=%2Fdashboard');
+      redirectToLogin('expired', '/dashboard');
       return '';
     }
     return cause instanceof Error ? cause.message : '暂时无法读取运动数据';

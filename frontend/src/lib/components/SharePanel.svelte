@@ -4,13 +4,14 @@
   import ReceiptSection from './ReceiptSection.svelte';
   import { readShares, sharingWrite, type Share } from '#lib/api/sharing.ts';
   import { ActivityError, type Activity } from '#lib/api/activities.ts';
+  import { redirectToLogin } from '#lib/api/auth.ts';
   let { activity }: { activity: Activity } = $props();
   let links = $state<Share[]>([]), busy = $state(false), loadingShares = $state(true), message = $state(''), error = $state('');
   let sharesError = $state('');
   let activeId = '', shareToken = 0, disposed = false;
   async function reloadShares() { if (busy || loadingShares) return; loadingShares=true; sharesError=''; error=''; try { await refresh(); } catch(cause) { sharesError=cause instanceof Error?cause.message:'分享链接读取失败'; fail(cause); } finally { loadingShares=false; } }
   const base = $derived(`/api/v1/activities/${activity.id}`);
-  function fail(cause: unknown) { error = cause instanceof Error ? cause.message : '操作失败，请重试'; if (cause instanceof ActivityError && cause.status === 401) window.location.replace('/admin?reason=expired'); }
+  function fail(cause: unknown) { error = cause instanceof Error ? cause.message : '操作失败，请重试'; if (cause instanceof ActivityError && cause.status === 401) redirectToLogin('expired'); }
   async function refresh(id = activity.id) { links = (await readShares(id)).items; sharesError=''; }
   async function run(action: () => Promise<void>) { if (busy) return; busy=true;error='';message='';try { await action(); } catch(cause) { fail(cause); } finally { busy=false; } }
   function revoke(id: string) { void run(async () => { await sharingWrite(`${base}/shares/${id}`,'DELETE'); await refresh(); message='分享已撤销，旧链接立即失效。'; }); }

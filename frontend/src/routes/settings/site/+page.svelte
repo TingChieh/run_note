@@ -9,6 +9,7 @@
   import ReceiptSurface from '#lib/components/ReceiptSurface.svelte';
   import SaveBar from '#lib/components/SaveBar.svelte';
   import { applySiteDefaultTheme } from '#lib/components/system-theme.ts';
+  import { redirectToLogin } from '#lib/api/auth.ts';
   import { SiteError, readSite, removeSiteImage, updateSite, uploadSiteImage } from '#lib/api/site.ts';
   import { VersionError, builtAtLabel, readVersion, type VersionInfo } from '#lib/api/version.ts';
   import { brandInitial, pageTitle, type Site, type SiteTheme } from '#lib/site.ts';
@@ -25,7 +26,7 @@
   const themes: { value: SiteTheme; label: string }[] = [{ value: 'system', label: '跟随系统' }, { value: 'light', label: '浅色' }, { value: 'dark', label: '深色' }];
 
   function fill(value: Site) { site = value; title = value.title; subtitle = value.subtitle; tagline = value.footer_tagline; description = value.description; theme = value.default_theme; }
-  function expired(cause: unknown) { if ((cause instanceof SiteError || cause instanceof VersionError) && cause.status === 401) { window.location.replace('/admin?reason=expired'); return true; } return false; }
+  function expired(cause: unknown) { if ((cause instanceof SiteError || cause instanceof VersionError) && cause.status === 401) { redirectToLogin('expired'); return true; } return false; }
   async function load() {
     const request = ++token; loading = true; loadError = '';
     try { const value = await readSite(); if (disposed || request !== token) return; fill(value); }

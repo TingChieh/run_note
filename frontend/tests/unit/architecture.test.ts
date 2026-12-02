@@ -70,4 +70,10 @@ describe('frontend architecture rules', () => {
   it('keeps src/lib/server out of client code', () => {
     expect(violations(/from ['"](#lib|\.\.?)\/[^'"]*\bserver\/[^'"]*['"]/, isServer)).toEqual([]);
   });
+
+  it('routes expired-session redirects through redirectToLogin', () => {
+    expect(
+      violations(/location\.(replace|assign)\([^)]*\/admin\?reason=expired/, (path) => path === 'src/lib/api/auth.ts'),
+    ).toEqual([]);
+  });
 });

@@ -5,6 +5,7 @@
   import ReceiptSurface from '#lib/components/ReceiptSurface.svelte';
   import Stamp from '#lib/components/Stamp.svelte';
   import { formatDistance } from '#lib/api/activities.ts';
+  import { redirectToLogin } from '#lib/api/auth.ts';
   import {
     HealthSyncError,
     deleteAllHealthDailySummaries,
@@ -102,7 +103,7 @@
   function handleSyncAuth(cause: unknown): boolean {
     if (cause instanceof HealthSyncError && cause.status === 401) {
       if (onauthrequired) onauthrequired();
-      else if (typeof window !== 'undefined') window.location.replace('/admin?reason=expired');
+      else redirectToLogin('expired');
       return true;
     }
     return false;

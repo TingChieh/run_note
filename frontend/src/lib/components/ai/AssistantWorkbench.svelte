@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { page } from '$app/state';
+  import { redirectToLogin } from '#lib/api/auth.ts';
   import { useViewContext } from '#lib/view-context.ts';
   import {
     AssistantError,
@@ -151,8 +152,7 @@
     conversations = null;
     messages = [];
     activeConversation = null;
-    const next = encodeURIComponent(window.location.pathname);
-    window.location.replace(`/admin?reason=expired&next=${next}`);
+    redirectToLogin('expired');
   }
 
   function errorMessage(cause: unknown, fallback = '操作失败，请稍后重试'): string {
