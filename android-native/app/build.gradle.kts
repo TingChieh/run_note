@@ -55,11 +55,48 @@ fun validateServerUrl(url: String, allowLoopbackHttp: Boolean) {
 fun escapeJavaString(value: String): String =
     value.replace("\\", "\\\\").replace("\"", "\\\"")
 
+val repoRootDir = rootProject.projectDir.parentFile
+
+fun parseUnifiedVersion(versionFile: File): Pair<String, Int> {
+    if (!versionFile.isFile) {
+        throw GradleException("Missing unified version source: ${versionFile.absolutePath}")
+    }
+    val raw = versionFile.readText(Charsets.UTF_8).trim()
+    val match = Regex("^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-(alpha|beta|rc)\\.([1-9][0-9]*))?$")
+        .matchEntire(raw)
+        ?: throw GradleException("Invalid SemVer in VERSION: '$raw'")
+    val major = match.groupValues[1].toInt()
+    val minor = match.groupValues[2].toInt()
+    val patch = match.groupValues[3].toInt()
+    val stage = match.groupValues[4]
+    val preNum = match.groupValues[5].toIntOrNull()
+    val stageCode = when (stage) {
+        "alpha" -> 100 + (preNum ?: throw GradleException("Missing alpha number in VERSION: '$raw'"))
+        "beta" -> 200 + (preNum ?: throw GradleException("Missing beta number in VERSION: '$raw'"))
+        "rc" -> 300 + (preNum ?: throw GradleException("Missing rc number in VERSION: '$raw'"))
+        else -> 999
+    }
+    val code = major * 10_000_000 + minor * 100_000 + patch * 1_000 + stageCode
+    return raw to code
+}
+
+val (unifiedVersionName, unifiedVersionCode) = parseUnifiedVersion(repoRootDir.resolve("VERSION"))
+
 val configuredServerUrl = normalizeServerUrl(resolveOption("runnote.serverUrl", "RUNNOTE_SERVER_URL"))
 val debugServerUrl = configuredServerUrl.ifEmpty { "http://10.0.2.2:8000" }
 val releaseServerUrl = configuredServerUrl
 
 validateServerUrl(debugServerUrl, allowLoopbackHttp = true)
+
+val robolectricSdk: Configuration by configurations.creating {
+    isTransitive = false
+}
+
+val robolectricDepsDir = layout.buildDirectory.dir("robolectric-deps")
+val prepareRobolectricSdk by tasks.registering(Sync::class) {
+    from(robolectricSdk)
+    into(robolectricDepsDir)
+}
 
 android {
     namespace = "com.tingchieh.runnote"
@@ -69,8 +106,8 @@ android {
         applicationId = "com.tingchieh.runnote"
         minSdk = 29
         targetSdk = 36
-        versionCode = 20702999
-        versionName = "2.7.2"
+        versionCode = unifiedVersionCode
+        versionName = unifiedVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -106,7 +143,10 @@ android {
         unitTests {
             isIncludeAndroidResources = true
             all {
-                it.systemProperty("runnote.repoRoot", rootProject.projectDir.parentFile.absolutePath)
+                it.dependsOn(prepareRobolectricSdk)
+                it.systemProperty("runnote.repoRoot", repoRootDir.absolutePath)
+                it.systemProperty("robolectric.offline", "true")
+                it.systemProperty("robolectric.dependency.dir", robolectricDepsDir.get().asFile.absolutePath)
             }
         }
     }
@@ -128,8 +168,6 @@ gradle.taskGraph.whenReady {
         validateServerUrl(releaseServerUrl, allowLoopbackHttp = false)
     }
 }
-
-val repoRootDir = rootProject.projectDir.parentFile
 
 tasks.register<Exec>("generateDesignTokens") {
     group = "design"
@@ -173,4 +211,6 @@ dependencies {
     testImplementation(libs.androidx.test.core)
     testImplementation(platform(libs.androidx.compose.bom))
     testImplementation(libs.androidx.compose.ui.test.junit4)
+
+    robolectricSdk(libs.robolectric.android.all)
 }

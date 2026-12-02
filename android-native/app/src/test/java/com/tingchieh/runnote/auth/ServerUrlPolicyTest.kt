@@ -1,11 +1,21 @@
 package com.tingchieh.runnote.auth
 
+import com.tingchieh.runnote.BuildConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class ServerUrlPolicyTest {
+
+    @Test
+    fun appVersionMatchesUnifiedRootVersionSource() {
+        val repoRoot = File(System.getProperty("runnote.repoRoot") ?: "..")
+        val rootVersion = File(repoRoot, "VERSION").readText().trim()
+        assertEquals(rootVersion, BuildConfig.VERSION_NAME)
+        assertTrue(BuildConfig.VERSION_CODE > 20_000_000)
+    }
 
     @Test
     fun acceptsHttpsOriginsAndNormalizesTrailingSlashesAndDefaultPort() {
