@@ -189,6 +189,26 @@ cleanup_all_tracked_pgids() {
   done
 }
 
+entry_pgid_file=""
+entry_watchdog_pid=""
+
+remove_entry_pgid_file() {
+  if [ -n "$entry_pgid_file" ] && [ -f "$entry_pgid_file" ]; then
+    timeout --kill-after=0.1 0.2 rm -f "$entry_pgid_file" 2>/dev/null || true
+  fi
+}
+
+on_entry_signal() {
+  local sig_rc="$1"
+  trap - TERM INT HUP
+  cleanup_all_tracked_pgids "$entry_watchdog_pid" 100 "$entry_pgid_file"
+  if [ -n "$entry_watchdog_pid" ]; then
+    wait "$entry_watchdog_pid" 2>/dev/null || true
+  fi
+  remove_entry_pgid_file
+  exit "$sig_rc"
+}
+
 # Overall watchdog established before any external command runs.
 # Covers startup, all subcommands, EXIT cleanup, and entry-signal cancellation,
 # and guarantees no process-group descendants survive after timeout or signal.
@@ -207,25 +227,6 @@ if [ "${_CJK_FONTS_WATCHDOG_ACTIVE:-0}" != "1" ] && [ -f "$0" ]; then
 
   entry_pgid_file="${TMPDIR:-/tmp}/.cjk-fonts-pgids-$$-${watchdog_start_ms}.tmp"
   : > "$entry_pgid_file"
-  entry_watchdog_pid=""
-
-  remove_entry_pgid_file() {
-    if [ -n "$entry_pgid_file" ] && [ -f "$entry_pgid_file" ]; then
-      timeout --kill-after=0.1 0.2 rm -f "$entry_pgid_file" 2>/dev/null || true
-    fi
-  }
-
-  # shellcheck disable=SC2329 # invoked indirectly via TERM/INT/HUP traps
-  on_entry_signal() {
-    local sig_rc="$1"
-    trap - TERM INT HUP
-    cleanup_all_tracked_pgids "$entry_watchdog_pid" 100 "$entry_pgid_file"
-    if [ -n "$entry_watchdog_pid" ]; then
-      wait "$entry_watchdog_pid" 2>/dev/null || true
-    fi
-    remove_entry_pgid_file
-    exit "$sig_rc"
-  }
 
   trap 'on_entry_signal 143' TERM
   trap 'on_entry_signal 130' INT
