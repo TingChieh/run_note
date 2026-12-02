@@ -18,6 +18,9 @@ update_timeout="${CJK_FONTS_UPDATE_TIMEOUT:-45}"
 download_timeout="${CJK_FONTS_DOWNLOAD_TIMEOUT:-90}"
 fallback_download_timeout="${CJK_FONTS_FALLBACK_DOWNLOAD_TIMEOUT:-120}"
 install_timeout="${CJK_FONTS_INSTALL_TIMEOUT:-90}"
+dpkg_timeout="${CJK_FONTS_DPKG_TIMEOUT:-60}"
+font_verify_timeout="${CJK_FONTS_FONT_VERIFY_TIMEOUT:-30}"
+io_timeout="${CJK_FONTS_IO_TIMEOUT:-15}"
 kill_after="${CJK_FONTS_KILL_AFTER:-5}"
 
 require_positive_int() {
@@ -34,25 +37,39 @@ require_positive_int "CJK_FONTS_UPDATE_TIMEOUT" "$update_timeout"
 require_positive_int "CJK_FONTS_DOWNLOAD_TIMEOUT" "$download_timeout"
 require_positive_int "CJK_FONTS_FALLBACK_DOWNLOAD_TIMEOUT" "$fallback_download_timeout"
 require_positive_int "CJK_FONTS_INSTALL_TIMEOUT" "$install_timeout"
+require_positive_int "CJK_FONTS_DPKG_TIMEOUT" "$dpkg_timeout"
+require_positive_int "CJK_FONTS_FONT_VERIFY_TIMEOUT" "$font_verify_timeout"
+require_positive_int "CJK_FONTS_IO_TIMEOUT" "$io_timeout"
 require_positive_int "CJK_FONTS_KILL_AFTER" "$kill_after"
 
 mkdir -p "$deb_dir"
 
-start_epoch="$(date +%s)"
-deadline=$(( start_epoch + total_timeout ))
-
+work_dir="$(mktemp -d)"
 tmp_dir=""
 cleanup() {
-  if [ -n "$tmp_dir" ] && [ -d "$tmp_dir" ]; then
-    rm -rf "$tmp_dir"
+  if [ -n "$work_dir" ] && [ -d "$work_dir" ]; then
+    rm -rf "$work_dir"
   fi
 }
 trap cleanup EXIT
 
-remaining_budget() {
+now_ms() {
+  local ms
+  ms="$(date +%s%3N 2>/dev/null || true)"
+  if [[ "$ms" =~ ^[0-9]+$ ]]; then
+    printf '%s\n' "$ms"
+  else
+    printf '%s000\n' "$(date +%s)"
+  fi
+}
+
+start_ms="$(now_ms)"
+deadline_ms=$(( start_ms + total_timeout * 1000 ))
+
+remaining_budget_ms() {
   local now rem
-  now="$(date +%s)"
-  rem=$(( deadline - now ))
+  now="$(now_ms)"
+  rem=$(( deadline_ms - now ))
   if [ "$rem" -le 0 ]; then
     printf '0\n'
   else
@@ -60,38 +77,56 @@ remaining_budget() {
   fi
 }
 
+format_ms_as_seconds() {
+  local ms="$1"
+  printf '%d.%03d\n' $(( ms / 1000 )) $(( ms % 1000 ))
+}
+
+step_limit_arg=""
+step_kill_arg=""
+compute_step_limits() {
+  local cap_s="$1"
+  local rem_ms cap_ms limit_ms kill_ms
+  rem_ms="$(remaining_budget_ms)"
+  if [ "$rem_ms" -le 0 ]; then
+    return 124
+  fi
+  cap_ms=$(( cap_s * 1000 ))
+  if [ "$rem_ms" -lt "$cap_ms" ]; then
+    limit_ms="$rem_ms"
+  else
+    limit_ms="$cap_ms"
+  fi
+  kill_ms=$(( kill_after * 1000 ))
+  if [ "$limit_ms" -lt "$kill_ms" ]; then
+    kill_ms="$limit_ms"
+  fi
+  if [ "$kill_ms" -lt 100 ]; then
+    kill_ms=100
+  fi
+  step_limit_arg="$(format_ms_as_seconds "$limit_ms")"
+  step_kill_arg="$(format_ms_as_seconds "$kill_ms")"
+  return 0
+}
+
 run_bounded() {
   local cap="$1"
   shift
-  local rem limit
-  rem="$(remaining_budget)"
-  if [ "$rem" -le 0 ]; then
+  if ! compute_step_limits "$cap"; then
     echo "::error::CJK font installation exceeded overall time limit (${total_timeout}s)"
     return 124
   fi
-  if [ "$rem" -lt "$cap" ]; then
-    limit="$rem"
-  else
-    limit="$cap"
-  fi
-  timeout --kill-after="$kill_after" "$limit" "$@"
+  timeout --kill-after="$step_kill_arg" "$step_limit_arg" "$@"
 }
 
 run_root_bounded() {
   local cap="$1"
   shift
-  local rem limit
-  rem="$(remaining_budget)"
-  if [ "$rem" -le 0 ]; then
+  if ! compute_step_limits "$cap"; then
     echo "::error::CJK font installation exceeded overall time limit (${total_timeout}s)"
     return 124
   fi
-  if [ "$rem" -lt "$cap" ]; then
-    limit="$rem"
-  else
-    limit="$cap"
-  fi
-  sudo timeout --kill-after="$kill_after" "$limit" "$@"
+  sudo timeout --kill-after="$step_kill_arg" "$step_limit_arg" "$@"
 }
 
 is_timeout_exit() {
@@ -99,13 +134,33 @@ is_timeout_exit() {
   [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]
 }
 
+write_root_file() {
+  local target="$1"
+  local content="$2"
+  local rc
+  if ! compute_step_limits "$io_timeout"; then
+    echo "::error::CJK font installation exceeded overall time limit (${total_timeout}s)"
+    return 124
+  fi
+  if printf '%s\n' "$content" | sudo timeout --kill-after="$step_kill_arg" "$step_limit_arg" tee "$target" >/dev/null; then
+    return 0
+  else
+    rc=$?
+    echo "::error::Failed to write ${target} (exit ${rc})"
+    return "$rc"
+  fi
+}
+
 apt_network_configured=0
 configure_apt_network() {
   if [ "$apt_network_configured" -eq 1 ]; then
     return 0
   fi
-  printf 'Acquire::http::Timeout "30";\nAcquire::https::Timeout "30";\nAcquire::Retries "3";\nAcquire::ForceIPv4 "true";\n' \
-    | sudo tee "$apt_conf_file" >/dev/null
+  local conf_body
+  conf_body=$'Acquire::http::Timeout "30";\nAcquire::https::Timeout "30";\nAcquire::Retries "3";\nAcquire::ForceIPv4 "true";\nAPT::Update::Error-Mode "any";'
+  if ! write_root_file "$apt_conf_file" "$conf_body"; then
+    return 1
+  fi
   apt_network_configured=1
 }
 
@@ -122,7 +177,13 @@ switch_to_fallback_mirror() {
   if [ -f "$apt_mirrors_file" ]; then
     current_mirrors="$(tr -d '\r' < "$apt_mirrors_file" | sed -e '/^[[:space:]]*$/d')"
     if [ "$current_mirrors" != "$fallback_mirror" ]; then
-      printf '%s\n' "$fallback_mirror" | sudo tee "$apt_mirrors_file" >/dev/null
+      if ! write_root_file "$apt_mirrors_file" "$fallback_mirror"; then
+        return 1
+      fi
+      if [ "$(tr -d '\r' < "$apt_mirrors_file" | sed -e '/^[[:space:]]*$/d')" != "$fallback_mirror" ]; then
+        echo "::error::Mirror switch verification failed for ${apt_mirrors_file}"
+        return 1
+      fi
       changed=1
     fi
   fi
@@ -130,12 +191,24 @@ switch_to_fallback_mirror() {
   if [ -f "$apt_sources_file" ]; then
     if grep -Eq '^[[:space:]]*URIs:[[:space:]]*https?://[^[:space:]]+\.archive\.ubuntu\.com/ubuntu/?([[:space:]]|$)' "$apt_sources_file"; then
       if rewritten="$(sed -E "s#^([[:space:]]*URIs:[[:space:]]*)https?://[^[:space:]]+\.archive\.ubuntu\.com/ubuntu/?([[:space:]]|$)#\1${fallback_mirror}\2#" "$apt_sources_file")" && [ -n "$rewritten" ]; then
-        printf '%s\n' "$rewritten" | sudo tee "$apt_sources_file" >/dev/null
+        if ! write_root_file "$apt_sources_file" "$rewritten"; then
+          return 1
+        fi
+        if ! grep -Fq "$fallback_mirror" "$apt_sources_file"; then
+          echo "::error::Mirror switch verification failed for ${apt_sources_file}"
+          return 1
+        fi
         changed=1
       fi
     elif [ "$changed" -eq 0 ] && grep -Eq '^[[:space:]]*URIs:[[:space:]]*mirror\+file://' "$apt_sources_file"; then
       if rewritten="$(sed -E "s#^([[:space:]]*URIs:[[:space:]]*)mirror\+file://[^[:space:]]+([[:space:]]|$)#\1${fallback_mirror}\2#" "$apt_sources_file")" && [ -n "$rewritten" ]; then
-        printf '%s\n' "$rewritten" | sudo tee "$apt_sources_file" >/dev/null
+        if ! write_root_file "$apt_sources_file" "$rewritten"; then
+          return 1
+        fi
+        if ! grep -Fq "$fallback_mirror" "$apt_sources_file"; then
+          echo "::error::Mirror switch verification failed for ${apt_sources_file}"
+          return 1
+        fi
         changed=1
       fi
     fi
@@ -144,7 +217,13 @@ switch_to_fallback_mirror() {
   if [ "$changed" -eq 0 ] && [ -f "$apt_legacy_sources_file" ]; then
     if grep -Eq 'https?://[^[:space:]]+\.archive\.ubuntu\.com/ubuntu/?' "$apt_legacy_sources_file"; then
       if rewritten="$(sed -E "s#https?://[^[:space:]]+\.archive\.ubuntu\.com/ubuntu/?#${fallback_mirror}#g" "$apt_legacy_sources_file")" && [ -n "$rewritten" ]; then
-        printf '%s\n' "$rewritten" | sudo tee "$apt_legacy_sources_file" >/dev/null
+        if ! write_root_file "$apt_legacy_sources_file" "$rewritten"; then
+          return 1
+        fi
+        if ! grep -Fq "$fallback_mirror" "$apt_legacy_sources_file"; then
+          echo "::error::Mirror switch verification failed for ${apt_legacy_sources_file}"
+          return 1
+        fi
         changed=1
       fi
     fi
@@ -161,16 +240,40 @@ switch_to_fallback_mirror() {
 
 apt_index_updated=0
 apt_update_once() {
-  local rc
-  configure_apt_network
-  if run_root_bounded "$update_timeout" apt-get update; then
-    apt_index_updated=1
-    return 0
+  local rc update_log
+  if ! configure_apt_network; then
+    apt_index_updated=0
+    return 1
+  fi
+
+  update_log="$work_dir/apt-update.log"
+  if run_root_bounded "$update_timeout" apt-get update -o APT::Update::Error-Mode=any >"$update_log" 2>&1; then
+    rc=0
   else
     rc=$?
+  fi
+  if [ -f "$update_log" ]; then
+    cat "$update_log"
+  fi
+
+  if [ "$rc" -ne 0 ]; then
+    rm -f "$update_log"
     apt_index_updated=0
     return "$rc"
   fi
+
+  # Defense in depth: treat APT index fetch errors reported alongside exit 0
+  # as an index update failure so mirror switching and error reporting trigger.
+  if grep -Eiq '(^|[[:space:]])Err:[0-9]+|^E:[[:space:]]|Failed to fetch|Some index files failed to download|Unable to fetch|does not have a Release file|Release file for .* is not valid' "$update_log"; then
+    rm -f "$update_log"
+    echo "::warning::apt-get update exited 0 but reported index fetch errors"
+    apt_index_updated=0
+    return 100
+  fi
+
+  rm -f "$update_log"
+  apt_index_updated=1
+  return 0
 }
 
 ensure_apt_index() {
@@ -182,6 +285,11 @@ ensure_apt_index() {
     return 0
   else
     rc=$?
+  fi
+
+  if [ "$(remaining_budget_ms)" -le 0 ]; then
+    echo "::error::CJK font installation exceeded overall time limit (${total_timeout}s)"
+    return 124
   fi
 
   echo "::warning::apt-get update failed on default mirror (exit ${rc}); switching to ${fallback_mirror}"
@@ -201,14 +309,22 @@ ensure_apt_index() {
 
 deb=""
 cache_repaired=0
+budget_exceeded=0
 locate_valid_deb() {
-  local candidate
+  local candidate rc
   deb=""
   candidate="$(find "$deb_dir" -maxdepth 1 -type f -name 'fonts-noto-cjk_*.deb' -print -quit)"
   if [ -n "$candidate" ]; then
-    if dpkg-deb --info "$candidate" >/dev/null 2>&1; then
+    if run_bounded "$io_timeout" dpkg-deb --info "$candidate" >/dev/null 2>&1; then
       deb="$candidate"
       return 0
+    else
+      rc=$?
+      if is_timeout_exit "$rc"; then
+        budget_exceeded=1
+        echo "::error::dpkg-deb --info timed out for cached archive: $candidate (exit ${rc})"
+        return "$rc"
+      fi
     fi
     echo "::warning::Discarding invalid cached archive: $candidate"
     rm -f "$candidate"
@@ -227,8 +343,9 @@ run_download_in_dir() {
 
 failure_reason=""
 download_deb() {
-  local downloaded first_cap rc
-  tmp_dir="$(mktemp -d)"
+  local downloaded first_cap rc target_deb
+  tmp_dir="$work_dir/download"
+  mkdir -p "$tmp_dir"
 
   if ! ensure_apt_index; then
     failure_reason="apt_update_failed"
@@ -258,6 +375,12 @@ download_deb() {
       else
         failure_reason="fallback_download_failed"
       fi
+      return 1
+    fi
+
+    if [ "$(remaining_budget_ms)" -le 0 ]; then
+      echo "::error::CJK font installation exceeded overall time limit (${total_timeout}s)"
+      failure_reason="timeout"
       return 1
     fi
 
@@ -298,11 +421,22 @@ download_deb() {
   fi
 
   downloaded="$(find "$tmp_dir" -maxdepth 1 -type f -name 'fonts-noto-cjk_*.deb' -print -quit)"
-  if [ -n "$downloaded" ] && dpkg-deb --info "$downloaded" >/dev/null 2>&1; then
-    rm -f "$deb_dir"/fonts-noto-cjk_*.deb
-    mv "$downloaded" "$deb_dir/"
-    locate_valid_deb
-    return 0
+  if [ -n "$downloaded" ]; then
+    if run_bounded "$io_timeout" dpkg-deb --info "$downloaded" >/dev/null 2>&1; then
+      rm -f "$deb_dir"/fonts-noto-cjk_*.deb
+      target_deb="$deb_dir/$(basename "$downloaded")"
+      mv "$downloaded" "$target_deb"
+      deb="$target_deb"
+      return 0
+    else
+      rc=$?
+      if is_timeout_exit "$rc"; then
+        budget_exceeded=1
+        echo "::error::dpkg-deb --info timed out for downloaded archive (exit ${rc})"
+        failure_reason="timeout"
+        return 1
+      fi
+    fi
   fi
 
   echo "::warning::Downloaded fonts-noto-cjk archive is missing or invalid"
@@ -325,6 +459,11 @@ apt_install_fallback() {
   if [ "$switched_mirror" -eq 1 ]; then
     echo "::error::apt-get install fonts-noto-cjk failed on fallback mirror ${fallback_mirror} (exit ${rc})"
     return 1
+  fi
+
+  if [ "$(remaining_budget_ms)" -le 0 ]; then
+    echo "::error::CJK font installation exceeded overall time limit (${total_timeout}s)"
+    return 124
   fi
 
   echo "::warning::apt-get install fonts-noto-cjk failed on default mirror (exit ${rc}); switching to ${fallback_mirror}"
@@ -364,14 +503,21 @@ downloaded_fresh=0
 
 if locate_valid_deb; then
   echo "Installing fonts-noto-cjk from cached archive: $deb"
-  if sudo dpkg -i "$deb"; then
+  if run_root_bounded "$dpkg_timeout" dpkg -i "$deb"; then
     installed=1
   else
-    echo "::warning::dpkg -i failed for cached $deb; discarding and re-downloading"
+    dpkg_rc=$?
+    if is_timeout_exit "$dpkg_rc"; then
+      echo "::error::dpkg -i timed out for cached $deb (exit ${dpkg_rc})"
+      exit 1
+    fi
+    echo "::warning::dpkg -i failed for cached $deb (exit ${dpkg_rc}); discarding and re-downloading"
     rm -f "$deb"
     deb=""
     cache_repaired=1
   fi
+elif [ "$budget_exceeded" -eq 1 ]; then
+  exit 1
 fi
 
 if [ "$installed" -eq 0 ]; then
@@ -380,11 +526,16 @@ if [ "$installed" -eq 0 ]; then
   fi
   if download_deb; then
     echo "Installing downloaded fonts-noto-cjk archive: $deb"
-    if sudo dpkg -i "$deb"; then
+    if run_root_bounded "$dpkg_timeout" dpkg -i "$deb"; then
       installed=1
       downloaded_fresh=1
     else
-      echo "::warning::dpkg -i failed for downloaded $deb; falling back to bounded apt-get install"
+      dpkg_rc=$?
+      if is_timeout_exit "$dpkg_rc"; then
+        echo "::error::dpkg -i timed out for downloaded $deb (exit ${dpkg_rc})"
+        exit 1
+      fi
+      echo "::warning::dpkg -i failed for downloaded $deb (exit ${dpkg_rc}); falling back to bounded apt-get install"
       rm -f "$deb"
       deb=""
       failure_reason="dpkg_failed"
@@ -409,8 +560,23 @@ if [ "$installed" -eq 0 ]; then
   exit 1
 fi
 
-fc-cache -f
-zh_fonts="$(fc-list :lang=zh)"
+if run_bounded "$font_verify_timeout" fc-cache -f; then
+  :
+else
+  fc_rc=$?
+  echo "::error::fc-cache -f failed (exit ${fc_rc})"
+  exit 1
+fi
+
+fc_list_out="$work_dir/fc-list.txt"
+if run_bounded "$font_verify_timeout" fc-list :lang=zh >"$fc_list_out"; then
+  zh_fonts="$(cat "$fc_list_out")"
+else
+  fc_rc=$?
+  echo "::error::fc-list :lang=zh failed (exit ${fc_rc})"
+  exit 1
+fi
+
 if [ -z "$zh_fonts" ]; then
   echo '::error::fc-list :lang=zh returned no fonts'
   exit 1
@@ -418,7 +584,14 @@ fi
 printf '%s\n' "$zh_fonts"
 
 if [ "$downloaded_fresh" -eq 1 ] && [ -n "$deb" ] && [ -f "$deb" ]; then
-  deb_sha256="$(sha256sum "$deb" | awk '{print substr($1, 1, 16)}')"
+  sha256_out="$work_dir/deb.sha256"
+  if run_bounded "$io_timeout" sha256sum "$deb" >"$sha256_out"; then
+    deb_sha256="$(awk '{print substr($1, 1, 16)}' "$sha256_out")"
+  else
+    sha_rc=$?
+    echo "::error::sha256sum failed for $deb (exit ${sha_rc})"
+    exit 1
+  fi
   if [ "$cache_repaired" -eq 1 ]; then
     write_github_output "true" "${deb_sha256}-r${GITHUB_RUN_ID:-0}-${GITHUB_RUN_ATTEMPT:-0}"
   else

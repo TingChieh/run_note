@@ -70,6 +70,22 @@ class InstallCjkFontsTest(unittest.TestCase):
             """,
         )
         write_executable(
+            self.bin_dir / "tee",
+            """
+            #!/usr/bin/env bash
+            set -euo pipefail
+            if [ -n "${FAKE_TEE_EACCES_TARGET:-}" ]; then
+              for arg in "$@"; do
+                if [ "$arg" = "$FAKE_TEE_EACCES_TARGET" ]; then
+                  echo "tee: ${arg}: Permission denied" >&2
+                  exit 1
+                fi
+              done
+            fi
+            exec /usr/bin/tee "$@"
+            """,
+        )
+        write_executable(
             self.bin_dir / "dpkg-deb",
             """
             #!/usr/bin/env bash
@@ -86,6 +102,9 @@ class InstallCjkFontsTest(unittest.TestCase):
             #!/usr/bin/env bash
             set -euo pipefail
             printf 'dpkg %s\n' "$*" >> "$FAKE_CALL_LOG"
+            if [ "${FAKE_DPKG_SLEEP:-0}" != "0" ]; then
+              sleep "$FAKE_DPKG_SLEEP"
+            fi
             if [ "${FAKE_DPKG_FAIL:-0}" = "1" ]; then
               exit 1
             fi
@@ -97,6 +116,9 @@ class InstallCjkFontsTest(unittest.TestCase):
             """
             #!/usr/bin/env bash
             printf 'fc-cache %s\n' "$*" >> "$FAKE_CALL_LOG"
+            if [ "${FAKE_FC_CACHE_SLEEP:-0}" != "0" ]; then
+              sleep "$FAKE_FC_CACHE_SLEEP"
+            fi
             exit 0
             """,
         )
@@ -105,6 +127,9 @@ class InstallCjkFontsTest(unittest.TestCase):
             """
             #!/usr/bin/env bash
             printf 'fc-list %s\n' "$*" >> "$FAKE_CALL_LOG"
+            if [ "${FAKE_FC_LIST_SLEEP:-0}" != "0" ]; then
+              sleep "$FAKE_FC_LIST_SLEEP"
+            fi
             if [ "${FAKE_FC_LIST_EMPTY:-0}" = "1" ]; then
               exit 0
             fi
@@ -126,6 +151,9 @@ class InstallCjkFontsTest(unittest.TestCase):
 
             subcmd="${1:-}"
             printf 'apt-get %s mirror=%s\n' "$subcmd" "$active_mirror" >> "$FAKE_CALL_LOG"
+            if [ "${FAKE_LOG_APT_ARGS:-0}" = "1" ]; then
+              printf 'apt-args %s\n' "$*" >> "$FAKE_CALL_LOG"
+            fi
 
             is_fallback=0
             if [ "$active_mirror" = "${CJK_FONTS_FALLBACK_MIRROR:-http://archive.ubuntu.com/ubuntu/}" ]; then
@@ -147,6 +175,13 @@ class InstallCjkFontsTest(unittest.TestCase):
                   ;;
                 fail100)
                   exit 100
+                  ;;
+                partial_warn_exit0)
+                  echo "Err:1 ${active_mirror} noble InRelease" >&2
+                  echo "  Connection failed" >&2
+                  echo "W: Failed to fetch ${active_mirror}dists/noble/InRelease  Connection failed" >&2
+                  echo "W: Some index files failed to download. They have been ignored, or old ones used instead." >&2
+                  exit 0
                   ;;
                 hang)
                   sleep 30
@@ -199,7 +234,9 @@ class InstallCjkFontsTest(unittest.TestCase):
             """,
         )
 
-    def _run_script(self, extra_env: dict[str, str] | None = None) -> tuple[subprocess.CompletedProcess, float]:
+    def _run_script(
+        self, extra_env: dict[str, str] | None = None
+    ) -> tuple[subprocess.CompletedProcess, float]:
         env = {
             "PATH": f"{self.bin_dir}{os.pathsep}{os.environ['PATH']}",
             "HOME": str(self.root),
@@ -214,6 +251,9 @@ class InstallCjkFontsTest(unittest.TestCase):
             "CJK_FONTS_DOWNLOAD_TIMEOUT": "1",
             "CJK_FONTS_FALLBACK_DOWNLOAD_TIMEOUT": "1",
             "CJK_FONTS_INSTALL_TIMEOUT": "1",
+            "CJK_FONTS_DPKG_TIMEOUT": "2",
+            "CJK_FONTS_FONT_VERIFY_TIMEOUT": "2",
+            "CJK_FONTS_IO_TIMEOUT": "2",
             "CJK_FONTS_KILL_AFTER": "1",
             "FAKE_CALL_LOG": str(self.call_log),
             "GITHUB_OUTPUT": str(self.github_output),
@@ -243,7 +283,9 @@ class InstallCjkFontsTest(unittest.TestCase):
         cached = self.cache_dir / "fonts-noto-cjk_1%3a20230817+repack1-3_all.deb"
         cached.write_text("VALID-DEB\n", encoding="utf-8")
 
-        done, _ = self._run_script({"CJK_FONTS_MATCHED_CACHE_KEY": "fonts-noto-cjk-ubuntu-24.04-v2-abc"})
+        done, _ = self._run_script(
+            {"CJK_FONTS_MATCHED_CACHE_KEY": "fonts-noto-cjk-ubuntu-24.04-v2-abc"}
+        )
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         calls = self._calls()
         self.assertFalse(any(c.startswith("apt-get ") for c in calls), calls)
@@ -255,7 +297,9 @@ class InstallCjkFontsTest(unittest.TestCase):
         cached = self.cache_dir / "fonts-noto-cjk_1%3a20230817+repack1-3_all.deb"
         cached.write_text("CORRUPT-DATA\n", encoding="utf-8")
 
-        done, _ = self._run_script({"CJK_FONTS_MATCHED_CACHE_KEY": "fonts-noto-cjk-ubuntu-24.04-v2-broken"})
+        done, _ = self._run_script(
+            {"CJK_FONTS_MATCHED_CACHE_KEY": "fonts-noto-cjk-ubuntu-24.04-v2-broken"}
+        )
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertIn("Discarding invalid cached archive", done.stdout)
         self.assertEqual(cached.read_text(encoding="utf-8"), "VALID-DEB\n")
@@ -265,7 +309,9 @@ class InstallCjkFontsTest(unittest.TestCase):
         self.assertTrue(outputs.get("cache_key_suffix", "").endswith("-r123456-2"), outputs)
 
     def test_empty_restored_cache_triggers_repaired_cache_key(self) -> None:
-        done, _ = self._run_script({"CJK_FONTS_MATCHED_CACHE_KEY": "fonts-noto-cjk-ubuntu-24.04-v2-empty"})
+        done, _ = self._run_script(
+            {"CJK_FONTS_MATCHED_CACHE_KEY": "fonts-noto-cjk-ubuntu-24.04-v2-empty"}
+        )
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
 
         outputs = parse_github_output(self.github_output)
@@ -293,6 +339,53 @@ class InstallCjkFontsTest(unittest.TestCase):
         outputs = parse_github_output(self.github_output)
         self.assertEqual(outputs.get("cache_save_needed"), "true")
         self.assertTrue(outputs.get("cache_key_suffix"))
+
+    def test_primary_index_partial_failure_exit_0_switches_mirror_and_succeeds(self) -> None:
+        done, _ = self._run_script(
+            {
+                "FAKE_LOG_APT_ARGS": "1",
+                "FAKE_PRIMARY_UPDATE": "partial_warn_exit0",
+                "FAKE_FALLBACK_UPDATE": "ok",
+                "FAKE_FALLBACK_DOWNLOAD": "ok",
+            }
+        )
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn('APT::Update::Error-Mode "any";', self.apt_conf.read_text(encoding="utf-8"))
+        self.assertTrue(
+            any("APT::Update::Error-Mode=any" in c for c in self._calls() if c.startswith("apt-args ")),
+            self._calls(),
+        )
+        self.assertEqual(self.apt_mirrors.read_text(encoding="utf-8").strip(), FALLBACK_MIRROR)
+        self.assertEqual(
+            [c for c in self._calls() if c.startswith("apt-get ")],
+            [
+                f"apt-get update mirror={DEFAULT_MIRROR}",
+                f"apt-get update mirror={FALLBACK_MIRROR}",
+                f"apt-get download mirror={FALLBACK_MIRROR}",
+            ],
+        )
+
+    def test_fallback_index_partial_failure_exit_0_reports_failure(self) -> None:
+        done, _ = self._run_script(
+            {
+                "FAKE_PRIMARY_UPDATE": "partial_warn_exit0",
+                "FAKE_FALLBACK_UPDATE": "partial_warn_exit0",
+                "FAKE_FALLBACK_DOWNLOAD": "ok",
+            }
+        )
+        self.assertNotEqual(
+            done.returncode, 0, "expected failure when fallback apt-get update reports index errors"
+        )
+        self.assertEqual(self.apt_mirrors.read_text(encoding="utf-8").strip(), FALLBACK_MIRROR)
+        self.assertEqual(
+            [c for c in self._calls() if c.startswith("apt-get ")],
+            [
+                f"apt-get update mirror={DEFAULT_MIRROR}",
+                f"apt-get update mirror={FALLBACK_MIRROR}",
+            ],
+        )
+        self.assertFalse(any(c.startswith("fc-cache ") for c in self._calls()))
+        self.assertEqual(parse_github_output(self.github_output), {})
 
     def test_index_update_failure_switches_ubuntu_sources_when_mirrors_file_absent(self) -> None:
         self.apt_mirrors.unlink()
@@ -331,6 +424,22 @@ class InstallCjkFontsTest(unittest.TestCase):
                 f"apt-get download mirror={FALLBACK_MIRROR}",
             ],
         )
+
+    def test_mirror_rewrite_eacces_fails_without_retrying_original_mirror(self) -> None:
+        done, _ = self._run_script(
+            {
+                "FAKE_PRIMARY_UPDATE": "fail100",
+                "FAKE_TEE_EACCES_TARGET": str(self.apt_mirrors),
+            }
+        )
+        self.assertNotEqual(done.returncode, 0, "expected failure when mirror rewrite returns EACCES")
+        self.assertIn("Failed to write", done.stdout)
+        self.assertEqual(self.apt_mirrors.read_text(encoding="utf-8").strip(), DEFAULT_MIRROR)
+        self.assertEqual(
+            [c for c in self._calls() if c.startswith("apt-get ")],
+            [f"apt-get update mirror={DEFAULT_MIRROR}"],
+        )
+        self.assertFalse(any(c.startswith("fc-cache ") for c in self._calls()))
 
     def test_both_deb_downloads_time_out_fails_fast_within_overall_budget(self) -> None:
         done, elapsed = self._run_script(
@@ -378,6 +487,25 @@ class InstallCjkFontsTest(unittest.TestCase):
         )
         self.assertFalse(any(c.startswith("fc-cache ") for c in self._calls()))
 
+    def test_fallback_mirror_index_timeout_fails_fast_within_budget(self) -> None:
+        done, elapsed = self._run_script(
+            {
+                "CJK_FONTS_TOTAL_TIMEOUT": "4",
+                "CJK_FONTS_UPDATE_TIMEOUT": "1",
+                "FAKE_PRIMARY_UPDATE": "fail100",
+                "FAKE_FALLBACK_UPDATE": "hang",
+            }
+        )
+        self.assertNotEqual(done.returncode, 0)
+        self.assertLess(elapsed, 3.0, f"expected fast fallback index timeout, took {elapsed:.2f}s")
+        self.assertEqual(
+            [c for c in self._calls() if c.startswith("apt-get ")],
+            [
+                f"apt-get update mirror={DEFAULT_MIRROR}",
+                f"apt-get update mirror={FALLBACK_MIRROR}",
+            ],
+        )
+
     def test_fallback_mirror_download_failure_reports_failure(self) -> None:
         done, _ = self._run_script(
             {
@@ -400,7 +528,9 @@ class InstallCjkFontsTest(unittest.TestCase):
         )
         self.assertFalse(any(c.startswith("fc-cache ") for c in self._calls()))
 
-    def test_dpkg_failure_bounded_apt_install_fallback_switches_mirror_and_respects_timeout(self) -> None:
+    def test_dpkg_failure_bounded_apt_install_fallback_switches_mirror_and_respects_timeout(
+        self,
+    ) -> None:
         done, elapsed = self._run_script(
             {
                 "FAKE_DPKG_FAIL": "1",
@@ -411,7 +541,9 @@ class InstallCjkFontsTest(unittest.TestCase):
                 "FAKE_FALLBACK_INSTALL": "hang",
             }
         )
-        self.assertNotEqual(done.returncode, 0, "expected failure when bounded apt-get install times out")
+        self.assertNotEqual(
+            done.returncode, 0, "expected failure when bounded apt-get install times out"
+        )
         self.assertLess(elapsed, 5.5, f"expected bounded apt-get install fallback, took {elapsed:.2f}s")
         self.assertEqual(
             [c for c in self._calls() if c.startswith("apt-get ")],
@@ -423,6 +555,55 @@ class InstallCjkFontsTest(unittest.TestCase):
                 f"apt-get install mirror={FALLBACK_MIRROR}",
             ],
         )
+
+    def test_blocking_dpkg_on_cached_deb_respects_overall_budget(self) -> None:
+        cached = self.cache_dir / "fonts-noto-cjk_1%3a20230817+repack1-3_all.deb"
+        cached.write_text("VALID-DEB\n", encoding="utf-8")
+
+        done, elapsed = self._run_script(
+            {
+                "CJK_FONTS_TOTAL_TIMEOUT": "1",
+                "CJK_FONTS_DPKG_TIMEOUT": "10",
+                "FAKE_DPKG_SLEEP": "3",
+            }
+        )
+        self.assertNotEqual(done.returncode, 0, "blocking dpkg must not succeed past overall budget")
+        self.assertLess(elapsed, 2.0, f"expected dpkg timeout within 1s budget, took {elapsed:.2f}s")
+        self.assertIn("dpkg -i timed out", done.stdout)
+        self.assertTrue(cached.exists(), "timeout must not discard a valid cached deb")
+        self.assertFalse(any(c.startswith("apt-get ") for c in self._calls()))
+        self.assertFalse(any(c.startswith("fc-cache ") for c in self._calls()))
+
+    def test_blocking_fc_cache_respects_overall_budget(self) -> None:
+        cached = self.cache_dir / "fonts-noto-cjk_1%3a20230817+repack1-3_all.deb"
+        cached.write_text("VALID-DEB\n", encoding="utf-8")
+
+        done, elapsed = self._run_script(
+            {
+                "CJK_FONTS_TOTAL_TIMEOUT": "1",
+                "CJK_FONTS_FONT_VERIFY_TIMEOUT": "10",
+                "FAKE_FC_CACHE_SLEEP": "3",
+            }
+        )
+        self.assertNotEqual(done.returncode, 0, "blocking fc-cache must fail within overall budget")
+        self.assertLess(elapsed, 2.0, f"expected fc-cache timeout within 1s budget, took {elapsed:.2f}s")
+        self.assertIn("fc-cache -f failed (exit 124)", done.stdout)
+        self.assertFalse(any(c.startswith("fc-list ") for c in self._calls()))
+
+    def test_blocking_fc_list_respects_overall_budget(self) -> None:
+        cached = self.cache_dir / "fonts-noto-cjk_1%3a20230817+repack1-3_all.deb"
+        cached.write_text("VALID-DEB\n", encoding="utf-8")
+
+        done, elapsed = self._run_script(
+            {
+                "CJK_FONTS_TOTAL_TIMEOUT": "1",
+                "CJK_FONTS_FONT_VERIFY_TIMEOUT": "10",
+                "FAKE_FC_LIST_SLEEP": "3",
+            }
+        )
+        self.assertNotEqual(done.returncode, 0, "blocking fc-list must fail within overall budget")
+        self.assertLess(elapsed, 2.0, f"expected fc-list timeout within 1s budget, took {elapsed:.2f}s")
+        self.assertIn("fc-list :lang=zh failed (exit 124)", done.stdout)
 
     def test_overall_timeout_stops_before_exceeding_budget(self) -> None:
         done, elapsed = self._run_script(
@@ -455,7 +636,9 @@ class InstallCjkFontsTest(unittest.TestCase):
             steps = workflow["jobs"][job_name]["steps"]
             restore_step = next(s for s in steps if s.get("id") == "cjk-font-cache")
             install_step = next(s for s in steps if s.get("id") == "install-cjk-fonts")
-            save_step = next(s for s in steps if s.get("name") == "Save Noto CJK font archive cache")
+            save_step = next(
+                s for s in steps if s.get("name") == "Save Noto CJK font archive cache"
+            )
 
             self.assertIn("actions/cache/restore@", restore_step["uses"])
             self.assertIn("restore-keys", restore_step["with"])
