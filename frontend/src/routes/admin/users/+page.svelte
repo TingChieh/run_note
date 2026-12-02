@@ -20,6 +20,7 @@
     type AdminUser,
     type AdminUserList,
   } from '#lib/api/admin-users.ts';
+  import { redirectToLogin } from '#lib/api/auth.ts';
 
   const administrator = $derived(!!page.data.user && 'is_admin' in page.data.user && page.data.user.is_admin === true);
   let users = $state<AdminUserList | null>(null),
@@ -89,7 +90,7 @@
       selected = null;
       password = '';
       repeatedPassword = '';
-      window.location.replace('/admin?reason=expired');
+      redirectToLogin('expired');
     }
     return cause instanceof Error ? cause.message : '用户管理暂时不可用，请重试';
   }

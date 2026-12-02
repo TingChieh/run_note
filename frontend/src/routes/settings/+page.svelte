@@ -17,7 +17,14 @@
   import WellbeingDialog from '#lib/components/WellbeingDialog.svelte';
   import { SiteError, removeAvatar, uploadAvatar } from '#lib/api/site.ts';
   import { sharingWrite } from '#lib/api/sharing.ts';
-  import { AuthError, changePassword, changeUsername, parseUser, usernameAvailableAt } from '#lib/api/auth.ts';
+  import {
+    AuthError,
+    changePassword,
+    changeUsername,
+    parseUser,
+    redirectToLogin,
+    usernameAvailableAt,
+  } from '#lib/api/auth.ts';
   import { ActivityError } from '#lib/api/activities.ts';
   import { listShoes, ShoeError } from '#lib/api/shoes.ts';
   import { readOwnGoals, type RunningGoals } from '#lib/api/running-goal.ts';
@@ -25,6 +32,7 @@
   import { unfoldBar } from '#lib/styles/reveal-from-left.ts';
   import { clearPrivateOfflineCache } from '#lib/offline-cache.ts';
   import { clearHealthGrantHistory } from '#lib/capacitor-health.ts';
+  import { clearSessionDraft, readSessionDraft, saveSessionDraft } from '#lib/session-draft.ts';
 
   const COMMON_TIMEZONES = [
     'Asia/Shanghai',
@@ -52,6 +60,24 @@
   let busy = $state(false);
   let message = $state('');
   let error = $state('');
+  let profileDraftRestored = $state(false);
+  const PROFILE_DRAFT_KEY = 'settings-profile';
+  function parseProfileDraft(value: unknown): { name: string; bio: string; timezone: string } | null {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    const v = value as Record<string, unknown>;
+    if (
+      typeof v.name !== 'string' ||
+      typeof v.bio !== 'string' ||
+      typeof v.timezone !== 'string' ||
+      [...v.name].length > 80 ||
+      [...v.bio].length > 500 ||
+      v.timezone.length === 0 ||
+      v.timezone.length > 64
+    ) {
+      return null;
+    }
+    return { name: v.name, bio: v.bio, timezone: v.timezone };
+  }
   let currentPassword = $state('');
   let newPassword = $state('');
   let passwordBusy = $state(false);
@@ -129,6 +155,10 @@
   });
 
   function expire() {
+    // Only non-sensitive profile fields may be kept as a draft; passwords are always cleared.
+    if (dirty) {
+      saveSessionDraft(PROFILE_DRAFT_KEY, page.data.user?.id, { name, bio, timezone });
+    }
     username = '';
     currentUsername = '';
     currentPassword = '';
@@ -137,7 +167,7 @@
     goalsSummary = null;
     void clearPrivateOfflineCache();
     clearHealthGrantHistory();
-    window.location.replace('/admin?reason=expired');
+    redirectToLogin('expired');
   }
 
   async function loadShoesSummary() {
@@ -282,6 +312,8 @@
   }
 
   function discard() {
+    clearSessionDraft(PROFILE_DRAFT_KEY);
+    profileDraftRestored = false;
     name = baseline.name;
     bio = baseline.bio;
     timezone = baseline.timezone;
@@ -302,6 +334,8 @@
       };
       const saved = parseUser(await sharingWrite<unknown>('/api/v1/me', 'PATCH', changes));
       if (disposed) return;
+      clearSessionDraft(PROFILE_DRAFT_KEY);
+      profileDraftRestored = false;
       name = saved.display_name;
       bio = saved.bio;
       timezone = saved.timezone;
@@ -322,6 +356,18 @@
 
   onMount(() => {
     passwordReady = true;
+    const restored = readSessionDraft(PROFILE_DRAFT_KEY, page.data.user?.id, parseProfileDraft);
+    if (
+      restored &&
+      (restored.name !== baseline.name || restored.bio !== baseline.bio || restored.timezone !== baseline.timezone)
+    ) {
+      name = restored.name;
+      bio = restored.bio;
+      timezone = restored.timezone;
+      profileDraftRestored = true;
+    } else if (restored) {
+      clearSessionDraft(PROFILE_DRAFT_KEY);
+    }
     void loadShoesSummary();
     void loadGoalsSummary();
     const timer = setInterval(() => {
@@ -376,9 +422,7 @@
           <LedgerRow as="li" label="邮箱" value={page.data.user.email} />
           <LedgerRow as="li" label="时区" value={baseline.timezone} />
         </ul>
-        <p class="identity-hint">
-          头像支持 PNG、JPEG、WebP，不超过 5 MiB，自动裁成正方形并移除位置信息。
-        </p>
+        <p class="identity-hint">头像支持 PNG、JPEG、WebP，不超过 5 MiB，自动裁成正方形并移除位置信息。</p>
       </div>
     </section>
 
@@ -472,6 +516,11 @@
         <p class="block-hint">昵称与简介会出现在个人展示页；时区决定活动日期与目标统计范围。</p>
       </div>
       <div class="settings-editorial-body">
+        {#if profileDraftRestored}
+          <p class="status-strip" role="status" data-testid="profile-draft-restored">
+            已恢复登录过期前未保存的个人资料草稿，请核对后重新保存。
+          </p>
+        {/if}
         <label class="block-field" for="profile-name">
           昵称
           <input class="text-field" id="profile-name" required maxlength="80" bind:value={name} disabled={busy} />

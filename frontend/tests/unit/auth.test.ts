@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { authWrite, readSession, safeNext, changePassword, changeUsername, usernameAvailableAt } from '../../src/lib/api/auth';
+import { authWrite, buildLoginRedirectUrl, readSession, safeNext, changePassword, changeUsername, usernameAvailableAt } from '../../src/lib/api/auth';
 
 const envelope = (data: unknown) => Response.json({ data, error: null, meta: { request_id: 'test' } });
 describe('authentication boundary', () => {
@@ -44,6 +44,21 @@ describe('authentication boundary', () => {
     expect(safeNext('/settings?tab=me')).toBe('/settings?tab=me');
     expect(safeNext('/dashboard?year=2026')).toBe('/dashboard?year=2026');
     for (const value of ['https://evil.example', '//evil.example', '/\\evil.example', '/login', '/register', '/api/v1/me', '/%2f%2fevil.example', '/settings\n']) expect(safeNext(value)).toBe('/');
+  });
+  it('builds safe login redirect URLs with reason and next target', () => {
+    expect(buildLoginRedirectUrl('expired', '/settings/preferences')).toBe(
+      '/admin?reason=expired&next=%2Fsettings%2Fpreferences',
+    );
+    expect(buildLoginRedirectUrl('expired', '/workspace/records/recap?year=2025')).toBe(
+      '/admin?reason=expired&next=%2Fworkspace%2Frecords%2Frecap%3Fyear%3D2025',
+    );
+    expect(buildLoginRedirectUrl('expired', '/activities?tag=%E6%99%A8%E8%B7%91')).toBe(
+      '/admin?reason=expired&next=%2Factivities',
+    );
+    expect(buildLoginRedirectUrl('expired', '/admin/users')).toBe('/admin?reason=expired');
+    expect(buildLoginRedirectUrl('expired', 'https://evil.example/steal')).toBe('/admin?reason=expired');
+    expect(buildLoginRedirectUrl('expired', null)).toBe('/admin?reason=expired');
+    expect(buildLoginRedirectUrl('changed', '/wellbeing')).toBe('/admin?reason=changed&next=%2Fwellbeing');
   });
 });
 

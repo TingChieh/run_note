@@ -5,6 +5,7 @@
   import { page } from '$app/state';
   import { contextAPI, viewContext, viewsOwnRecords } from '#lib/api/view-context.ts';
   import { ActivityError } from '#lib/api/activities.ts';
+  import { redirectToLogin } from '#lib/api/auth.ts';
   import { loadActivityPoster, type ActivityPosterData } from '#lib/share/activity-poster-data.ts';
   import { activityPosterHasRoute, activityPosterStyles, renderActivityPoster, type ActivityPosterStyle } from '#lib/share/activity-poster-render.ts';
   import { loadPosterLogo, posterPalette } from '#lib/share/route-poster-render.ts';
@@ -62,7 +63,7 @@
       if (cancelled()) return;
       loading = false; controller = null;
       if (cause instanceof ActivityError && cause.status === 401) {
-        close(); window.location.replace(`/admin?reason=expired&next=${encodeURIComponent(window.location.pathname)}`); return;
+        close(); redirectToLogin('expired'); return;
       }
       error = cause instanceof Error ? cause.message : '读取跑步记录失败，请重试';
     }

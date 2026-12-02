@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
+  import { page } from '$app/state';
   import { fade } from 'svelte/transition';
   import FeedbackState from './FeedbackState.svelte';
   import SaveBar from './SaveBar.svelte';
@@ -11,8 +12,10 @@
   import WellbeingWakeups from './WellbeingWakeups.svelte';
   import WellbeingTile from './WellbeingTile.svelte';
   import { ActivityError } from '#lib/api/activities.ts';
+  import { redirectToLogin } from '#lib/api/auth.ts';
+  import { clearSessionDraft, readSessionDraft, saveSessionDraft } from '#lib/session-draft.ts';
   import {
-    COMMON_SYMPTOMS, RATING_KEYS, RATING_LABELS, answeredCount, createDose, createSymptom, dateLabel, deleteDose, deleteEntry, deleteSymptom, doseText, draftChanged, draftEmpty, draftOf,
+    COMMON_SYMPTOMS, RATING_KEYS, RATING_LABELS, WAKEUPS_MAX, answeredCount, createDose, createSymptom, dateLabel, deleteDose, deleteEntry, deleteSymptom, doseText, draftChanged, draftEmpty, draftOf,
     emptyDraft, instantFromLocal, localInput, normalizeDraft, readDay, readMedications, readSymptomNames, saveEntry, timeLabel, updateDose,
     type DayData, type Dose, type EntryDraft, type Medication, type SymptomName, type Regimen, type Symptom
   } from '#lib/api/wellbeing.ts';
@@ -21,7 +24,28 @@
   const id = $props.id();
   let data = $state<DayData | null>(null), loading = $state(true), loadError = $state('');
   let draft = $state<EntryDraft>(emptyDraft()), base = $state<EntryDraft>(emptyDraft()), basedOn = $state<string | null>(null);
-  let saving = $state(false), saved = $state(''), saveError = $state(''), conflict = $state(false);
+  let saving = $state(false), saved = $state(''), saveError = $state(''), conflict = $state(false), draftRestored = $state(false);
+  const draftKey = (date: string) => `wellbeing-day:${date}`;
+  function parseWellbeingDraft(value: unknown): EntryDraft | null {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    const v = value as Record<string, unknown>;
+    const validRating = (x: unknown) => x === null || (typeof x === 'number' && Number.isInteger(x) && x >= 0 && x <= 10);
+    if (!RATING_KEYS.every(k => validRating(v[k]))) return null;
+    if (v.sleep_hours !== null && (typeof v.sleep_hours !== 'number' || !Number.isFinite(v.sleep_hours) || v.sleep_hours < 0 || v.sleep_hours > 24)) return null;
+    if (v.sleep_wakeups !== null && (typeof v.sleep_wakeups !== 'number' || !Number.isInteger(v.sleep_wakeups) || v.sleep_wakeups < 0 || v.sleep_wakeups > WAKEUPS_MAX)) return null;
+    if (v.note !== null && (typeof v.note !== 'string' || [...v.note].length > 2000)) return null;
+    return {
+      mood: v.mood as number | null,
+      anxiety: v.anxiety as number | null,
+      energy: v.energy as number | null,
+      focus: v.focus as number | null,
+      functioning: v.functioning as number | null,
+      sleep_quality: v.sleep_quality as number | null,
+      sleep_hours: v.sleep_hours as number | null,
+      sleep_wakeups: v.sleep_wakeups as number | null,
+      note: v.note as string | null,
+    };
+  }
   let doses = $state<Dose[]>([]), symptoms = $state<Symptom[]>([]), medications = $state<Medication[]>([]), symptomNames = $state<SymptomName[]>([]);
   let confirming = $state(''), eventError = $state(''), eventBusy = $state(false), removing = $state(false);
   let disposed = false, token = 0;
@@ -60,18 +84,29 @@
   };
 
   async function load(date: string) {
-    const mine = ++token; loading = true; loadError = ''; saved = ''; saveError = ''; conflict = false; doseForm = null; confirming = '';
+    const mine = ++token; loading = true; loadError = ''; saved = ''; saveError = ''; conflict = false; doseForm = null; confirming = ''; draftRestored = false;
     try {
       const result = await readDay(date);
       if (disposed || mine !== token) return;
-      data = result; doses = result.doses; symptoms = result.symptoms; draft = draftOf(result.entry); base = draftOf(result.entry); basedOn = result.entry?.updated_at ?? null;
+      data = result; doses = result.doses; symptoms = result.symptoms; base = draftOf(result.entry); basedOn = result.entry?.updated_at ?? null;
+      const restored = readSessionDraft(draftKey(result.date), page.data.user?.id, parseWellbeingDraft);
+      if (restored && draftChanged(restored, base)) {
+        draft = restored;
+        draftRestored = true;
+      } else {
+        if (restored) clearSessionDraft(draftKey(result.date));
+        draft = draftOf(result.entry);
+      }
     } catch (cause) {
       if (disposed || mine !== token) return;
       if (cause instanceof ActivityError && cause.status === 401) { fail401(); return; }
       data = null; loadError = cause instanceof Error ? cause.message : '读取失败，请稍后重试';
     } finally { if (!disposed && mine === token) loading = false; }
   }
-  function fail401() { disposed = true; token++; data = null; window.location.replace('/admin?reason=expired&next=' + encodeURIComponent(window.location.pathname)); }
+  function fail401() {
+    if (dirty) saveSessionDraft(draftKey(data?.date ?? day), page.data.user?.id, { ...draft });
+    disposed = true; token++; data = null; redirectToLogin('expired');
+  }
   onMount(() => {
     refreshLists();
     return () => { disposed = true; token++; data = null; draft = emptyDraft(); doses = []; symptoms = []; onunsaved?.(false); };
@@ -91,6 +126,7 @@
       try {
         if (data.entry) await deleteEntry(data.date);
         if (disposed || mine !== token) return;
+        clearSessionDraft(draftKey(data.date)); draftRestored = false;
         data = { ...data, entry: null }; draft = emptyDraft(); base = emptyDraft(); basedOn = null; saved = '已保存'; onchanged?.();
       } catch (cause) {
         if (disposed || mine !== token) return;
@@ -105,6 +141,7 @@
     try {
       const entry = await saveEntry(data.date, clean, basedOn);
       if (disposed || mine !== token) return;
+      clearSessionDraft(draftKey(data.date)); draftRestored = false;
       data = { ...data, entry }; draft = draftOf(entry); base = draftOf(entry); basedOn = entry.updated_at; saved = '已保存'; onchanged?.();
     } catch (cause) {
       if (disposed || mine !== token) return;
@@ -113,7 +150,7 @@
       saveError = cause instanceof Error ? cause.message : '保存失败，请重试';
     } finally { if (!disposed && mine === token) saving = false; }
   }
-  function discard() { draft = { ...base }; saveError = ''; saved = ''; conflict = false; }
+  function discard() { if (data) clearSessionDraft(draftKey(data.date)); draftRestored = false; draft = { ...base }; saveError = ''; saved = ''; conflict = false; }
   async function removeEntry() {
     if (!data?.entry || removing) return;
     if (confirming !== 'entry') { confirming = 'entry'; return; }
@@ -122,6 +159,7 @@
     try {
       await deleteEntry(data.date);
       if (disposed || mine !== token) return;
+      clearSessionDraft(draftKey(data.date)); draftRestored = false;
       data = { ...data, entry: null }; draft = emptyDraft(); base = emptyDraft(); basedOn = null; confirming = ''; saved = '已删除当天的状态记录'; onchanged?.();
     } catch (cause) {
       if (disposed || mine !== token) return;
@@ -279,6 +317,11 @@
 
     <!-- The day's answers are saved by the bar's button; the form is only its target, so the dose editor below may sit among the widgets (forms cannot nest). -->
     <form id={`${id}-day`} onsubmit={save} aria-busy={saving} novalidate></form>
+    {#if draftRestored}
+      <p class="status-strip" role="status" data-testid="wellbeing-draft-restored">
+        已恢复登录过期前未保存的草稿，请核对后重新保存。
+      </p>
+    {/if}
     <div class="stack">
       <section class="widgets" aria-labelledby={`${id}-ratings`}>
         <h3 id={`${id}-ratings`}>今天的状态</h3>

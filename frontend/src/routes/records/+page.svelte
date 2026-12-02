@@ -15,6 +15,7 @@
   import RecordsChart from '#lib/components/RecordsChart.svelte';
   import type { MonthlyMetric } from '#lib/components/records-chart.ts';
   import { ActivityError, formatPace } from '#lib/api/activities.ts';
+  import { redirectToLogin } from '#lib/api/auth.ts';
   import { dashboardDistance } from '#lib/api/dashboard-format.ts';
   import { readPeriodReport } from '#lib/api/period-report.ts';
   import { currentYear } from '#lib/api/statistics.ts';
@@ -43,7 +44,7 @@
     disposed = true;
     token++;
     data = null;
-    window.location.replace('/admin?reason=expired&next=' + encodeURIComponent(window.location.pathname));
+    redirectToLogin('expired');
   }
 
   async function load() {

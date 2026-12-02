@@ -8,6 +8,7 @@
   const readRoute = view.bind(scoped_readRoute, 1);
 
   import { flushSync, onMount, tick } from 'svelte';
+  import { redirectToLogin } from '#lib/api/auth.ts';
   import {
     ActivityError,
     readActivities as scoped_readActivities,
@@ -126,7 +127,7 @@
         listLoading = false;
         detailError = '';
       });
-      window.location.replace('/admin?reason=expired&next=%2Fdashboard');
+      redirectToLogin('expired', '/dashboard');
       return '';
     }
     return cause instanceof Error ? cause.message : '暂时无法读取运动记录';

@@ -6,6 +6,7 @@
 
   import { onMount } from 'svelte';
   import { ActivityError, readRoute as scoped_readRoute, type Activity, type Route } from '#lib/api/activities.ts';
+  import { redirectToLogin } from '#lib/api/auth.ts';
   import { routeDrawing } from '#lib/api/route-drawing.ts';
   let {
     activity,
@@ -122,7 +123,7 @@
           route = null;
           loadedFor = '';
           if (onauthrequired) onauthrequired(cause);
-          else window.location.replace('/admin?reason=expired');
+          else redirectToLogin('expired');
           return;
         }
         failedFor = id;

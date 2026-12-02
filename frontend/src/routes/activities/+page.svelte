@@ -31,6 +31,7 @@
     runImportQueue,
     type ImportItem,
   } from '#lib/import-queue.ts';
+  import { redirectToLogin } from '#lib/api/auth.ts';
   import {
     ActivityError,
     deleteActivities as scoped_deleteActivities,
@@ -311,7 +312,7 @@
     } catch (cause) {
       if (!disposed) {
         if (cause instanceof ActivityError && cause.status === 401)
-          window.location.replace('/admin?reason=expired&next=%2Factivities');
+          redirectToLogin('expired');
         deleteError = cause instanceof Error ? cause.message : '删除失败，请重试';
         deleting = false;
       }
@@ -337,7 +338,7 @@
       successId = null;
       warnings = [];
       void clearPrivateOfflineCache();
-      window.location.replace('/admin?reason=expired&next=%2Factivities');
+      redirectToLogin('expired');
       return;
     }
     const text = cause instanceof Error ? cause.message : '请求失败，请重试';

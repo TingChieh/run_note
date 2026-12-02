@@ -16,6 +16,7 @@
     type Route,
   } from '#lib/api/activities.ts';
   import { readAdminActivities, readAdminActivity, readAdminRoute } from '#lib/api/admin-readonly-activities.ts';
+  import { redirectToLogin } from '#lib/api/auth.ts';
   import { AdminUserError, readAdminUser, type AdminUser } from '#lib/api/admin-users.ts';
   import DeviceMetrics from '#lib/components/DeviceMetrics.svelte';
   import FeedbackState from '#lib/components/FeedbackState.svelte';
@@ -54,7 +55,7 @@
       records = null;
       activity = null;
       route = null;
-      window.location.replace('/admin?reason=expired');
+      redirectToLogin('expired');
       return;
     }
     message = cause instanceof Error ? cause.message : '无法读取记录';

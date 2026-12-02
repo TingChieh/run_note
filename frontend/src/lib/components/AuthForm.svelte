@@ -9,6 +9,7 @@
   import { page } from '$app/state';
   import { authWrite, safeNext } from '#lib/api/auth.ts';
   import { claimRecordingAccountAtomic } from '#lib/recording-store.ts';
+  import { purgeForeignSessionDrafts } from '#lib/session-draft.ts';
   let email = $state(''),
     password = $state('');
   let errorElement = $state<HTMLDivElement>();
@@ -29,6 +30,7 @@
       const result = await authWrite('login', { email, password });
       password = '';
       if (result.user?.id) {
+        purgeForeignSessionDrafts(result.user.id);
         await claimRecordingAccountAtomic(result.user.id).catch(() => {});
       }
       window.location.assign(
@@ -60,7 +62,7 @@
       <PageHeader title={label} meta="身份验证 · 管理员与已启用成员" description="使用已启用账号的邮箱和密码登录。" />
     {/snippet}
     <div class="auth-sheet-body">
-      {#if page.url.searchParams.has('next') || page.url.searchParams.get('reason') === 'changed'}
+      {#if page.url.searchParams.has('next') || page.url.searchParams.get('reason') === 'changed' || page.url.searchParams.get('reason') === 'expired'}
         <div class="auth-notice">
           <FeedbackState kind="empty" title="请登录后继续。会话可能已过期或身份已发生变化。" />
         </div>

@@ -11,6 +11,7 @@
   import FeedbackState from '#lib/components/FeedbackState.svelte';
   import PageSkeleton from '#lib/components/PageSkeleton.svelte';
   import { dashboardDistance } from '#lib/api/dashboard-format.ts';
+  import { redirectToLogin } from '#lib/api/auth.ts';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import ReceiptSurface from '#lib/components/ReceiptSurface.svelte';
   import PerforatedDivider from '#lib/components/PerforatedDivider.svelte';
@@ -117,7 +118,7 @@
       dayRequest++;
       trendRequest++;
       void clearPrivateOfflineCache();
-      window.location.replace('/admin?reason=expired&next=%2Fdashboard');
+      redirectToLogin('expired', '/dashboard');
       return '';
     }
     return cause instanceof Error ? cause.message : '读取失败，请稍后重试';

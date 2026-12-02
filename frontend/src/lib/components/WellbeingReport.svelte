@@ -12,6 +12,7 @@
   import { change, changeText, previousRange, sparkRuns, spanDays, wakeupFigures } from './wellbeing-report-math.ts';
   import type { ToneKey } from './wellbeing-tones.ts';
   import { ActivityError } from '#lib/api/activities.ts';
+  import { redirectToLogin } from '#lib/api/auth.ts';
   import { isCapacitorNative } from '#lib/capacitor-env.ts';
   import { RATING_KEYS, RATING_LABELS, addDays, dateLabel, downloadCsv, hoursText, readReport, type CsvKind, type Report } from '#lib/api/wellbeing.ts';
   // The summary of a range: charts and figures first (compared with the stretch just before); the print report is a separate, paper-only layout. It restates what was logged: no diagnosis, no dosing advice, and symptom/dose order is not a cause.
@@ -34,7 +35,7 @@
   const customValid = $derived(valid(customFrom, customTo));
 
   function expired(cause: unknown) {
-    if (cause instanceof ActivityError && cause.status === 401) { disposed = true; token++; report = null; window.location.replace('/admin?reason=expired&next=' + encodeURIComponent(window.location.pathname)); return true; }
+    if (cause instanceof ActivityError && cause.status === 401) { disposed = true; token++; report = null; redirectToLogin('expired'); return true; }
     return false;
   }
   async function generate() {

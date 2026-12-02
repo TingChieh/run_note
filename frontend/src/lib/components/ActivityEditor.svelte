@@ -12,7 +12,9 @@
     type Activity,
     type ActivityMetricFill,
   } from '#lib/api/activities.ts';
+  import { redirectToLogin } from '#lib/api/auth.ts';
   import { HealthSyncError, readHealthSyncSettings } from '#lib/api/health-sync.ts';
+  import { clearSessionDraft, readSessionDraft, saveSessionDraft } from '#lib/session-draft.ts';
   import ActivityHealthFillPreview from './ActivityHealthFillPreview.svelte';
   import FeedbackState from './FeedbackState.svelte';
 
@@ -38,6 +40,7 @@
   let healthFillPreview = $state<ReturnType<typeof ActivityHealthFillPreview>>();
   let saving = $state(false),
     error = $state(''),
+    draftRestored = $state(false),
     titleInput: HTMLInputElement,
     notesInput: HTMLTextAreaElement;
   let disposed = false,
@@ -46,13 +49,65 @@
     initialTags: string[] = [],
     initialTagText = '';
 
+  const draftKey = () => `activity-edit:${activity.id}`;
+  interface ActivityEditDraft {
+    title: string;
+    notes: string;
+    category: string;
+    tagText: string;
+  }
+  function parseActivityEditDraft(value: unknown): ActivityEditDraft | null {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    const v = value as Record<string, unknown>;
+    if (
+      typeof v.title !== 'string' ||
+      typeof v.notes !== 'string' ||
+      typeof v.category !== 'string' ||
+      typeof v.tagText !== 'string'
+    )
+      return null;
+    if ([...v.title].length > 120 || [...v.notes].length > 5000 || [...v.category].length > 30 || [...v.tagText].length > 500)
+      return null;
+    return { title: v.title, notes: v.notes, category: v.category, tagText: v.tagText };
+  }
+  function expireWithDraft() {
+    saveSessionDraft(draftKey(), page.data.user?.id, { title, notes, category, tagText });
+    redirectToLogin('expired');
+  }
+  function handleCancel() {
+    clearSessionDraft(draftKey());
+    draftRestored = false;
+    oncancel();
+  }
+
   onMount(() => {
-    title = activity.title;
-    notes = activity.notes ?? '';
-    category = activity.category ?? '';
-    tagText = (activity.tags ?? []).join(', ');
+    const baseTitle = activity.title;
+    const baseNotes = activity.notes ?? '';
+    const baseCategory = activity.category ?? '';
+    const baseTagText = (activity.tags ?? []).join(', ');
     initialTags = [...(activity.tags ?? [])];
-    initialTagText = tagText;
+    initialTagText = baseTagText;
+    const restored = readSessionDraft(draftKey(), page.data.user?.id, parseActivityEditDraft);
+    if (
+      restored &&
+      (restored.title !== baseTitle ||
+        restored.notes !== baseNotes ||
+        restored.category !== baseCategory ||
+        restored.tagText !== baseTagText)
+    ) {
+      title = restored.title;
+      notes = restored.notes;
+      category = restored.category;
+      tagText = restored.tagText;
+      draftRestored = true;
+    } else {
+      if (restored) clearSessionDraft(draftKey());
+      title = baseTitle;
+      notes = baseNotes;
+      category = baseCategory;
+      tagText = baseTagText;
+      draftRestored = false;
+    }
     (initialFocus === 'notes' ? notesInput : titleInput).focus();
     return () => {
       disposed = true;
@@ -125,7 +180,7 @@
             return;
           }
           if (cause instanceof HealthSyncError && cause.status === 401) {
-            window.location.replace('/admin?reason=expired');
+            expireWithDraft();
             return;
           }
           // Fail closed on health fill when switch state cannot be verified, while preserving ordinary edits.
@@ -153,6 +208,8 @@
       if (healthFillSkipped) {
         void healthFillPreview?.refreshSyncStatus(false);
       }
+      clearSessionDraft(draftKey());
+      draftRestored = false;
       pendingHealthFill = null;
       saving = false;
       onbusychange?.(false);
@@ -166,7 +223,10 @@
       ) {
         return;
       }
-      if (cause instanceof ActivityError && cause.status === 401) window.location.replace('/admin?reason=expired');
+      if (cause instanceof ActivityError && cause.status === 401) {
+        expireWithDraft();
+        return;
+      }
       if (cause instanceof ActivityError && cause.code === 'HEALTH_SYNC_DISABLED') {
         pendingHealthFill = null;
         void healthFillPreview?.refreshSyncStatus(false);
@@ -183,6 +243,11 @@
 </script>
 
 <form onsubmit={save} class="editor" aria-busy={saving}>
+  {#if draftRestored}
+    <p class="status-strip" role="status" data-testid="activity-edit-draft-restored">
+      已恢复登录过期前未保存的草稿，请核对后重新保存。
+    </p>
+  {/if}
   <label
     >标题<input bind:this={titleInput} bind:value={title} name="title" required maxlength="120" disabled={saving} /></label
   >
@@ -241,7 +306,7 @@
   <div class="buttons">
     <button type="submit" disabled={saving} class="button-primary save">{saving ? '保存中…' : '保存修改'}</button><button
       type="button"
-      onclick={oncancel}
+      onclick={handleCancel}
       disabled={saving}
       class="button-secondary">取消编辑</button
     >

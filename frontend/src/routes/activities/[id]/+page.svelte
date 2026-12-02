@@ -27,6 +27,7 @@
   import ActivityShoe from '#lib/components/shoes/ActivityShoe.svelte';
   import ActivityDiary from '#lib/components/ActivityDiary.svelte';
   import { activityAchievement } from '#lib/api/activity-labels.ts';
+  import { redirectToLogin } from '#lib/api/auth.ts';
   import { ShoeError } from '#lib/api/shoes.ts';
   import { readReplay, type ReplayData } from '#lib/api/replay.ts';
   import {
@@ -213,7 +214,7 @@
     routeError = '';
     replayError = '';
     void clearPrivateOfflineCache();
-    window.location.replace('/admin?reason=expired');
+    redirectToLogin('expired');
     return true;
   }
   function resetReplay() {

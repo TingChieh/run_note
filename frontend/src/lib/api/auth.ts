@@ -57,6 +57,32 @@ export function safeNext(value: string | null): string {
   if (/^\/(login|register|api|admin)(\/|$)/.test(path)) return '/';
   return value;
 }
+export type LoginRedirectReason = 'expired' | 'changed' | 'logout';
+export function buildLoginRedirectUrl(reason: LoginRedirectReason = 'expired', next?: string | null): string {
+  const params = new URLSearchParams();
+  params.set('reason', reason);
+  const raw =
+    next !== undefined
+      ? next
+      : typeof window !== 'undefined'
+        ? `${window.location.pathname}${window.location.search}`
+        : null;
+  if (raw) {
+    if (safeNext(raw) === raw) {
+      params.set('next', raw);
+    } else {
+      const pathOnly = raw.split(/[?#]/)[0];
+      if (pathOnly && safeNext(pathOnly) === pathOnly) {
+        params.set('next', pathOnly);
+      }
+    }
+  }
+  return `/admin?${params.toString()}`;
+}
+export function redirectToLogin(reason: LoginRedirectReason = 'expired', next?: string | null): void {
+  if (typeof window === 'undefined') return;
+  window.location.replace(buildLoginRedirectUrl(reason, next));
+}
 export function isProtected(path: string): boolean { return /^\/(settings|workspace|wellbeing|admin\/users|activities\/(shoes|record)|footprints\/exploration)(\/|$)/.test(path); }
 
 export function parseUser(value: unknown): User {

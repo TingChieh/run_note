@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import FeedbackState from '#lib/components/FeedbackState.svelte';
   import type { Activity, ActivityMetricFill } from '#lib/api/activities.ts';
+  import { redirectToLogin } from '#lib/api/auth.ts';
   import { HealthSyncError, readHealthSyncSettings } from '#lib/api/health-sync.ts';
   import { createHealthClient, type HealthAvailability, type HealthProviderAdapter } from '#lib/capacitor-health.ts';
   import {
@@ -117,7 +118,7 @@
         return false;
       }
       if (cause instanceof HealthSyncError && cause.status === 401) {
-        window.location.replace('/admin?reason=expired');
+        redirectToLogin('expired');
         return false;
       }
       applySyncDisabled(disabledNotice);

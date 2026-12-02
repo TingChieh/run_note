@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import { ActivityError } from '#lib/api/activities.ts';
+  import { redirectToLogin } from '#lib/api/auth.ts';
   import {
     readGlobalFootprints as scoped_readGlobalFootprints,
     type GlobalFootprintCity,
@@ -166,7 +167,7 @@
         if (!active) return;
         if (cause instanceof ActivityError && cause.status === 401) {
           data = null;
-          window.location.replace('/admin?reason=expired&next=%2Fdashboard');
+          redirectToLogin('expired', '/dashboard');
           return;
         }
         error = cause instanceof Error ? cause.message : '暂时无法读取足迹地图';

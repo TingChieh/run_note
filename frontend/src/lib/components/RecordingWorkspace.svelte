@@ -2,7 +2,7 @@
   import { getContext, onMount, tick } from 'svelte';
   import { beforeNavigate, goto } from '$app/navigation';
   import { page } from '$app/state';
-  import { readSession } from '#lib/api/auth.ts';
+  import { readSession, redirectToLogin } from '#lib/api/auth.ts';
   import { HealthSyncError, readHealthSyncSettings } from '#lib/api/health-sync.ts';
   import { formatReceiptDate, formatReceiptTimeRange, splitFigure } from '#lib/api/activity-splits.ts';
   import PageHeader from '#lib/components/PageHeader.svelte';
@@ -3274,7 +3274,7 @@
                               (cause instanceof ActivityError || cause instanceof HealthSyncError) &&
                               cause.status === 401
                             ) {
-                              window.location.replace('/admin?reason=expired');
+                              redirectToLogin('expired');
                               return;
                             }
                             if (cause instanceof ActivityError && cause.code === 'HEALTH_SYNC_DISABLED') {
