@@ -4,6 +4,7 @@ backend/.venv/bin/python -m unittest discover -s infra/native/tests -v
 """
 
 import os
+import shutil
 import stat
 import subprocess
 import tempfile
@@ -62,6 +63,12 @@ class InstallCjkFontsTest(unittest.TestCase):
         self._tmp.cleanup()
 
     def _install_fake_tools(self) -> None:
+        real_tee = shutil.which("tee") or "/usr/bin/tee"
+        real_mv = shutil.which("mv") or "/usr/bin/mv"
+        real_mkdir = shutil.which("mkdir") or "/usr/bin/mkdir"
+        real_mktemp = shutil.which("mktemp") or "/usr/bin/mktemp"
+        real_rm = shutil.which("rm") or "/usr/bin/rm"
+
         write_executable(
             self.bin_dir / "sudo",
             """
@@ -71,18 +78,78 @@ class InstallCjkFontsTest(unittest.TestCase):
         )
         write_executable(
             self.bin_dir / "tee",
-            """
+            f"""
             #!/usr/bin/env bash
             set -euo pipefail
-            if [ -n "${FAKE_TEE_EACCES_TARGET:-}" ]; then
+            if [ -n "${{FAKE_TEE_EACCES_TARGET:-}}" ]; then
               for arg in "$@"; do
                 if [ "$arg" = "$FAKE_TEE_EACCES_TARGET" ]; then
-                  echo "tee: ${arg}: Permission denied" >&2
+                  echo "tee: ${{arg}}: Permission denied" >&2
                   exit 1
                 fi
               done
             fi
-            exec /usr/bin/tee "$@"
+            exec {real_tee} "$@"
+            """,
+        )
+        write_executable(
+            self.bin_dir / "mv",
+            f"""
+            #!/usr/bin/env bash
+            set -euo pipefail
+            if [ "${{FAKE_MV_IGNORE_TERM:-0}}" = "1" ]; then
+              trap '' TERM
+            fi
+            if [ "${{FAKE_MV_SLEEP:-0}}" != "0" ]; then
+              sleep "$FAKE_MV_SLEEP"
+            fi
+            exec {real_mv} "$@"
+            """,
+        )
+        write_executable(
+            self.bin_dir / "mkdir",
+            f"""
+            #!/usr/bin/env bash
+            set -euo pipefail
+            if [ "${{FAKE_MKDIR_IGNORE_TERM:-0}}" = "1" ]; then
+              trap '' TERM
+            fi
+            if [ "${{FAKE_MKDIR_SLEEP:-0}}" != "0" ]; then
+              sleep "$FAKE_MKDIR_SLEEP"
+            fi
+            exec {real_mkdir} "$@"
+            """,
+        )
+        write_executable(
+            self.bin_dir / "mktemp",
+            f"""
+            #!/usr/bin/env bash
+            set -euo pipefail
+            if [ "${{FAKE_MKTEMP_IGNORE_TERM:-0}}" = "1" ]; then
+              trap '' TERM
+            fi
+            if [ "${{FAKE_MKTEMP_SLEEP:-0}}" != "0" ]; then
+              sleep "$FAKE_MKTEMP_SLEEP"
+            fi
+            exec {real_mktemp} "$@"
+            """,
+        )
+        write_executable(
+            self.bin_dir / "rm",
+            f"""
+            #!/usr/bin/env bash
+            set -euo pipefail
+            if [ "${{FAKE_RM_BLOCK_CLEANUP:-0}}" = "1" ]; then
+              for arg in "$@"; do
+                if [ "$arg" = "-rf" ]; then
+                  if [ "${{FAKE_RM_IGNORE_TERM:-0}}" = "1" ]; then
+                    trap '' TERM
+                  fi
+                  sleep "${{FAKE_RM_SLEEP:-3}}"
+                fi
+              done
+            fi
+            exec {real_rm} "$@"
             """,
         )
         write_executable(
@@ -102,6 +169,9 @@ class InstallCjkFontsTest(unittest.TestCase):
             #!/usr/bin/env bash
             set -euo pipefail
             printf 'dpkg %s\n' "$*" >> "$FAKE_CALL_LOG"
+            if [ "${FAKE_DPKG_IGNORE_TERM:-0}" = "1" ]; then
+              trap '' TERM
+            fi
             if [ "${FAKE_DPKG_SLEEP:-0}" != "0" ]; then
               sleep "$FAKE_DPKG_SLEEP"
             fi
@@ -604,6 +674,109 @@ class InstallCjkFontsTest(unittest.TestCase):
         self.assertNotEqual(done.returncode, 0, "blocking fc-list must fail within overall budget")
         self.assertLess(elapsed, 2.0, f"expected fc-list timeout within 1s budget, took {elapsed:.2f}s")
         self.assertIn("fc-list :lang=zh failed (exit 124)", done.stdout)
+
+    def test_term_ignoring_dpkg_fits_inside_overall_budget(self) -> None:
+        cached = self.cache_dir / "fonts-noto-cjk_1%3a20230817+repack1-3_all.deb"
+        cached.write_text("VALID-DEB\n", encoding="utf-8")
+
+        done, elapsed = self._run_script(
+            {
+                "CJK_FONTS_TOTAL_TIMEOUT": "2",
+                "CJK_FONTS_DPKG_TIMEOUT": "10",
+                "CJK_FONTS_KILL_AFTER": "5",
+                "FAKE_DPKG_IGNORE_TERM": "1",
+                "FAKE_DPKG_SLEEP": "30",
+            }
+        )
+        self.assertNotEqual(done.returncode, 0, "TERM-ignoring dpkg must fail within overall budget")
+        self.assertLess(
+            elapsed,
+            2.3,
+            f"expected TERM+KILL to fit inside 2s budget, took {elapsed:.2f}s",
+        )
+        self.assertTrue(
+            "dpkg -i timed out" in done.stdout or "exceeded overall time limit" in done.stdout,
+            done.stdout + done.stderr,
+        )
+        self.assertTrue(cached.exists(), "timeout must not discard a valid cached deb")
+        self.assertFalse(any(c.startswith("fc-cache ") for c in self._calls()))
+
+    def test_blocking_mv_respects_overall_budget(self) -> None:
+        done, elapsed = self._run_script(
+            {
+                "CJK_FONTS_TOTAL_TIMEOUT": "1",
+                "CJK_FONTS_IO_TIMEOUT": "10",
+                "CJK_FONTS_KILL_AFTER": "5",
+                "FAKE_PRIMARY_UPDATE": "ok",
+                "FAKE_PRIMARY_DOWNLOAD": "ok",
+                "FAKE_MV_IGNORE_TERM": "1",
+                "FAKE_MV_SLEEP": "3",
+            }
+        )
+        self.assertNotEqual(done.returncode, 0, "blocking mv must fail within overall budget")
+        self.assertLess(elapsed, 1.5, f"expected mv timeout within 1s budget, took {elapsed:.2f}s")
+        self.assertTrue(
+            "mv timed out" in done.stdout or "exceeded overall time limit" in done.stdout,
+            done.stdout + done.stderr,
+        )
+        self.assertFalse(any(c.startswith("dpkg ") for c in self._calls()))
+        self.assertFalse(any(c.startswith("fc-cache ") for c in self._calls()))
+
+    def test_blocking_startup_mkdir_respects_overall_budget(self) -> None:
+        done, elapsed = self._run_script(
+            {
+                "CJK_FONTS_TOTAL_TIMEOUT": "1",
+                "CJK_FONTS_IO_TIMEOUT": "10",
+                "CJK_FONTS_KILL_AFTER": "5",
+                "FAKE_MKDIR_IGNORE_TERM": "1",
+                "FAKE_MKDIR_SLEEP": "3",
+            }
+        )
+        self.assertNotEqual(done.returncode, 0, "blocking startup mkdir must fail within budget")
+        self.assertLess(
+            elapsed, 1.5, f"expected startup mkdir timeout within 1s budget, took {elapsed:.2f}s"
+        )
+        self.assertFalse(any(c.startswith("apt-get ") for c in self._calls()))
+        self.assertFalse(any(c.startswith("dpkg ") for c in self._calls()))
+
+    def test_blocking_startup_mktemp_respects_overall_budget(self) -> None:
+        done, elapsed = self._run_script(
+            {
+                "CJK_FONTS_TOTAL_TIMEOUT": "1",
+                "CJK_FONTS_IO_TIMEOUT": "10",
+                "CJK_FONTS_KILL_AFTER": "5",
+                "FAKE_MKTEMP_IGNORE_TERM": "1",
+                "FAKE_MKTEMP_SLEEP": "3",
+            }
+        )
+        self.assertNotEqual(done.returncode, 0, "blocking startup mktemp must fail within budget")
+        self.assertLess(
+            elapsed, 1.5, f"expected startup mktemp timeout within 1s budget, took {elapsed:.2f}s"
+        )
+        self.assertFalse(any(c.startswith("apt-get ") for c in self._calls()))
+
+    def test_blocking_cleanup_rm_respects_overall_budget(self) -> None:
+        cached = self.cache_dir / "fonts-noto-cjk_1%3a20230817+repack1-3_all.deb"
+        cached.write_text("VALID-DEB\n", encoding="utf-8")
+
+        done, elapsed = self._run_script(
+            {
+                "CJK_FONTS_TOTAL_TIMEOUT": "1",
+                "CJK_FONTS_IO_TIMEOUT": "10",
+                "CJK_FONTS_KILL_AFTER": "5",
+                "FAKE_RM_BLOCK_CLEANUP": "1",
+                "FAKE_RM_IGNORE_TERM": "1",
+                "FAKE_RM_SLEEP": "3",
+            }
+        )
+        self.assertNotEqual(done.returncode, 0, "blocking cleanup rm must fail within budget")
+        self.assertLess(
+            elapsed, 1.5, f"expected cleanup rm timeout within 1s budget, took {elapsed:.2f}s"
+        )
+        self.assertTrue(
+            "Cleanup timed out" in done.stdout or "exceeded overall time limit" in done.stdout,
+            done.stdout + done.stderr,
+        )
 
     def test_overall_timeout_stops_before_exceeding_budget(self) -> None:
         done, elapsed = self._run_script(

@@ -42,17 +42,6 @@ require_positive_int "CJK_FONTS_FONT_VERIFY_TIMEOUT" "$font_verify_timeout"
 require_positive_int "CJK_FONTS_IO_TIMEOUT" "$io_timeout"
 require_positive_int "CJK_FONTS_KILL_AFTER" "$kill_after"
 
-mkdir -p "$deb_dir"
-
-work_dir="$(mktemp -d)"
-tmp_dir=""
-cleanup() {
-  if [ -n "$work_dir" ] && [ -d "$work_dir" ]; then
-    rm -rf "$work_dir"
-  fi
-}
-trap cleanup EXIT
-
 now_ms() {
   local ms
   ms="$(date +%s%3N 2>/dev/null || true)"
@@ -63,8 +52,74 @@ now_ms() {
   fi
 }
 
-start_ms="$(now_ms)"
-deadline_ms=$(( start_ms + total_timeout * 1000 ))
+format_ms_as_seconds() {
+  local ms="$1"
+  printf '%d.%03d\n' $(( ms / 1000 )) $(( ms % 1000 ))
+}
+
+is_timeout_exit() {
+  local rc="$1"
+  [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]
+}
+
+# Split budget_ms into TERM wait + KILL grace so (split_term_ms + split_kill_ms) <= budget_ms.
+split_term_ms=0
+split_kill_ms=0
+split_term_and_kill() {
+  local budget_ms="$1"
+  local kill_ms max_kill_ms term_ms
+  kill_ms=$(( kill_after * 1000 ))
+  max_kill_ms=$(( budget_ms * 15 / 100 ))
+  if [ "$max_kill_ms" -lt 100 ]; then
+    max_kill_ms=100
+  fi
+  if [ "$kill_ms" -gt "$max_kill_ms" ]; then
+    kill_ms="$max_kill_ms"
+  fi
+  if [ "$kill_ms" -ge "$budget_ms" ]; then
+    kill_ms=$(( budget_ms / 2 ))
+  fi
+  term_ms=$(( budget_ms - kill_ms ))
+  if [ "$term_ms" -lt 50 ]; then
+    term_ms=50
+  fi
+  split_term_ms="$term_ms"
+  split_kill_ms="$kill_ms"
+}
+
+# Overall watchdog covering startup, all subcommands, and EXIT cleanup.
+# The TERM + KILL window fits inside CJK_FONTS_TOTAL_TIMEOUT so even a process
+# ignoring SIGTERM or blocking during startup/cleanup cannot exceed the budget.
+if [ "${_CJK_FONTS_WATCHDOG_ACTIVE:-0}" != "1" ] && [ -f "$0" ]; then
+  watchdog_start_ms="$(now_ms)"
+  watchdog_total_ms=$(( total_timeout * 1000 ))
+  split_term_and_kill "$watchdog_total_ms"
+  outer_term_arg="$(format_ms_as_seconds "$split_term_ms")"
+  outer_kill_arg="$(format_ms_as_seconds "$split_kill_ms")"
+  inner_deadline_ms=$(( watchdog_start_ms + split_term_ms - 50 ))
+  if [ "$inner_deadline_ms" -le "$watchdog_start_ms" ]; then
+    inner_deadline_ms=$(( watchdog_start_ms + split_term_ms ))
+  fi
+
+  if _CJK_FONTS_WATCHDOG_ACTIVE=1 \
+     _CJK_FONTS_DEADLINE_MS="$inner_deadline_ms" \
+     timeout --kill-after="$outer_kill_arg" "$outer_term_arg" bash "$0" "$@"; then
+    exit 0
+  else
+    watchdog_rc=$?
+    if is_timeout_exit "$watchdog_rc"; then
+      echo "::error::CJK font installation exceeded overall time limit (${total_timeout}s) (exit ${watchdog_rc})"
+    fi
+    exit "$watchdog_rc"
+  fi
+fi
+
+if [[ "${_CJK_FONTS_DEADLINE_MS:-}" =~ ^[0-9]+$ ]]; then
+  deadline_ms="$_CJK_FONTS_DEADLINE_MS"
+else
+  start_ms="$(now_ms)"
+  deadline_ms=$(( start_ms + total_timeout * 1000 ))
+fi
 
 remaining_budget_ms() {
   local now rem
@@ -77,62 +132,111 @@ remaining_budget_ms() {
   fi
 }
 
-format_ms_as_seconds() {
-  local ms="$1"
-  printf '%d.%03d\n' $(( ms / 1000 )) $(( ms % 1000 ))
-}
-
 step_limit_arg=""
 step_kill_arg=""
+step_capped_by_overall=0
 compute_step_limits() {
   local cap_s="$1"
-  local rem_ms cap_ms limit_ms kill_ms
+  local rem_ms cap_ms eff_ms
   rem_ms="$(remaining_budget_ms)"
   if [ "$rem_ms" -le 0 ]; then
+    step_capped_by_overall=1
     return 124
   fi
   cap_ms=$(( cap_s * 1000 ))
-  if [ "$rem_ms" -lt "$cap_ms" ]; then
-    limit_ms="$rem_ms"
+  if [ "$rem_ms" -le "$cap_ms" ]; then
+    eff_ms="$rem_ms"
+    step_capped_by_overall=1
   else
-    limit_ms="$cap_ms"
+    eff_ms="$cap_ms"
+    step_capped_by_overall=0
   fi
-  kill_ms=$(( kill_after * 1000 ))
-  if [ "$limit_ms" -lt "$kill_ms" ]; then
-    kill_ms="$limit_ms"
-  fi
-  if [ "$kill_ms" -lt 100 ]; then
-    kill_ms=100
-  fi
-  step_limit_arg="$(format_ms_as_seconds "$limit_ms")"
-  step_kill_arg="$(format_ms_as_seconds "$kill_ms")"
+  split_term_and_kill "$eff_ms"
+  step_limit_arg="$(format_ms_as_seconds "$split_term_ms")"
+  step_kill_arg="$(format_ms_as_seconds "$split_kill_ms")"
   return 0
 }
 
 run_bounded() {
   local cap="$1"
   shift
+  local rc
   if ! compute_step_limits "$cap"; then
     echo "::error::CJK font installation exceeded overall time limit (${total_timeout}s)"
     return 124
   fi
-  timeout --kill-after="$step_kill_arg" "$step_limit_arg" "$@"
+  if timeout --kill-after="$step_kill_arg" "$step_limit_arg" "$@"; then
+    return 0
+  else
+    rc=$?
+    if is_timeout_exit "$rc" && [ "$step_capped_by_overall" -eq 1 ]; then
+      echo "::error::CJK font installation exceeded overall time limit (${total_timeout}s)"
+    fi
+    return "$rc"
+  fi
 }
 
 run_root_bounded() {
   local cap="$1"
   shift
+  local rc
   if ! compute_step_limits "$cap"; then
     echo "::error::CJK font installation exceeded overall time limit (${total_timeout}s)"
     return 124
   fi
-  sudo timeout --kill-after="$step_kill_arg" "$step_limit_arg" "$@"
+  if sudo timeout --kill-after="$step_kill_arg" "$step_limit_arg" "$@"; then
+    return 0
+  else
+    rc=$?
+    if is_timeout_exit "$rc" && [ "$step_capped_by_overall" -eq 1 ]; then
+      echo "::error::CJK font installation exceeded overall time limit (${total_timeout}s)"
+    fi
+    return "$rc"
+  fi
 }
 
-is_timeout_exit() {
-  local rc="$1"
-  [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]
+work_dir=""
+tmp_dir=""
+cleanup() {
+  local exit_rc=$?
+  local rm_rc
+  if [ -n "$work_dir" ] && [ -d "$work_dir" ]; then
+    if [ "$(remaining_budget_ms)" -le 0 ]; then
+      if [ "$exit_rc" -eq 0 ]; then
+        echo "::error::CJK font installation exceeded overall time limit (${total_timeout}s) before cleanup"
+        exit 1
+      fi
+      return 0
+    fi
+    if run_bounded "$io_timeout" rm -rf "$work_dir"; then
+      :
+    else
+      rm_rc=$?
+      if is_timeout_exit "$rm_rc"; then
+        echo "::error::Cleanup timed out for ${work_dir} (exit ${rm_rc})"
+        exit 1
+      fi
+    fi
+  fi
 }
+trap cleanup EXIT
+
+if run_bounded "$io_timeout" mkdir -p "$deb_dir"; then
+  :
+else
+  rc=$?
+  echo "::error::Failed to create cache directory ${deb_dir} (exit ${rc})"
+  exit 1
+fi
+
+if work_dir="$(run_bounded "$io_timeout" mktemp -d)"; then
+  :
+else
+  rc=$?
+  work_dir=""
+  echo "::error::Failed to create temporary working directory (exit ${rc})"
+  exit 1
+fi
 
 write_root_file() {
   local target="$1"
@@ -257,7 +361,7 @@ apt_update_once() {
   fi
 
   if [ "$rc" -ne 0 ]; then
-    rm -f "$update_log"
+    run_bounded "$io_timeout" rm -f "$update_log" || true
     apt_index_updated=0
     return "$rc"
   fi
@@ -265,21 +369,24 @@ apt_update_once() {
   # Defense in depth: treat APT index fetch errors reported alongside exit 0
   # as an index update failure so mirror switching and error reporting trigger.
   if grep -Eiq '(^|[[:space:]])Err:[0-9]+|^E:[[:space:]]|Failed to fetch|Some index files failed to download|Unable to fetch|does not have a Release file|Release file for .* is not valid' "$update_log"; then
-    rm -f "$update_log"
+    run_bounded "$io_timeout" rm -f "$update_log" || true
     echo "::warning::apt-get update exited 0 but reported index fetch errors"
     apt_index_updated=0
     return 100
   fi
 
-  rm -f "$update_log"
+  run_bounded "$io_timeout" rm -f "$update_log" || true
   apt_index_updated=1
   return 0
 }
 
 ensure_apt_index() {
-  local rc fallback_rc
+  local rc fallback_rc overall_capped=0
   if [ "$apt_index_updated" -eq 1 ]; then
     return 0
+  fi
+  if [ "$(remaining_budget_ms)" -le $(( update_timeout * 1000 )) ]; then
+    overall_capped=1
   fi
   if apt_update_once; then
     return 0
@@ -287,8 +394,7 @@ ensure_apt_index() {
     rc=$?
   fi
 
-  if [ "$(remaining_budget_ms)" -le 0 ]; then
-    echo "::error::CJK font installation exceeded overall time limit (${total_timeout}s)"
+  if [ "$(remaining_budget_ms)" -le 0 ] || { is_timeout_exit "$rc" && [ "$overall_capped" -eq 1 ]; }; then
     return 124
   fi
 
@@ -311,9 +417,22 @@ deb=""
 cache_repaired=0
 budget_exceeded=0
 locate_valid_deb() {
-  local candidate rc
+  local candidate candidate_file rc
   deb=""
-  candidate="$(find "$deb_dir" -maxdepth 1 -type f -name 'fonts-noto-cjk_*.deb' -print -quit)"
+  candidate=""
+  candidate_file="$work_dir/cached.path"
+  if run_bounded "$io_timeout" find "$deb_dir" -maxdepth 1 -type f -name 'fonts-noto-cjk_*.deb' -print -quit >"$candidate_file"; then
+    candidate="$(cat "$candidate_file")"
+  else
+    rc=$?
+    if is_timeout_exit "$rc"; then
+      budget_exceeded=1
+      echo "::error::find timed out while checking cache directory (exit ${rc})"
+      return "$rc"
+    fi
+    return 1
+  fi
+
   if [ -n "$candidate" ]; then
     if run_bounded "$io_timeout" dpkg-deb --info "$candidate" >/dev/null 2>&1; then
       deb="$candidate"
@@ -327,7 +446,16 @@ locate_valid_deb() {
       fi
     fi
     echo "::warning::Discarding invalid cached archive: $candidate"
-    rm -f "$candidate"
+    if run_bounded "$io_timeout" rm -f "$candidate"; then
+      :
+    else
+      rc=$?
+      if is_timeout_exit "$rc"; then
+        budget_exceeded=1
+        echo "::error::rm timed out while discarding invalid archive: $candidate (exit ${rc})"
+        return "$rc"
+      fi
+    fi
     cache_repaired=1
   fi
   return 1
@@ -343,9 +471,20 @@ run_download_in_dir() {
 
 failure_reason=""
 download_deb() {
-  local downloaded first_cap rc target_deb
+  local downloaded downloaded_file first_cap rc target_deb
   tmp_dir="$work_dir/download"
-  mkdir -p "$tmp_dir"
+  if run_bounded "$io_timeout" mkdir -p "$tmp_dir"; then
+    :
+  else
+    rc=$?
+    echo "::error::Failed to create download directory ${tmp_dir} (exit ${rc})"
+    if is_timeout_exit "$rc"; then
+      failure_reason="timeout"
+    else
+      failure_reason="mkdir_failed"
+    fi
+    return 1
+  fi
 
   if ! ensure_apt_index; then
     failure_reason="apt_update_failed"
@@ -360,6 +499,10 @@ download_deb() {
 
   # Bound a trickling AWS EC2 Ubuntu mirror (observed at ~60 kB/s for 61 MB);
   # if it stalls or fails, switch to official archive.ubuntu.com and retry once.
+  local overall_capped=0
+  if [ "$(remaining_budget_ms)" -le $(( first_cap * 1000 )) ]; then
+    overall_capped=1
+  fi
   if run_download_in_dir "$first_cap"; then
     rc=0
   else
@@ -367,7 +510,11 @@ download_deb() {
   fi
 
   if [ "$rc" -ne 0 ]; then
-    rm -f "$tmp_dir"/fonts-noto-cjk_*.deb
+    if is_timeout_exit "$rc" && [ "$overall_capped" -eq 1 ]; then
+      failure_reason="timeout"
+      return 1
+    fi
+    run_bounded "$io_timeout" rm -f "$tmp_dir"/fonts-noto-cjk_*.deb || true
     if [ "$switched_mirror" -eq 1 ]; then
       echo "::error::fonts-noto-cjk download failed on fallback mirror ${fallback_mirror} (exit ${rc})"
       if is_timeout_exit "$rc"; then
@@ -409,7 +556,7 @@ download_deb() {
       rc=$?
     fi
     if [ "$rc" -ne 0 ]; then
-      rm -f "$tmp_dir"/fonts-noto-cjk_*.deb
+      run_bounded "$io_timeout" rm -f "$tmp_dir"/fonts-noto-cjk_*.deb || true
       echo "::error::fonts-noto-cjk download failed on fallback mirror ${fallback_mirror} (exit ${rc})"
       if is_timeout_exit "$rc"; then
         failure_reason="timeout"
@@ -420,14 +567,49 @@ download_deb() {
     fi
   fi
 
-  downloaded="$(find "$tmp_dir" -maxdepth 1 -type f -name 'fonts-noto-cjk_*.deb' -print -quit)"
+  downloaded=""
+  downloaded_file="$work_dir/downloaded.path"
+  if run_bounded "$io_timeout" find "$tmp_dir" -maxdepth 1 -type f -name 'fonts-noto-cjk_*.deb' -print -quit >"$downloaded_file"; then
+    downloaded="$(cat "$downloaded_file")"
+  else
+    rc=$?
+    if is_timeout_exit "$rc"; then
+      budget_exceeded=1
+      echo "::error::find timed out while locating downloaded archive (exit ${rc})"
+      failure_reason="timeout"
+      return 1
+    fi
+  fi
+
   if [ -n "$downloaded" ]; then
     if run_bounded "$io_timeout" dpkg-deb --info "$downloaded" >/dev/null 2>&1; then
-      rm -f "$deb_dir"/fonts-noto-cjk_*.deb
+      if run_bounded "$io_timeout" rm -f "$deb_dir"/fonts-noto-cjk_*.deb; then
+        :
+      else
+        rc=$?
+        if is_timeout_exit "$rc"; then
+          budget_exceeded=1
+          echo "::error::rm timed out while clearing cache directory (exit ${rc})"
+          failure_reason="timeout"
+          return 1
+        fi
+      fi
       target_deb="$deb_dir/$(basename "$downloaded")"
-      mv "$downloaded" "$target_deb"
-      deb="$target_deb"
-      return 0
+      if run_bounded "$io_timeout" mv "$downloaded" "$target_deb"; then
+        deb="$target_deb"
+        return 0
+      else
+        rc=$?
+        if is_timeout_exit "$rc"; then
+          budget_exceeded=1
+          echo "::error::mv timed out while caching downloaded archive (exit ${rc})"
+          failure_reason="timeout"
+          return 1
+        fi
+        echo "::error::Failed to move downloaded archive into ${deb_dir} (exit ${rc})"
+        failure_reason="cache_move_failed"
+        return 1
+      fi
     else
       rc=$?
       if is_timeout_exit "$rc"; then
@@ -445,11 +627,14 @@ download_deb() {
 }
 
 apt_install_fallback() {
-  local rc
+  local rc overall_capped=0
   if ! ensure_apt_index; then
     return 1
   fi
 
+  if [ "$(remaining_budget_ms)" -le $(( install_timeout * 1000 )) ]; then
+    overall_capped=1
+  fi
   if run_root_bounded "$install_timeout" apt-get install -f -y --no-install-recommends fonts-noto-cjk; then
     return 0
   else
@@ -461,8 +646,7 @@ apt_install_fallback() {
     return 1
   fi
 
-  if [ "$(remaining_budget_ms)" -le 0 ]; then
-    echo "::error::CJK font installation exceeded overall time limit (${total_timeout}s)"
+  if [ "$(remaining_budget_ms)" -le 0 ] || { is_timeout_exit "$rc" && [ "$overall_capped" -eq 1 ]; }; then
     return 124
   fi
 
@@ -512,7 +696,7 @@ if locate_valid_deb; then
       exit 1
     fi
     echo "::warning::dpkg -i failed for cached $deb (exit ${dpkg_rc}); discarding and re-downloading"
-    rm -f "$deb"
+    run_bounded "$io_timeout" rm -f "$deb" || true
     deb=""
     cache_repaired=1
   fi
@@ -536,7 +720,7 @@ if [ "$installed" -eq 0 ]; then
         exit 1
       fi
       echo "::warning::dpkg -i failed for downloaded $deb (exit ${dpkg_rc}); falling back to bounded apt-get install"
-      rm -f "$deb"
+      run_bounded "$io_timeout" rm -f "$deb" || true
       deb=""
       failure_reason="dpkg_failed"
     fi
