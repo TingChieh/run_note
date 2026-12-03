@@ -21,7 +21,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class RecordingUploaderTest {
 
-    private val store = RecordingStore(inMemoryRecordingDb())
+    private val store = RecordingStore(inMemoryRecordingDb(), inMemoryRecordingStateDb())
     private var now = 1_796_000_000_000
     private var online = true
 
@@ -276,7 +276,7 @@ class RecordingUploaderTest {
     @Test
     fun aLocalStorageFailureDuringUploadIsContainedAndRecoverable() = runTest {
         val db = inMemoryRecordingDb()
-        val store = RecordingStore(db)
+        val store = RecordingStore(db, inMemoryRecordingStateDb())
         val u = RecordingUploader(store, source, { online }, { now }, UnconfinedTestDispatcher(testScheduler), FlushGate())
         val points = listOf(TrackPoint(0, 0, 31.23, 121.47, now + 1_000, 5f, null), TrackPoint(1, 0, 31.24, 121.47, now + 400_000, 5f, null))
         val session = RecordingStateMachine.start("00000001-0000-4000-8000-000000000000", "acct-a", "Asia/Shanghai", now, 0)

@@ -10,6 +10,7 @@ import com.tingchieh.runnote.cache.CacheGuardingTokenStore
 import com.tingchieh.runnote.data.OkHttpCompanionApi
 import com.tingchieh.runnote.recording.OkHttpRecordingUploadApi
 import com.tingchieh.runnote.recording.RecordingController
+import com.tingchieh.runnote.recording.RecordingStateDatabase
 import com.tingchieh.runnote.recording.RecordingStore
 import com.tingchieh.runnote.ui.theme.AppearancePreferenceStore
 import com.tingchieh.runnote.ui.theme.SharedPreferencesAppearanceStore
@@ -53,7 +54,7 @@ class RunNoteApplication : Application() {
 
     /** Local recordings and their upload queue; not tied to the token vault (see RecordingStore). */
     val recordingStore: RecordingStore by lazy {
-        RecordingStore(RecordingStore.openDatabase(this))
+        RecordingStateDatabase.open(this).let { state -> RecordingStore(RecordingStore.openDatabase(this, state), state) }
     }
 
     /** One recording engine per process, shared by the foreground service and the UI. */

@@ -18,7 +18,7 @@ import org.robolectric.annotation.Config
 class LargeRecordingStoreTest {
 
     private val db = inMemoryRecordingDb()
-    private val store = RecordingStore(db)
+    private val store = RecordingStore(db, inMemoryRecordingStateDb())
 
     private fun maxRun(): Pair<RecordingSession, GpxWriter.Result> {
         val start = 1_796_000_000_000L

@@ -1,6 +1,10 @@
 package com.tingchieh.runnote.ui.recording
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
@@ -26,6 +30,7 @@ import com.tingchieh.runnote.map.MapRendererMode
 import com.tingchieh.runnote.recording.DeviceLocationStatus
 import com.tingchieh.runnote.recording.FakeClock
 import com.tingchieh.runnote.recording.FlushGate
+import com.tingchieh.runnote.recording.InterruptReason
 import com.tingchieh.runnote.recording.RecordingController
 import com.tingchieh.runnote.recording.RecordingPhase
 import com.tingchieh.runnote.recording.RecordingStore
@@ -35,6 +40,7 @@ import com.tingchieh.runnote.recording.RecordingUploadResult
 import com.tingchieh.runnote.recording.RecordingUploadSource
 import com.tingchieh.runnote.recording.RecordingUploader
 import com.tingchieh.runnote.recording.inMemoryRecordingDb
+import com.tingchieh.runnote.recording.inMemoryRecordingStateDb
 import com.tingchieh.runnote.recording.runFix
 import com.tingchieh.runnote.recording.sessionIds
 import com.tingchieh.runnote.testing.session
@@ -59,7 +65,7 @@ class RecordingShellUiTest {
     val compose = createComposeRule()
 
     private val signedIn = session("11111111-1111-4111-8111-111111111111")
-    private val store = RecordingStore(inMemoryRecordingDb())
+    private val store = RecordingStore(inMemoryRecordingDb(), inMemoryRecordingStateDb())
     private val clock = FakeClock()
     private val controller = RecordingController(store, clock, Dispatchers.Unconfined, sessionIds(), "test")
     private val uploadAttempts = mutableListOf<String>()
@@ -156,5 +162,83 @@ class RecordingShellUiTest {
         compose.onNodeWithTag("nav_tab_account").performClick()
         compose.onNodeWithTag("account_pending_uploads").performScrollTo().assertTextContains("1 条（仅本机）")
         compose.onNodeWithTag("account_pending_uploads_note").performScrollTo().assertIsDisplayed()
+    }
+
+    /**
+     * P3 (PR #213 review): A's sign-in expires mid-run (forced logout) and B signs in on the same
+     * phone. B's shell parks A's run, B sees no trace of it and can record; when A signs in again
+     * the run is back with an account-switch notice and 继续 / 结束.
+     */
+    @Test
+    fun aRunLeftByAnExpiredSignInIsParkedSoTheNextAccountCanRecord() {
+        val other = session("22222222-2222-4222-8222-222222222222")
+        var auth by mutableStateOf<AuthUiState.Authenticated?>(AuthUiState.Authenticated(session = signedIn))
+        compose.setContent {
+            CompositionLocalProvider(LocalMapRendererMode provides MapRendererMode.LocalCanvasFallback) {
+                RunNoteTheme(darkTheme = false) {
+                    val current = auth
+                    // As in RunNoteApp: a fresh shell per signed-in account; null is the login screen.
+                    if (current != null) {
+                        key(current.session.user.id) {
+                            CompanionShell(
+                                authState = current,
+                                repository = repository,
+                                onRefreshSession = {},
+                                onLogout = {},
+                                recordingSupport = support,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        compose.onNodeWithTag("nav_record").performClick()
+        compose.onNodeWithTag("record_start").performClick()
+        compose.waitForIdle()
+        runBlocking {
+            controller.onFix(runFix(0.0, clock.wall + 1_000))
+            controller.onFix(runFix(25.0, clock.wall + 8_000))
+        }
+        val runOfA = controller.state.value.session!!
+        assertEquals(accountKeyOf(signedIn), runOfA.accountKey)
+
+        // Forced logout (refresh failed), then B signs in.
+        compose.runOnIdle { auth = null }
+        compose.waitForIdle()
+        clock.advance(30_000)
+        compose.runOnIdle { auth = AuthUiState.Authenticated(session = other) }
+        compose.waitForIdle()
+
+        assertEquals("B's shell holds no session", null, controller.state.value.session)
+        val parked = store.loadSession(runOfA.sessionId)!!
+        assertEquals(RecordingPhase.RECOVERED, parked.phase)
+        assertEquals(InterruptReason.ACCOUNT_SWITCH, parked.interruptReason)
+        assertEquals(2, parked.pointCount)
+        compose.onNodeWithTag("recording_return_strip").assertDoesNotExist()
+        compose.onNodeWithTag("nav_record").performClick()
+        compose.onNodeWithTag("record_foreign_session").assertDoesNotExist()
+        compose.onNodeWithTag("record_start").assertIsDisplayed().performClick()
+        compose.waitForIdle()
+        val runOfB = controller.state.value.session!!
+        assertEquals(accountKeyOf(other), runOfB.accountKey)
+        assertEquals(RecordingPhase.RECORDING, runOfB.phase)
+        compose.onNodeWithTag("record_pause").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("record_discard").performClick()
+        compose.onNodeWithTag("record_discard_confirm").performClick()
+        compose.waitForIdle()
+
+        // A signs in again: the run is offered back, with the reason.
+        compose.runOnIdle { auth = AuthUiState.Authenticated(session = signedIn) }
+        compose.waitForIdle()
+        compose.onNodeWithTag("recording_return_strip").assertTextContains("‖ 记录已暂停 · 0.02 km · 返回").performClick()
+        compose.onNodeWithTag("record_recovered_notice")
+            .assertTextContains("因登录失效、本机登录了其他账号而暂停保存", substring = true)
+            .assertTextContains("已保留 2 个轨迹点", substring = true)
+        compose.onNodeWithTag("record_resume").assertIsDisplayed()
+        compose.onNodeWithTag("record_finish").assertIsDisplayed()
+        assertEquals(runOfA.sessionId, controller.state.value.session!!.sessionId)
+        assertTrue("nothing was uploaded for anyone", uploadAttempts.isEmpty())
     }
 }

@@ -68,7 +68,7 @@ fun RecordRoute(
     var nowWall by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
     LaunchedEffect(accountKey) {
-        controller.ensureLoaded()
+        controller.bindAccount(accountKey)
         support.uploader.refresh(accountKey)
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
