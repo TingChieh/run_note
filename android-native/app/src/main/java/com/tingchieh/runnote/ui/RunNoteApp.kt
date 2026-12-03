@@ -1,0 +1,70 @@
+package com.tingchieh.runnote.ui
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tingchieh.runnote.auth.AuthUiState
+import com.tingchieh.runnote.auth.AuthViewModel
+import com.tingchieh.runnote.ui.screens.LoginScreen
+import com.tingchieh.runnote.ui.screens.RestoringSessionScreen
+import com.tingchieh.runnote.ui.screens.SignedInPlaceholderScreen
+
+@Composable
+fun RunNoteApp(
+    viewModel: AuthViewModel,
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    RunNoteAppContent(
+        uiState = uiState,
+        onServerUrlChange = viewModel::onServerUrlChange,
+        onEmailChange = viewModel::onEmailChange,
+        onPasswordChange = viewModel::onPasswordChange,
+        onTogglePasswordVisibility = viewModel::onTogglePasswordVisibility,
+        onSubmitLogin = viewModel::submitLogin,
+        onRetryRestore = viewModel::restoreSession,
+        onCancelRestore = viewModel::cancelRestoreAndSignOut,
+        onRefreshSession = viewModel::refreshSession,
+        onLogout = viewModel::logout,
+    )
+}
+
+@Composable
+fun RunNoteAppContent(
+    uiState: AuthUiState,
+    onServerUrlChange: (String) -> Unit,
+    onEmailChange: (String) -> Unit,
+    onPasswordChange: (String) -> Unit,
+    onTogglePasswordVisibility: () -> Unit,
+    onSubmitLogin: () -> Unit,
+    onRetryRestore: () -> Unit,
+    onCancelRestore: () -> Unit,
+    onRefreshSession: () -> Unit,
+    onLogout: () -> Unit,
+) {
+    when (uiState) {
+        is AuthUiState.Restoring -> {
+            RestoringSessionScreen(
+                state = uiState,
+                onRetry = onRetryRestore,
+                onCancelToLogin = onCancelRestore,
+            )
+        }
+        is AuthUiState.Unauthenticated -> {
+            LoginScreen(
+                state = uiState,
+                onServerUrlChange = onServerUrlChange,
+                onEmailChange = onEmailChange,
+                onPasswordChange = onPasswordChange,
+                onTogglePasswordVisibility = onTogglePasswordVisibility,
+                onSubmit = onSubmitLogin,
+            )
+        }
+        is AuthUiState.Authenticated -> {
+            SignedInPlaceholderScreen(
+                state = uiState,
+                onRefreshSession = onRefreshSession,
+                onLogout = onLogout,
+            )
+        }
+    }
+}

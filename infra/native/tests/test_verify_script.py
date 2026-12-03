@@ -17,10 +17,18 @@ verify = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(verify)
 
 # Commands in these jobs that check the code (setup steps such as installs are not compared).
-JOBS = ("backend", "frontend", "frontend-ui-shard", "frontend-ui-extended", "infra")
+JOBS = (
+    "backend",
+    "frontend",
+    "frontend-ui-shard",
+    "frontend-ui-extended",
+    "android-native",
+    "infra",
+)
 CHECKS = re.compile(
     r"^(\.venv/bin/(ruff|pytest)|pnpm (test|check|build|exec playwright)|shellcheck|"
-    r"backend/\.venv/bin/python -m unittest)\b"
+    r"backend/\.venv/bin/python -m unittest|python3 design/tokens/tools/build_\w+\.py --check|"
+    r"\./gradlew)\b"
 )
 # Output-only or CI-sharding flags that legitimately differ between CI and a single local run.
 NOISE = re.compile(r"^(-q|-v|-rs|--junitxml=.*|--reporter=.*|--shard=.*)$")
@@ -55,20 +63,37 @@ def normalise(argv: list[str], cwd: Path) -> str:
 
 class CiParity(unittest.TestCase):
     def test_every_ci_check_is_in_the_full_local_plan(self):
-        with mock.patch.object(verify.shutil, "which", return_value="/usr/bin/shellcheck"):
+        with (
+            mock.patch.object(verify.shutil, "which", return_value="/usr/bin/shellcheck"),
+            mock.patch.object(verify, "has_android_sdk", return_value=True),
+        ):
             steps, _ = verify.plan(set(verify.AREAS), True, {})
         local = {normalise(step.argv, step.cwd) for step in steps}
         commands = ci_commands()
         self.assertTrue(
             all(commands.values()), f"no check commands parsed for some job: {commands}"
         )
-        cwd = {"backend": REPO / "backend", "infra": REPO}
+        cwd = {
+            "backend": REPO / "backend",
+            "infra": REPO,
+            "android-native": REPO / "android-native",
+        }
         for job, runs in commands.items():
             for command in runs:
                 expected = normalise(command.split(), cwd.get(job, REPO / "frontend"))
                 self.assertIn(
                     expected, local, f"ci.yml job {job!r} runs `{command}`; add it to verify.py"
                 )
+
+    def test_android_native_area_runs_token_checks_and_notes_missing_sdk(self):
+        with mock.patch.object(verify, "has_android_sdk", return_value=False):
+            steps, notes = verify.plan({"android_native"}, False, None)
+        argvs = [step.argv for step in steps]
+        self.assertIn(["python3", "design/tokens/tools/build_tokens.py", "--check"], argvs)
+        self.assertIn(["python3", "design/tokens/tools/build_android_tokens.py", "--check"], argvs)
+        self.assertTrue(
+            any(area == "android_native" and "Gradle" in name for area, name, _ in notes)
+        )
 
     def test_quick_plan_reports_skipped_integration_tests_instead_of_hiding_them(self):
         with mock.patch.dict(os.environ, {}, clear=False):
