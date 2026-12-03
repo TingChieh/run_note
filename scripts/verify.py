@@ -266,6 +266,7 @@ def plan(
             scripts += sorted(
                 str(p.relative_to(ROOT)) for p in ROOT.glob("infra/native/tests/*.sh")
             )
+            scripts += sorted(str(p.relative_to(ROOT)) for p in ROOT.glob(".github/scripts/*.sh"))
             steps.append(
                 Step(
                     "infra",
