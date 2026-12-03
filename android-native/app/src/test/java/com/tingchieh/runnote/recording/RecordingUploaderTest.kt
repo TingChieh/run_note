@@ -226,6 +226,33 @@ class RecordingUploaderTest {
     }
 
     @Test
+    fun anUploadCancelledMidRequestKeepsItsRetryScheduleAndError() = runTest {
+        val item = enqueue("acct-a", 1)
+        val u = uploader()
+        source.outcomes += { throw RecordingUploadException.Network() }
+        u.flush("acct-a")
+        val failed = store.queueItem(item.idempotencyKey)!!
+        assertEquals(UploadStatus.FAILED, failed.status)
+
+        now += 5_000
+        source.gate = CompletableDeferred()
+        val running = async { u.flush("acct-a") }
+        runCurrent()
+        assertEquals(UploadStatus.UPLOADING, store.queueItem(item.idempotencyKey)!!.status)
+        running.cancel()
+        runCurrent()
+        val restored = store.queueItem(item.idempotencyKey)!!
+        assertEquals(UploadStatus.FAILED, restored.status)
+        assertEquals(failed.attemptCount, restored.attemptCount)
+        assertEquals(failed.nextRetryAtMs, restored.nextRetryAtMs)
+        assertEquals(failed.lastError, restored.lastError)
+        assertEquals("the retry is still scheduled", failed.nextRetryAtMs, u.state.value.nextRetryAtMs)
+
+        source.gate = null
+        assertEquals(FlushResult.UPLOADED, u.flush("acct-a"))
+    }
+
+    @Test
     fun uploadedRowsArePrunedToTheMostRecentTen() = runTest {
         repeat(12) { enqueue("acct-a", it + 1) }
         uploader().flush("acct-a")

@@ -56,10 +56,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.role
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
@@ -591,24 +593,29 @@ private fun RecordingUploadEffects(support: RecordingSupport, accountKey: String
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val snapshot by support.controller.state.collectAsStateWithLifecycle()
     val queue by support.uploader.state.collectAsStateWithLifecycle()
+    // Flushes run in the composition's scope, never inside the keyed effects below: a flush changes
+    // the queue state those effects are keyed on, and restarting an effect must not cancel the upload
+    // it started.
+    val flushScope = rememberCoroutineScope()
+    val requestFlush: () -> Unit = { flushScope.launch { support.uploader.flush(accountKey) } }
     LaunchedEffect(support, accountKey, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             support.controller.ensureLoaded()
             support.uploader.refresh(accountKey)
-            support.uploader.flush(accountKey)
-            support.networkAvailable.collect { support.uploader.flush(accountKey) }
+            requestFlush()
+            support.networkAvailable.collect { requestFlush() }
         }
     }
     val savedKey = (snapshot.lastFinish as? FinishOutcome.Saved)?.item?.idempotencyKey
     LaunchedEffect(savedKey) {
-        if (savedKey != null) support.uploader.flush(accountKey)
+        if (savedKey != null) requestFlush()
     }
     val nextRetry = queue.takeIf { it.accountKey == accountKey && !it.flushing }?.nextRetryAtMs
     LaunchedEffect(nextRetry, lifecycle) {
         if (nextRetry == null) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            delay((nextRetry - System.currentTimeMillis()).coerceAtLeast(0))
-            support.uploader.flush(accountKey)
+            delay((nextRetry - support.wallClock()).coerceAtLeast(0))
+            requestFlush()
         }
     }
 }

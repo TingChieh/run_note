@@ -123,7 +123,8 @@ interface RecordingDao {
     @Query("DELETE FROM upload_queue WHERE account_key = :accountKey AND idempotency_key = :key")
     fun deleteQueueItem(accountKey: String, key: String)
 
-    @Query("UPDATE upload_queue SET status = 'PENDING' WHERE status = 'UPLOADING'")
+    /** A request cut off by process death is due again now (the server dedups it by its key). */
+    @Query("UPDATE upload_queue SET status = 'PENDING', next_retry_at_ms = NULL WHERE status = 'UPLOADING'")
     fun resetInterruptedUploads()
 
     @Query(

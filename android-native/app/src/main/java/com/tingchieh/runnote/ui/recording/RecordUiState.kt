@@ -22,6 +22,8 @@ class RecordingSupport(
     val device: DeviceLocationStatus,
     val isOnline: () -> Boolean,
     val networkAvailable: Flow<Unit> = emptyFlow(),
+    /** Wall clock used to schedule upload retries; must match the uploader's clock. */
+    val wallClock: () -> Long = System::currentTimeMillis,
 )
 
 /** Permission and device facts, read on every resume and after each permission result. */

@@ -4,6 +4,7 @@ import com.tingchieh.runnote.data.CompanionApiException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -138,7 +139,10 @@ class RecordingUploader(
                 )
                 uploaded++
             } catch (ex: CancellationException) {
-                store.updateQueueItem(item.copy(status = UploadStatus.PENDING, updatedAtMs = clock()))
+                // Interrupted mid-request (screen closed, app stopping): put the row back exactly as
+                // it was, so its retry schedule and last error survive. The server dedups a request
+                // that did land via the same Idempotency-Key.
+                withContext(NonCancellable) { store.updateQueueItem(item.copy(updatedAtMs = clock())) }
                 throw ex
             } catch (ex: RecordingUploadException.Duplicate) {
                 store.updateQueueItem(

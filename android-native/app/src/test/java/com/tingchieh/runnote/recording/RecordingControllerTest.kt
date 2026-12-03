@@ -202,10 +202,11 @@ class RecordingControllerTest {
         c.onFix(runFix(0.0, clock.wall + 1_000))
         c.onFix(runFix(20.0, clock.wall + 6_000))
         val item = (c.finish().lastFinish as FinishOutcome.Saved).item
-        store.updateQueueItem(item.copy(status = UploadStatus.UPLOADING))
+        store.updateQueueItem(item.copy(status = UploadStatus.UPLOADING, nextRetryAtMs = clock.wall + 60_000))
 
         controller().ensureLoaded()
         assertEquals(UploadStatus.PENDING, store.queueItem(item.idempotencyKey)!!.status)
+        assertNull("due at once on the next flush", store.queueItem(item.idempotencyKey)!!.nextRetryAtMs)
         assertNotNull(store.gpx("acct-a", item.idempotencyKey))
     }
 
