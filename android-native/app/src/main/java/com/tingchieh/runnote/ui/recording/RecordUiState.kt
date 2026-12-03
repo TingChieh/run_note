@@ -99,4 +99,3 @@ fun recordUiStateOf(
 /** Shell strip "● 记录中 · 3.42 km": only for this account's live or paused session. */
 fun activeSessionFor(snapshot: RecordingSnapshot, accountKey: String): RecordingSession? =
     snapshot.session?.takeIf { it.accountKey == accountKey && it.isActive }
-

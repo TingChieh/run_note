@@ -42,14 +42,40 @@ object RecordingStateMachine {
      */
     fun interrupt(session: RecordingSession, nowWallMs: Long, nowElapsedMs: Long): RecordingSession {
         if (session.phase != RecordingPhase.RECORDING) return session
-        return session.closeInterval(nowWallMs, nowElapsedMs).copy(phase = RecordingPhase.RECOVERED, recoveredAtWallMs = nowWallMs)
+        return session.closeInterval(nowWallMs, nowElapsedMs).copy(
+            phase = RecordingPhase.RECOVERED,
+            recoveredAtWallMs = nowWallMs,
+            interruptReason = InterruptReason.SERVICE_REFUSED,
+        )
     }
 
-    /** Opens a new segment, so the server never measures distance across the gap. */
+    /**
+     * Another account signed in while this session was unfinished: stop counting, keep every
+     * point, and wait as RECOVERED until the session's own account signs in and resumes or
+     * finishes it. A session already RECOVERED keeps its notice; a FINISHING one is left alone
+     * (it is completed on load).
+     */
+    fun park(session: RecordingSession, nowWallMs: Long, nowElapsedMs: Long): RecordingSession = when (session.phase) {
+        RecordingPhase.RECORDING, RecordingPhase.PAUSED ->
+            session.closeInterval(nowWallMs, nowElapsedMs).copy(
+                phase = RecordingPhase.RECOVERED,
+                recoveredAtWallMs = nowWallMs,
+                interruptReason = InterruptReason.ACCOUNT_SWITCH,
+            )
+        else -> session
+    }
+
+    /**
+     * Opens a new segment, so the server never measures distance across the gap. When the last
+     * segment the server accepts is already used ([RecordingSession.segmentLimitReached]) the
+     * session stays as it is: reusing that segment would bridge the gap, so the run can only be
+     * finished.
+     */
     fun resume(session: RecordingSession, nowWallMs: Long, nowElapsedMs: Long): RecordingSession {
         if (session.phase != RecordingPhase.PAUSED && session.phase != RecordingPhase.RECOVERED) return session
+        if (session.segmentLimitReached) return session
         val segmentUsed = session.lastPoint?.segment == session.segment
-        val next = if (segmentUsed) (session.segment + 1).coerceAtMost(MAX_SEGMENTS - 1) else session.segment
+        val next = if (segmentUsed) session.segment + 1 else session.segment
         return session.copy(
             phase = RecordingPhase.RECORDING,
             activeSinceWallMs = nowWallMs,
@@ -82,6 +108,7 @@ object RecordingStateMachine {
                 activeSinceWallMs = null,
                 activeSinceElapsedMs = null,
                 recoveredAtWallMs = nowWallMs,
+                interruptReason = InterruptReason.PROCESS_DEATH,
             )
         }
         else -> session.copy(activeSinceElapsedMs = null, activeSinceWallMs = null)

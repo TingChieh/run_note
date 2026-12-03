@@ -1,9 +1,12 @@
 package com.tingchieh.runnote.recording
 
+import android.Manifest
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
 import androidx.core.app.NotificationManagerCompat
@@ -156,6 +159,14 @@ class RecordingService : Service() {
     /** The chronometer ticks by itself; the text only changes with distance, phase or GPS. */
     private fun notifyIfChanged(session: RecordingSession?) {
         if (session == null) return
+        // Android 13+: without POST_NOTIFICATIONS the update would be dropped anyway (recording
+        // goes on; the screen says notifications are off). Checked before the change key, so the
+        // first update after the user grants it is posted.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
         val gps = controller.gps.value
         val key = "${session.phase}|${formatKey(session.distanceM)}|${gps::class.simpleName}|" +
             "${(gps as? GpsSignal.Fix)?.accuracyM?.toInt()}|${session.accumulatedActiveMs / 1000}"

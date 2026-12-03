@@ -220,15 +220,162 @@ class RecordingControllerTest {
     }
 
     @Test
-    fun startIsIgnoredWhileASessionExistsAndPausedSurvivesARestartAsPaused() = runTest {
+    fun startIsIgnoredWhileTheAccountHasASessionAndPausedSurvivesARestartAsPaused() = runTest {
         val c = controller()
         val first = c.start("acct-a", "Asia/Shanghai").session!!
-        assertEquals(first.sessionId, c.start("acct-b", "UTC").session!!.sessionId)
+        assertEquals(first.sessionId, c.start("acct-a", "UTC").session!!.sessionId)
         c.pause()
         val restored = controller().ensureLoaded().session!!
         assertEquals(RecordingPhase.PAUSED, restored.phase)
         assertEquals("acct-a", restored.accountKey)
         assertNull(restored.recoveredAtWallMs)
+    }
+
+    /**
+     * P3 (PR #213 review): A's sign-in expires mid-run and B signs in. A's run is parked as
+     * RECOVERED with every point, B can record, and A gets the run back (with an account-switch
+     * notice) on signing in again. Neither run ever reaches the other account's queue.
+     */
+    @Test
+    fun anotherAccountSigningInParksTheRunAndCanStartItsOwn() = runTest {
+        val c = controller()
+        val a = c.start("acct-a", "Asia/Shanghai").session!!
+        val t0 = clock.wall
+        repeat(3) { i ->
+            clock.advance(3_000)
+            c.onFix(runFix(i * 10.0, t0 + 3_000L * (i + 1)))
+        }
+        clock.advance(1_000) // 10 s recorded
+
+        // Forced logout, then B signs in: the shell binds B.
+        val bound = c.bindAccount("acct-b")
+        assertNull("B never sees A's run", bound.session)
+        val parked = store.loadActiveSession("acct-a")!!
+        assertEquals(a.sessionId, parked.sessionId)
+        assertEquals(RecordingPhase.RECOVERED, parked.phase)
+        assertEquals(InterruptReason.ACCOUNT_SWITCH, parked.interruptReason)
+        assertEquals(3, parked.pointCount)
+        assertEquals(10_000, parked.accumulatedActiveMs)
+        assertEquals(3, db.recordingDao().pointCount(a.sessionId))
+
+        // B records and finishes its own run.
+        val b = c.start("acct-b", "UTC").session!!
+        assertEquals("acct-b", b.accountKey)
+        assertTrue(b.sessionId != a.sessionId)
+        clock.advance(1_000)
+        c.onFix(runFix(100.0, clock.wall))
+        clock.advance(5_000)
+        c.onFix(runFix(120.0, clock.wall))
+        val bItem = (c.finish().lastFinish as FinishOutcome.Saved).item
+        assertEquals("acct-b", bItem.accountKey)
+        assertEquals(2, bItem.pointCount)
+        assertTrue("A's run is not in B's queue", store.queue("acct-b").none { it.idempotencyKey == a.sessionId })
+        assertEquals("A's run is untouched by B's finish", 3, db.recordingDao().pointCount(a.sessionId))
+
+        // A signs in again: the run is back, paused time not counted, and can be resumed.
+        clock.advance(600_000)
+        val back = c.bindAccount("acct-a").session!!
+        assertEquals(a.sessionId, back.sessionId)
+        assertEquals(RecordingPhase.RECOVERED, back.phase)
+        assertEquals(InterruptReason.ACCOUNT_SWITCH, back.interruptReason)
+        assertEquals(10_000, back.elapsedMs(clock.elapsed))
+        assertNull("B's saved summary is not shown to A", c.state.value.lastFinish)
+        val resumed = c.resume().session!!
+        assertEquals(RecordingPhase.RECORDING, resumed.phase)
+        assertEquals("a new segment after the gap", 1, resumed.segment)
+        clock.advance(2_000)
+        c.onFix(runFix(500.0, clock.wall))
+        val aItem = (c.finish().lastFinish as FinishOutcome.Saved).item
+        assertEquals(a.sessionId, aItem.idempotencyKey)
+        assertEquals("acct-a", aItem.accountKey)
+        assertEquals(4, aItem.pointCount)
+        assertEquals(2, aItem.segmentCount)
+        assertTrue(store.queue("acct-a").none { it.idempotencyKey == bItem.idempotencyKey })
+        assertNull(store.loadActiveSession())
+    }
+
+    @Test
+    fun startingAsAnotherAccountParksTheOldRunInsteadOfBeingBlocked() = runTest {
+        val c = controller()
+        val a = c.start("acct-a", "Asia/Shanghai").session!!
+        c.onFix(runFix(0.0, clock.wall + 1_000))
+        c.pause()
+        val b = c.start("acct-b", "UTC").session!!
+        assertEquals("acct-b", b.accountKey)
+        assertEquals(RecordingPhase.RECORDING, b.phase)
+        val parked = store.loadSession(a.sessionId)!!
+        assertEquals(RecordingPhase.RECOVERED, parked.phase)
+        assertEquals(InterruptReason.ACCOUNT_SWITCH, parked.interruptReason)
+        assertEquals(1, parked.pointCount)
+    }
+
+    @Test
+    fun aStickyRestartContinuesTheAccountThatWasRecordingNeverTheParkedOne() = runTest {
+        val c = controller()
+        val a = c.start("acct-a", "Asia/Shanghai").session!!
+        c.onFix(runFix(0.0, clock.wall + 1_000))
+        clock.advance(2_000)
+        c.bindAccount("acct-b")
+        clock.advance(2_000)
+        val b = c.start("acct-b", "UTC").session!!
+        clock.advance(5_000)
+        c.heartbeat()
+
+        // Killed while B records; the service restarts in a fresh process with no account bound.
+        clock.advance(3_000)
+        val restarted = controller()
+        assertEquals(b.sessionId, restarted.ensureLoaded().session!!.sessionId)
+        val continued = restarted.resumeAfterRestart().session!!
+        assertEquals(b.sessionId, continued.sessionId)
+        assertEquals(RecordingPhase.RECORDING, continued.phase)
+        assertEquals(RecordingPhase.RECOVERED, store.loadSession(a.sessionId)!!.phase)
+    }
+
+    @Test
+    fun aParkedRunIsNeverResumedWithoutItsAccount() = runTest {
+        val c = controller()
+        val a = c.start("acct-a", "Asia/Shanghai").session!!
+        c.onFix(runFix(0.0, clock.wall + 1_000))
+        c.bindAccount("acct-b")
+
+        // Only A's parked run is on disk; a restart with no account must not record it again.
+        clock.advance(60_000)
+        val restarted = controller()
+        assertEquals(a.sessionId, restarted.ensureLoaded().session!!.sessionId)
+        assertEquals(RecordingPhase.RECOVERED, restarted.resumeAfterRestart().session!!.phase)
+        assertNull(restarted.bindAccount("acct-b").session)
+        assertNull("the notification's 继续 cannot reach it either", restarted.resume().session)
+        assertEquals(RecordingPhase.RECOVERED, store.loadSession(a.sessionId)!!.phase)
+    }
+
+    /** Regression for the segment cap: a run paused 999 times keeps every segment and can be finished. */
+    @Test
+    fun aRunAtTheSegmentLimitCannotResumeButFinishesWithEverySegment() = runTest {
+        val c = controller()
+        c.start("acct-a", "Asia/Shanghai")
+        var meters = 0.0
+        repeat(RecordingStateMachine.MAX_SEGMENTS) { index ->
+            if (index > 0) c.resume()
+            clock.advance(1_000)
+            c.onFix(runFix(meters, clock.wall))
+            meters += 5.0
+            c.pause()
+        }
+        val atLimit = c.state.value.session!!
+        assertEquals(RecordingStateMachine.MAX_SEGMENTS - 1, atLimit.segment)
+        assertTrue(atLimit.segmentLimitReached)
+
+        val refused = c.resume().session!!
+        assertEquals("stays paused instead of reusing segment 999", RecordingPhase.PAUSED, refused.phase)
+        assertEquals(atLimit, refused)
+        // A restart does not sneak past the limit either.
+        assertEquals(RecordingPhase.PAUSED, controller().resumeAfterRestart().session!!.phase)
+
+        val item = (controller().finish().lastFinish as FinishOutcome.Saved).item
+        assertEquals(RecordingStateMachine.MAX_SEGMENTS, item.pointCount)
+        assertEquals(RecordingStateMachine.MAX_SEGMENTS, item.segmentCount)
+        val gpx = store.gpx("acct-a", item.idempotencyKey)!!
+        assertEquals(RecordingStateMachine.MAX_SEGMENTS, Regex("<trkseg>").findAll(gpx).count())
     }
 
     @Test

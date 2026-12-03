@@ -1,6 +1,7 @@
 package com.tingchieh.runnote.recording
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -136,17 +137,80 @@ class RecordingStateMachineTest {
         assertTrue(next.pointLimitReached)
     }
 
+    private fun pausedIn(segment: Int, pointInSegment: Int = segment) = started().copy(
+        phase = RecordingPhase.PAUSED,
+        segment = segment,
+        pointCount = 1,
+        lastPoint = TrackPoint(0, pointInSegment, 31.23, 121.47, 1_000, 5f, null),
+        activeSinceWallMs = null,
+        activeSinceElapsedMs = null,
+    )
+
     @Test
-    fun segmentsStopAtTheServerLimit() {
-        val point = TrackPoint(0, RecordingStateMachine.MAX_SEGMENTS - 1, 31.23, 121.47, 1_000, 5f, null)
-        val paused = started().copy(
-            phase = RecordingPhase.PAUSED,
-            segment = RecordingStateMachine.MAX_SEGMENTS - 1,
-            lastPoint = point,
-            activeSinceWallMs = null,
-            activeSinceElapsedMs = null,
-        )
-        assertEquals(RecordingStateMachine.MAX_SEGMENTS - 1, sm.resume(paused, 2_000_000, 1).segment)
-        assertNotNull(paused.lastPoint)
+    fun theLastAllowedSegmentIsOpenedNormally() {
+        val beforeLast = pausedIn(RecordingStateMachine.MAX_SEGMENTS - 2)
+        assertFalse(beforeLast.segmentLimitReached)
+        val resumed = sm.resume(beforeLast, 2_000_000, 1)
+        assertEquals(RecordingPhase.RECORDING, resumed.phase)
+        assertEquals(RecordingStateMachine.MAX_SEGMENTS - 1, resumed.segment)
+        assertFalse("the new last segment is still empty", resumed.segmentLimitReached)
+    }
+
+    /**
+     * Regression: resuming in segment 999 used to coerce the next index back to 999, so points
+     * after the pause joined the same trkseg and distance was measured across the gap.
+     */
+    @Test
+    fun aUsedLastSegmentIsNeverReusedTheSessionCanOnlyBeFinished() {
+        val paused = pausedIn(RecordingStateMachine.MAX_SEGMENTS - 1)
+        assertTrue(paused.segmentLimitReached)
+        assertSame("resume is refused, not folded into the used segment", paused, sm.resume(paused, 2_000_000, 1))
+        val recovered = paused.copy(phase = RecordingPhase.RECOVERED)
+        assertSame(recovered, sm.resume(recovered, 2_000_000, 1))
+        // Finishing keeps everything.
+        val finishing = sm.beginFinish(paused, 2_000_000, 1)
+        assertEquals(RecordingPhase.FINISHING, finishing.phase)
+        assertEquals(paused.pointCount, finishing.pointCount)
+        assertNotNull(finishing.lastPoint)
+    }
+
+    @Test
+    fun anEmptyLastSegmentIsReusedSoItIsNotALimit() {
+        val paused = pausedIn(RecordingStateMachine.MAX_SEGMENTS - 1, pointInSegment = RecordingStateMachine.MAX_SEGMENTS - 2)
+        assertFalse(paused.segmentLimitReached)
+        val resumed = sm.resume(paused, 2_000_000, 1)
+        assertEquals(RecordingPhase.RECORDING, resumed.phase)
+        assertEquals(RecordingStateMachine.MAX_SEGMENTS - 1, resumed.segment)
+    }
+
+    @Test
+    fun parkingForAnotherAccountStopsTheClockAndKeepsThePoints() {
+        val recording = started(wall = 1_000_000, elapsed = 50_000)
+            .copy(pointCount = 3, lastPoint = TrackPoint(2, 0, 31.23, 121.47, 1_010_000, 5f, null))
+        val parked = sm.park(recording, nowWallMs = 1_030_000, nowElapsedMs = 80_000)
+        assertEquals(RecordingPhase.RECOVERED, parked.phase)
+        assertEquals(InterruptReason.ACCOUNT_SWITCH, parked.interruptReason)
+        assertEquals(1_030_000L, parked.recoveredAtWallMs)
+        assertEquals(30_000, parked.accumulatedActiveMs)
+        assertEquals("no time counts while parked", 30_000, parked.elapsedMs(9_000_000))
+        assertEquals(3, parked.pointCount)
+        assertEquals(recording.lastPoint, parked.lastPoint)
+
+        val paused = sm.park(sm.pause(recording, 1_020_000, 70_000), 1_030_000, 80_000)
+        assertEquals(RecordingPhase.RECOVERED, paused.phase)
+        assertEquals(20_000, paused.accumulatedActiveMs)
+        assertEquals(InterruptReason.ACCOUNT_SWITCH, paused.interruptReason)
+
+        // Already RECOVERED keeps its own notice; FINISHING is completed on load, not parked.
+        val recovered = sm.recover(recording, 2_000_000)
+        assertSame(recovered, sm.park(recovered, 2_100_000, 1))
+        val finishing = sm.beginFinish(recording, 1_030_000, 80_000)
+        assertSame(finishing, sm.park(finishing, 1_040_000, 90_000))
+    }
+
+    @Test
+    fun interruptAndRecoverRecordWhy() {
+        assertEquals(InterruptReason.SERVICE_REFUSED, sm.interrupt(started(), 1_010_000, 60_000).interruptReason)
+        assertEquals(InterruptReason.PROCESS_DEATH, sm.recover(started(), 1_010_000).interruptReason)
     }
 }

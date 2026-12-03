@@ -10,8 +10,13 @@ import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
-/** The active session (at most one row in practice). */
+/**
+ * Unfinished sessions: at most one per account. Only the signed-in account's session is live; one
+ * of another account is parked as RECOVERED until that account signs in again.
+ */
 @Entity(tableName = "recording_session")
 data class RecordingSessionEntity(
     @PrimaryKey @ColumnInfo(name = "session_id") val sessionId: String,
@@ -29,6 +34,8 @@ data class RecordingSessionEntity(
     @ColumnInfo(name = "recovered_at_wall_ms") val recoveredAtWallMs: Long?,
     @ColumnInfo(name = "rejected_fix_count") val rejectedFixCount: Long,
     @ColumnInfo(name = "point_limit_reached") val pointLimitReached: Boolean,
+    /** [InterruptReason] name; added in schema v2, null on older rows. */
+    @ColumnInfo(name = "interrupt_reason") val interruptReason: String? = null,
 )
 
 /**
@@ -95,8 +102,19 @@ data class UploadPayloadChunkEntity(
 
 @Dao
 interface RecordingDao {
-    @Query("SELECT * FROM recording_session ORDER BY started_at_wall_ms DESC LIMIT 1")
+    /**
+     * The session written to most recently, whatever its account: what a process without a
+     * signed-in account (a sticky service restart) continues. A parked session's last write is the
+     * moment it was parked, so the account that recorded after it comes first.
+     */
+    @Query("SELECT * FROM recording_session ORDER BY last_heartbeat_wall_ms DESC, started_at_wall_ms DESC LIMIT 1")
     fun activeSession(): RecordingSessionEntity?
+
+    @Query("SELECT * FROM recording_session WHERE account_key = :accountKey ORDER BY started_at_wall_ms DESC LIMIT 1")
+    fun activeSessionFor(accountKey: String): RecordingSessionEntity?
+
+    @Query("SELECT * FROM recording_session WHERE session_id = :sessionId")
+    fun session(sessionId: String): RecordingSessionEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun upsertSession(row: RecordingSessionEntity)
@@ -161,7 +179,14 @@ interface RecordingDao {
     fun pruneUploaded(accountKey: String, keep: Int)
 }
 
-const val RECORDING_SCHEMA_VERSION = 1
+const val RECORDING_SCHEMA_VERSION = 2
+
+/** v2: why a RECOVERED session was interrupted (so a parked account switch can say so). */
+val RECORDING_MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE recording_session ADD COLUMN interrupt_reason TEXT")
+    }
+}
 
 @Database(
     entities = [RecordingSessionEntity::class, TrackPointEntity::class, UploadQueueEntity::class, UploadPayloadChunkEntity::class],

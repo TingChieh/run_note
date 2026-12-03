@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.tingchieh.runnote.recording.FinishOutcome
 import com.tingchieh.runnote.recording.GpsSignal
+import com.tingchieh.runnote.recording.InterruptReason
 import com.tingchieh.runnote.recording.LocationAccess
 import com.tingchieh.runnote.recording.RecordingPhase
 import com.tingchieh.runnote.recording.RecordingSession
@@ -219,6 +220,51 @@ class RecordScreenUiTest {
         compose.onNodeWithTag("record_recovered_notice").assertTextContains("已保留 412 个轨迹点和 20:30 用时", substring = true)
         compose.onNodeWithTag("record_resume").performClick()
         assertEquals(listOf("resume"), calls)
+    }
+
+    @Test
+    fun aRunParkedForAnotherAccountSaysWhyWhenItsAccountReturns() {
+        val parked = syntheticSession(RecordingPhase.RECOVERED, recoveredAt = NOW_WALL - 60_000)
+            .copy(interruptReason = InterruptReason.ACCOUNT_SWITCH)
+        show(active(parked))
+        compose.onNodeWithTag("record_recovered_notice")
+            .assertTextContains("因登录失效、本机登录了其他账号而暂停保存", substring = true)
+            .assertTextContains("已保留 412 个轨迹点和 20:30 用时", substring = true)
+        compose.onNodeWithTag("record_resume").performClick()
+        compose.onNodeWithTag("record_finish").assertIsDisplayed()
+        assertEquals(listOf("resume"), calls)
+    }
+
+    @Test
+    fun aRunResumedAfterAnAccountSwitchSaysTheGapHasNoTrack() {
+        val resumed = syntheticSession(RecordingPhase.RECORDING, recoveredAt = NOW_WALL - 60_000)
+            .copy(interruptReason = InterruptReason.ACCOUNT_SWITCH)
+        show(active(resumed))
+        compose.onNodeWithTag("record_auto_resumed_notice").assertTextContains("记录曾因切换账号暂停，已继续记录；暂停期间没有轨迹。")
+    }
+
+    @Test
+    fun atTheSegmentLimitTheRunCanOnlyBeFinished() {
+        val last = RecordingStateMachine.MAX_SEGMENTS - 1
+        val base = syntheticSession(RecordingPhase.PAUSED)
+        val atLimit = base.copy(segment = last, lastPoint = base.lastPoint!!.copy(segment = last))
+        show(active(atLimit))
+        compose.onNodeWithTag("record_segment_limit").assertTextContains("暂停次数已达上限（1000 段）", substring = true)
+        compose.onNodeWithTag("record_resume").assertDoesNotExist()
+        compose.onNodeWithTag("record_finish").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("record_finish_confirm").performClick()
+        assertEquals(listOf("finish"), calls)
+    }
+
+    @Test
+    fun aRecoveredRunAtTheSegmentLimitDoesNotPromiseANewSegment() {
+        val last = RecordingStateMachine.MAX_SEGMENTS - 1
+        val base = syntheticSession(RecordingPhase.RECOVERED, recoveredAt = NOW_WALL - 60_000)
+        show(active(base.copy(segment = last, lastPoint = base.lastPoint!!.copy(segment = last))))
+        compose.onNodeWithTag("record_recovered_notice").assertTextContains("已保留 412 个轨迹点", substring = true)
+        compose.onNodeWithText("继续会从当前位置开始新的一段。", substring = true).assertDoesNotExist()
+        compose.onNodeWithTag("record_resume").assertDoesNotExist()
+        compose.onNodeWithTag("record_segment_limit").assertIsDisplayed()
     }
 
     @Test

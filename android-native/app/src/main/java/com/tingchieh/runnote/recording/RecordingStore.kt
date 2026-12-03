@@ -43,9 +43,15 @@ data class UploadItem(
 class RecordingStore(private val database: RecordingDatabase) {
     private val dao = database.recordingDao()
 
-    fun loadActiveSession(): RecordingSession? = dao.activeSession()?.let { row ->
-        row.toModel(dao.lastPoint(row.sessionId)?.toModel())
-    }
+    /** The most recently written session of any account (see [RecordingDao.activeSession]). */
+    fun loadActiveSession(): RecordingSession? = dao.activeSession()?.withLastPoint()
+
+    /** [accountKey]'s unfinished session, if it has one. */
+    fun loadActiveSession(accountKey: String): RecordingSession? = dao.activeSessionFor(accountKey)?.withLastPoint()
+
+    fun loadSession(sessionId: String): RecordingSession? = dao.session(sessionId)?.withLastPoint()
+
+    private fun RecordingSessionEntity.withLastPoint() = toModel(dao.lastPoint(sessionId)?.toModel())
 
     fun saveSession(session: RecordingSession) {
         dao.upsertSession(session.toEntity())
@@ -177,6 +183,7 @@ class RecordingStore(private val database: RecordingDatabase) {
         recoveredAtWallMs = recoveredAtWallMs,
         rejectedFixCount = rejectedFixCount,
         pointLimitReached = pointLimitReached,
+        interruptReason = interruptReason?.let { name -> InterruptReason.entries.firstOrNull { it.name == name } },
     )
 
     private fun RecordingSession.toEntity() = RecordingSessionEntity(
@@ -195,6 +202,7 @@ class RecordingStore(private val database: RecordingDatabase) {
         recoveredAtWallMs = recoveredAtWallMs,
         rejectedFixCount = rejectedFixCount,
         pointLimitReached = pointLimitReached,
+        interruptReason = interruptReason?.name,
     )
 
     private fun TrackPoint.toEntity(sessionId: String) =
@@ -239,6 +247,7 @@ class RecordingStore(private val database: RecordingDatabase) {
         ): RecordingDatabase =
             Room.databaseBuilder(context.applicationContext, RecordingDatabase::class.java, path)
                 .setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
+                .addMigrations(RECORDING_MIGRATION_1_2)
                 .addCallback(object : RoomDatabase.Callback() {
                     override fun onOpen(db: SupportSQLiteDatabase) {
                         db.query("PRAGMA secure_delete = ON").use { it.moveToFirst() }
