@@ -5,8 +5,14 @@ import android.os.Build
 import com.tingchieh.runnote.auth.KeystoreTokenStore
 import com.tingchieh.runnote.auth.MobileAuthRepository
 import com.tingchieh.runnote.auth.OkHttpMobileAuthApi
+import com.tingchieh.runnote.data.CompanionApi
+import com.tingchieh.runnote.data.OkHttpCompanionApi
 
 class RunNoteApplication : Application() {
+
+    private val sharedHttpClient by lazy {
+        OkHttpMobileAuthApi.defaultHttpClient()
+    }
 
     val authRepository: MobileAuthRepository by lazy {
         val deviceLabel = listOf(Build.MANUFACTURER, Build.MODEL)
@@ -14,11 +20,15 @@ class RunNoteApplication : Application() {
             .joinToString(" ")
             .ifBlank { "Android" }
         MobileAuthRepository(
-            api = OkHttpMobileAuthApi(),
+            api = OkHttpMobileAuthApi(httpClient = sharedHttpClient),
             tokenStore = KeystoreTokenStore(this),
             deviceLabel = deviceLabel,
             clientVersion = BuildConfig.VERSION_NAME,
             allowDebugLoopbackHttp = BuildConfig.DEBUG,
         )
+    }
+
+    val companionApi: CompanionApi by lazy {
+        OkHttpCompanionApi(httpClient = sharedHttpClient)
     }
 }

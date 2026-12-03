@@ -1,0 +1,200 @@
+package com.tingchieh.runnote.data
+
+import com.tingchieh.runnote.auth.AuthApiException
+import com.tingchieh.runnote.auth.MobileAuthApi
+import com.tingchieh.runnote.auth.MobileAuthData
+import com.tingchieh.runnote.auth.MobileAuthRepository
+import com.tingchieh.runnote.auth.MobileUser
+import com.tingchieh.runnote.auth.StoredAuthSession
+import com.tingchieh.runnote.auth.TokenStore
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AuthorizedCompanionRepositoryTest {
+
+    private class MemoryTokenStore(
+        private var session: StoredAuthSession? = null,
+    ) : TokenStore {
+        private var lastUrl: String? = session?.serverUrl
+        override fun readSession(): StoredAuthSession? = session
+        override fun saveSession(session: StoredAuthSession) {
+            this.session = session
+            this.lastUrl = session.serverUrl
+        }
+        override fun clearSession() {
+            this.session = null
+        }
+        override fun readLastServerUrl(): String? = lastUrl
+        override fun saveLastServerUrl(serverUrl: String) {
+            this.lastUrl = serverUrl
+        }
+    }
+
+    private class FakeAuthApi(
+        private val onRefresh: (String) -> MobileAuthData,
+    ) : MobileAuthApi {
+        var refreshCalls = 0
+        override suspend fun login(
+            serverUrl: String,
+            email: String,
+            password: String,
+            deviceLabel: String,
+            clientVersion: String,
+        ): MobileAuthData = error("unused")
+
+        override suspend fun refresh(
+            serverUrl: String,
+            refreshToken: String,
+            clientVersion: String?,
+        ): MobileAuthData {
+            refreshCalls += 1
+            return onRefresh(refreshToken)
+        }
+
+        override suspend fun logout(serverUrl: String, accessToken: String, revokeAllDevices: Boolean) = Unit
+    }
+
+    private open class StubCompanionApi(
+        private val onSummary: (String) -> SummaryData,
+    ) : CompanionApi {
+        override suspend fun getSummary(
+            serverUrl: String,
+            accessToken: String,
+            dateFrom: String?,
+            dateTo: String?,
+        ): SummaryData = onSummary(accessToken)
+
+        override suspend fun getTrends(
+            serverUrl: String,
+            accessToken: String,
+            dateFrom: String,
+            dateTo: String,
+            period: String,
+        ): TrendsData = error("unused")
+
+        override suspend fun getActivities(
+            serverUrl: String,
+            accessToken: String,
+            limit: Int,
+            offset: Int,
+            category: String?,
+        ): ActivityListData = error("unused")
+
+        override suspend fun getActivityCategories(serverUrl: String, accessToken: String): List<String> = emptyList()
+        override suspend fun getActivityDetail(serverUrl: String, accessToken: String, activityId: String): ActivityItem = error("unused")
+        override suspend fun getActivityRoute(serverUrl: String, accessToken: String, activityId: String): ActivityRouteData = error("unused")
+        override suspend fun getFootprints(serverUrl: String, accessToken: String, dateFrom: String, dateTo: String, mode: FootprintMode): FootprintCollectionData = error("unused")
+        override suspend fun getAllFootprints(serverUrl: String, accessToken: String, mode: FootprintMode): AllFootprintsData = error("unused")
+        override suspend fun getFootprintProvinces(serverUrl: String, accessToken: String, year: Int?): ProvinceSummaryData = error("unused")
+    }
+
+    private fun sampleUser() = MobileUser(
+        id = "11111111-1111-4111-8111-111111111111",
+        email = "runner@example.test",
+        username = "runner1",
+        displayName = "测试跑者",
+    )
+
+    private fun sampleSession(access: String = "acc-1", refresh: String = "ref-1") = StoredAuthSession(
+        serverUrl = "https://run.example.test",
+        accessToken = access,
+        accessExpiresAt = "2026-12-03T10:00:00Z",
+        refreshToken = refresh,
+        refreshExpiresAt = "2027-03-03T10:00:00Z",
+        user = sampleUser(),
+    )
+
+    private fun sampleSummary() = SummaryData(
+        activityCount = 2,
+        distanceM = 10_200.0,
+        activityDays = 2,
+        durationSumSeconds = 3_600.0,
+        knownDurationCount = 2,
+        missingDurationCount = 0,
+        paceEligibleCount = 2,
+        paceEligibleDistanceM = 10_200.0,
+        avgPaceSecondsPerKm = 352.9,
+        qualityWarningCount = 0,
+    )
+
+    @Test
+    fun retriesOnceAfter401UsingRotatedAccessToken() = runTest {
+        val store = MemoryTokenStore(sampleSession(access = "acc-expired", refresh = "ref-1"))
+        val authApi = FakeAuthApi {
+            MobileAuthData(
+                accessToken = "acc-fresh",
+                accessExpiresAt = "2026-12-03T11:00:00Z",
+                refreshToken = "ref-2",
+                refreshExpiresAt = "2027-03-03T11:00:00Z",
+                user = sampleUser(),
+            )
+        }
+        val authRepo = MobileAuthRepository(authApi, store, "Test", "2.7.3", allowDebugLoopbackHttp = false)
+        var updatedSession: StoredAuthSession? = null
+        var expiredMsg: String? = null
+
+        val companionApi = StubCompanionApi { token ->
+            if (token == "acc-expired") throw CompanionApiException.Unauthorized()
+            assertEquals("acc-fresh", token)
+            sampleSummary()
+        }
+        val repo = AuthorizedCompanionRepository(
+            api = companionApi,
+            authRepository = authRepo,
+            onSessionUpdated = { updatedSession = it },
+            onSessionExpired = { expiredMsg = it },
+        )
+
+        val summary = repo.getSummary()
+        assertEquals(2, summary.activityCount)
+        assertEquals(1, authApi.refreshCalls)
+        assertEquals("acc-fresh", updatedSession?.accessToken)
+        assertNull(expiredMsg)
+    }
+
+    @Test
+    fun triggersSessionExpiredWhenRefreshReturns401() = runTest {
+        val store = MemoryTokenStore(sampleSession(access = "acc-expired", refresh = "ref-revoked"))
+        val authApi = FakeAuthApi {
+            throw AuthApiException.Unauthorized("INVALID_REFRESH_TOKEN", "登录已过期，请重新登录")
+        }
+        val authRepo = MobileAuthRepository(authApi, store, "Test", "2.7.3", allowDebugLoopbackHttp = false)
+        var expiredMsg: String? = null
+
+        val repo = AuthorizedCompanionRepository(
+            api = StubCompanionApi { throw CompanionApiException.Unauthorized() },
+            authRepository = authRepo,
+            onSessionExpired = { expiredMsg = it },
+        )
+
+        val err = runCatching { repo.getSummary() }.exceptionOrNull()
+        assertTrue(err is CompanionApiException.Unauthorized)
+        assertEquals("登录已过期，请重新登录", expiredMsg)
+        assertNull(store.readSession())
+    }
+
+    @Test
+    fun keepsSessionOnTransientNetworkFailureDuringRefresh() = runTest {
+        val store = MemoryTokenStore(sampleSession(access = "acc-expired", refresh = "ref-1"))
+        val authApi = FakeAuthApi {
+            throw AuthApiException.NetworkError("无法连接服务器")
+        }
+        val authRepo = MobileAuthRepository(authApi, store, "Test", "2.7.3", allowDebugLoopbackHttp = false)
+        var expiredMsg: String? = null
+
+        val repo = AuthorizedCompanionRepository(
+            api = StubCompanionApi { throw CompanionApiException.Unauthorized() },
+            authRepository = authRepo,
+            onSessionExpired = { expiredMsg = it },
+        )
+
+        val err = runCatching { repo.getSummary() }.exceptionOrNull()
+        assertTrue(err is CompanionApiException.NetworkError)
+        assertNull(expiredMsg)
+        assertNotNull(store.readSession())
+    }
+}

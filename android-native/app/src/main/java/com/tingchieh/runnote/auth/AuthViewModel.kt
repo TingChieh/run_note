@@ -281,6 +281,30 @@ class AuthViewModel(
         }
     }
 
+    fun onSessionUpdated(session: StoredAuthSession) {
+        synchronized(stateLock) {
+            val current = _uiState.value as? AuthUiState.Authenticated ?: return
+            if (current.isLoggingOut) return
+            if (current.session.user.id != session.user.id || current.session.serverUrl != session.serverUrl) {
+                return
+            }
+            _uiState.value = current.copy(session = session)
+        }
+    }
+
+    fun onSessionExpired(message: String = "登录已过期，请重新登录") {
+        synchronized(stateLock) {
+            val current = _uiState.value as? AuthUiState.Authenticated ?: return
+            if (current.isLoggingOut) return
+            ++uiSessionEpoch
+            ++activeRefreshOpId
+            _uiState.value = AuthUiState.Unauthenticated(
+                serverUrl = current.session.serverUrl,
+                errorMessage = message.ifBlank { "登录已过期，请重新登录" },
+            )
+        }
+    }
+
     companion object {
         fun factory(
             repository: MobileAuthRepository,

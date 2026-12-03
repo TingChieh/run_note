@@ -1,0 +1,320 @@
+package com.tingchieh.runnote.ui.companion
+
+import com.tingchieh.runnote.data.ActivityItem
+import com.tingchieh.runnote.data.ActivityListData
+import com.tingchieh.runnote.data.ActivityRouteData
+import com.tingchieh.runnote.data.ActivityVisibility
+import com.tingchieh.runnote.data.AllFootprintStatus
+import com.tingchieh.runnote.data.AllFootprintsData
+import com.tingchieh.runnote.data.CompanionApiException
+import com.tingchieh.runnote.data.CompanionRepository
+import com.tingchieh.runnote.data.FootprintCollectionData
+import com.tingchieh.runnote.data.FootprintMode
+import com.tingchieh.runnote.data.FootprintTrackFeature
+import com.tingchieh.runnote.data.ProvinceCountData
+import com.tingchieh.runnote.data.ProvinceSummaryData
+import com.tingchieh.runnote.data.RoutePoint
+import com.tingchieh.runnote.data.RouteSegmentData
+import com.tingchieh.runnote.data.SummaryData
+import com.tingchieh.runnote.data.TemporalQuality
+import com.tingchieh.runnote.data.TrendBucket
+import com.tingchieh.runnote.data.TrendsData
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class CompanionViewModelsTest {
+
+    private val testDispatcher = StandardTestDispatcher()
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(testDispatcher)
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    private fun sampleActivity(
+        id: String = "11111111-1111-4111-8111-111111111111",
+        title: String = "河畔晨跑",
+        hasRoute: Boolean = true,
+    ) = ActivityItem(
+        id = id,
+        title = title,
+        activityDate = "2026-10-13",
+        timezone = "Asia/Shanghai",
+        startedAt = "2026-10-13T00:00:00Z",
+        endedAt = "2026-10-13T00:30:00Z",
+        distanceM = 5_100.0,
+        elapsedSeconds = 1_800.0,
+        avgPaceSecondsPerKm = 352.9,
+        temporalQuality = TemporalQuality.COMPLETE,
+        metricsVersion = "v2",
+        visibility = ActivityVisibility.PRIVATE,
+        allowSharedRoute = false,
+        hasRoute = hasRoute,
+        createdAt = "2026-10-13T01:00:00Z",
+    )
+
+    private fun sampleSummary(distanceM: Double = 10_200.0, count: Int = 2) = SummaryData(
+        activityCount = count,
+        distanceM = distanceM,
+        activityDays = count,
+        durationSumSeconds = 3_600.0,
+        knownDurationCount = count,
+        missingDurationCount = 0,
+        paceEligibleCount = count,
+        paceEligibleDistanceM = distanceM,
+        avgPaceSecondsPerKm = 352.9,
+        qualityWarningCount = 0,
+    )
+
+    private open class FakeCompanionRepository : CompanionRepository {
+        override suspend fun getSummary(dateFrom: String?, dateTo: String?): SummaryData = sampleSummaryStub()
+        override suspend fun getTrends(dateFrom: String, dateTo: String, period: String): TrendsData =
+            TrendsData(period, dateFrom, dateTo, emptyList())
+        override suspend fun getActivities(limit: Int, offset: Int, category: String?): ActivityListData =
+            ActivityListData(emptyList(), 0, limit, offset)
+        override suspend fun getActivityCategories(): List<String> = emptyList()
+        override suspend fun getActivityDetail(activityId: String): ActivityItem = error("unimplemented")
+        override suspend fun getActivityRoute(activityId: String): ActivityRouteData =
+            ActivityRouteData(emptyList(), null, null)
+        override suspend fun getFootprints(dateFrom: String, dateTo: String, mode: FootprintMode): FootprintCollectionData =
+            FootprintCollectionData(mode, "2026", dateFrom, dateTo, 0, 0, 0, 100, "EPSG:3857", "distinct_activity_per_cell", 0, emptyList(), emptyList())
+        override suspend fun getAllFootprints(mode: FootprintMode): AllFootprintsData =
+            AllFootprintsData(AllFootprintStatus.READY, null, false, false, getFootprints("2026-01-01", "2027-01-01", mode))
+        override suspend fun getFootprintProvinces(year: Int?): ProvinceSummaryData =
+            ProvinceSummaryData(year, 34, 0, 0, emptyList())
+
+        private fun sampleSummaryStub() = SummaryData(0, 0.0, 0, null, 0, 0, 0, 0.0, null, 0)
+    }
+
+    @Test
+    fun dashboardIsolatesSectionFailuresAndDiscardsStaleYearResponses() = runTest {
+        val slow2025 = CompletableDeferred<SummaryData>()
+        val repo = object : FakeCompanionRepository() {
+            override suspend fun getSummary(dateFrom: String?, dateTo: String?): SummaryData = when (dateFrom) {
+                "2025-01-01" -> slow2025.await()
+                "2024-01-01" -> sampleSummary(distanceM = 4_000.0, count = 1)
+                "2026-01-01" -> sampleSummary(distanceM = 10_200.0, count = 2)
+                else -> sampleSummary(distanceM = 42_000.0, count = 8)
+            }
+
+            override suspend fun getTrends(dateFrom: String, dateTo: String, period: String): TrendsData {
+                throw CompanionApiException.NetworkError("趋势接口超时")
+            }
+
+            override suspend fun getActivities(limit: Int, offset: Int, category: String?): ActivityListData =
+                ActivityListData(listOf(sampleActivity()), 1, limit, offset)
+        }
+
+        val vm = DashboardViewModel(repo, initialYear = 2026, autoLoad = true)
+        advanceUntilIdle()
+
+        // Summary & recent succeed while trends fails independently
+        assertTrue(vm.uiState.value.yearSummary is Loadable.Content)
+        assertTrue(vm.uiState.value.allTimeSummary is Loadable.Content)
+        assertTrue(vm.uiState.value.recentActivities is Loadable.Content)
+        assertTrue(vm.uiState.value.monthlyTrends is Loadable.Error)
+
+        // Rapid year switch: 2026 -> 2025 (slow) -> 2024 (fast)
+        vm.selectYear(2025)
+        vm.selectYear(2024)
+        advanceUntilIdle()
+        assertEquals(2024, vm.uiState.value.selectedYear)
+        assertEquals(4_000.0, (vm.uiState.value.yearSummary as Loadable.Content).data.distanceM, 0.01)
+
+        // Completing stale 2025 response must NOT overwrite 2024
+        slow2025.complete(sampleSummary(distanceM = 99_999.0, count = 99))
+        advanceUntilIdle()
+        assertEquals(2024, vm.uiState.value.selectedYear)
+        assertEquals(4_000.0, (vm.uiState.value.yearSummary as Loadable.Content).data.distanceM, 0.01)
+    }
+
+    @Test
+    fun activitiesViewModelSupportsPaginationErrorRecoveryAndCategoryReset() = runTest {
+        var failPage2 = true
+        val repo = object : FakeCompanionRepository() {
+            override suspend fun getActivityCategories(): List<String> = listOf("有氧", "间歇")
+            override suspend fun getActivities(limit: Int, offset: Int, category: String?): ActivityListData {
+                if (category == "间歇") {
+                    return ActivityListData(emptyList(), 0, limit, offset)
+                }
+                if (offset == 0) {
+                    return ActivityListData(
+                        items = listOf(sampleActivity("11111111-1111-4111-8111-111111111111", "第 1 条")),
+                        total = 2,
+                        limit = limit,
+                        offset = 0,
+                    )
+                }
+                if (failPage2) {
+                    throw CompanionApiException.NetworkError("分页网络错误")
+                }
+                return ActivityListData(
+                    items = listOf(sampleActivity("22222222-2222-4222-8222-222222222222", "第 2 条")),
+                    total = 2,
+                    limit = limit,
+                    offset = offset,
+                )
+            }
+        }
+
+        val vm = ActivitiesViewModel(repo, autoLoad = true)
+        advanceUntilIdle()
+        assertEquals(1, vm.uiState.value.items.size)
+        assertTrue(vm.uiState.value.hasMore)
+
+        // Load more fails, keeping existing item
+        vm.loadMore()
+        advanceUntilIdle()
+        assertEquals(1, vm.uiState.value.items.size)
+        assertEquals("分页网络错误", vm.uiState.value.loadMoreError)
+
+        // Retry load more succeeds
+        failPage2 = false
+        vm.loadMore()
+        advanceUntilIdle()
+        assertEquals(2, vm.uiState.value.items.size)
+        assertFalse(vm.uiState.value.hasMore)
+        assertNull(vm.uiState.value.loadMoreError)
+
+        // Switching to empty category resets list
+        vm.selectCategory("间歇")
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.isEmpty)
+    }
+
+    @Test
+    fun activityDetailHandlesPartialRouteFailureAndNoRouteActivities() = runTest {
+        var failRoute = true
+        var routeCalls = 0
+        val repo = object : FakeCompanionRepository() {
+            override suspend fun getActivityDetail(activityId: String): ActivityItem =
+                sampleActivity(id = activityId, hasRoute = activityId.startsWith("1"))
+
+            override suspend fun getActivityRoute(activityId: String): ActivityRouteData {
+                routeCalls += 1
+                if (failRoute) throw CompanionApiException.ServerError(503, null, "轨迹服务暂不可用")
+                return ActivityRouteData(
+                    segments = listOf(RouteSegmentData(0, 2, listOf(RoutePoint(121.47, 31.23), RoutePoint(121.48, 31.24)))),
+                    start = RoutePoint(121.47, 31.23),
+                    end = RoutePoint(121.48, 31.24),
+                )
+            }
+        }
+
+        // Route-enabled activity: route fails while detail metrics stay loaded
+        val vmWithRoute = ActivityDetailViewModel("11111111-1111-4111-8111-111111111111", repo)
+        advanceUntilIdle()
+        assertTrue(vmWithRoute.uiState.value.activity is Loadable.Content)
+        assertTrue(vmWithRoute.uiState.value.route is RouteLoadState.Error)
+
+        // Retry route recovers
+        failRoute = false
+        vmWithRoute.retryRoute()
+        advanceUntilIdle()
+        assertTrue(vmWithRoute.uiState.value.route is RouteLoadState.Content)
+
+        // Manual activity (hasRoute = false): never calls /route
+        val beforeCalls = routeCalls
+        val vmNoRoute = ActivityDetailViewModel("22222222-2222-4222-8222-222222222222", repo)
+        advanceUntilIdle()
+        assertEquals(RouteLoadState.NoRoute, vmNoRoute.uiState.value.route)
+        assertEquals(beforeCalls, routeCalls)
+    }
+
+    @Test
+    fun footprintsViewModelHandlesPendingSnapshotModeSwitchAndProvincesError() = runTest {
+        val repo = object : FakeCompanionRepository() {
+            override suspend fun getAllFootprints(mode: FootprintMode): AllFootprintsData =
+                if (mode == FootprintMode.TRACKS) {
+                    AllFootprintsData(AllFootprintStatus.PENDING, null, true, false, null)
+                } else {
+                    AllFootprintsData(
+                        status = AllFootprintStatus.READY,
+                        generatedAt = "2026-10-20T00:00:00Z",
+                        refreshing = false,
+                        refreshFailed = false,
+                        result = FootprintCollectionData(
+                            mode = FootprintMode.HEATMAP,
+                            scopeLabel = "全部年份",
+                            dateFrom = null,
+                            dateTo = null,
+                            activityCount = 2,
+                            visibleActivityCount = 2,
+                            unsupportedSegmentCount = 0,
+                            gridSizeM = 100,
+                            gridCrs = "EPSG:3857",
+                            countBasis = "distinct_activity_per_cell",
+                            maxCount = 4,
+                            tracks = emptyList(),
+                            heatmapCells = emptyList(),
+                        ),
+                    )
+                }
+
+            override suspend fun getFootprints(dateFrom: String, dateTo: String, mode: FootprintMode): FootprintCollectionData =
+                FootprintCollectionData(
+                    mode = mode,
+                    scopeLabel = "2026",
+                    dateFrom = dateFrom,
+                    dateTo = dateTo,
+                    activityCount = 1,
+                    visibleActivityCount = 1,
+                    unsupportedSegmentCount = 0,
+                    gridSizeM = 100,
+                    gridCrs = "EPSG:3857",
+                    countBasis = "distinct_activity_per_cell",
+                    maxCount = 1,
+                    tracks = listOf(
+                        FootprintTrackFeature(
+                            activityId = "11111111-1111-4111-8111-111111111111",
+                            segmentIndex = 0,
+                            title = "河畔晨跑",
+                            activityDate = "2026-10-13",
+                            lines = listOf(listOf(RoutePoint(121.47, 31.23), RoutePoint(121.48, 31.24))),
+                        ),
+                    ),
+                    heatmapCells = emptyList(),
+                )
+
+            override suspend fun getFootprintProvinces(year: Int?): ProvinceSummaryData {
+                if (year == null) throw CompanionApiException.NetworkError("省份统计失败")
+                return ProvinceSummaryData(year, 34, 1, 1, listOf(ProvinceCountData(310000, "上海市", 1)))
+            }
+        }
+
+        val vm = FootprintsViewModel(repo, initialYear = 2026)
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.content is FootprintsContentState.PendingSnapshot)
+        assertTrue(vm.uiState.value.provinces is Loadable.Error)
+
+        // Switch to heatmap in All scope
+        vm.selectMode(FootprintMode.HEATMAP)
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.content is FootprintsContentState.Content)
+
+        // Switch to specific year
+        vm.selectYear(2026)
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.provinces is Loadable.Content)
+        assertEquals(1, (vm.uiState.value.provinces as Loadable.Content).data.provinces.size)
+    }
+}

@@ -85,6 +85,30 @@ class MobileAuthRepository(
             tokenStore.readLastServerUrl()?.takeIf { it.isNotBlank() } ?: buildDefaultUrl
         }
 
+    fun currentSession(): StoredAuthSession? =
+        synchronized(storeLock) {
+            tokenStore.readSession()
+        }
+
+    suspend fun refreshSessionForAccessToken(failedAccessToken: String): RefreshResult {
+        val (startEpoch, stored) = synchronized(storeLock) {
+            sessionEpoch.get() to tokenStore.readSession()
+        }
+        if (stored == null) {
+            return RefreshResult.SessionExpired("登录已过期，请重新登录")
+        }
+        if (stored.accessToken != failedAccessToken) {
+            return RefreshResult.Success(stored)
+        }
+        val validated = ServerUrlPolicy.validate(stored.serverUrl, allowDebugLoopbackHttp)
+        val serverUrl = validated.normalizedUrl
+        if (!validated.valid || serverUrl == null) {
+            clearSessionIfEpochMatches(startEpoch)
+            return RefreshResult.SessionExpired("服务器地址无效，请重新登录")
+        }
+        return refreshInternal(stored, serverUrl, startEpoch)
+    }
+
     suspend fun restoreSession(): RestoreResult {
         val (startEpoch, stored) = synchronized(storeLock) {
             sessionEpoch.get() to tokenStore.readSession()
@@ -504,6 +528,19 @@ class MobileAuthRepository(
             logoutState = null
         }
     }
+
+    fun clearSessionIfMatchingAccessToken(accessToken: String): Boolean =
+        synchronized(storeLock) {
+            val current = tokenStore.readSession()
+            if (current != null && current.accessToken == accessToken) {
+                sessionEpoch.incrementAndGet()
+                tokenStore.clearSession()
+                logoutState = null
+                true
+            } else {
+                false
+            }
+        }
 
     private fun clearSessionIfEpochMatches(expectedEpoch: Long) {
         synchronized(storeLock) {
