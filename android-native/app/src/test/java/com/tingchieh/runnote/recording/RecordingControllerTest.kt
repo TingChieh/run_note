@@ -159,6 +159,29 @@ class RecordingControllerTest {
     }
 
     @Test
+    fun aSaveThatFailsForLackOfStorageCanBeRetriedWithoutRestarting() = runTest {
+        val c = controller()
+        c.start("acct-a", "Asia/Shanghai")
+        c.onFix(runFix(0.0, clock.wall + 1_000))
+        c.onFix(runFix(20.0, clock.wall + 6_000))
+        val sql = db.openHelper.writableDatabase
+        sql.execSQL("CREATE TRIGGER disk_full BEFORE INSERT ON upload_queue BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+
+        val failed = c.finish()
+        assertEquals(RecordingPhase.FINISHING, failed.session!!.phase)
+        assertEquals(RecordingController.STORAGE_ERROR, failed.error)
+        assertEquals("points are kept", 2, store.points(failed.session!!.sessionId).size)
+        assertTrue(store.queue("acct-a").isEmpty())
+
+        sql.execSQL("DROP TRIGGER disk_full")
+        val retried = c.finish()
+        assertNull(retried.session)
+        assertNull(retried.error)
+        assertEquals(failed.session!!.sessionId, (retried.lastFinish as FinishOutcome.Saved).item.idempotencyKey)
+        assertEquals(1, store.queue("acct-a").size)
+    }
+
+    @Test
     fun finishingWithFewerThanTwoPointsKeepsNothing() = runTest {
         val c = controller()
         c.start("acct-a", "Asia/Shanghai")

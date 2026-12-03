@@ -236,6 +236,16 @@ class RecordScreenUiTest {
     }
 
     @Test
+    fun aFailedSaveExplainsAndOffersRetry() {
+        val state = active(syntheticSession(RecordingPhase.FINISHING)).copy(error = "无法写入本机存储，请检查存储空间")
+        show(state)
+        compose.onNodeWithTag("record_saving").assertDoesNotExist()
+        compose.onNodeWithTag("record_save_failed").assertTextContains("轨迹仍保存在本机", substring = true)
+        compose.onNodeWithTag("record_save_retry").performClick()
+        assertEquals(listOf("finish"), calls)
+    }
+
+    @Test
     fun savedOfflineIsPendingWithAnHonestNote() {
         val item = syntheticItem(UploadStatus.PENDING)
         show(RecordUiState(RecordScreenState.Finished(FinishOutcome.Saved(item), item), online = false, queue = listOf(item)))

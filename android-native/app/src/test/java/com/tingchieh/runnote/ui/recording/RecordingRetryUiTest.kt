@@ -38,6 +38,7 @@ import com.tingchieh.runnote.testing.session
 import com.tingchieh.runnote.ui.screens.CompanionShell
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -61,6 +62,9 @@ class RecordingRetryUiTest {
     private val store = RecordingStore(inMemoryRecordingDb())
     private val clock = FakeClock()
     private val attempts = mutableListOf<String>()
+    private var online = true
+    private var uploaderConnectivityChecks = 0
+    private val networkEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     private val flakySource = object : RecordingUploadSource {
         override suspend fun uploadRecording(accountKey: String, request: RecordingUploadRequest): RecordingUploadResult {
@@ -91,8 +95,8 @@ class RecordingRetryUiTest {
         override suspend fun getFootprintProvinces(year: Int?): ProvinceSummaryData = throw CompanionApiException.NetworkError("offline")
     }
 
-    @Test
-    fun aFailedUploadIsRetriedWhenItsBackoffElapses() {
+    /** Saves one run, shows the shell, and lets the first (failing) attempt run. */
+    private fun startWithOneFailedUpload(): String {
         val id = "00000001-0000-4000-8000-000000000000"
         val points = listOf(
             TrackPoint(0, 0, 31.2300, 121.47, clock.wall - 60_000, 5f, null),
@@ -104,9 +108,10 @@ class RecordingRetryUiTest {
 
         val support = RecordingSupport(
             controller = RecordingController(store, clock, Dispatchers.Unconfined, sessionIds(), "test"),
-            uploader = RecordingUploader(store, flakySource, isOnline = { true }, clock = { clock.wall }, io = Dispatchers.Unconfined, gate = FlushGate()),
+            uploader = RecordingUploader(store, flakySource, isOnline = { uploaderConnectivityChecks++; online }, clock = { clock.wall }, io = Dispatchers.Unconfined, gate = FlushGate()),
             device = device,
-            isOnline = { true },
+            isOnline = { online },
+            networkAvailable = networkEvents,
             wallClock = { clock.wall },
         )
         compose.mainClock.autoAdvance = false
@@ -129,9 +134,37 @@ class RecordingRetryUiTest {
         val failed = store.queueItem(id)!!
         assertEquals(UploadStatus.FAILED, failed.status)
         assertEquals(clock.wall + 5_000, failed.nextRetryAtMs)
+        return id
+    }
 
+    @Test
+    fun aFailedUploadIsRetriedWhenItsBackoffElapses() {
+        val id = startWithOneFailedUpload()
         clock.advance(5_000)
         compose.mainClock.advanceTimeBy(6_000)
+        compose.waitForIdle()
+        assertEquals(listOf(id, id), attempts)
+        assertEquals(UploadStatus.UPLOADED, store.queueItem(id)!!.status)
+    }
+
+    @Test
+    fun aFailedUploadWaitsOutItsBackoffOfflineAndUploadsOnReconnect() {
+        val id = startWithOneFailedUpload()
+
+        // Offline when the deadline passes: the timer does not flush (or spin); it waits for the network.
+        online = false
+        val checksBefore = uploaderConnectivityChecks
+        clock.advance(5_000)
+        compose.mainClock.advanceTimeBy(6_000)
+        compose.waitForIdle()
+        assertEquals(1, attempts.size)
+        assertEquals("no flush is started while offline", checksBefore, uploaderConnectivityChecks)
+        assertEquals(UploadStatus.FAILED, store.queueItem(id)!!.status)
+
+        // Back online: the network-available event starts the flush that uploads it.
+        online = true
+        networkEvents.tryEmit(Unit)
+        compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
         assertEquals(listOf(id, id), attempts)
         assertEquals(UploadStatus.UPLOADED, store.queueItem(id)!!.status)

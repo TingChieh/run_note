@@ -615,7 +615,9 @@ private fun RecordingUploadEffects(support: RecordingSupport, accountKey: String
         if (nextRetry == null) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             delay((nextRetry - support.wallClock()).coerceAtLeast(0))
-            requestFlush()
+            // Offline, an overdue deadline would re-arm this effect at once on every flush; the
+            // network-available event starts the next flush instead.
+            if (support.isOnline()) requestFlush()
         }
     }
 }

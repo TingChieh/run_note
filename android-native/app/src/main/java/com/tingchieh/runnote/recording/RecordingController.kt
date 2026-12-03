@@ -98,6 +98,8 @@ class RecordingController(
 
     suspend fun finish(): RecordingSnapshot = locked {
         val session = current().session ?: return@locked _state.value
+        // A session already FINISHING is one whose save failed (e.g. storage full): try again.
+        if (session.phase == RecordingPhase.FINISHING) return@locked complete(session)
         val finishing = RecordingStateMachine.beginFinish(session, clock.wallMs(), clock.elapsedMs())
         if (finishing.phase != RecordingPhase.FINISHING) return@locked _state.value
         store.saveSession(finishing)

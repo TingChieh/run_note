@@ -122,7 +122,7 @@ fun RecordScreen(
         is RecordScreenState.PreRun -> PreRunPage(screen, state, nowWallMs, actions, modifier, zone)
         is RecordScreenState.Active ->
             if (screen.session.phase == RecordingPhase.FINISHING) {
-                SavingPage(modifier)
+                SavingPage(state.error, actions.onFinish, modifier)
             } else {
                 ActivePage(screen, state.online, nowElapsedMs, actions, modifier, zone)
             }
@@ -542,19 +542,27 @@ private fun InkPage(modifier: Modifier, content: @Composable ColumnScope.() -> U
 }
 
 @Composable
-private fun SavingPage(modifier: Modifier) {
+private fun SavingPage(error: String?, onRetry: () -> Unit, modifier: Modifier) {
     val ink = RunNoteTheme.colors.textRecording
     InkPage(modifier) {
         Spacer(Modifier.weight(1f))
-        Row(
-            modifier = Modifier.fillMaxWidth().testTag("record_saving"),
-            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space3, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            CircularProgressIndicator(color = ink, strokeWidth = RunNoteTheme.borders.rule, modifier = Modifier.size(RunNoteTheme.iconSizes.metric))
-            Text("正在保存到本机…", style = RunNoteTheme.typography.cardTitle, color = ink)
+        if (error == null) {
+            Row(
+                modifier = Modifier.fillMaxWidth().testTag("record_saving"),
+                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space3, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CircularProgressIndicator(color = ink, strokeWidth = RunNoteTheme.borders.rule, modifier = Modifier.size(RunNoteTheme.iconSizes.metric))
+                Text("正在保存到本机…", style = RunNoteTheme.typography.cardTitle, color = ink)
+            }
+        } else {
+            // The run and its points are still on the device; saving can be retried once space is freed.
+            InkNotice(text = "$error。轨迹仍保存在本机，腾出空间后重试保存。", tag = "record_save_failed")
         }
         Spacer(Modifier.weight(1f))
+        if (error != null) {
+            InkButton("重试保存", onRetry, Modifier.testTag("record_save_retry"))
+        }
     }
 }
 

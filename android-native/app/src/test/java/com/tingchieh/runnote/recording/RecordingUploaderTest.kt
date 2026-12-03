@@ -253,6 +253,27 @@ class RecordingUploaderTest {
     }
 
     @Test
+    fun aManualRetryTappedDuringAnotherUploadIsStillHonoured() = runTest {
+        val gate = FlushGate()
+        val u = RecordingUploader(store, source, { online }, { now }, UnconfinedTestDispatcher(testScheduler), gate)
+        val rejected = enqueue("acct-a", 1)
+        source.outcomes += { throw RecordingUploadException.Rejected("GPX_NO_VALID_POINTS", "GPX 不含有效轨迹点") }
+        u.flush("acct-a")
+        assertTrue(store.queueItem(rejected.idempotencyKey)!!.permanentError)
+
+        val inFlight = enqueue("acct-a", 2)
+        source.gate = CompletableDeferred()
+        val running = async { u.flush("acct-a") }
+        runCurrent()
+        assertEquals(FlushResult.BUSY, u.flush("acct-a", force = true, onlyKey = rejected.idempotencyKey))
+        source.gate!!.complete(Unit)
+        running.await()
+        assertEquals(UploadStatus.UPLOADED, store.queueItem(inFlight.idempotencyKey)!!.status)
+        assertEquals("the forced retry ran after the flush", UploadStatus.UPLOADED, store.queueItem(rejected.idempotencyKey)!!.status)
+        assertTrue(gate.forcedRetries.isEmpty())
+    }
+
+    @Test
     fun uploadedRowsArePrunedToTheMostRecentTen() = runTest {
         repeat(12) { enqueue("acct-a", it + 1) }
         uploader().flush("acct-a")

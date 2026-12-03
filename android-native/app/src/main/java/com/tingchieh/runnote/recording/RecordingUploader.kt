@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Sends a finished recording with the current session, provided it belongs to [accountKey]. */
@@ -75,7 +76,9 @@ class RecordingUploader(
      */
     suspend fun flush(accountKey: String, force: Boolean = false, onlyKey: String? = null): FlushResult = withContext(io) {
         if (!gate.lock.tryLock()) {
-            // The running flush picks this up when it finishes (e.g. a run saved mid-flush).
+            // The running flush picks this up when it finishes (e.g. a run saved mid-flush, or a
+            // manual retry of a rejected run, which must keep its force flag and key).
+            if (force && onlyKey != null) gate.forcedRetries.add(accountKey to onlyKey)
             gate.rerunRequested.set(true)
             return@withContext FlushResult.BUSY
         }
@@ -85,6 +88,11 @@ class RecordingUploader(
             while (gate.rerunRequested.getAndSet(false) && result != FlushResult.OFFLINE &&
                 result != FlushResult.AUTH_REQUIRED && result != FlushResult.ACCOUNT_MISMATCH
             ) {
+                val forced = gate.forcedRetries.toList().also { gate.forcedRetries.removeAll(it.toSet()) }
+                for ((account, key) in forced) {
+                    val retried = runFlush(account, force = true, onlyKey = key)
+                    if (account == accountKey && retried != FlushResult.IDLE) result = retried
+                }
                 val again = runFlush(accountKey, force = false, onlyKey = null)
                 if (again != FlushResult.IDLE) result = again
             }
@@ -215,6 +223,9 @@ class RecordingUploader(
 class FlushGate {
     val lock = Mutex()
     val rerunRequested = AtomicBoolean(false)
+
+    /** Manual (forced) single-run retries asked for while a flush was running: (account, key). */
+    val forcedRetries: MutableSet<Pair<String, String>> = ConcurrentHashMap.newKeySet()
 
     companion object {
         val process = FlushGate()
