@@ -242,7 +242,7 @@ terminate_pid_and_pgid() {
   local grace_ms="$2"
   local limit_deadline_ms="$3"
   local known_pgid_state="${4:-}"
-  local end_ms max_phase2_end
+  local end_ms max_phase2_end pgid_escalated=0 pid_escalated=0
   if [ -z "$pid" ] || [[ ! "$pid" =~ ^[1-9][0-9]*$ ]] || [ "$pid" -le 1 ] || [ "$pid" -eq "$$" ]; then
     return 0
   fi
@@ -258,7 +258,7 @@ terminate_pid_and_pgid() {
 
     set_now_ms
     end_ms=$(( now_ms_val + grace_ms ))
-    max_phase2_end=$(( limit_deadline_ms - 80 ))
+    max_phase2_end=$(( limit_deadline_ms - 120 ))
     if [ "$end_ms" -gt "$max_phase2_end" ]; then
       end_ms="$max_phase2_end"
     fi
@@ -275,11 +275,22 @@ terminate_pid_and_pgid() {
   fi
 
   if [ -n "$known_pgid_state" ]; then
+    if [ "$known_pgid_state" = "alive_eperm" ]; then
+      pgid_escalated=1
+    fi
     deliver_signal_with_state KILL "-$pid" "$known_pgid_state" "$limit_deadline_ms"
   else
-    send_signal_to_target KILL "-$pid" "$limit_deadline_ms"
+    inspect_target_state "-$pid"
+    if [ "$target_state_val" = "alive_eperm" ]; then
+      pgid_escalated=1
+    fi
+    deliver_signal_with_state KILL "-$pid" "$target_state_val" "$limit_deadline_ms"
   fi
-  send_signal_to_target KILL "$pid" "$limit_deadline_ms"
+  inspect_target_state "$pid"
+  if [ "$target_state_val" = "alive_eperm" ]; then
+    pid_escalated=1
+  fi
+  deliver_signal_with_state KILL "$pid" "$target_state_val" "$limit_deadline_ms"
 
   set_now_ms
   end_ms=$(( now_ms_val + 60 ))
@@ -288,8 +299,28 @@ terminate_pid_and_pgid() {
   fi
   while [ "$now_ms_val" -lt "$end_ms" ]; do
     inspect_target_state "-$pid"
+    if [ "$target_state_val" = "alive_eperm" ] && [ "$pgid_escalated" -eq 0 ]; then
+      pgid_escalated=1
+      deliver_signal_with_state KILL "-$pid" "alive_eperm" "$limit_deadline_ms"
+      set_now_ms
+      end_ms=$(( now_ms_val + 60 ))
+      if [ "$end_ms" -gt "$limit_deadline_ms" ]; then
+        end_ms="$limit_deadline_ms"
+      fi
+      continue
+    fi
     if [ "$target_state_val" = "gone" ]; then
       inspect_target_state "$pid"
+      if [ "$target_state_val" = "alive_eperm" ] && [ "$pid_escalated" -eq 0 ]; then
+        pid_escalated=1
+        deliver_signal_with_state KILL "$pid" "alive_eperm" "$limit_deadline_ms"
+        set_now_ms
+        end_ms=$(( now_ms_val + 60 ))
+        if [ "$end_ms" -gt "$limit_deadline_ms" ]; then
+          end_ms="$limit_deadline_ms"
+        fi
+        continue
+      fi
       if [ "$target_state_val" = "gone" ]; then
         return 0
       fi
@@ -363,7 +394,7 @@ cleanup_all_tracked_pgids() {
 
     set_now_ms
     end_ms=$(( now_ms_val + grace_ms ))
-    local max_phase2_end=$(( limit_deadline_ms - 80 ))
+    local max_phase2_end=$(( limit_deadline_ms - 120 ))
     if [ "$end_ms" -gt "$max_phase2_end" ]; then
       end_ms="$max_phase2_end"
     fi
@@ -398,7 +429,13 @@ cleanup_all_tracked_pgids() {
     fi
   fi
 
+  local escalated_flags=()
   for idx in "${!live_targets[@]}"; do
+    if [ "${live_states[$idx]}" = "alive_eperm" ]; then
+      escalated_flags+=(1)
+    else
+      escalated_flags+=(0)
+    fi
     deliver_signal_with_state KILL "${live_targets[$idx]}" "${live_states[$idx]}" "$limit_deadline_ms"
   done
 
@@ -409,11 +446,20 @@ cleanup_all_tracked_pgids() {
   fi
   while [ "$now_ms_val" -lt "$end_ms" ]; do
     live=0
-    for t in "${live_targets[@]}"; do
+    for idx in "${!live_targets[@]}"; do
+      t="${live_targets[$idx]}"
       inspect_target_state "$t"
-      if [ "$target_state_val" != "gone" ]; then
+      if [ "$target_state_val" = "alive_eperm" ] && [ "${escalated_flags[$idx]}" -eq 0 ]; then
+        escalated_flags[idx]=1
+        deliver_signal_with_state KILL "$t" "alive_eperm" "$limit_deadline_ms"
+        set_now_ms
+        end_ms=$(( now_ms_val + 60 ))
+        if [ "$end_ms" -gt "$limit_deadline_ms" ]; then
+          end_ms="$limit_deadline_ms"
+        fi
         live=1
-        break
+      elif [ "$target_state_val" != "gone" ]; then
+        live=1
       fi
     done
     if [ "$live" -eq 0 ]; then
@@ -497,12 +543,12 @@ on_entry_signal() {
   local sig_deadline_ms
   trap - TERM INT HUP
   set_now_ms
-  sig_deadline_ms=$(( now_ms_val + 300 ))
+  sig_deadline_ms=$(( now_ms_val + 800 ))
   if [ "$outer_hard_deadline_ms" -gt 0 ] && [ "$outer_hard_deadline_ms" -lt "$sig_deadline_ms" ]; then
     sig_deadline_ms="$outer_hard_deadline_ms"
   fi
-  if [ "$sig_deadline_ms" -lt $(( now_ms_val + 120 )) ]; then
-    sig_deadline_ms=$(( now_ms_val + 120 ))
+  if [ "$sig_deadline_ms" -lt $(( now_ms_val + 250 )) ]; then
+    sig_deadline_ms=$(( now_ms_val + 250 ))
   fi
   cleanup_all_tracked_pgids "$entry_watchdog_pid" 80 "$entry_pgid_file" "$sig_deadline_ms"
   bounded_wait_pid "$entry_watchdog_pid" "$sig_deadline_ms"
@@ -646,7 +692,7 @@ run_pgid_bounded() {
   fi
 
   if [ "$is_root" -eq 1 ]; then
-    setsid sudo timeout --kill-after="$step_kill_arg" "$step_limit_arg" "$@" <&0 &
+    setsid sudo timeout --foreground --kill-after="$step_kill_arg" "$step_limit_arg" "$@" <&0 &
   else
     setsid timeout --kill-after="$step_kill_arg" "$step_limit_arg" "$@" <&0 &
   fi

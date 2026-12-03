@@ -87,7 +87,123 @@ class InstallCjkFontsTest(unittest.TestCase):
                 sleep "$FAKE_SUDO_KILL_SLEEP"
               fi
             fi
+            if [ "${FAKE_SUDO_WRAP:-0}" = "1" ]; then
+              "$@" &
+              child=$!
+              trap 'kill -TERM "$child" 2>/dev/null || true; exit 143' TERM
+              rc=0
+              wait "$child" || rc=$?
+              exit "$rc"
+            fi
             exec "$@"
+            """,
+        )
+        write_executable(
+            self.bin_dir / "fake-mixed-kill",
+            f"""
+            #!/usr/bin/env bash
+            set -euo pipefail
+            target="${{@: -1}}"
+            sig="0"
+            if [ "${{1:-}}" = "-s" ]; then
+              sig="${{2:-0}}"
+            fi
+
+            pid_live() {{
+              local p="$1"
+              if [ -z "$p" ] || [ ! -r "/proc/${{p}}/stat" ]; then
+                return 1
+              fi
+              local line rest st
+              read -r line < "/proc/${{p}}/stat" 2>/dev/null || return 1
+              rest="${{line##*) }}"
+              read -r st _ <<< "$rest"
+              [ "$st" != "Z" ] && [ "$st" != "X" ] && [ "$st" != "x" ]
+            }}
+
+            pid_pgid() {{
+              local p="$1"
+              if [ -z "$p" ] || [ ! -r "/proc/${{p}}/stat" ]; then
+                return 1
+              fi
+              local line rest _st _pp pg
+              read -r line < "/proc/${{p}}/stat" 2>/dev/null || return 1
+              rest="${{line##*) }}"
+              read -r _st _pp pg _ <<< "$rest"
+              printf '%s\n' "$pg"
+            }}
+
+            user_pid=""
+            root_pid=""
+            if [ -n "${{FAKE_MIXED_USER_PID_FILE:-}}" ] && [ -f "$FAKE_MIXED_USER_PID_FILE" ]; then
+              user_pid="$(cat "$FAKE_MIXED_USER_PID_FILE" 2>/dev/null || true)"
+            fi
+            if [ -n "${{FAKE_MIXED_ROOT_PID_FILE:-}}" ] && [ -f "$FAKE_MIXED_ROOT_PID_FILE" ]; then
+              root_pid="$(cat "$FAKE_MIXED_ROOT_PID_FILE" 2>/dev/null || true)"
+            fi
+
+            mixed_pgid=""
+            if [ -n "$root_pid" ]; then
+              mixed_pgid="$(pid_pgid "$root_pid" || true)"
+            fi
+            if [ -z "$mixed_pgid" ] && [ -n "$user_pid" ]; then
+              mixed_pgid="$(pid_pgid "$user_pid" || true)"
+            fi
+
+            if [ -n "$mixed_pgid" ] && [ "$target" = "-${{mixed_pgid}}" ]; then
+              mapfile -t non_root_pids < <(
+                LC_ALL=C awk -v g="$mixed_pgid" -v r="$root_pid" '
+                  {{
+                    i = index($0, ") ")
+                    if (i > 0) {{
+                      split(substr($0, 1, i - 1), h, " ")
+                      p = h[1]
+                      split(substr($0, i + 2), a, " ")
+                      if (a[3] == g && p != r && a[1] != "Z" && a[1] != "X" && a[1] != "x") {{
+                        print p
+                      }}
+                    }}
+                  }}
+                ' /proc/[0-9]*/stat 2>/dev/null || true
+              )
+              if [ "$sig" = "0" ]; then
+                if [ "${{#non_root_pids[@]}}" -gt 0 ]; then
+                  exit 0
+                fi
+                if pid_live "$root_pid"; then
+                  echo "kill: (${{target}}) - Operation not permitted" >&2
+                  exit 1
+                fi
+                echo "kill: (${{target}}) - No such process" >&2
+                exit 1
+              fi
+              printf 'unpriv-kill %s\\n' "$*" >> "$FAKE_CALL_LOG"
+              # Unprivileged group signal hits normal-user members only and leaves
+              # the simulated root member alive in the same process group.
+              if [ "${{#non_root_pids[@]}}" -gt 0 ]; then
+                for p in "${{non_root_pids[@]}}"; do
+                  {real_kill} -s "$sig" "$p" 2>/dev/null || true
+                done
+                exit 0
+              fi
+              if pid_live "$root_pid"; then
+                echo "kill: (${{target}}) - Operation not permitted" >&2
+                exit 1
+              fi
+              echo "kill: (${{target}}) - No such process" >&2
+              exit 1
+            fi
+
+            if [ -n "$root_pid" ] && [ "$target" = "$root_pid" ]; then
+              if pid_live "$root_pid"; then
+                echo "kill: (${{target}}) - Operation not permitted" >&2
+                exit 1
+              fi
+              echo "kill: (${{target}}) - No such process" >&2
+              exit 1
+            fi
+
+            exec {real_kill} "$@"
             """,
         )
         write_executable(
@@ -281,6 +397,14 @@ class InstallCjkFontsTest(unittest.TestCase):
               (trap '' TERM; exec sleep 30) >/dev/null 2>&1 &
               printf '%s\n' "$!" > "$FAKE_DPKG_DESC_PID_FILE"
             fi
+            if [ -n "${FAKE_MIXED_USER_PID_FILE:-}" ]; then
+              (trap '' TERM; exec sleep 30) >/dev/null 2>&1 &
+              printf '%s\n' "$!" > "$FAKE_MIXED_USER_PID_FILE"
+            fi
+            if [ -n "${FAKE_MIXED_ROOT_PID_FILE:-}" ]; then
+              (trap '' TERM; exec sleep 30) >/dev/null 2>&1 &
+              printf '%s\n' "$!" > "$FAKE_MIXED_ROOT_PID_FILE"
+            fi
             if [ "${FAKE_DPKG_SPAWN_ZOMBIE:-0}" = "1" ]; then
               # Spawn a parent in a separate wait loop that leaves a dead child unreaped (zombie)
               # inside the same process group while the parent honors SIGTERM.
@@ -301,7 +425,7 @@ time.sleep(30)
             if [ "${FAKE_DPKG_SLEEP:-0}" != "0" ]; then
               if [ "${FAKE_DPKG_EXIT_FIRST_ON_TERM:-0}" = "1" ]; then
                 trap 'exit 143' TERM
-                sleep "$FAKE_DPKG_SLEEP" &
+                sleep "$FAKE_DPKG_SLEEP" >/dev/null 2>&1 &
                 wait "$!"
               else
                 sleep "$FAKE_DPKG_SLEEP"
@@ -1073,6 +1197,152 @@ time.sleep(30)
             any(c.startswith("sudo -n ") and "KILL" in c for c in self._calls()),
             f"expected sudo -n kill escalation on EPERM, got calls: {self._calls()}",
         )
+
+    def test_mixed_privilege_pgid_single_group_escalates_to_sudo_kill(self) -> None:
+        cached = self.cache_dir / "fonts-noto-cjk_1%3a20230817+repack1-3_all.deb"
+        cached.write_text("VALID-DEB\n", encoding="utf-8")
+        user_pid_file = self.root / "mixed_single_user.pid"
+        root_pid_file = self.root / "mixed_single_root.pid"
+
+        try:
+            done, elapsed = self._run_script(
+                {
+                    "CJK_FONTS_TOTAL_TIMEOUT": "1",
+                    "CJK_FONTS_DPKG_TIMEOUT": "10",
+                    "CJK_FONTS_KILL_AFTER": "5",
+                    "CJK_FONTS_KILL_CMD": str(self.bin_dir / "fake-mixed-kill"),
+                    "CJK_FONTS_SUDO_KILL_CMD": self.real_kill,
+                    "FAKE_SUDO_WRAP": "1",
+                    "FAKE_MIXED_USER_PID_FILE": str(user_pid_file),
+                    "FAKE_MIXED_ROOT_PID_FILE": str(root_pid_file),
+                    "FAKE_DPKG_EXIT_FIRST_ON_TERM": "1",
+                    "FAKE_DPKG_SLEEP": "30",
+                }
+            )
+            self.assertNotEqual(done.returncode, 0, done.stdout + done.stderr)
+            self.assertLess(
+                elapsed,
+                1.5,
+                f"mixed-privilege single-group cleanup exceeded 1s budget: {elapsed:.2f}s",
+            )
+            self.assertTrue(user_pid_file.exists(), "expected normal-user member pid file")
+            self.assertTrue(root_pid_file.exists(), "expected simulated root member pid file")
+            user_pid = int(user_pid_file.read_text(encoding="utf-8").strip())
+            root_pid = int(root_pid_file.read_text(encoding="utf-8").strip())
+            self._assert_pid_dead(user_pid, "mixed-privilege normal-user member")
+            self._assert_pid_dead(root_pid, "mixed-privilege simulated root member")
+
+            calls = self._calls()
+            unpriv_kill_idx = next(
+                (i for i, c in enumerate(calls) if c.startswith("unpriv-kill -s KILL ")),
+                None,
+            )
+            sudo_kill_idx = next(
+                (i for i, c in enumerate(calls) if c.startswith("sudo -n ") and "KILL" in c),
+                None,
+            )
+            self.assertIsNotNone(
+                unpriv_kill_idx, f"expected initial unprivileged KILL on mixed group: {calls}"
+            )
+            self.assertIsNotNone(
+                sudo_kill_idx, f"expected sudo KILL escalation after unprivileged KILL: {calls}"
+            )
+            self.assertGreater(
+                sudo_kill_idx,
+                unpriv_kill_idx,
+                f"expected sudo KILL after unprivileged KILL: {calls}",
+            )
+        finally:
+            for pid_file in (user_pid_file, root_pid_file):
+                if pid_file.exists():
+                    pid = int(pid_file.read_text(encoding="utf-8").strip())
+                    try:
+                        os.kill(pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+
+    def test_mixed_privilege_pgid_multi_group_entry_sigterm_escalates_to_sudo_kill(self) -> None:
+        cached = self.cache_dir / "fonts-noto-cjk_1%3a20230817+repack1-3_all.deb"
+        cached.write_text("VALID-DEB\n", encoding="utf-8")
+        user_pid_file = self.root / "mixed_multi_user.pid"
+        root_pid_file = self.root / "mixed_multi_root.pid"
+        ready_file = self.root / "mixed_multi.ready"
+        tmpdir = self.root / "mixed_multi_tmp"
+        tmpdir.mkdir()
+
+        env = {
+            "PATH": f"{self.bin_dir}{os.pathsep}{os.environ['PATH']}",
+            "HOME": str(self.root),
+            "TMPDIR": str(tmpdir),
+            "CJK_FONTS_CACHE_DIR": str(self.cache_dir),
+            "CJK_FONTS_APT_CONF_FILE": str(self.apt_conf),
+            "CJK_FONTS_APT_MIRRORS_FILE": str(self.apt_mirrors),
+            "CJK_FONTS_APT_SOURCES_FILE": str(self.apt_sources),
+            "CJK_FONTS_APT_LEGACY_SOURCES_FILE": str(self.apt_legacy_sources),
+            "CJK_FONTS_FALLBACK_MIRROR": FALLBACK_MIRROR,
+            "CJK_FONTS_TOTAL_TIMEOUT": "10",
+            "CJK_FONTS_DPKG_TIMEOUT": "10",
+            "CJK_FONTS_KILL_CMD": str(self.bin_dir / "fake-mixed-kill"),
+            "CJK_FONTS_SUDO_KILL_CMD": self.real_kill,
+            "FAKE_CALL_LOG": str(self.call_log),
+            "FAKE_SUDO_WRAP": "1",
+            "FAKE_MIXED_USER_PID_FILE": str(user_pid_file),
+            "FAKE_MIXED_ROOT_PID_FILE": str(root_pid_file),
+            "FAKE_DPKG_READY_FILE": str(ready_file),
+            "FAKE_DPKG_EXIT_FIRST_ON_TERM": "1",
+            "FAKE_DPKG_SLEEP": "30",
+        }
+
+        proc = subprocess.Popen(
+            ["bash", str(SCRIPT)],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            start_new_session=True,
+        )
+        try:
+            wait_until = time.monotonic() + 5.0
+            while not ready_file.exists() and time.monotonic() < wait_until:
+                time.sleep(0.02)
+            self.assertTrue(ready_file.exists(), "fake dpkg never started")
+
+            t_sig = time.monotonic()
+            proc.send_signal(signal.SIGTERM)
+            stdout, stderr = proc.communicate(timeout=5)
+            elapsed_after_sig = time.monotonic() - t_sig
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+            for pid_file in (user_pid_file, root_pid_file):
+                if pid_file.exists():
+                    pid = int(pid_file.read_text(encoding="utf-8").strip())
+                    try:
+                        os.kill(pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+
+        self.assertEqual(proc.returncode, 143, stdout + stderr)
+        self.assertLess(
+            elapsed_after_sig,
+            1.5,
+            f"mixed-privilege entry SIGTERM took too long: {elapsed_after_sig:.2f}s",
+        )
+        user_pid = int(user_pid_file.read_text(encoding="utf-8").strip())
+        root_pid = int(root_pid_file.read_text(encoding="utf-8").strip())
+        self._assert_pid_dead(user_pid, "mixed-privilege normal-user member after entry SIGTERM")
+        self._assert_pid_dead(root_pid, "mixed-privilege simulated root member after entry SIGTERM")
+        calls = self._calls()
+        self.assertTrue(
+            any(c.startswith("unpriv-kill -s KILL ") for c in calls),
+            f"expected unprivileged KILL on mixed group: {calls}",
+        )
+        self.assertTrue(
+            any(c.startswith("sudo -n ") and "KILL" in c for c in calls),
+            f"expected sudo KILL escalation on mixed group: {calls}",
+        )
+        self.assertEqual(list(tmpdir.iterdir()), [], f"leftover files: {list(tmpdir.iterdir())}")
 
     def test_delayed_sudo_during_post_watchdog_cleanup_stays_within_budget(self) -> None:
         cached = self.cache_dir / "fonts-noto-cjk_1%3a20230817+repack1-3_all.deb"
