@@ -141,8 +141,8 @@ class DashboardViewModel(
         val token = yearSummaryToken.incrementAndGet()
         val result = runCatching {
             repository.getSummary(
-                dateFrom = "%04d-01-01".format(year),
-                dateTo = "%04d-01-01".format(year + 1),
+                dateFrom = isoYearStart(year),
+                dateTo = isoYearStart(year + 1),
             )
         }
         if (yearSummaryToken.get() != token) return
@@ -174,8 +174,8 @@ class DashboardViewModel(
         val token = trendsToken.incrementAndGet()
         val result = runCatching {
             repository.getTrends(
-                dateFrom = "%04d-01-01".format(year),
-                dateTo = "%04d-01-01".format(year + 1),
+                dateFrom = isoYearStart(year),
+                dateTo = isoYearStart(year + 1),
                 period = "month",
             )
         }
@@ -659,8 +659,8 @@ class FootprintsViewModel(
                 }
             is FootprintScope.Year -> runCatching {
                 repository.getFootprints(
-                    dateFrom = "%04d-01-01".format(scope.year),
-                    dateTo = "%04d-01-01".format(scope.year + 1),
+                    dateFrom = isoYearStart(scope.year),
+                    dateTo = isoYearStart(scope.year + 1),
                     mode = mode,
                 )
             }.map { collection ->
@@ -702,6 +702,8 @@ class FootprintsViewModel(
             }
     }
 }
+
+private fun isoYearStart(year: Int): String = LocalDate.of(year, 1, 1).toString()
 
 private fun errorMessage(error: Throwable): String =
     (error as? CompanionApiException)?.message

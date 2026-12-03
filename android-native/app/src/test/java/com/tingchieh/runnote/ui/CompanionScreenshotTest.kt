@@ -51,6 +51,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import java.util.Locale
 import java.io.FileOutputStream
 
 /**
@@ -126,8 +127,8 @@ class CompanionScreenshotTest {
         dateTo = "2027-01-01",
         buckets = (1..12).map { m ->
             TrendBucket(
-                bucketStart = "2026-%02d-01".format(m),
-                bucketEnd = "2026-%02d-28".format(m),
+                bucketStart = "2026-%02d-01".format(Locale.ROOT, m),
+                bucketEnd = "2026-%02d-28".format(Locale.ROOT, m),
                 isPartial = m == 10,
                 activityCount = if (m in listOf(8, 9, 10)) m - 7 else 0,
                 distanceM = when (m) {

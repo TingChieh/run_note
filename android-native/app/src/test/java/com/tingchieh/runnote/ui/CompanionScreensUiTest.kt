@@ -16,8 +16,13 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import com.tingchieh.runnote.auth.AuthUiState
+import com.tingchieh.runnote.auth.AuthViewModel
+import com.tingchieh.runnote.auth.MobileAuthApi
+import com.tingchieh.runnote.auth.MobileAuthData
+import com.tingchieh.runnote.auth.MobileAuthRepository
 import com.tingchieh.runnote.auth.MobileUser
 import com.tingchieh.runnote.auth.StoredAuthSession
+import com.tingchieh.runnote.auth.TokenStore
 import com.tingchieh.runnote.data.ActivityItem
 import com.tingchieh.runnote.data.ActivityListData
 import com.tingchieh.runnote.data.ActivityRouteData
@@ -54,12 +59,16 @@ import com.tingchieh.runnote.ui.screens.CompanionShell
 import com.tingchieh.runnote.ui.screens.DashboardScreen
 import com.tingchieh.runnote.ui.screens.FootprintsScreen
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
@@ -147,8 +156,8 @@ class CompanionScreensUiTest {
         dateTo = "2027-01-01",
         buckets = (1..12).map { month ->
             TrendBucket(
-                bucketStart = "2026-%02d-01".format(month),
-                bucketEnd = "2026-%02d-28".format(month),
+                bucketStart = "2026-%02d-01".format(Locale.ROOT, month),
+                bucketEnd = "2026-%02d-28".format(Locale.ROOT, month),
                 isPartial = month == 10,
                 activityCount = if (month == 10) 2 else 0,
                 distanceM = if (month == 10) 10_200.0 else 0.0,
@@ -421,5 +430,121 @@ class CompanionScreensUiTest {
         composeRule.onNodeWithTag("account_screen_card").assertIsDisplayed()
         composeRule.onNodeWithTag("logout_button").performScrollTo().performClick()
         assertTrue(loggedOut)
+    }
+
+    @Test
+    fun reloggingIntoSameAccountReloadsFreshCompanionDataAndDoesNotRecreateDuringLogout() {
+        val logoutGate = CompletableDeferred<Unit>()
+        var sessionCounter = 0
+        val authApi = object : MobileAuthApi {
+            override suspend fun login(
+                serverUrl: String,
+                email: String,
+                password: String,
+                deviceLabel: String,
+                clientVersion: String,
+            ): MobileAuthData {
+                val n = ++sessionCounter
+                return MobileAuthData(
+                    accessToken = "tok-a-$n",
+                    accessExpiresAt = "2026-12-03T14:30:00Z",
+                    refreshToken = "tok-r-$n",
+                    refreshExpiresAt = "2027-03-03T14:00:00Z",
+                    user = sampleSession().user,
+                )
+            }
+
+            override suspend fun refresh(
+                serverUrl: String,
+                refreshToken: String,
+                clientVersion: String?,
+            ): MobileAuthData = error("unused")
+
+            override suspend fun logout(
+                serverUrl: String,
+                accessToken: String,
+                revokeAllDevices: Boolean,
+            ) {
+                logoutGate.await()
+            }
+        }
+        val tokenStore = object : TokenStore {
+            private var stored: StoredAuthSession? = null
+            private var lastUrl: String? = "https://run.example.test"
+            override fun readSession(): StoredAuthSession? = stored
+            override fun saveSession(session: StoredAuthSession) {
+                stored = session
+                lastUrl = session.serverUrl
+            }
+            override fun clearSession() {
+                stored = null
+            }
+            override fun readLastServerUrl(): String? = lastUrl
+            override fun saveLastServerUrl(serverUrl: String) {
+                lastUrl = serverUrl
+            }
+        }
+        val authRepo = MobileAuthRepository(authApi, tokenStore, "Test", "2.7.3", allowDebugLoopbackHttp = true)
+        val authVm = AuthViewModel(authRepo, "https://run.example.test", autoRestore = false)
+
+        val summaryCalls = AtomicInteger(0)
+        val repo = object : CompanionRepository {
+            override suspend fun getSummary(dateFrom: String?, dateTo: String?): SummaryData {
+                if (dateFrom != null) summaryCalls.incrementAndGet()
+                val dist = if (sessionCounter <= 1) 7_400.0 else 12_300.0
+                return sampleSummary().copy(distanceM = dist)
+            }
+            override suspend fun getTrends(dateFrom: String, dateTo: String, period: String): TrendsData = sampleTrends()
+            override suspend fun getActivities(limit: Int, offset: Int, category: String?): ActivityListData {
+                val title = if (sessionCounter <= 1) "首次登录记录" else "重新登录新记录"
+                return ActivityListData(listOf(sampleActivity1().copy(title = title)), 1, limit, offset)
+            }
+            override suspend fun getActivityCategories(): List<String> = emptyList()
+            override suspend fun getActivityDetail(activityId: String): ActivityItem = sampleActivity1()
+            override suspend fun getActivityRoute(activityId: String): ActivityRouteData = sampleRoute()
+            override suspend fun getFootprints(dateFrom: String, dateTo: String, mode: FootprintMode): FootprintCollectionData =
+                sampleFootprintCollection(mode)
+            override suspend fun getAllFootprints(mode: FootprintMode): AllFootprintsData =
+                AllFootprintsData(AllFootprintStatus.READY, "2026-10-20T00:00:00Z", false, false, sampleFootprintCollection(mode))
+            override suspend fun getFootprintProvinces(year: Int?): ProvinceSummaryData =
+                ProvinceSummaryData(year, 34, 1, 1, emptyList())
+        }
+
+        composeRule.setContent {
+            CompositionLocalProvider(LocalMapRendererMode provides MapRendererMode.LocalCanvasFallback) {
+                RunNoteTheme(darkTheme = false) {
+                    RunNoteApp(viewModel = authVm, companionRepository = repo)
+                }
+            }
+        }
+
+        // 1) Sign in for session 1
+        authVm.onEmailChange("runner@example.test")
+        authVm.onPasswordChange("ValidPassword123!")
+        authVm.submitLogin()
+        composeRule.waitUntil(timeoutMillis = 5_000) { summaryCalls.get() == 1 }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("7.4").assertIsDisplayed()
+        composeRule.onNodeWithText("首次登录记录").performScrollTo().assertIsDisplayed()
+
+        // 2) Start logout and verify no new DashboardViewModel is created while isLoggingOut=true
+        authVm.logout()
+        composeRule.waitForIdle()
+        assertEquals("Companion ViewModels must not be recreated mid-logout", 1, summaryCalls.get())
+
+        // 3) Finish logout -> lands on LoginScreen
+        logoutGate.complete(Unit)
+        composeRule.waitUntil(timeoutMillis = 5_000) { authVm.uiState.value is AuthUiState.Unauthenticated }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("login_submit_button").performScrollTo().assertIsDisplayed()
+
+        // 4) Sign back into the exact same server and account -> fresh ViewModels load new data
+        authVm.onEmailChange("runner@example.test")
+        authVm.onPasswordChange("ValidPassword123!")
+        authVm.submitLogin()
+        composeRule.waitUntil(timeoutMillis = 5_000) { summaryCalls.get() == 2 }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("12.3").assertIsDisplayed()
+        composeRule.onNodeWithText("重新登录新记录").performScrollTo().assertIsDisplayed()
     }
 }

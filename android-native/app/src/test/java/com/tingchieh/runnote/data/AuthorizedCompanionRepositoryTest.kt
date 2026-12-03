@@ -7,8 +7,11 @@ import com.tingchieh.runnote.auth.MobileAuthRepository
 import com.tingchieh.runnote.auth.MobileUser
 import com.tingchieh.runnote.auth.StoredAuthSession
 import com.tingchieh.runnote.auth.TokenStore
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -35,7 +38,8 @@ class AuthorizedCompanionRepositoryTest {
     }
 
     private class FakeAuthApi(
-        private val onRefresh: (String) -> MobileAuthData,
+        private val onLogin: () -> MobileAuthData = { error("unused") },
+        private val onRefresh: suspend (String) -> MobileAuthData,
     ) : MobileAuthApi {
         var refreshCalls = 0
         override suspend fun login(
@@ -44,7 +48,7 @@ class AuthorizedCompanionRepositoryTest {
             password: String,
             deviceLabel: String,
             clientVersion: String,
-        ): MobileAuthData = error("unused")
+        ): MobileAuthData = onLogin()
 
         override suspend fun refresh(
             serverUrl: String,
@@ -145,8 +149,8 @@ class AuthorizedCompanionRepositoryTest {
         val repo = AuthorizedCompanionRepository(
             api = companionApi,
             authRepository = authRepo,
-            onSessionUpdated = { updatedSession = it },
-            onSessionExpired = { expiredMsg = it },
+            onSessionUpdated = { _, session -> updatedSession = session },
+            onSessionExpired = { _, msg -> expiredMsg = msg },
         )
 
         val summary = repo.getSummary()
@@ -168,7 +172,7 @@ class AuthorizedCompanionRepositoryTest {
         val repo = AuthorizedCompanionRepository(
             api = StubCompanionApi { throw CompanionApiException.Unauthorized() },
             authRepository = authRepo,
-            onSessionExpired = { expiredMsg = it },
+            onSessionExpired = { _, msg -> expiredMsg = msg },
         )
 
         val err = runCatching { repo.getSummary() }.exceptionOrNull()
@@ -189,12 +193,107 @@ class AuthorizedCompanionRepositoryTest {
         val repo = AuthorizedCompanionRepository(
             api = StubCompanionApi { throw CompanionApiException.Unauthorized() },
             authRepository = authRepo,
-            onSessionExpired = { expiredMsg = it },
+            onSessionExpired = { _, msg -> expiredMsg = msg },
         )
 
         val err = runCatching { repo.getSummary() }.exceptionOrNull()
         assertTrue(err is CompanionApiException.NetworkError)
         assertNull(expiredMsg)
         assertNotNull(store.readSession())
+    }
+
+    @Test
+    fun staleRefreshSupersededByLogoutAndFreshLoginDoesNotExpireReplacementSession() = runTest {
+        val store = MemoryTokenStore(sampleSession(access = "acc-old", refresh = "ref-old"))
+        val refreshStarted = CompletableDeferred<Unit>()
+        val releaseRefresh = CompletableDeferred<Unit>()
+        val authApi = FakeAuthApi(
+            onLogin = {
+                MobileAuthData(
+                    accessToken = "acc-new-login",
+                    accessExpiresAt = "2026-12-03T12:00:00Z",
+                    refreshToken = "ref-new-login",
+                    refreshExpiresAt = "2027-03-03T12:00:00Z",
+                    user = sampleUser(),
+                )
+            },
+            onRefresh = {
+                refreshStarted.complete(Unit)
+                releaseRefresh.await()
+                MobileAuthData(
+                    accessToken = "acc-stale-rotated",
+                    accessExpiresAt = "2026-12-03T11:00:00Z",
+                    refreshToken = "ref-stale-rotated",
+                    refreshExpiresAt = "2027-03-03T11:00:00Z",
+                    user = sampleUser(),
+                )
+            },
+        )
+        val authRepo = MobileAuthRepository(authApi, store, "Test", "2.7.3", allowDebugLoopbackHttp = false)
+        var expiredCalled = false
+
+        val repo = AuthorizedCompanionRepository(
+            api = StubCompanionApi { throw CompanionApiException.Unauthorized() },
+            authRepository = authRepo,
+            onSessionExpired = { _, _ -> expiredCalled = true },
+        )
+
+        // Start a companion request on old session that hits 401 and blocks inside /refresh
+        val staleJob = async { runCatching { repo.getSummary() } }
+        refreshStarted.await()
+
+        // User logs out and logs in fresh while stale refresh is still in-flight
+        authRepo.clearLocalSession()
+        authRepo.login("https://run.example.test", "runner@example.test", "ValidPassword123!")
+
+        // Unblock the stale refresh: it must see superseded=true and NOT expire the fresh login
+        releaseRefresh.complete(Unit)
+        val outcome = staleJob.await()
+        assertTrue(outcome.exceptionOrNull() is CompanionApiException.Unauthorized)
+        assertFalse("Superseded refresh must not fire onSessionExpired", expiredCalled)
+        assertEquals("acc-new-login", store.readSession()?.accessToken)
+    }
+
+    @Test
+    fun staleRefreshUnauthorizedAfterLogoutAndFreshLoginDoesNotExpireReplacementSession() = runTest {
+        val store = MemoryTokenStore(sampleSession(access = "acc-old", refresh = "ref-old"))
+        val refreshStarted = CompletableDeferred<Unit>()
+        val releaseRefresh = CompletableDeferred<Unit>()
+        val authApi = FakeAuthApi(
+            onLogin = {
+                MobileAuthData(
+                    accessToken = "acc-new-login",
+                    accessExpiresAt = "2026-12-03T12:00:00Z",
+                    refreshToken = "ref-new-login",
+                    refreshExpiresAt = "2027-03-03T12:00:00Z",
+                    user = sampleUser(),
+                )
+            },
+            onRefresh = {
+                refreshStarted.complete(Unit)
+                releaseRefresh.await()
+                throw AuthApiException.Unauthorized("INVALID_REFRESH_TOKEN", "旧令牌已吊销")
+            },
+        )
+        val authRepo = MobileAuthRepository(authApi, store, "Test", "2.7.3", allowDebugLoopbackHttp = false)
+        var expiredCalled = false
+
+        val repo = AuthorizedCompanionRepository(
+            api = StubCompanionApi { throw CompanionApiException.Unauthorized() },
+            authRepository = authRepo,
+            onSessionExpired = { _, _ -> expiredCalled = true },
+        )
+
+        val staleJob = async { runCatching { repo.getSummary() } }
+        refreshStarted.await()
+
+        authRepo.clearLocalSession()
+        authRepo.login("https://run.example.test", "runner@example.test", "ValidPassword123!")
+
+        releaseRefresh.complete(Unit)
+        val outcome = staleJob.await()
+        assertTrue(outcome.exceptionOrNull() is CompanionApiException.Unauthorized)
+        assertFalse("Superseded 401 refresh must not fire onSessionExpired", expiredCalled)
+        assertEquals("acc-new-login", store.readSession()?.accessToken)
     }
 }

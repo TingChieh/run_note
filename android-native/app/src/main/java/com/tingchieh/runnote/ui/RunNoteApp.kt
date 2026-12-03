@@ -3,6 +3,7 @@ package com.tingchieh.runnote.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tingchieh.runnote.auth.AuthUiState
 import com.tingchieh.runnote.auth.AuthViewModel
@@ -21,6 +22,7 @@ fun RunNoteApp(
     RunNoteAppContent(
         uiState = uiState,
         companionRepository = companionRepository,
+        sessionViewModelStoreOwner = viewModel.companionViewModelStoreOwner,
         onServerUrlChange = viewModel::onServerUrlChange,
         onEmailChange = viewModel::onEmailChange,
         onPasswordChange = viewModel::onPasswordChange,
@@ -46,6 +48,7 @@ fun RunNoteAppContent(
     onRefreshSession: () -> Unit,
     onLogout: () -> Unit,
     companionRepository: CompanionRepository? = null,
+    sessionViewModelStoreOwner: ViewModelStoreOwner? = null,
 ) {
     when (uiState) {
         is AuthUiState.Restoring -> {
@@ -67,10 +70,11 @@ fun RunNoteAppContent(
         }
         is AuthUiState.Authenticated -> {
             if (companionRepository != null) {
-                key(uiState.session.serverUrl, uiState.session.user.id) {
+                key(uiState.authSessionEpoch, uiState.session.serverUrl, uiState.session.user.id) {
                     CompanionShell(
                         authState = uiState,
                         repository = companionRepository,
+                        sessionViewModelStoreOwner = sessionViewModelStoreOwner,
                         onRefreshSession = onRefreshSession,
                         onLogout = onLogout,
                     )

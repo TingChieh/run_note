@@ -24,8 +24,8 @@ interface CompanionRepository {
 class AuthorizedCompanionRepository(
     private val api: CompanionApi,
     private val authRepository: MobileAuthRepository,
-    private val onSessionUpdated: (StoredAuthSession) -> Unit = {},
-    private val onSessionExpired: (String) -> Unit = {},
+    private val onSessionUpdated: (Long, StoredAuthSession) -> Unit = { _, _ -> },
+    private val onSessionExpired: (Long, String) -> Unit = { _, _ -> },
 ) : CompanionRepository {
 
     override suspend fun getSummary(dateFrom: String?, dateTo: String?): SummaryData =
@@ -121,29 +121,43 @@ class AuthorizedCompanionRepository(
     private suspend fun <T> withAuthorizedSession(
         block: suspend (StoredAuthSession) -> T,
     ): T {
-        val initialSession = authRepository.currentSession()
+        val (originEpoch, initialSession) = authRepository.currentSessionWithEpoch()
         if (initialSession == null) {
-            onSessionExpired(EXPIRED_MESSAGE)
+            onSessionExpired(originEpoch, EXPIRED_MESSAGE)
             throw CompanionApiException.Unauthorized(message = EXPIRED_MESSAGE)
         }
 
         return try {
             block(initialSession)
         } catch (_: CompanionApiException.Unauthorized) {
-            when (val refresh = authRepository.refreshSessionForAccessToken(initialSession.accessToken)) {
+            when (
+                val refresh = authRepository.refreshSessionForAccessToken(
+                    failedAccessToken = initialSession.accessToken,
+                    expectedEpoch = originEpoch,
+                )
+            ) {
                 is RefreshResult.Success -> {
-                    onSessionUpdated(refresh.session)
+                    onSessionUpdated(originEpoch, refresh.session)
                     try {
                         block(refresh.session)
                     } catch (retryUnauthorized: CompanionApiException.Unauthorized) {
-                        if (authRepository.clearSessionIfMatchingAccessToken(refresh.session.accessToken)) {
-                            onSessionExpired(retryUnauthorized.message)
+                        if (
+                            authRepository.clearSessionIfMatchingAccessToken(
+                                accessToken = refresh.session.accessToken,
+                                expectedEpoch = originEpoch,
+                            )
+                        ) {
+                            onSessionExpired(originEpoch, retryUnauthorized.message)
                         }
                         throw retryUnauthorized
                     }
                 }
                 is RefreshResult.SessionExpired -> {
-                    onSessionExpired(refresh.message)
+                    // Never expire a replacement login session if a stale in-flight refresh was
+                    // superseded by logout + fresh login.
+                    if (!refresh.superseded) {
+                        onSessionExpired(originEpoch, refresh.message)
+                    }
                     throw CompanionApiException.Unauthorized(message = refresh.message)
                 }
                 is RefreshResult.Failure -> {

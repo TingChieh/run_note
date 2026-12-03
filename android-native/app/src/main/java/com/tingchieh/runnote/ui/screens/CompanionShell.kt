@@ -26,12 +26,18 @@ import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -73,6 +79,7 @@ fun CompanionShell(
     onRefreshSession: () -> Unit,
     onLogout: () -> Unit,
     modifier: Modifier = Modifier,
+    sessionViewModelStoreOwner: ViewModelStoreOwner? = null,
     navController: NavHostController = rememberNavController(),
 ) {
     val colors = RunNoteTheme.colors
@@ -81,16 +88,38 @@ fun CompanionShell(
     val isDetailRoute = currentRoute == ROUTE_ACTIVITY_DETAIL
     val useRail = LocalConfiguration.current.screenWidthDp >= EXPANDED_WIDTH_DP
 
-    val sessionKey = "${authState.session.serverUrl}|${authState.session.user.id}"
+    // Scope all companion ViewModels to the authenticated session store (owned by AuthViewModel
+    // in production, or a local disposable store in standalone tests) so logout / expiration
+    // clears all state and cancels in-flight coroutines immediately.
+    val localFallbackStoreOwner = remember(authState.authSessionEpoch, authState.session.serverUrl, authState.session.user.id) {
+        if (sessionViewModelStoreOwner == null) {
+            object : ViewModelStoreOwner {
+                override val viewModelStore: ViewModelStore = ViewModelStore()
+            }
+        } else {
+            null
+        }
+    }
+    if (localFallbackStoreOwner != null) {
+        DisposableEffect(localFallbackStoreOwner) {
+            onDispose { localFallbackStoreOwner.viewModelStore.clear() }
+        }
+    }
+    val activeStoreOwner = sessionViewModelStoreOwner ?: requireNotNull(localFallbackStoreOwner)
+
+    val sessionKey = "${authState.authSessionEpoch}|${authState.session.serverUrl}|${authState.session.user.id}"
     val dashboardVm: DashboardViewModel = viewModel(
+        viewModelStoreOwner = activeStoreOwner,
         key = "dashboard_$sessionKey",
         factory = DashboardViewModel.factory(repository),
     )
     val activitiesVm: ActivitiesViewModel = viewModel(
+        viewModelStoreOwner = activeStoreOwner,
         key = "activities_$sessionKey",
         factory = ActivitiesViewModel.factory(repository),
     )
     val footprintsVm: FootprintsViewModel = viewModel(
+        viewModelStoreOwner = activeStoreOwner,
         key = "footprints_$sessionKey",
         factory = FootprintsViewModel.factory(repository),
     )
@@ -112,80 +141,85 @@ fun CompanionShell(
     }
 
     val navHost: @Composable (Modifier) -> Unit = { contentModifier ->
-        NavHost(
-            navController = navController,
-            startDestination = CompanionTab.Dashboard.route,
-            modifier = contentModifier,
-        ) {
-            composable(CompanionTab.Dashboard.route) {
-                val state by dashboardVm.uiState.collectAsStateWithLifecycle()
-                DashboardScreen(
-                    state = state,
-                    onPreviousYear = dashboardVm::previousYear,
-                    onNextYear = dashboardVm::nextYear,
-                    onRefresh = dashboardVm::refresh,
-                    onRetryYearSummary = dashboardVm::retryYearSummary,
-                    onRetryAllTimeSummary = dashboardVm::retryAllTimeSummary,
-                    onRetryTrends = dashboardVm::retryMonthlyTrends,
-                    onRetryRecentActivities = dashboardVm::retryRecentActivities,
-                    onActivityClick = openActivityDetail,
-                    onViewAllActivities = { navigateToTab(CompanionTab.Activities) },
-                )
-            }
+        // Provide the session-scoped ViewModelStoreOwner to NavHost so NavControllerViewModel and
+        // per-destination back-stack entries (including ActivityDetailViewModel) are also cleared
+        // immediately when authentication ends instead of leaking into MainActivity's store.
+        CompositionLocalProvider(LocalViewModelStoreOwner provides activeStoreOwner) {
+            NavHost(
+                navController = navController,
+                startDestination = CompanionTab.Dashboard.route,
+                modifier = contentModifier,
+            ) {
+                composable(CompanionTab.Dashboard.route) {
+                    val state by dashboardVm.uiState.collectAsStateWithLifecycle()
+                    DashboardScreen(
+                        state = state,
+                        onPreviousYear = dashboardVm::previousYear,
+                        onNextYear = dashboardVm::nextYear,
+                        onRefresh = dashboardVm::refresh,
+                        onRetryYearSummary = dashboardVm::retryYearSummary,
+                        onRetryAllTimeSummary = dashboardVm::retryAllTimeSummary,
+                        onRetryTrends = dashboardVm::retryMonthlyTrends,
+                        onRetryRecentActivities = dashboardVm::retryRecentActivities,
+                        onActivityClick = openActivityDetail,
+                        onViewAllActivities = { navigateToTab(CompanionTab.Activities) },
+                    )
+                }
 
-            composable(CompanionTab.Activities.route) {
-                val state by activitiesVm.uiState.collectAsStateWithLifecycle()
-                ActivitiesScreen(
-                    state = state,
-                    onRefresh = activitiesVm::refresh,
-                    onRetry = activitiesVm::loadInitial,
-                    onSelectCategory = activitiesVm::selectCategory,
-                    onLoadMore = activitiesVm::loadMore,
-                    onActivityClick = openActivityDetail,
-                )
-            }
+                composable(CompanionTab.Activities.route) {
+                    val state by activitiesVm.uiState.collectAsStateWithLifecycle()
+                    ActivitiesScreen(
+                        state = state,
+                        onRefresh = activitiesVm::refresh,
+                        onRetry = activitiesVm::loadInitial,
+                        onSelectCategory = activitiesVm::selectCategory,
+                        onLoadMore = activitiesVm::loadMore,
+                        onActivityClick = openActivityDetail,
+                    )
+                }
 
-            composable(CompanionTab.Footprints.route) {
-                val state by footprintsVm.uiState.collectAsStateWithLifecycle()
-                FootprintsScreen(
-                    state = state,
-                    onSelectMode = footprintsVm::selectMode,
-                    onSelectAllYears = footprintsVm::selectAllYears,
-                    onSelectYear = footprintsVm::selectYear,
-                    onPreviousYear = footprintsVm::previousYear,
-                    onNextYear = footprintsVm::nextYear,
-                    onRefresh = footprintsVm::refresh,
-                    onRetryFootprints = footprintsVm::retryFootprints,
-                    onRetryProvinces = footprintsVm::retryProvinces,
-                    onOpenActivitiesTab = { navigateToTab(CompanionTab.Activities) },
-                    onActivityClick = openActivityDetail,
-                )
-            }
+                composable(CompanionTab.Footprints.route) {
+                    val state by footprintsVm.uiState.collectAsStateWithLifecycle()
+                    FootprintsScreen(
+                        state = state,
+                        onSelectMode = footprintsVm::selectMode,
+                        onSelectAllYears = footprintsVm::selectAllYears,
+                        onSelectYear = footprintsVm::selectYear,
+                        onPreviousYear = footprintsVm::previousYear,
+                        onNextYear = footprintsVm::nextYear,
+                        onRefresh = footprintsVm::refresh,
+                        onRetryFootprints = footprintsVm::retryFootprints,
+                        onRetryProvinces = footprintsVm::retryProvinces,
+                        onOpenActivitiesTab = { navigateToTab(CompanionTab.Activities) },
+                        onActivityClick = openActivityDetail,
+                    )
+                }
 
-            composable(CompanionTab.Account.route) {
-                AccountScreen(
-                    state = authState,
-                    onRefreshSession = onRefreshSession,
-                    onLogout = onLogout,
-                )
-            }
+                composable(CompanionTab.Account.route) {
+                    AccountScreen(
+                        state = authState,
+                        onRefreshSession = onRefreshSession,
+                        onLogout = onLogout,
+                    )
+                }
 
-            composable(
-                route = ROUTE_ACTIVITY_DETAIL,
-                arguments = listOf(navArgument(ARG_ACTIVITY_ID) { type = NavType.StringType }),
-            ) { entry ->
-                val activityId = entry.arguments?.getString(ARG_ACTIVITY_ID).orEmpty()
-                val detailVm: ActivityDetailViewModel = viewModel(
-                    key = "detail_${sessionKey}_$activityId",
-                    factory = ActivityDetailViewModel.factory(activityId, repository),
-                )
-                val state by detailVm.uiState.collectAsStateWithLifecycle()
-                ActivityDetailScreen(
-                    state = state,
-                    onBack = { navController.popBackStack() },
-                    onRetryDetail = detailVm::load,
-                    onRetryRoute = detailVm::retryRoute,
-                )
+                composable(
+                    route = ROUTE_ACTIVITY_DETAIL,
+                    arguments = listOf(navArgument(ARG_ACTIVITY_ID) { type = NavType.StringType }),
+                ) { entry ->
+                    val activityId = entry.arguments?.getString(ARG_ACTIVITY_ID).orEmpty()
+                    val detailVm: ActivityDetailViewModel = viewModel(
+                        key = "detail_${sessionKey}_$activityId",
+                        factory = ActivityDetailViewModel.factory(activityId, repository),
+                    )
+                    val state by detailVm.uiState.collectAsStateWithLifecycle()
+                    ActivityDetailScreen(
+                        state = state,
+                        onBack = { navController.popBackStack() },
+                        onRetryDetail = detailVm::load,
+                        onRetryRoute = detailVm::retryRoute,
+                    )
+                }
             }
         }
     }

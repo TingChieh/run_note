@@ -34,6 +34,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.Locale
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class CompanionViewModelsTest {
@@ -316,5 +317,43 @@ class CompanionViewModelsTest {
         advanceUntilIdle()
         assertTrue(vm.uiState.value.provinces is Loadable.Content)
         assertEquals(1, (vm.uiState.value.provinces as Loadable.Content).data.provinces.size)
+    }
+
+    @Test
+    fun apiDateParametersAlwaysUseAsciiDigitsRegardlessOfDeviceLocale() = runTest {
+        val originalLocale = Locale.getDefault()
+        val capturedRanges = mutableListOf<Pair<String?, String?>>()
+        try {
+            Locale.setDefault(Locale.forLanguageTag("ar-EG"))
+            val repo = object : FakeCompanionRepository() {
+                override suspend fun getSummary(dateFrom: String?, dateTo: String?): SummaryData {
+                    if (dateFrom != null || dateTo != null) capturedRanges.add(dateFrom to dateTo)
+                    return sampleSummary()
+                }
+
+                override suspend fun getTrends(dateFrom: String, dateTo: String, period: String): TrendsData {
+                    capturedRanges.add(dateFrom to dateTo)
+                    return TrendsData(period, dateFrom, dateTo, emptyList())
+                }
+
+                override suspend fun getFootprints(dateFrom: String, dateTo: String, mode: FootprintMode): FootprintCollectionData {
+                    capturedRanges.add(dateFrom to dateTo)
+                    return super.getFootprints(dateFrom, dateTo, mode)
+                }
+            }
+
+            DashboardViewModel(repo, initialYear = 2026, autoLoad = true)
+            val fpVm = FootprintsViewModel(repo, initialYear = 2026, autoLoad = false)
+            fpVm.selectYear(2026)
+            advanceUntilIdle()
+
+            assertEquals(3, capturedRanges.size)
+            capturedRanges.forEach { (from, to) ->
+                assertEquals("2026-01-01", from)
+                assertEquals("2027-01-01", to)
+            }
+        } finally {
+            Locale.setDefault(originalLocale)
+        }
     }
 }
