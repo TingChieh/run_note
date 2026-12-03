@@ -52,6 +52,8 @@ import com.tingchieh.runnote.data.AllFootprintsData
 import com.tingchieh.runnote.data.CompanionRepository
 import com.tingchieh.runnote.data.FootprintCollectionData
 import com.tingchieh.runnote.data.FootprintMode
+import com.tingchieh.runnote.data.FootprintTrackFeature
+import com.tingchieh.runnote.data.ProvinceCountData
 import com.tingchieh.runnote.data.ProvinceSummaryData
 import com.tingchieh.runnote.data.RoutePoint
 import com.tingchieh.runnote.data.RouteSegmentData
@@ -163,11 +165,42 @@ class RunNoteScaffoldNavigationTest {
             end = RoutePoint(121.48, 31.24),
         )
         override suspend fun getFootprints(dateFrom: String, dateTo: String, mode: FootprintMode) =
-            FootprintCollectionData(mode, "全部年份", null, null, 0, 0, 0, 100, "EPSG:3857", "x", 0, emptyList(), emptyList())
+            FootprintCollectionData(
+                mode = mode,
+                scopeLabel = "全部年份",
+                dateFrom = null,
+                dateTo = null,
+                activityCount = activities.size,
+                visibleActivityCount = activities.size,
+                unsupportedSegmentCount = 0,
+                gridSizeM = 100,
+                gridCrs = "EPSG:3857",
+                countBasis = "distinct_activity",
+                maxCount = 1,
+                tracks = listOf(
+                    FootprintTrackFeature(
+                        activityId = activities.first().id,
+                        segmentIndex = 0,
+                        title = activities.first().title,
+                        activityDate = activities.first().activityDate,
+                        lines = listOf(listOf(RoutePoint(121.47, 31.23), RoutePoint(121.48, 31.24))),
+                    ),
+                ),
+                heatmapCells = emptyList(),
+            )
         override suspend fun getAllFootprints(mode: FootprintMode) =
-            AllFootprintsData(AllFootprintStatus.READY, null, false, false, getFootprints("", "", mode))
+            AllFootprintsData(AllFootprintStatus.READY, "2026-10-20T00:00:00Z", false, false, getFootprints("", "", mode))
         override suspend fun getFootprintProvinces(year: Int?) =
-            ProvinceSummaryData(year, 34, 0, 0, emptyList())
+            ProvinceSummaryData(
+                year = year,
+                total = 34,
+                activityCount = activities.size,
+                locatedActivityCount = activities.size,
+                provinces = listOf(
+                    ProvinceCountData(code = 310000, name = "上海市", activityCount = activities.size - 1),
+                    ProvinceCountData(code = 330000, name = "浙江省", activityCount = 1),
+                ),
+            )
     }
 
     private fun fakeHealthSource(): HealthDataSource = object : HealthDataSource {
@@ -698,7 +731,21 @@ class RunNoteScaffoldNavigationTest {
             actLastRow.bottom <= fabBounds.top,
         )
 
-        // 3. Account logout button clears above the Compact Extended FAB when scrolled to bottom
+        // 3. Footprints bottom control clears above the Compact Extended FAB when scrolled to bottom
+        composeRule.onNodeWithTag("nav_tab_footprints").performClick()
+        composeRule.waitForIdle()
+        repeat(3) {
+            composeRule.onNode(hasScrollAction()).performTouchInput { swipeUp() }
+            composeRule.waitForIdle()
+        }
+        composeRule.onNodeWithTag("footprints_notes_toggle").assertIsDisplayed()
+        val footprintsNotesBounds = composeRule.onNodeWithTag("footprints_notes_toggle").getBoundsInRoot()
+        assertTrue(
+            "Expected scrolled Footprints notes toggle (${footprintsNotesBounds.bottom}) above Compact FAB (${fabBounds.top})",
+            footprintsNotesBounds.bottom <= fabBounds.top,
+        )
+
+        // 4. Account logout button clears above the Compact Extended FAB when scrolled to bottom
         composeRule.onNodeWithTag("nav_tab_account").performClick()
         composeRule.waitForIdle()
         repeat(2) {
