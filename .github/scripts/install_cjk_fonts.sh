@@ -675,6 +675,7 @@ cleanup_all_tracked_pgids() {
   local tracking_file="$3"
   local limit_deadline_ms="$4"
   local t live end_ms total_rem_ms kill_reserve_ms term_budget_ms term_deadline_ms
+  local loop_truncated=0
   local termed_targets=" "
   local escalated_targets=" "
   local batch_args=()
@@ -702,10 +703,12 @@ cleanup_all_tracked_pgids() {
       term_deadline_ms=$(( now_ms_val + term_budget_ms ))
 
       live=0
+      loop_truncated=0
       batch_args=()
       for t in "${collected_targets[@]}"; do
         set_now_ms
         if [ $(( term_deadline_ms - now_ms_val )) -le 50 ]; then
+          loop_truncated=1
           break
         fi
         inspect_target_state "$t" "$term_deadline_ms"
@@ -717,7 +720,7 @@ cleanup_all_tracked_pgids() {
       done
 
       # Re-verify -$root_pid if root_pid exited after calling setsid(2) during the loop.
-      if [ "$live" -eq 0 ] && [ -n "$root_pid" ] && [[ "$root_pid" =~ ^[1-9][0-9]*$ ]]; then
+      if [ "$live" -eq 0 ] && [ "$loop_truncated" -eq 0 ] && [ -n "$root_pid" ] && [[ "$root_pid" =~ ^[1-9][0-9]*$ ]]; then
         set_now_ms
         if [ "$now_ms_val" -lt "$term_deadline_ms" ]; then
           inspect_target_state "-$root_pid" "$term_deadline_ms"
@@ -726,10 +729,12 @@ cleanup_all_tracked_pgids() {
             batch_args+=("-$root_pid" "$target_state_val")
             live=1
           fi
+        else
+          loop_truncated=1
         fi
       fi
 
-      if [ "$live" -eq 0 ] && [ "$now_ms_val" -lt $(( term_deadline_ms - 50 )) ]; then
+      if [ "$live" -eq 0 ] && [ "$loop_truncated" -eq 0 ]; then
         return 0
       fi
 
@@ -748,6 +753,7 @@ cleanup_all_tracked_pgids() {
       while [ "$now_ms_val" -lt "$end_ms" ]; do
         collect_tracked_targets "$root_pid" "$tracking_file"
         live=0
+        loop_truncated=0
         batch_args=()
         for t in "${collected_targets[@]}"; do
           if [[ "$termed_targets" == *" ${t} "* ]]; then
@@ -765,10 +771,11 @@ cleanup_all_tracked_pgids() {
           fi
           set_now_ms
           if [ "$now_ms_val" -ge "$end_ms" ]; then
+            loop_truncated=1
             break
           fi
         done
-        if [ "$live" -eq 0 ] && [ -n "$root_pid" ] && [[ "$root_pid" =~ ^[1-9][0-9]*$ ]]; then
+        if [ "$live" -eq 0 ] && [ "$loop_truncated" -eq 0 ] && [ -n "$root_pid" ] && [[ "$root_pid" =~ ^[1-9][0-9]*$ ]]; then
           inspect_target_state "-$root_pid" "$term_deadline_ms"
           if [ "$target_state_val" != "gone" ]; then
             if [[ "$termed_targets" != *" -${root_pid} "* ]]; then
@@ -781,7 +788,7 @@ cleanup_all_tracked_pgids() {
         if [ "${#batch_args[@]}" -gt 0 ]; then
           deliver_signals_batch TERM "$term_deadline_ms" "${batch_args[@]}" || true
         fi
-        if [ "$live" -eq 0 ]; then
+        if [ "$live" -eq 0 ] && [ "$loop_truncated" -eq 0 ]; then
           return 0
         fi
         set_now_ms
@@ -834,10 +841,16 @@ cleanup_all_tracked_pgids() {
   while [ "$now_ms_val" -lt "$end_ms" ]; do
     collect_tracked_targets "$root_pid" "$tracking_file"
     live=0
+    loop_truncated=0
     batch_args=()
     for t in "${collected_targets[@]}"; do
       inspect_target_state "$t" "$limit_deadline_ms"
       if [ "$target_state_val" = "gone" ]; then
+        set_now_ms
+        if [ "$now_ms_val" -ge "$end_ms" ]; then
+          loop_truncated=1
+          break
+        fi
         continue
       fi
       if { [ "$target_state_val" = "alive_eperm" ] || [ "$target_state_val" = "alive_mixed" ]; } && [[ "$escalated_targets" != *" ${t} "* ]]; then
@@ -853,10 +866,11 @@ cleanup_all_tracked_pgids() {
       fi
       set_now_ms
       if [ "$now_ms_val" -ge "$end_ms" ]; then
+        loop_truncated=1
         break
       fi
     done
-    if [ "$live" -eq 0 ] && [ -n "$root_pid" ] && [[ "$root_pid" =~ ^[1-9][0-9]*$ ]]; then
+    if [ "$live" -eq 0 ] && [ "$loop_truncated" -eq 0 ] && [ -n "$root_pid" ] && [[ "$root_pid" =~ ^[1-9][0-9]*$ ]]; then
       inspect_target_state "-$root_pid" "$limit_deadline_ms"
       if [ "$target_state_val" != "gone" ]; then
         batch_args+=("-$root_pid" "$target_state_val")
@@ -873,7 +887,7 @@ cleanup_all_tracked_pgids() {
         end_ms="$limit_deadline_ms"
       fi
     fi
-    if [ "$live" -eq 0 ]; then
+    if [ "$live" -eq 0 ] && [ "$loop_truncated" -eq 0 ]; then
       return 0
     fi
     set_now_ms
