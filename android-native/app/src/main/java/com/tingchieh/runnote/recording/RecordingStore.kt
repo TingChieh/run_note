@@ -38,10 +38,14 @@ data class UploadItem(
  * keyed by the hashed account (see [com.tingchieh.runnote.cache.accountKeyOf]) and only ever read,
  * shown or uploaded for that account.
  *
+ * Why a session was interrupted is kept in [stateDatabase], not in [database], which keeps the
+ * schema the slice-4 app reads (see [RECORDING_SCHEMA_VERSION]).
+ *
  * All methods block; call them off the main thread.
  */
-class RecordingStore(private val database: RecordingDatabase) {
+class RecordingStore(private val database: RecordingDatabase, stateDatabase: RecordingStateDatabase) {
     private val dao = database.recordingDao()
+    private val stateDao = stateDatabase.stateDao()
 
     /** The most recently written session of any account (see [RecordingDao.activeSession]). */
     fun loadActiveSession(): RecordingSession? = dao.activeSession()?.withLastPoint()
@@ -51,10 +55,30 @@ class RecordingStore(private val database: RecordingDatabase) {
 
     fun loadSession(sessionId: String): RecordingSession? = dao.session(sessionId)?.withLastPoint()
 
-    private fun RecordingSessionEntity.withLastPoint() = toModel(dao.lastPoint(sessionId)?.toModel())
+    private fun RecordingSessionEntity.withLastPoint() =
+        toModel(dao.lastPoint(sessionId)?.toModel(), interruptReasonOf(this))
 
+    /** The stored reason, if it still describes this row (see [SessionInterruptEntity]). */
+    private fun interruptReasonOf(row: RecordingSessionEntity): InterruptReason? {
+        if (row.phase != RecordingPhase.RECOVERED.name || row.recoveredAtWallMs == null) return null
+        val stored = stateDao.interrupt(row.sessionId)?.takeIf { it.recoveredAtWallMs == row.recoveredAtWallMs } ?: return null
+        return InterruptReason.entries.firstOrNull { it.name == stored.reason }
+    }
+
+    /**
+     * The reason is written before the session and removed after it, so a kill in between leaves
+     * either no reason (shown as a system interruption) or one that no longer matches the row.
+     */
     fun saveSession(session: RecordingSession) {
-        dao.upsertSession(session.toEntity())
+        val reason = session.interruptReason.takeIf { session.phase == RecordingPhase.RECOVERED }
+        val recoveredAt = session.recoveredAtWallMs
+        if (reason != null && recoveredAt != null) {
+            stateDao.upsertInterrupts(listOf(SessionInterruptEntity(session.sessionId, reason.name, recoveredAt)))
+            dao.upsertSession(session.toEntity())
+        } else {
+            dao.upsertSession(session.toEntity())
+            stateDao.deleteInterrupt(session.sessionId)
+        }
     }
 
     /** Stores [point] and the session that counts it together; false if the point was already stored. */
@@ -109,6 +133,7 @@ class RecordingStore(private val database: RecordingDatabase) {
             dao.deletePoints(session.sessionId)
             dao.deleteSession(session.sessionId)
         }
+        stateDao.deleteInterrupt(session.sessionId)
         return requireNotNull(dao.queueItem(session.sessionId)).toModel()
     }
 
@@ -117,6 +142,7 @@ class RecordingStore(private val database: RecordingDatabase) {
             dao.deletePoints(sessionId)
             dao.deleteSession(sessionId)
         }
+        stateDao.deleteInterrupt(sessionId)
     }
 
     fun queue(accountKey: String): List<UploadItem> = dao.queue(accountKey).map { it.toModel() }
@@ -166,7 +192,7 @@ class RecordingStore(private val database: RecordingDatabase) {
         }
     }
 
-    private fun RecordingSessionEntity.toModel(last: TrackPoint?) = RecordingSession(
+    private fun RecordingSessionEntity.toModel(last: TrackPoint?, interruptReason: InterruptReason?) = RecordingSession(
         sessionId = sessionId,
         accountKey = accountKey,
         timezone = timezone,
@@ -183,7 +209,7 @@ class RecordingStore(private val database: RecordingDatabase) {
         recoveredAtWallMs = recoveredAtWallMs,
         rejectedFixCount = rejectedFixCount,
         pointLimitReached = pointLimitReached,
-        interruptReason = interruptReason?.let { name -> InterruptReason.entries.firstOrNull { it.name == name } },
+        interruptReason = interruptReason,
     )
 
     private fun RecordingSession.toEntity() = RecordingSessionEntity(
@@ -202,7 +228,6 @@ class RecordingStore(private val database: RecordingDatabase) {
         recoveredAtWallMs = recoveredAtWallMs,
         rejectedFixCount = rejectedFixCount,
         pointLimitReached = pointLimitReached,
-        interruptReason = interruptReason?.name,
     )
 
     private fun TrackPoint.toEntity(sessionId: String) =
@@ -240,14 +265,18 @@ class RecordingStore(private val database: RecordingDatabase) {
         /** GPX characters per payload row: far below the 2 MiB cursor window even as UTF-8. */
         const val PAYLOAD_CHUNK_CHARS = 256 * 1024
 
-        /** Outside Android backup, with deleted rows overwritten on disk. */
+        /**
+         * Outside Android backup, with deleted rows overwritten on disk. A file left at v2 by a
+         * pre-release build is brought back to v1, its interrupt reasons moved to [state].
+         */
         fun openDatabase(
             context: Context,
+            state: RecordingStateDatabase,
             path: String = File(context.applicationContext.noBackupFilesDir, DATABASE_NAME).absolutePath,
         ): RecordingDatabase =
             Room.databaseBuilder(context.applicationContext, RecordingDatabase::class.java, path)
                 .setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
-                .addMigrations(RECORDING_MIGRATION_1_2)
+                .addMigrations(recordingDowngrade2To1 { state.stateDao().upsertInterrupts(it) })
                 .addCallback(object : RoomDatabase.Callback() {
                     override fun onOpen(db: SupportSQLiteDatabase) {
                         db.query("PRAGMA secure_delete = ON").use { it.moveToFirst() }

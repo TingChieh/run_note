@@ -34,8 +34,6 @@ data class RecordingSessionEntity(
     @ColumnInfo(name = "recovered_at_wall_ms") val recoveredAtWallMs: Long?,
     @ColumnInfo(name = "rejected_fix_count") val rejectedFixCount: Long,
     @ColumnInfo(name = "point_limit_reached") val pointLimitReached: Boolean,
-    /** [InterruptReason] name; added in schema v2, null on older rows. */
-    @ColumnInfo(name = "interrupt_reason") val interruptReason: String? = null,
 )
 
 /**
@@ -179,12 +177,44 @@ interface RecordingDao {
     fun pruneUploaded(accountKey: String, keep: Int)
 }
 
-const val RECORDING_SCHEMA_VERSION = 2
+/**
+ * Stays 1: the slice-4 app (#213) opens this file and has no downgrade path, so a newer schema
+ * would crash it after a rollback. State added later lives in [RecordingStateDatabase].
+ */
+const val RECORDING_SCHEMA_VERSION = 1
 
-/** v2: why a RECOVERED session was interrupted (so a parked account switch can say so). */
-val RECORDING_MIGRATION_1_2 = object : Migration(1, 2) {
+/**
+ * Pre-release builds of #214 raised this file to v2 with a `recording_session.interrupt_reason`
+ * column. Rebuild the v1 table with every row and hand the reasons that still mean something to
+ * [carry] (the state store) first. API 29's SQLite has no DROP COLUMN, so the table is copied.
+ */
+fun recordingDowngrade2To1(carry: (List<SessionInterruptEntity>) -> Unit) = object : Migration(2, 1) {
     override fun migrate(db: SupportSQLiteDatabase) {
-        db.execSQL("ALTER TABLE recording_session ADD COLUMN interrupt_reason TEXT")
+        val reasons = mutableListOf<SessionInterruptEntity>()
+        db.query(
+            "SELECT session_id, interrupt_reason, recovered_at_wall_ms FROM recording_session " +
+                "WHERE phase = 'RECOVERED' AND interrupt_reason IS NOT NULL AND recovered_at_wall_ms IS NOT NULL",
+        ).use { c ->
+            while (c.moveToNext()) {
+                val reason = c.getString(1)
+                if (InterruptReason.entries.any { it.name == reason }) reasons += SessionInterruptEntity(c.getString(0), reason, c.getLong(2))
+            }
+        }
+        if (reasons.isNotEmpty()) carry(reasons)
+        db.execSQL(
+            "CREATE TABLE `recording_session_v1` (`session_id` TEXT NOT NULL, `account_key` TEXT NOT NULL, " +
+                "`timezone` TEXT NOT NULL, `phase` TEXT NOT NULL, `started_at_wall_ms` INTEGER NOT NULL, " +
+                "`accumulated_active_ms` INTEGER NOT NULL, `active_since_wall_ms` INTEGER, `active_since_elapsed_ms` INTEGER, " +
+                "`last_heartbeat_wall_ms` INTEGER NOT NULL, `segment` INTEGER NOT NULL, `point_count` INTEGER NOT NULL, " +
+                "`distance_m` REAL NOT NULL, `recovered_at_wall_ms` INTEGER, `rejected_fix_count` INTEGER NOT NULL, " +
+                "`point_limit_reached` INTEGER NOT NULL, PRIMARY KEY(`session_id`))",
+        )
+        val columns = "session_id, account_key, timezone, phase, started_at_wall_ms, accumulated_active_ms, " +
+            "active_since_wall_ms, active_since_elapsed_ms, last_heartbeat_wall_ms, segment, point_count, distance_m, " +
+            "recovered_at_wall_ms, rejected_fix_count, point_limit_reached"
+        db.execSQL("INSERT INTO recording_session_v1 ($columns) SELECT $columns FROM recording_session")
+        db.execSQL("DROP TABLE recording_session")
+        db.execSQL("ALTER TABLE recording_session_v1 RENAME TO recording_session")
     }
 }
 

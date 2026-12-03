@@ -23,7 +23,7 @@ import org.robolectric.annotation.Config
 class RecordingControllerTest {
 
     private val db = inMemoryRecordingDb()
-    private val store = RecordingStore(db)
+    private val store = RecordingStore(db, inMemoryRecordingStateDb())
     private val clock = FakeClock()
     private val ids = sessionIds()
 

@@ -40,6 +40,7 @@ import com.tingchieh.runnote.recording.RecordingUploadResult
 import com.tingchieh.runnote.recording.RecordingUploadSource
 import com.tingchieh.runnote.recording.RecordingUploader
 import com.tingchieh.runnote.recording.inMemoryRecordingDb
+import com.tingchieh.runnote.recording.inMemoryRecordingStateDb
 import com.tingchieh.runnote.recording.runFix
 import com.tingchieh.runnote.recording.sessionIds
 import com.tingchieh.runnote.testing.session
@@ -64,7 +65,7 @@ class RecordingShellUiTest {
     val compose = createComposeRule()
 
     private val signedIn = session("11111111-1111-4111-8111-111111111111")
-    private val store = RecordingStore(inMemoryRecordingDb())
+    private val store = RecordingStore(inMemoryRecordingDb(), inMemoryRecordingStateDb())
     private val clock = FakeClock()
     private val controller = RecordingController(store, clock, Dispatchers.Unconfined, sessionIds(), "test")
     private val uploadAttempts = mutableListOf<String>()

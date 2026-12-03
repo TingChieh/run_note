@@ -33,6 +33,7 @@ import com.tingchieh.runnote.recording.RecordingUploader
 import com.tingchieh.runnote.recording.TrackPoint
 import com.tingchieh.runnote.recording.UploadStatus
 import com.tingchieh.runnote.recording.inMemoryRecordingDb
+import com.tingchieh.runnote.recording.inMemoryRecordingStateDb
 import com.tingchieh.runnote.recording.sessionIds
 import com.tingchieh.runnote.testing.session
 import com.tingchieh.runnote.ui.screens.CompanionShell
@@ -59,7 +60,7 @@ class RecordingRetryUiTest {
 
     private val signedIn = session("11111111-1111-4111-8111-111111111111")
     private val account = accountKeyOf(signedIn)
-    private val store = RecordingStore(inMemoryRecordingDb())
+    private val store = RecordingStore(inMemoryRecordingDb(), inMemoryRecordingStateDb())
     private val clock = FakeClock()
     private val attempts = mutableListOf<String>()
     private var online = true
