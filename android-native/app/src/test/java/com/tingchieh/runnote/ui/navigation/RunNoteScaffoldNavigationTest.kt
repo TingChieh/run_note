@@ -826,11 +826,16 @@ class RunNoteScaffoldNavigationTest {
         composeRule.onNodeWithTag("record_back").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
 
-        // Medium Rail pill exposes semantic OnClick + Role.Button + single ContentDescription (without
-        // duplicating abbreviated inner Text) and navigates to record via semantic OnClick
+        // Medium Rail pill exposes a single leaf node with semantic OnClick + Role.Button +
+        // ContentDescription (no empty clickable parent or duplicate children) and navigates via OnClick
         boxWidth = 768.dp
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("recording_return_strip")
+        val railStrip = composeRule.onNodeWithTag("recording_return_strip")
+        assertTrue(
+            "Expected Rail recording pill to expose zero child semantics nodes, found ${railStrip.fetchSemanticsNode().children.size}",
+            railStrip.fetchSemanticsNode().children.isEmpty(),
+        )
+        railStrip
             .assertIsDisplayed()
             .assertHasClickAction()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))

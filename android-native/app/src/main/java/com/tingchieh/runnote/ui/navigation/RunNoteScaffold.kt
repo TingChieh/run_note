@@ -2,6 +2,7 @@ package com.tingchieh.runnote.ui.navigation
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -53,6 +54,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
@@ -63,8 +65,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -568,38 +570,51 @@ private fun RailPrimaryAction(state: RunNotePrimaryFabState) {
             }
         }
         is RunNotePrimaryFabState.RecordingInProgress -> {
-            Surface(
-                onClick = state.onClick,
-                shape = RunNoteTheme.androidShapes.large,
-                color = RunNoteTheme.fixed.recordingPill,
-                contentColor = RunNoteTheme.fixed.onRecordingPill,
-                shadowElevation = RunNoteTheme.androidElevation.level3,
-                modifier = Modifier
-                    .padding(horizontal = RunNoteTheme.androidSpacing.space1)
-                    .defaultMinSize(
-                        minWidth = RunNoteTheme.dimens.fabSize,
-                        minHeight = RunNoteTheme.dimens.fabSize,
-                    )
-                    .testTag("recording_return_strip")
-                    .semantics {
-                        role = Role.Button
-                        contentDescription = state.text
-                    },
+            // Fixed high-contrast yellow pill that never follows Material You dynamic color.
+            // Keep visual pill hidden from accessibility and place clickable+label on a single
+            // leaf overlay so UIAutomator / TalkBack sees contentDescription + clickable on one node.
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.padding(horizontal = RunNoteTheme.androidSpacing.space1),
             ) {
-                Column(
+                Surface(
+                    shape = RunNoteTheme.androidShapes.large,
+                    color = RunNoteTheme.fixed.recordingPill,
+                    contentColor = RunNoteTheme.fixed.onRecordingPill,
+                    shadowElevation = RunNoteTheme.androidElevation.level3,
                     modifier = Modifier
-                        .padding(
+                        .defaultMinSize(
+                            minWidth = RunNoteTheme.dimens.fabSize,
+                            minHeight = RunNoteTheme.dimens.fabSize,
+                        )
+                        .clearAndSetSemantics { hideFromAccessibility() },
+                ) {
+                    Column(
+                        modifier = Modifier.padding(
                             horizontal = RunNoteTheme.androidSpacing.space2,
                             vertical = RunNoteTheme.androidSpacing.space2,
+                        ),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Text(
+                            text = state.railShortText,
+                            style = MaterialTheme.typography.labelMedium,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.clearAndSetSemantics { hideFromAccessibility() },
                         )
-                        .clearAndSetSemantics {},
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Text(
-                        text = state.railShortText,
-                        style = MaterialTheme.typography.labelMedium,
-                        textAlign = TextAlign.Center,
+                    }
+                }
+                CompositionLocalProvider(LocalContentColor provides RunNoteTheme.fixed.onRecordingPill) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .clip(RunNoteTheme.androidShapes.large)
+                            .clickable(role = Role.Button, onClick = state.onClick)
+                            .testTag("recording_return_strip")
+                            .semantics {
+                                contentDescription = state.text
+                            },
                     )
                 }
             }
