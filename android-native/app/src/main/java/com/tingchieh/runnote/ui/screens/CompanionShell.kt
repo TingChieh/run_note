@@ -551,7 +551,9 @@ private fun RecordingUploadEffects(support: RecordingSupport, accountKey: String
     val requestFlush: () -> Unit = { flushScope.launch { support.uploader.flush(accountKey) } }
     LaunchedEffect(support, accountKey, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            support.controller.ensureLoaded()
+            // A previous account's unfinished run (its sign-in expired) is parked here, before this
+            // account can see the record screen; its GPS and notification stop with it.
+            support.controller.bindAccount(accountKey)
             support.uploader.refresh(accountKey)
             requestFlush()
             support.networkAvailable.collect { requestFlush() }

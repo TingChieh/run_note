@@ -10,8 +10,13 @@ import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
-/** The active session (at most one row in practice). */
+/**
+ * Unfinished sessions: at most one per account. Only the signed-in account's session is live; one
+ * of another account is parked as RECOVERED until that account signs in again.
+ */
 @Entity(tableName = "recording_session")
 data class RecordingSessionEntity(
     @PrimaryKey @ColumnInfo(name = "session_id") val sessionId: String,
@@ -95,8 +100,19 @@ data class UploadPayloadChunkEntity(
 
 @Dao
 interface RecordingDao {
-    @Query("SELECT * FROM recording_session ORDER BY started_at_wall_ms DESC LIMIT 1")
+    /**
+     * The session written to most recently, whatever its account: what a process without a
+     * signed-in account (a sticky service restart) continues. A parked session's last write is the
+     * moment it was parked, so the account that recorded after it comes first.
+     */
+    @Query("SELECT * FROM recording_session ORDER BY last_heartbeat_wall_ms DESC, started_at_wall_ms DESC LIMIT 1")
     fun activeSession(): RecordingSessionEntity?
+
+    @Query("SELECT * FROM recording_session WHERE account_key = :accountKey ORDER BY started_at_wall_ms DESC LIMIT 1")
+    fun activeSessionFor(accountKey: String): RecordingSessionEntity?
+
+    @Query("SELECT * FROM recording_session WHERE session_id = :sessionId")
+    fun session(sessionId: String): RecordingSessionEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun upsertSession(row: RecordingSessionEntity)
@@ -161,7 +177,46 @@ interface RecordingDao {
     fun pruneUploaded(accountKey: String, keep: Int)
 }
 
+/**
+ * Stays 1: the slice-4 app (#213) opens this file and has no downgrade path, so a newer schema
+ * would crash it after a rollback. State added later lives in [RecordingStateDatabase].
+ */
 const val RECORDING_SCHEMA_VERSION = 1
+
+/**
+ * Pre-release builds of #214 raised this file to v2 with a `recording_session.interrupt_reason`
+ * column. Rebuild the v1 table with every row and hand the reasons that still mean something to
+ * [carry] (the state store) first. API 29's SQLite has no DROP COLUMN, so the table is copied.
+ */
+fun recordingDowngrade2To1(carry: (List<SessionInterruptEntity>) -> Unit) = object : Migration(2, 1) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        val reasons = mutableListOf<SessionInterruptEntity>()
+        db.query(
+            "SELECT session_id, interrupt_reason, recovered_at_wall_ms FROM recording_session " +
+                "WHERE phase = 'RECOVERED' AND interrupt_reason IS NOT NULL AND recovered_at_wall_ms IS NOT NULL",
+        ).use { c ->
+            while (c.moveToNext()) {
+                val reason = c.getString(1)
+                if (InterruptReason.entries.any { it.name == reason }) reasons += SessionInterruptEntity(c.getString(0), reason, c.getLong(2))
+            }
+        }
+        if (reasons.isNotEmpty()) carry(reasons)
+        db.execSQL(
+            "CREATE TABLE `recording_session_v1` (`session_id` TEXT NOT NULL, `account_key` TEXT NOT NULL, " +
+                "`timezone` TEXT NOT NULL, `phase` TEXT NOT NULL, `started_at_wall_ms` INTEGER NOT NULL, " +
+                "`accumulated_active_ms` INTEGER NOT NULL, `active_since_wall_ms` INTEGER, `active_since_elapsed_ms` INTEGER, " +
+                "`last_heartbeat_wall_ms` INTEGER NOT NULL, `segment` INTEGER NOT NULL, `point_count` INTEGER NOT NULL, " +
+                "`distance_m` REAL NOT NULL, `recovered_at_wall_ms` INTEGER, `rejected_fix_count` INTEGER NOT NULL, " +
+                "`point_limit_reached` INTEGER NOT NULL, PRIMARY KEY(`session_id`))",
+        )
+        val columns = "session_id, account_key, timezone, phase, started_at_wall_ms, accumulated_active_ms, " +
+            "active_since_wall_ms, active_since_elapsed_ms, last_heartbeat_wall_ms, segment, point_count, distance_m, " +
+            "recovered_at_wall_ms, rejected_fix_count, point_limit_reached"
+        db.execSQL("INSERT INTO recording_session_v1 ($columns) SELECT $columns FROM recording_session")
+        db.execSQL("DROP TABLE recording_session")
+        db.execSQL("ALTER TABLE recording_session_v1 RENAME TO recording_session")
+    }
+}
 
 @Database(
     entities = [RecordingSessionEntity::class, TrackPointEntity::class, UploadQueueEntity::class, UploadPayloadChunkEntity::class],

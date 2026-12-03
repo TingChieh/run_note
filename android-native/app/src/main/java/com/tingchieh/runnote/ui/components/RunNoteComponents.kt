@@ -232,6 +232,8 @@ fun LedgerRow(
     label: String,
     value: String,
     modifier: Modifier = Modifier,
+    /** Pass [Int.MAX_VALUE] where the value must never be cut (it then wraps at large font sizes). */
+    valueMaxLines: Int = 2,
 ) {
     val colors = RunNoteTheme.colors
     Row(
@@ -256,7 +258,7 @@ fun LedgerRow(
             text = value,
             style = RunNoteTheme.typography.metaMono,
             color = colors.textDefault,
-            maxLines = 2,
+            maxLines = valueMaxLines,
             overflow = TextOverflow.Ellipsis,
         )
     }

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -67,11 +68,13 @@ import androidx.compose.ui.unit.TextUnit
 import com.tingchieh.runnote.R
 import com.tingchieh.runnote.recording.FinishOutcome
 import com.tingchieh.runnote.recording.GpsSignal
+import com.tingchieh.runnote.recording.InterruptReason
 import com.tingchieh.runnote.recording.LocationAccess
 import com.tingchieh.runnote.recording.PermissionAction
 import com.tingchieh.runnote.recording.RecordingPermissionPolicy
 import com.tingchieh.runnote.recording.RecordingPhase
 import com.tingchieh.runnote.recording.RecordingSession
+import com.tingchieh.runnote.recording.RecordingStateMachine
 import com.tingchieh.runnote.recording.UploadItem
 import com.tingchieh.runnote.recording.UploadStatus
 import com.tingchieh.runnote.ui.components.FeedbackTone
@@ -277,13 +280,14 @@ private fun PreRunPage(
             )
         }
         Column {
-            LedgerRow(label = "定位方式", value = "手机 GPS · 前台服务")
+            LedgerRow(label = "定位方式", value = "手机 GPS · 前台服务", valueMaxLines = Int.MAX_VALUE)
             LedgerRow(
                 label = "网络与同步",
                 value = if (state.online) "在线 · 结束后自动上传" else "离线 · 联网后自动上传",
+                valueMaxLines = Int.MAX_VALUE,
                 modifier = Modifier.testTag("record_network_row").semantics(mergeDescendants = true) {},
             )
-            LedgerRow(label = "通知", value = if (readiness.notificationsGranted) "已允许" else "未允许")
+            LedgerRow(label = "通知", value = if (readiness.notificationsGranted) "已允许" else "未允许", valueMaxLines = Int.MAX_VALUE)
         }
         PermissionNotice(readiness.access)
         if (readiness.access == LocationAccess.GRANTED && !readiness.locationEnabled) {
@@ -400,12 +404,12 @@ private fun FinishedPage(
             )
         }
         Column {
-            LedgerRow(label = "开始", value = formatDayTime(item.startedAtMs, zone))
-            LedgerRow(label = "用时（本机）", value = formatElapsed(item.activeMs))
-            LedgerRow(label = "轨迹点", value = "${item.pointCount} 点 · ${item.segmentCount} 段")
+            LedgerRow(label = "开始", value = formatDayTime(item.startedAtMs, zone), valueMaxLines = Int.MAX_VALUE)
+            LedgerRow(label = "用时（本机）", value = formatElapsed(item.activeMs), valueMaxLines = Int.MAX_VALUE)
+            LedgerRow(label = "轨迹点", value = "${item.pointCount} 点 · ${item.segmentCount} 段", valueMaxLines = Int.MAX_VALUE)
             if (item.status == UploadStatus.UPLOADED) {
-                item.serverDistanceM?.let { LedgerRow(label = "服务端距离", value = "${formatKm(it)} km") }
-                item.serverElapsedS?.let { LedgerRow(label = "服务端用时", value = formatElapsed((it * 1000).toLong())) }
+                item.serverDistanceM?.let { LedgerRow(label = "服务端距离", value = "${formatKm(it)} km", valueMaxLines = Int.MAX_VALUE) }
+                item.serverElapsedS?.let { LedgerRow(label = "服务端用时", value = formatElapsed((it * 1000).toLong()), valueMaxLines = Int.MAX_VALUE) }
             }
         }
         UploadStatusStrip(item, state.online, nowWallMs, zone, Modifier.testTag("record_saved_upload_status").semantics(mergeDescendants = true) {})
@@ -523,6 +527,11 @@ private fun QueueAction(label: String, tag: String, danger: Boolean = false, onC
 // ---------------------------------------------------------------------------------------------
 // Ink surface: recording, paused, recovered, saving
 
+/**
+ * The recording surface. Its weighted spacers centre the figures and push the actions to the
+ * bottom of the window; when notices, a narrow window or a large font make the content taller than
+ * the window, the spacers collapse and the page scrolls, so no action is ever squeezed or cut off.
+ */
 @Composable
 private fun InkPage(modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
     Box(
@@ -531,13 +540,22 @@ private fun InkPage(modifier: Modifier, content: @Composable ColumnScope.() -> U
             .background(RunNoteTheme.fixed.recordingSurface)
             .testTag("record_screen"),
     ) {
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = RunNoteTheme.layout.appPageMarginPhone, vertical = RunNoteTheme.spacing.space2),
-            content = content,
-        )
+                .windowInsetsPadding(WindowInsets.safeDrawing),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    // Under the scroll the height is unbounded: weights share out what is left of
+                    // this minimum, and are zero once the content is taller.
+                    .heightIn(min = maxHeight)
+                    .padding(horizontal = RunNoteTheme.layout.appPageMarginPhone, vertical = RunNoteTheme.spacing.space2),
+                content = content,
+            )
+        }
     }
 }
 
@@ -595,25 +613,40 @@ private fun ActivePage(
                     .semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
+        val accountSwitch = session.interruptReason == InterruptReason.ACCOUNT_SWITCH
         if (session.phase == RecordingPhase.RECOVERED) {
             InkNotice(
                 text = buildString {
                     append("记录在 ")
                     append(formatClock(session.recoveredAtWallMs ?: session.lastHeartbeatWallMs, zone).take(5))
-                    append(" 被系统中断，已保留 ${session.pointCount} 个轨迹点和 ${formatElapsed(session.accumulatedActiveMs)} 用时。")
-                    append("继续会从当前位置开始新的一段。")
+                    if (accountSwitch) {
+                        append(" 因登录失效、本机登录了其他账号而暂停保存，")
+                    } else {
+                        append(" 被系统中断，")
+                    }
+                    append("已保留 ${session.pointCount} 个轨迹点和 ${formatElapsed(session.accumulatedActiveMs)} 用时。")
+                    if (!session.segmentLimitReached) append("继续会从当前位置开始新的一段。")
                 },
                 tag = "record_recovered_notice",
             )
         } else if (session.recoveredAtWallMs != null && session.phase == RecordingPhase.RECORDING) {
-            InkNotice(text = "记录曾被系统中断，已继续记录；中断期间没有轨迹。", tag = "record_auto_resumed_notice")
+            InkNotice(
+                text = if (accountSwitch) "记录曾因切换账号暂停，已继续记录；暂停期间没有轨迹。" else "记录曾被系统中断，已继续记录；中断期间没有轨迹。",
+                tag = "record_auto_resumed_notice",
+            )
+        }
+        if (session.segmentLimitReached && session.phase != RecordingPhase.RECORDING) {
+            InkNotice(
+                text = "暂停次数已达上限（${RecordingStateMachine.MAX_SEGMENTS} 段），无法继续这次记录。请结束保存，已记录的轨迹都会保留。",
+                tag = "record_segment_limit",
+            )
         }
         if (storageError != null) {
             // Points (or a pause) failed to persist: say plainly that the track is not being kept.
             InkNotice(text = "$storageError。新的轨迹点暂时没有保存，记录可能不完整。", tag = "record_storage_error")
         }
         if (session.pointLimitReached) {
-            InkNotice(text = "轨迹点已达上限 ${com.tingchieh.runnote.recording.RecordingStateMachine.MAX_POINTS}，请结束本次记录。", tag = "record_point_limit")
+            InkNotice(text = "轨迹点已达上限 ${RecordingStateMachine.MAX_POINTS}，请结束本次记录。", tag = "record_point_limit")
         }
         Spacer(Modifier.weight(1f))
         RecordingFigures(session.distanceM, elapsed)
@@ -629,6 +662,8 @@ private fun ActivePage(
             else -> {
                 val access = screen.readiness.access
                 when {
+                    // Resuming would reuse the last segment and bridge the gap: finishing is the only way on.
+                    session.segmentLimitReached -> Unit
                     RecordingPermissionPolicy.actionFor(access) == PermissionAction.REQUEST ->
                         InkButton("允许精确位置后继续", actions.onRequestPermission, Modifier.testTag("record_request_permission"))
                     RecordingPermissionPolicy.actionFor(access) == PermissionAction.OPEN_APP_SETTINGS ->

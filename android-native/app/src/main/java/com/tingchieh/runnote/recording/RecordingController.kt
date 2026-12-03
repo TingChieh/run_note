@@ -39,6 +39,9 @@ data class RecordingSnapshot(
  * The single owner of the recording session in this process. The foreground service feeds it
  * fixes and follows its phase; the UI sends commands and renders [state]. Every change is written
  * to [store] before it is published, so what the screen shows is what survives a process kill.
+ *
+ * [state] holds one session: the signed-in account's ([bindAccount]). Until an account is bound
+ * (a sticky service restart in a fresh process) it is the most recently written session.
  */
 class RecordingController(
     private val store: RecordingStore,
@@ -48,6 +51,9 @@ class RecordingController(
     private val creatorVersion: String = "",
 ) {
     private val mutex = Mutex()
+
+    /** The signed-in account, once the UI has bound one; null in a process started by a sticky restart. */
+    private var boundAccountKey: String? = null
     private val _state = MutableStateFlow(RecordingSnapshot())
     val state: StateFlow<RecordingSnapshot> = _state.asStateFlow()
 
@@ -59,8 +65,19 @@ class RecordingController(
         current()
     }
 
+    /**
+     * [accountKey] is the signed-in account. An unfinished session of any other account (its
+     * sign-in expired, then someone else signed in) is parked as RECOVERED with every point kept
+     * ([RecordingStateMachine.park]); this account's own unfinished session, if any, becomes the
+     * current one. The parked session is never shown to, uploaded for or resumed by this account,
+     * and is offered again (继续 / 结束) when its own account signs in.
+     */
+    suspend fun bindAccount(accountKey: String): RecordingSnapshot = locked {
+        bind(accountKey)
+    }
+
     suspend fun start(accountKey: String, timezone: String): RecordingSnapshot = locked {
-        val existing = current().session
+        val existing = bind(accountKey).session
         if (existing != null) return@locked _state.value
         val session = RecordingStateMachine.start(
             sessionId = newSessionId(),
@@ -74,11 +91,24 @@ class RecordingController(
 
     suspend fun pause(): RecordingSnapshot = transition { RecordingStateMachine.pause(it, clock.wallMs(), clock.elapsedMs()) }
 
-    suspend fun resume(): RecordingSnapshot = transition { RecordingStateMachine.resume(it, clock.wallMs(), clock.elapsedMs()) }
+    /**
+     * A parked session (set aside for another account's sign-in) resumes only once its own account
+     * is bound: never from the notification of a process no one has signed in to.
+     */
+    suspend fun resume(): RecordingSnapshot = transition {
+        if (it.isParked && it.accountKey != boundAccountKey) it else RecordingStateMachine.resume(it, clock.wallMs(), clock.elapsedMs())
+    }
 
-    /** Called by the service on a sticky restart: a session it was recording continues on its own. */
+    /**
+     * Called by the service on a sticky restart: a session it was recording continues on its own.
+     * A session parked for another account's sign-in never does; it waits for its own account.
+     */
     suspend fun resumeAfterRestart(): RecordingSnapshot = transition {
-        if (it.phase == RecordingPhase.RECOVERED) RecordingStateMachine.resume(it, clock.wallMs(), clock.elapsedMs()) else it
+        if (it.phase == RecordingPhase.RECOVERED && !it.isParked) {
+            RecordingStateMachine.resume(it, clock.wallMs(), clock.elapsedMs())
+        } else {
+            it
+        }
     }
 
     /** The foreground service was refused: stop counting time and offer 继续 (see [RecordingStateMachine.interrupt]). */
@@ -95,7 +125,7 @@ class RecordingController(
             publish(next)
         } else {
             // Already stored (a replay after restart): keep the persisted view authoritative.
-            publish(store.loadActiveSession() ?: session)
+            publish(store.loadSession(session.sessionId) ?: session)
         }
     }
 
@@ -144,6 +174,25 @@ class RecordingController(
         val session = current().session ?: return@locked _state.value
         val next = change(session)
         if (next == session) _state.value else persist(next)
+    }
+
+    /** Must run under [mutex]. */
+    private suspend fun bind(accountKey: String): RecordingSnapshot {
+        val session = current().session
+        boundAccountKey = accountKey
+        if (session?.accountKey == accountKey) return _state.value
+        if (session != null) {
+            val parked = RecordingStateMachine.park(session, clock.wallMs(), clock.elapsedMs())
+            if (parked != session) store.saveSession(parked)
+        }
+        // With no current session this account may still have one set aside while another was bound.
+        val loaded = store.loadActiveSession(accountKey)
+        val own = loaded?.let { RecordingStateMachine.recover(it, clock.wallMs()) }
+        if (own != null && own != loaded) store.saveSession(own)
+        val finish = _state.value.lastFinish?.takeUnless { it is FinishOutcome.Saved && it.item.accountKey != accountKey }
+        _state.update { it.copy(session = own, lastFinish = finish) }
+        if (own?.phase == RecordingPhase.FINISHING) complete(own)
+        return _state.value
     }
 
     /** Must run under [mutex]. */

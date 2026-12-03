@@ -13,17 +13,26 @@ import com.tingchieh.runnote.ui.recording.formatElapsed
 import com.tingchieh.runnote.ui.recording.formatKm
 import com.tingchieh.runnote.ui.recording.gpsStatusLabel
 
-/** The persistent foreground-service notification: what is being recorded, and pause/resume. */
+/**
+ * The persistent foreground-service notification: what is being recorded, and pause/resume.
+ *
+ * Distance, time and GPS state are private: on a secure lock screen the system shows only
+ * [publicVersion], which says that RunNote is recording and nothing else (no distance, time,
+ * route or account).
+ */
 object RecordingNotifications {
     const val CHANNEL_ID = "recording"
     const val NOTIFICATION_ID = 4101
+
+    /** The only text a locked screen may show. */
+    const val PUBLIC_TITLE = "RunNote 跑步记录中"
 
     fun ensureChannel(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         val channel = NotificationChannel(CHANNEL_ID, "运动记录", NotificationManager.IMPORTANCE_LOW).apply {
             description = "记录跑步时显示用时、距离和 GPS 状态"
             setShowBadge(false)
-            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            lockscreenVisibility = Notification.VISIBILITY_PRIVATE
         }
         manager.createNotificationChannel(channel)
     }
@@ -41,7 +50,8 @@ object RecordingNotifications {
             .setOnlyAlertOnce(true)
             .setSilent(true)
             .setCategory(NotificationCompat.CATEGORY_WORKOUT)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicVersion(context))
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setContentIntent(openApp(context))
         if (session == null) {
@@ -62,10 +72,25 @@ object RecordingNotifications {
                 .setContentTitle("已暂停 · $distance km")
                 .setContentText("用时 ${formatElapsed(elapsed)}")
                 .setShowWhen(false)
-                .addAction(0, "继续", serviceAction(context, RecordingService.ACTION_RESUME))
+                .apply {
+                    // At the segment limit the run can only be finished, which happens in the app; a
+                    // parked run waits for its own account to sign in.
+                    if (!session.segmentLimitReached && !session.isParked) addAction(0, "继续", serviceAction(context, RecordingService.ACTION_RESUME))
+                }
                 .build()
         }
     }
+
+    /** The redacted lock-screen form: a fixed title, no figures, no chronometer, no actions. */
+    fun publicVersion(context: Context): Notification = NotificationCompat.Builder(context, CHANNEL_ID)
+        .setSmallIcon(R.drawable.ic_rn_route)
+        .setContentTitle(PUBLIC_TITLE)
+        .setCategory(NotificationCompat.CATEGORY_WORKOUT)
+        .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+        .setShowWhen(false)
+        .setOngoing(true)
+        .setSilent(true)
+        .build()
 
     private fun openApp(context: Context): PendingIntent = PendingIntent.getActivity(
         context,

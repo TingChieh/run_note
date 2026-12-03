@@ -37,6 +37,7 @@ import com.tingchieh.runnote.recording.RecordingUploadResult
 import com.tingchieh.runnote.recording.RecordingUploadSource
 import com.tingchieh.runnote.recording.RecordingUploader
 import com.tingchieh.runnote.recording.inMemoryRecordingDb
+import com.tingchieh.runnote.recording.inMemoryRecordingStateDb
 import com.tingchieh.runnote.recording.sessionIds
 import com.tingchieh.runnote.testing.session
 import com.tingchieh.runnote.ui.recording.RecordingSupport
@@ -146,7 +147,7 @@ class ShellScreenshotTest {
     }
 
     private fun syntheticRecordingSupport(): RecordingSupport {
-        val store = RecordingStore(inMemoryRecordingDb())
+        val store = RecordingStore(inMemoryRecordingDb(), inMemoryRecordingStateDb())
         val clock = FakeClock()
         val controller = RecordingController(store, clock, Dispatchers.Unconfined, sessionIds(), "test")
         val uploader = RecordingUploader(

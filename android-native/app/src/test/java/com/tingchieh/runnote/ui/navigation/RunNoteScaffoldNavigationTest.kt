@@ -75,6 +75,7 @@ import com.tingchieh.runnote.recording.RecordingUploadResult
 import com.tingchieh.runnote.recording.RecordingUploadSource
 import com.tingchieh.runnote.recording.RecordingUploader
 import com.tingchieh.runnote.recording.inMemoryRecordingDb
+import com.tingchieh.runnote.recording.inMemoryRecordingStateDb
 import com.tingchieh.runnote.recording.sessionIds
 import com.tingchieh.runnote.sync.ActivitySync
 import com.tingchieh.runnote.sync.SyncOutcome
@@ -176,7 +177,7 @@ class RunNoteScaffoldNavigationTest {
     }
 
     private fun fakeRecordingSupport(): RecordingSupport {
-        val store = RecordingStore(inMemoryRecordingDb())
+        val store = RecordingStore(inMemoryRecordingDb(), inMemoryRecordingStateDb())
         val clock = FakeClock()
         val controller = RecordingController(store, clock, Dispatchers.Unconfined, sessionIds(), "test")
         val uploader = RecordingUploader(

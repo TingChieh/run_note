@@ -15,6 +15,10 @@ package com.tingchieh.runnote.recording
  * the process died while recording. Its open interval is closed at the last persisted heartbeat,
  * so the timer never counts time nothing was measured. FINISHING found on disk is completed
  * without asking (the user already chose to finish).
+ *
+ * Sessions are kept per account: when another account signs in, a session of the previous account
+ * is parked as RECOVERED ([InterruptReason.ACCOUNT_SWITCH]) with its points kept, and waits for
+ * that account to sign in again. The engine works only on the signed-in account's session.
  */
 enum class RecordingPhase {
     IDLE,
@@ -22,6 +26,18 @@ enum class RecordingPhase {
     PAUSED,
     RECOVERED,
     FINISHING,
+}
+
+/** Why a session is RECOVERED, for the notice the original account sees. */
+enum class InterruptReason {
+    /** The process died while recording (or a legacy row with no reason). */
+    PROCESS_DEATH,
+
+    /** The foreground service could not start, so no GPS could arrive. */
+    SERVICE_REFUSED,
+
+    /** Another account signed in (e.g. after this account's sign-in expired) while it was unfinished. */
+    ACCOUNT_SWITCH,
 }
 
 /** One fix as the location provider delivered it, before any filtering. */
@@ -68,11 +84,25 @@ data class RecordingSession(
     val recoveredAtWallMs: Long? = null,
     val rejectedFixCount: Long = 0,
     val pointLimitReached: Boolean = false,
+    /** Set with [recoveredAtWallMs]; null on rows written before it existed (treated as a process death). */
+    val interruptReason: InterruptReason? = null,
 ) {
     fun elapsedMs(nowElapsedMs: Long): Long {
         val open = activeSinceElapsedMs?.let { (nowElapsedMs - it).coerceAtLeast(0) } ?: 0L
         return accumulatedActiveMs + open
     }
+
+    /**
+     * The last segment the server accepts ([RecordingStateMachine.MAX_SEGMENTS]) already holds
+     * points, so the run cannot be resumed without measuring across the gap: it can only be
+     * finished (or discarded). Nothing recorded is lost.
+     */
+    val segmentLimitReached: Boolean
+        get() = segment >= RecordingStateMachine.MAX_SEGMENTS - 1 && lastPoint?.segment == segment
+
+    /** Set aside for another account's sign-in ([RecordingStateMachine.park]); only its own account may resume it. */
+    val isParked: Boolean
+        get() = phase == RecordingPhase.RECOVERED && interruptReason == InterruptReason.ACCOUNT_SWITCH
 
     val isActive: Boolean
         get() = phase == RecordingPhase.RECORDING || phase == RecordingPhase.PAUSED ||

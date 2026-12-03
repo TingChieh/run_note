@@ -27,3 +27,8 @@ fun sessionIds(): () -> String {
 /** A fix [metersNorth] metres north of a fixed origin in Shanghai, at [timeMs]. */
 fun runFix(metersNorth: Double, timeMs: Long, accuracy: Float = 5f) =
     LocationFix(31.2300 + metersNorth / 111_195.0, 121.4700, timeMs, accuracy, 10.0)
+
+fun inMemoryRecordingStateDb(): RecordingStateDatabase =
+    Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(), RecordingStateDatabase::class.java)
+        .allowMainThreadQueries()
+        .build()
