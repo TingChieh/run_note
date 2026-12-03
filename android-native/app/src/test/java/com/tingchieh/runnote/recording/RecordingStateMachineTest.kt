@@ -1,0 +1,140 @@
+package com.tingchieh.runnote.recording
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class RecordingStateMachineTest {
+
+    private val sm = RecordingStateMachine
+    private fun started(wall: Long = 1_000_000, elapsed: Long = 50_000) =
+        sm.start("00000000-0000-4000-8000-000000000001", "acct", "Asia/Shanghai", wall, elapsed)
+
+    private fun fix(lat: Double, t: Long) = LocationFix(lat, 121.47, t, 5f, null)
+
+    @Test
+    fun timerCountsOnlyRecordingIntervals() {
+        var s = started(wall = 1_000_000, elapsed = 50_000)
+        assertEquals(RecordingPhase.RECORDING, s.phase)
+        assertEquals(30_000, s.elapsedMs(80_000))
+
+        s = sm.pause(s, nowWallMs = 1_060_000, nowElapsedMs = 110_000)
+        assertEquals(RecordingPhase.PAUSED, s.phase)
+        assertEquals(60_000, s.accumulatedActiveMs)
+        // Paused time does not count, however long.
+        assertEquals(60_000, s.elapsedMs(900_000))
+
+        s = sm.resume(s, nowWallMs = 1_300_000, nowElapsedMs = 350_000)
+        assertEquals(RecordingPhase.RECORDING, s.phase)
+        assertEquals(60_000 + 15_000, s.elapsedMs(365_000))
+
+        s = sm.beginFinish(s, nowWallMs = 1_330_000, nowElapsedMs = 380_000)
+        assertEquals(RecordingPhase.FINISHING, s.phase)
+        assertEquals(90_000, s.accumulatedActiveMs)
+        assertEquals(90_000, s.elapsedMs(999_999))
+    }
+
+    @Test
+    fun aClockGoingBackwardsNeverSubtractsTime() {
+        val s = sm.pause(started(elapsed = 50_000), nowWallMs = 900_000, nowElapsedMs = 40_000)
+        assertEquals(0, s.accumulatedActiveMs)
+    }
+
+    @Test
+    fun transitionsThatDoNotApplyAreNoOps() {
+        val recording = started()
+        assertSame(recording, sm.resume(recording, 2, 2))
+        val paused = sm.pause(recording, 1_010_000, 60_000)
+        assertSame(paused, sm.pause(paused, 1_020_000, 70_000))
+        val finishing = sm.beginFinish(paused, 1_030_000, 80_000)
+        assertSame(finishing, sm.pause(finishing, 1, 1))
+        assertSame(finishing, sm.resume(finishing, 1, 1))
+        assertSame(finishing, sm.beginFinish(finishing, 1, 1))
+        val (afterFix, point) = sm.acceptFix(paused, fix(31.23, 1_015_000), 1_015_000)
+        assertSame(paused, afterFix)
+        assertNull(point)
+    }
+
+    @Test
+    fun resumeOpensANewSegmentOnlyWhenTheCurrentOneHasPoints() {
+        var s = started(wall = 1_000_000)
+        s = sm.pause(s, 1_005_000, 55_000)
+        s = sm.resume(s, 1_006_000, 56_000)
+        assertEquals("empty segment is reused", 0, s.segment)
+        s = sm.acceptFix(s, fix(31.23, 1_007_000), 1_007_000).first
+        s = sm.pause(s, 1_008_000, 58_000)
+        s = sm.resume(s, 1_009_000, 59_000)
+        assertEquals(1, s.segment)
+    }
+
+    @Test
+    fun acceptedFixesAreNumberedDenselyAndAddDistance() {
+        var s = started(wall = 1_000_000)
+        var points = mutableListOf<TrackPoint>()
+        listOf(31.2300 to 1_001_000L, 31.2301 to 1_004_000L, 31.2301 to 1_004_000L, 31.2302 to 1_007_000L)
+            .forEach { (lat, t) ->
+                val (next, p) = sm.acceptFix(s, fix(lat, t), t)
+                s = next
+                p?.let { points.add(it) }
+            }
+        assertEquals(listOf(0L, 1L, 2L), points.map { it.seq })
+        assertEquals(3, s.pointCount)
+        assertEquals(1, s.rejectedFixCount)
+        assertEquals(22.2, s.distanceM, 0.3)
+        assertEquals(1_007_000, s.lastHeartbeatWallMs)
+    }
+
+    @Test
+    fun recoveryClosesTheOpenIntervalAtTheLastHeartbeat() {
+        var s = started(wall = 1_000_000, elapsed = 50_000)
+        s = sm.acceptFix(s, fix(31.23, 1_100_000), 1_100_000).first
+        s = sm.heartbeat(s, 1_120_000)
+        // Process dies; it is reopened much later (and the monotonic clock may have reset).
+        val recovered = sm.recover(s, nowWallMs = 5_000_000)
+        assertEquals(RecordingPhase.RECOVERED, recovered.phase)
+        assertEquals(120_000, recovered.accumulatedActiveMs)
+        assertNull(recovered.activeSinceElapsedMs)
+        assertEquals(120_000, recovered.elapsedMs(1))
+        assertEquals(5_000_000L, recovered.recoveredAtWallMs)
+        assertEquals(1, recovered.pointCount)
+
+        val resumed = sm.resume(recovered, 5_000_000, 10)
+        assertEquals(RecordingPhase.RECORDING, resumed.phase)
+        assertEquals(1, resumed.segment)
+        assertEquals(120_000 + 5_000, resumed.elapsedMs(5_010))
+    }
+
+    @Test
+    fun recoveringAPausedSessionChangesNothingButTheClockBase() {
+        val paused = sm.pause(started(), 1_030_000, 80_000)
+        val recovered = sm.recover(paused, 9_000_000)
+        assertEquals(RecordingPhase.PAUSED, recovered.phase)
+        assertEquals(paused.accumulatedActiveMs, recovered.accumulatedActiveMs)
+        assertNull(recovered.recoveredAtWallMs)
+    }
+
+    @Test
+    fun pointsStopAtTheServerLimit() {
+        val full = started().copy(pointCount = RecordingStateMachine.MAX_POINTS)
+        val (next, point) = sm.acceptFix(full, fix(31.23, 1_001_000), 1_001_000)
+        assertNull(point)
+        assertTrue(next.pointLimitReached)
+    }
+
+    @Test
+    fun segmentsStopAtTheServerLimit() {
+        val point = TrackPoint(0, RecordingStateMachine.MAX_SEGMENTS - 1, 31.23, 121.47, 1_000, 5f, null)
+        val paused = started().copy(
+            phase = RecordingPhase.PAUSED,
+            segment = RecordingStateMachine.MAX_SEGMENTS - 1,
+            lastPoint = point,
+            activeSinceWallMs = null,
+            activeSinceElapsedMs = null,
+        )
+        assertEquals(RecordingStateMachine.MAX_SEGMENTS - 1, sm.resume(paused, 2_000_000, 1).segment)
+        assertNotNull(paused.lastPoint)
+    }
+}

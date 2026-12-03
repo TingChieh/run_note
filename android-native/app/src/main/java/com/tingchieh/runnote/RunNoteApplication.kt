@@ -8,6 +8,9 @@ import com.tingchieh.runnote.auth.OkHttpMobileAuthApi
 import com.tingchieh.runnote.cache.AccountCacheStore
 import com.tingchieh.runnote.cache.CacheGuardingTokenStore
 import com.tingchieh.runnote.data.OkHttpCompanionApi
+import com.tingchieh.runnote.recording.OkHttpRecordingUploadApi
+import com.tingchieh.runnote.recording.RecordingController
+import com.tingchieh.runnote.recording.RecordingStore
 
 class RunNoteApplication : Application() {
 
@@ -36,5 +39,19 @@ class RunNoteApplication : Application() {
 
     val companionApi: OkHttpCompanionApi by lazy {
         OkHttpCompanionApi(httpClient = sharedHttpClient)
+    }
+
+    /** Local recordings and their upload queue; not tied to the token vault (see RecordingStore). */
+    val recordingStore: RecordingStore by lazy {
+        RecordingStore(RecordingStore.openDatabase(this))
+    }
+
+    /** One recording engine per process, shared by the foreground service and the UI. */
+    val recordingController: RecordingController by lazy {
+        RecordingController(recordingStore, creatorVersion = BuildConfig.VERSION_NAME)
+    }
+
+    val recordingUploadApi: OkHttpRecordingUploadApi by lazy {
+        OkHttpRecordingUploadApi(httpClient = sharedHttpClient)
     }
 }

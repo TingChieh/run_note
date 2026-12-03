@@ -40,6 +40,22 @@ import com.tingchieh.runnote.ui.companion.SyncViewModel
 import com.tingchieh.runnote.ui.components.OfflineSyncBanner
 import com.tingchieh.runnote.ui.components.formatSyncTime
 import com.tingchieh.runnote.ui.health.HealthRoute
+import com.tingchieh.runnote.cache.accountKeyOf
+import com.tingchieh.runnote.recording.FinishOutcome
+import com.tingchieh.runnote.recording.RecordingPhase
+import com.tingchieh.runnote.ui.recording.RecordRoute
+import com.tingchieh.runnote.ui.recording.RecordingSupport
+import com.tingchieh.runnote.ui.recording.activeSessionFor
+import com.tingchieh.runnote.ui.recording.formatKm
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.role
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -85,6 +101,7 @@ enum class CompanionTab(
 private const val ROUTE_ACTIVITY_DETAIL = "activity/{activityId}"
 private const val ARG_ACTIVITY_ID = "activityId"
 private const val ROUTE_HEALTH = "health"
+private const val ROUTE_RECORD = "record"
 private const val EXPANDED_WIDTH_DP = 840
 
 @Composable
@@ -98,12 +115,15 @@ fun CompanionShell(
     navController: NavHostController = rememberNavController(),
     offlineSupport: OfflineSupport? = null,
     healthDataSource: HealthDataSource? = null,
+    recordingSupport: RecordingSupport? = null,
+    openRecordingRequest: Int = 0,
 ) {
     val colors = RunNoteTheme.colors
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     // Pushed screens own the whole window: no bottom bar or rail.
-    val isDetailRoute = currentRoute == ROUTE_ACTIVITY_DETAIL || currentRoute == ROUTE_HEALTH
+    val isDetailRoute = currentRoute == ROUTE_ACTIVITY_DETAIL || currentRoute == ROUTE_HEALTH ||
+        currentRoute == ROUTE_RECORD
     val useRail = LocalConfiguration.current.screenWidthDp >= EXPANDED_WIDTH_DP
 
     // Scope all companion ViewModels to the authenticated session store (owned by AuthViewModel
@@ -194,6 +214,21 @@ fun CompanionShell(
         { navController.navigate(ROUTE_HEALTH) { launchSingleTop = true } }
     }
 
+    val accountKey = remember(authState.session.serverUrl, authState.session.user.id) { accountKeyOf(authState.session) }
+    val openRecord: (() -> Unit)? = recordingSupport?.let {
+        { navController.navigate(ROUTE_RECORD) { launchSingleTop = true } }
+    }
+    val recordingSnapshot = recordingSupport?.controller?.state?.collectAsStateWithLifecycle()?.value
+    val activeRecording = recordingSnapshot?.let { activeSessionFor(it, accountKey) }
+    val uploadQueue = recordingSupport?.uploader?.state?.collectAsStateWithLifecycle()?.value
+        ?.takeIf { it.accountKey == accountKey }
+    if (recordingSupport != null) {
+        RecordingUploadEffects(recordingSupport, accountKey)
+        LaunchedEffect(openRecordingRequest) {
+            if (openRecordingRequest > 0) openRecord?.invoke()
+        }
+    }
+
     val navHost: @Composable (Modifier) -> Unit = { contentModifier ->
         // Provide the session-scoped ViewModelStoreOwner to NavHost so NavControllerViewModel and
         // per-destination back-stack entries (including ActivityDetailViewModel) are also cleared
@@ -266,7 +301,20 @@ fun CompanionShell(
                         onLogout = onLogout,
                         lastSyncLabel = syncState?.let { formatSyncTime(it.lastSuccessAtMs) },
                         onOpenHealth = openHealth,
+                        recordingInProgress = activeRecording != null,
+                        pendingUploadCount = uploadQueue?.waitingCount,
                     )
+                }
+
+                if (recordingSupport != null) {
+                    composable(ROUTE_RECORD) {
+                        RecordRoute(
+                            support = recordingSupport,
+                            accountKey = accountKey,
+                            timezone = authState.session.user.timezone,
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
                 }
 
                 if (healthDataSource != null) {
@@ -297,6 +345,15 @@ fun CompanionShell(
     }
 
     val banner: @Composable () -> Unit = {
+        if (activeRecording != null && openRecord != null) {
+            RecordingReturnStrip(
+                text = buildString {
+                    append(if (activeRecording.phase == RecordingPhase.RECORDING) "● 记录中" else "‖ 记录已暂停")
+                    append(" · ${formatKm(activeRecording.distanceM)} km · 返回")
+                },
+                onClick = openRecord,
+            )
+        }
         if (syncState != null) {
             OfflineSyncBanner(state = syncState, servingCache = servingCache, onRetry = requestSync)
         }
@@ -315,6 +372,24 @@ fun CompanionShell(
                     containerColor = colors.surfaceDefault,
                     modifier = Modifier.testTag("companion_nav_rail"),
                 ) {
+                    if (openRecord != null) {
+                        NavigationRailItem(
+                            selected = false,
+                            onClick = openRecord,
+                            icon = { RecordNavIcon() },
+                            label = { Text(text = "开跑", style = RunNoteTheme.typography.caption) },
+                            colors = NavigationRailItemDefaults.colors(
+                                unselectedTextColor = colors.textDefault,
+                                indicatorColor = colors.navActive,
+                            ),
+                            modifier = Modifier
+                                .defaultMinSize(
+                                    minWidth = RunNoteTheme.touchTargets.tabbarItem,
+                                    minHeight = RunNoteTheme.touchTargets.tabbarItem,
+                                )
+                                .testTag("nav_record"),
+                        )
+                    }
                     CompanionTab.entries.forEach { tab ->
                         val selected = currentRoute == tab.route
                         NavigationRailItem(
@@ -371,7 +446,7 @@ fun CompanionShell(
                 .fillMaxSize()
                 .testTag("companion_shell"),
             containerColor = colors.surfaceBackground,
-            contentWindowInsets = if (currentRoute == ROUTE_ACTIVITY_DETAIL) {
+            contentWindowInsets = if (currentRoute == ROUTE_ACTIVITY_DETAIL || currentRoute == ROUTE_RECORD) {
                 WindowInsets(0, 0, 0, 0)
             } else {
                 WindowInsets.safeDrawing
@@ -391,6 +466,9 @@ fun CompanionShell(
                             modifier = Modifier.testTag("companion_bottom_nav"),
                         ) {
                             CompanionTab.entries.forEach { tab ->
+                                if (tab == CompanionTab.Footprints && openRecord != null) {
+                                    RecordNavBarItem(onClick = openRecord)
+                                }
                                 val selected = currentRoute == tab.route
                                 NavigationBarItem(
                                     selected = selected,
@@ -440,6 +518,97 @@ fun CompanionShell(
                 if (!isDetailRoute) banner()
                 navHost(Modifier.weight(1f).fillMaxWidth())
             }
+        }
+    }
+}
+
+/** The centre "开跑" action: a link into the recording flow, never a selected tab. */
+@Composable
+private fun RowScope.RecordNavBarItem(onClick: () -> Unit) {
+    val colors = RunNoteTheme.colors
+    NavigationBarItem(
+        selected = false,
+        onClick = onClick,
+        icon = { RecordNavIcon() },
+        label = { Text(text = "开跑", style = RunNoteTheme.typography.caption) },
+        colors = NavigationBarItemDefaults.colors(
+            unselectedTextColor = colors.textDefault,
+            indicatorColor = colors.navActive,
+        ),
+        modifier = Modifier
+            .defaultMinSize(
+                minWidth = RunNoteTheme.touchTargets.tabbarItem,
+                minHeight = RunNoteTheme.touchTargets.tabbarItem,
+            )
+            .testTag("nav_record"),
+    )
+}
+
+@Composable
+private fun RecordNavIcon() {
+    val colors = RunNoteTheme.colors
+    Box(
+        modifier = Modifier
+            .size(RunNoteTheme.spacing.space8)
+            .clip(CircleShape)
+            .background(colors.brandPrimary),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = painterResource(id = R.drawable.ic_rn_play),
+            contentDescription = null,
+            tint = colors.brandOnPrimary,
+            modifier = Modifier.size(RunNoteTheme.iconSizes.tabbar),
+        )
+    }
+}
+
+/** Shown above the content on every tab while this account has a run in progress. */
+@Composable
+private fun RecordingReturnStrip(text: String, onClick: () -> Unit) {
+    val colors = RunNoteTheme.colors
+    Text(
+        text = text,
+        style = RunNoteTheme.typography.labelSemibold,
+        color = colors.surfaceRecording,
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.textRecording)
+            .clickable(onClick = onClick)
+            .semantics { role = Role.Button }
+            .defaultMinSize(minHeight = RunNoteTheme.touchTargets.minAndroid)
+            .padding(horizontal = RunNoteTheme.layout.appPageMarginPhone, vertical = RunNoteTheme.spacing.space3)
+            .testTag("recording_return_strip"),
+    )
+}
+
+/**
+ * Foreground upload triggers for the signed-in account: on start, when a network appears, after a
+ * run is saved, and when the earliest backoff is due. Nothing runs once the app leaves the screen.
+ */
+@Composable
+private fun RecordingUploadEffects(support: RecordingSupport, accountKey: String) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val snapshot by support.controller.state.collectAsStateWithLifecycle()
+    val queue by support.uploader.state.collectAsStateWithLifecycle()
+    LaunchedEffect(support, accountKey, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            support.controller.ensureLoaded()
+            support.uploader.refresh(accountKey)
+            support.uploader.flush(accountKey)
+            support.networkAvailable.collect { support.uploader.flush(accountKey) }
+        }
+    }
+    val savedKey = (snapshot.lastFinish as? FinishOutcome.Saved)?.item?.idempotencyKey
+    LaunchedEffect(savedKey) {
+        if (savedKey != null) support.uploader.flush(accountKey)
+    }
+    val nextRetry = queue.takeIf { it.accountKey == accountKey && !it.flushing }?.nextRetryAtMs
+    LaunchedEffect(nextRetry, lifecycle) {
+        if (nextRetry == null) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            delay((nextRetry - System.currentTimeMillis()).coerceAtLeast(0))
+            support.uploader.flush(accountKey)
         }
     }
 }
