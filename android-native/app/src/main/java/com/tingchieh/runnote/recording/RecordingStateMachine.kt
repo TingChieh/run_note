@@ -52,12 +52,13 @@ object RecordingStateMachine {
     /**
      * Another account signed in while this session was unfinished: stop counting, keep every
      * point, and wait as RECOVERED until the session's own account signs in and resumes or
-     * finishes it. A session already RECOVERED keeps its notice; a FINISHING one is left alone
-     * (it is completed on load).
+     * finishes it. A session that was already RECOVERED (after a process death or a refused
+     * service) is marked parked too, so nothing resumes it automatically. A FINISHING one is left
+     * alone (it is completed on load).
      */
     fun park(session: RecordingSession, nowWallMs: Long, nowElapsedMs: Long): RecordingSession = when (session.phase) {
-        RecordingPhase.RECORDING, RecordingPhase.PAUSED ->
-            session.closeInterval(nowWallMs, nowElapsedMs).copy(
+        RecordingPhase.RECORDING, RecordingPhase.PAUSED, RecordingPhase.RECOVERED ->
+            if (session.isParked) session else session.closeInterval(nowWallMs, nowElapsedMs).copy(
                 phase = RecordingPhase.RECOVERED,
                 recoveredAtWallMs = nowWallMs,
                 interruptReason = InterruptReason.ACCOUNT_SWITCH,

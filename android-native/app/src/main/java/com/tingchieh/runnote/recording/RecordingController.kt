@@ -51,6 +51,9 @@ class RecordingController(
     private val creatorVersion: String = "",
 ) {
     private val mutex = Mutex()
+
+    /** The signed-in account, once the UI has bound one; null in a process started by a sticky restart. */
+    private var boundAccountKey: String? = null
     private val _state = MutableStateFlow(RecordingSnapshot())
     val state: StateFlow<RecordingSnapshot> = _state.asStateFlow()
 
@@ -88,14 +91,20 @@ class RecordingController(
 
     suspend fun pause(): RecordingSnapshot = transition { RecordingStateMachine.pause(it, clock.wallMs(), clock.elapsedMs()) }
 
-    suspend fun resume(): RecordingSnapshot = transition { RecordingStateMachine.resume(it, clock.wallMs(), clock.elapsedMs()) }
+    /**
+     * A parked session (set aside for another account's sign-in) resumes only once its own account
+     * is bound: never from the notification of a process no one has signed in to.
+     */
+    suspend fun resume(): RecordingSnapshot = transition {
+        if (it.isParked && it.accountKey != boundAccountKey) it else RecordingStateMachine.resume(it, clock.wallMs(), clock.elapsedMs())
+    }
 
     /**
      * Called by the service on a sticky restart: a session it was recording continues on its own.
      * A session parked for another account's sign-in never does; it waits for its own account.
      */
     suspend fun resumeAfterRestart(): RecordingSnapshot = transition {
-        if (it.phase == RecordingPhase.RECOVERED && it.interruptReason != InterruptReason.ACCOUNT_SWITCH) {
+        if (it.phase == RecordingPhase.RECOVERED && !it.isParked) {
             RecordingStateMachine.resume(it, clock.wallMs(), clock.elapsedMs())
         } else {
             it
@@ -170,6 +179,7 @@ class RecordingController(
     /** Must run under [mutex]. */
     private suspend fun bind(accountKey: String): RecordingSnapshot {
         val session = current().session
+        boundAccountKey = accountKey
         if (session?.accountKey == accountKey) return _state.value
         if (session != null) {
             val parked = RecordingStateMachine.park(session, clock.wallMs(), clock.elapsedMs())

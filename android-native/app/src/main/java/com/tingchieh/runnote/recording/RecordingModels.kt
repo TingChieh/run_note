@@ -100,6 +100,10 @@ data class RecordingSession(
     val segmentLimitReached: Boolean
         get() = segment >= RecordingStateMachine.MAX_SEGMENTS - 1 && lastPoint?.segment == segment
 
+    /** Set aside for another account's sign-in ([RecordingStateMachine.park]); only its own account may resume it. */
+    val isParked: Boolean
+        get() = phase == RecordingPhase.RECOVERED && interruptReason == InterruptReason.ACCOUNT_SWITCH
+
     val isActive: Boolean
         get() = phase == RecordingPhase.RECORDING || phase == RecordingPhase.PAUSED ||
             phase == RecordingPhase.RECOVERED || phase == RecordingPhase.FINISHING

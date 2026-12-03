@@ -4,6 +4,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -346,6 +347,52 @@ class RecordingControllerTest {
         assertNull(restarted.bindAccount("acct-b").session)
         assertNull("the notification's 继续 cannot reach it either", restarted.resume().session)
         assertEquals(RecordingPhase.RECOVERED, store.loadSession(a.sessionId)!!.phase)
+    }
+
+    /**
+     * Review follow-up: A dies while recording; in the next process B signs in before anything
+     * resumes A. A was first recovered (process death) and must still be parked, so neither a
+     * sticky restart nor the notification's 继续 can resume it until A signs in.
+     */
+    @Test
+    fun aRunRecoveredFromAProcessDeathIsParkedWhenAnotherAccountSignsIn() = runTest {
+        val first = controller()
+        val a = first.start("acct-a", "Asia/Shanghai").session!!
+        first.onFix(runFix(0.0, clock.wall + 1_000))
+        clock.advance(5_000)
+        first.heartbeat()
+
+        clock.advance(60_000)
+        val second = controller()
+        assertNull(second.bindAccount("acct-b").session)
+        val parked = store.loadSession(a.sessionId)!!
+        assertEquals(RecordingPhase.RECOVERED, parked.phase)
+        assertEquals(InterruptReason.ACCOUNT_SWITCH, parked.interruptReason)
+        assertEquals(1, parked.pointCount)
+        assertEquals(5_000, parked.accumulatedActiveMs)
+
+        // A sticky restart in a process nobody signed in to: no automatic or notification resume.
+        clock.advance(60_000)
+        val restarted = controller()
+        assertEquals(a.sessionId, restarted.ensureLoaded().session!!.sessionId)
+        assertEquals(RecordingPhase.RECOVERED, restarted.resumeAfterRestart().session!!.phase)
+        assertEquals(RecordingPhase.RECOVERED, restarted.resume().session!!.phase)
+        assertEquals(RecordingPhase.RECOVERED, store.loadSession(a.sessionId)!!.phase)
+
+        // Once A signs in, 继续 works.
+        assertEquals(a.sessionId, restarted.bindAccount("acct-a").session!!.sessionId)
+        assertEquals(RecordingPhase.RECORDING, restarted.resume().session!!.phase)
+    }
+
+    @Test
+    fun theServiceDoesNotStayUpForAParkedRun() {
+        val base = RecordingStateMachine.start("00000001-0000-4000-8000-000000000000", "acct-a", "UTC", 1_000, 1)
+        assertTrue(RecordingService.keepsServiceRunning(base))
+        assertTrue(RecordingService.keepsServiceRunning(RecordingStateMachine.pause(base, 2_000, 2)))
+        assertTrue("recovered for its own account: 继续 stays offered", RecordingService.keepsServiceRunning(RecordingStateMachine.interrupt(base, 2_000, 2)))
+        assertFalse(RecordingService.keepsServiceRunning(RecordingStateMachine.park(base, 2_000, 2)))
+        assertFalse(RecordingService.keepsServiceRunning(RecordingStateMachine.beginFinish(base, 2_000, 2)))
+        assertFalse(RecordingService.keepsServiceRunning(null))
     }
 
     /** Regression for the segment cap: a run paused 999 times keeps every segment and can be finished. */

@@ -73,8 +73,9 @@ object RecordingNotifications {
                 .setContentText("用时 ${formatElapsed(elapsed)}")
                 .setShowWhen(false)
                 .apply {
-                    // At the segment limit the run can only be finished, which happens in the app.
-                    if (!session.segmentLimitReached) addAction(0, "继续", serviceAction(context, RecordingService.ACTION_RESUME))
+                    // At the segment limit the run can only be finished, which happens in the app; a
+                    // parked run waits for its own account to sign in.
+                    if (!session.segmentLimitReached && !session.isParked) addAction(0, "继续", serviceAction(context, RecordingService.ACTION_RESUME))
                 }
                 .build()
         }

@@ -101,6 +101,14 @@ class RecordingNotificationsTest {
     }
 
     @Test
+    fun aParkedRunOffersNoResume() {
+        val parked = RecordingStateMachine.park(session(RecordingPhase.PAUSED), now, 10_000)
+        assertTrue(parked.isParked)
+        val notification = RecordingNotifications.build(context, parked, GpsSignal.Unknown, now, 10_000)
+        assertTrue(notification.actions.isNullOrEmpty())
+    }
+
+    @Test
     fun atTheSegmentLimitThePausedNotificationOffersNoResume() {
         val limit = session(RecordingPhase.PAUSED, segment = RecordingStateMachine.MAX_SEGMENTS - 1)
         assertTrue(limit.segmentLimitReached)

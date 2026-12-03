@@ -102,16 +102,16 @@ class RecordingService : Service() {
     }
 
     private fun reconcile(session: RecordingSession?) {
-        when (session?.phase) {
-            RecordingPhase.RECORDING -> startLocation()
-            RecordingPhase.PAUSED, RecordingPhase.RECOVERED -> stopLocation()
-            else -> {
+        when {
+            !keepsServiceRunning(session) -> {
                 stopLocation()
                 controller.updateGps(GpsSignal.Unknown)
                 ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
                 stopSelf()
                 return
             }
+            session?.phase == RecordingPhase.RECORDING -> startLocation()
+            else -> stopLocation()
         }
         publishGps()
         notifyIfChanged(session)
@@ -187,6 +187,17 @@ class RecordingService : Service() {
     private fun elapsedNow() = SystemClock.elapsedRealtime()
 
     companion object {
+        /**
+         * Recording, paused or recovered for its own account keeps the service (and its notification
+         * with 暂停 / 继续). A run parked for another account's sign-in does not: after a sticky
+         * restart nobody is signed in to resume it, so there is nothing to show.
+         */
+        internal fun keepsServiceRunning(session: RecordingSession?): Boolean = session != null && when (session.phase) {
+            RecordingPhase.RECORDING, RecordingPhase.PAUSED -> true
+            RecordingPhase.RECOVERED -> !session.isParked
+            RecordingPhase.IDLE, RecordingPhase.FINISHING -> false
+        }
+
         const val ACTION_START = "com.tingchieh.runnote.recording.START"
         const val ACTION_PAUSE = "com.tingchieh.runnote.recording.PAUSE"
         const val ACTION_RESUME = "com.tingchieh.runnote.recording.RESUME"

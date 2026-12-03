@@ -201,9 +201,20 @@ class RecordingStateMachineTest {
         assertEquals(20_000, paused.accumulatedActiveMs)
         assertEquals(InterruptReason.ACCOUNT_SWITCH, paused.interruptReason)
 
-        // Already RECOVERED keeps its own notice; FINISHING is completed on load, not parked.
+        // Already RECOVERED (process death) is marked parked too, keeping its points and time, so
+        // a sticky restart cannot resume it; parking twice changes nothing.
         val recovered = sm.recover(recording, 2_000_000)
-        assertSame(recovered, sm.park(recovered, 2_100_000, 1))
+        assertEquals(InterruptReason.PROCESS_DEATH, recovered.interruptReason)
+        val parkedAfterDeath = sm.park(recovered, 2_100_000, 1)
+        assertEquals(RecordingPhase.RECOVERED, parkedAfterDeath.phase)
+        assertEquals(InterruptReason.ACCOUNT_SWITCH, parkedAfterDeath.interruptReason)
+        assertTrue(parkedAfterDeath.isParked)
+        assertEquals(2_100_000L, parkedAfterDeath.recoveredAtWallMs)
+        assertEquals(recovered.accumulatedActiveMs, parkedAfterDeath.accumulatedActiveMs)
+        assertEquals(recovered.pointCount, parkedAfterDeath.pointCount)
+        assertEquals(recovered.lastPoint, parkedAfterDeath.lastPoint)
+        assertSame(parkedAfterDeath, sm.park(parkedAfterDeath, 2_200_000, 2))
+        // FINISHING is completed on load, not parked.
         val finishing = sm.beginFinish(recording, 1_030_000, 80_000)
         assertSame(finishing, sm.park(finishing, 1_040_000, 90_000))
     }
