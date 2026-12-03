@@ -218,6 +218,21 @@ fun ActivitiesScreen(
                     }
                 }
                 else -> {
+                    if (state.refreshError != null) {
+                        item(key = "refresh_error") {
+                            RunNoteFeedbackState(
+                                title = "刷新失败",
+                                detail = state.refreshError,
+                                tone = FeedbackTone.Error,
+                                actionLabel = "重试刷新",
+                                onAction = onRefresh,
+                                modifier = Modifier
+                                    .widthIn(max = RunNoteTheme.layout.mobileTabbarMaxWidth)
+                                    .testTag("activities_refresh_error"),
+                            )
+                        }
+                    }
+
                     itemsIndexed(
                         items = entries,
                         key = { _, entry ->

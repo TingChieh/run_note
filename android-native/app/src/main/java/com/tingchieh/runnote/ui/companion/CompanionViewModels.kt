@@ -228,6 +228,7 @@ data class ActivitiesUiState(
     val isRefreshing: Boolean = false,
     val isLoadingMore: Boolean = false,
     val errorMessage: String? = null,
+    val refreshError: String? = null,
     val loadMoreError: String? = null,
 ) {
     val isEmpty: Boolean
@@ -257,6 +258,7 @@ class ActivitiesViewModel(
                 isRefreshing = false,
                 isLoadingMore = false,
                 errorMessage = null,
+                refreshError = null,
                 loadMoreError = null,
             )
         }
@@ -272,6 +274,7 @@ class ActivitiesViewModel(
             it.copy(
                 isRefreshing = true,
                 isLoadingMore = false,
+                refreshError = null,
                 loadMoreError = null,
             )
         }
@@ -293,6 +296,7 @@ class ActivitiesViewModel(
                 isRefreshing = false,
                 isLoadingMore = false,
                 errorMessage = null,
+                refreshError = null,
                 loadMoreError = null,
             )
         }
@@ -374,6 +378,7 @@ class ActivitiesViewModel(
                         isRefreshing = false,
                         isLoadingMore = false,
                         errorMessage = null,
+                        refreshError = null,
                         loadMoreError = null,
                     )
                 }
@@ -386,7 +391,7 @@ class ActivitiesViewModel(
                         isRefreshing = false,
                         isLoadingMore = false,
                         errorMessage = if (keepExisting) null else errorMessage(err),
-                        loadMoreError = if (keepExisting) errorMessage(err) else null,
+                        refreshError = if (keepExisting) errorMessage(err) else null,
                     )
                 }
             },

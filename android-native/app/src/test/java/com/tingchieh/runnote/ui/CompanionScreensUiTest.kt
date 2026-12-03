@@ -547,4 +547,33 @@ class CompanionScreensUiTest {
         composeRule.onNodeWithText("12.3").assertIsDisplayed()
         composeRule.onNodeWithText("重新登录新记录").performScrollTo().assertIsDisplayed()
     }
+
+    @Test
+    fun activitiesRefreshFailureRoutesRetryToRefreshEvenWhenAllPagesLoaded() {
+        var refreshRetried = false
+        var loadMoreCalled = false
+        composeRule.setContent {
+            RunNoteTheme(darkTheme = false) {
+                ActivitiesScreen(
+                    state = ActivitiesUiState(
+                        isInitialLoading = false,
+                        items = listOf(sampleActivity1()),
+                        total = 1,
+                        hasMore = false,
+                        refreshError = "网络超时，请重试",
+                    ),
+                    onRefresh = { refreshRetried = true },
+                    onRetry = {},
+                    onSelectCategory = {},
+                    onLoadMore = { loadMoreCalled = true },
+                    onActivityClick = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("activities_refresh_error").assertIsDisplayed()
+        composeRule.onNodeWithText("重试刷新").performClick()
+        assertTrue("Retry button on refresh failure must invoke onRefresh", refreshRetried)
+        assertTrue("Retry button on refresh failure must not invoke onLoadMore", !loadMoreCalled)
+    }
 }

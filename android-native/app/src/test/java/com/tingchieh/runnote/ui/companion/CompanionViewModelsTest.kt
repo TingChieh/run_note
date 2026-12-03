@@ -410,18 +410,39 @@ class CompanionViewModelsTest {
 
         assertFalse("Superseding refresh failure must clear isLoadingMore", vm.uiState.value.isLoadingMore)
         assertFalse(vm.uiState.value.isRefreshing)
-        assertEquals("刷新超时", vm.uiState.value.loadMoreError)
+        assertEquals("刷新超时", vm.uiState.value.refreshError)
+        assertNull(vm.uiState.value.loadMoreError)
 
         // Release old loadMore: it is superseded and must not leave busy state stuck
         releaseLoadMore.complete(Unit)
         advanceUntilIdle()
         assertFalse(vm.uiState.value.isLoadingMore)
 
-        // User can retry pagination cleanly
+        // Retrying the failed refresh calls offset=0 and clears refreshError
+        failRefresh = false
+        vm.refresh()
+        advanceUntilIdle()
+        assertNull(vm.uiState.value.refreshError)
+        assertEquals(1, vm.uiState.value.items.size)
+
+        // User can paginate cleanly afterwards
         vm.loadMore()
         advanceUntilIdle()
         assertEquals(2, vm.uiState.value.items.size)
         assertFalse(vm.uiState.value.hasMore)
         assertNull(vm.uiState.value.loadMoreError)
+
+        // When all records are already loaded (hasMore == false) and a refresh fails,
+        // refreshError is surfaced separately and retrying via refresh() clears it.
+        failRefresh = true
+        vm.refresh()
+        advanceUntilIdle()
+        assertEquals("刷新超时", vm.uiState.value.refreshError)
+        assertNull(vm.uiState.value.loadMoreError)
+
+        failRefresh = false
+        vm.refresh()
+        advanceUntilIdle()
+        assertNull(vm.uiState.value.refreshError)
     }
 }
