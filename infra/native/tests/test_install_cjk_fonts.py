@@ -73,6 +73,7 @@ class InstallCjkFontsTest(unittest.TestCase):
         real_cat = shutil.which("cat") or "/usr/bin/cat"
         real_setsid = shutil.which("setsid") or "/usr/bin/setsid"
         real_kill = shutil.which("kill") or "/usr/bin/kill"
+        real_awk = shutil.which("awk") or "/usr/bin/awk"
         self.real_kill = real_kill
 
         write_executable(
@@ -152,14 +153,14 @@ class InstallCjkFontsTest(unittest.TestCase):
 
             if [ -n "$mixed_pgid" ] && [ "$target" = "-${{mixed_pgid}}" ]; then
               mapfile -t non_root_pids < <(
-                LC_ALL=C awk -v g="$mixed_pgid" -v r="$root_pid" '
+                LC_ALL=C awk -v g="$mixed_pgid" -v r="$root_pid" -v inc_z="${{FAKE_MIXED_INCLUDE_ZOMBIES:-0}}" '
                   {{
                     i = index($0, ") ")
                     if (i > 0) {{
                       split(substr($0, 1, i - 1), h, " ")
                       p = h[1]
                       split(substr($0, i + 2), a, " ")
-                      if (a[3] == g && p != r && a[1] != "Z" && a[1] != "X" && a[1] != "x") {{
+                      if (a[3] == g && p != r && (inc_z == "1" || (a[1] != "Z" && a[1] != "X" && a[1] != "x"))) {{
                         print p
                       }}
                     }}
@@ -211,12 +212,37 @@ class InstallCjkFontsTest(unittest.TestCase):
             f"""
             #!/usr/bin/env bash
             set -euo pipefail
+            if [ "${{FAKE_SETSID_TERM_THEN_SETSID:-0}}" = "1" ] && [ "${{_CJK_FONTS_WATCHDOG_ACTIVE:-0}}" = "1" ]; then
+              sleeper=""
+              on_fake_setsid_term() {{
+                if [ -n "$sleeper" ]; then
+                  {real_kill} -KILL "$sleeper" 2>/dev/null || true
+                fi
+                exec {real_setsid} bash -c '
+                  trap "" TERM
+                  (trap "" TERM; exec sleep 30) >/dev/null 2>&1 &
+                  printf "%s\\n" "$!" > "$FAKE_SETSID_DESC_PID_FILE"
+                  exit 0
+                '
+              }}
+              trap on_fake_setsid_term TERM
+              if [ -n "${{FAKE_SETSID_PID_FILE:-}}" ]; then
+                printf '%s\\n' "$$" > "$FAKE_SETSID_PID_FILE"
+              fi
+              if [ -n "${{FAKE_SETSID_READY_FILE:-}}" ]; then
+                : > "$FAKE_SETSID_READY_FILE"
+              fi
+              sleep 30 &
+              sleeper=$!
+              wait "$sleeper" || true
+              exit 0
+            fi
             if [ "${{FAKE_SETSID_HOLD:-0}}" = "1" ] && [ "${{_CJK_FONTS_WATCHDOG_ACTIVE:-0}}" = "1" ]; then
               if [ "${{FAKE_SETSID_IGNORE_TERM:-0}}" = "1" ]; then
                 trap '' TERM
               fi
               if [ -n "${{FAKE_SETSID_PID_FILE:-}}" ]; then
-                printf '%s\n' "$$" > "$FAKE_SETSID_PID_FILE"
+                printf '%s\\n' "$$" > "$FAKE_SETSID_PID_FILE"
               fi
               if [ -n "${{FAKE_SETSID_READY_FILE:-}}" ]; then
                 : > "$FAKE_SETSID_READY_FILE"
@@ -224,6 +250,29 @@ class InstallCjkFontsTest(unittest.TestCase):
               exec sleep 30
             fi
             exec {real_setsid} "$@"
+            """,
+        )
+        write_executable(
+            self.bin_dir / "awk",
+            f"""
+            #!/usr/bin/env bash
+            set -euo pipefail
+            if [ "${{FAKE_AWK_BLOCK_PROC_SCAN:-0}}" = "1" ]; then
+              for arg in "$@"; do
+                case "$arg" in
+                  /proc/*/stat)
+                    if [ -n "${{FAKE_AWK_MARKER_FILE:-}}" ]; then
+                      : > "$FAKE_AWK_MARKER_FILE"
+                    fi
+                    if [ "${{FAKE_AWK_IGNORE_TERM:-0}}" = "1" ]; then
+                      trap '' TERM
+                    fi
+                    sleep "${{FAKE_AWK_SLEEP:-3}}"
+                    ;;
+                esac
+              done
+            fi
+            exec {real_awk} "$@"
             """,
         )
         write_executable(
@@ -328,6 +377,18 @@ class InstallCjkFontsTest(unittest.TestCase):
             f"""
             #!/usr/bin/env bash
             set -euo pipefail
+            if [ "${{FAKE_MKTEMP_CREATE_THEN_HANG:-0}}" = "1" ]; then
+              created="$({real_mktemp} "$@")"
+              if [ -n "${{FAKE_MKTEMP_CREATED_FILE:-}}" ]; then
+                printf '%s\\n' "$created" > "$FAKE_MKTEMP_CREATED_FILE"
+              fi
+              if [ "${{FAKE_MKTEMP_IGNORE_TERM:-0}}" = "1" ]; then
+                trap '' TERM
+              fi
+              sleep "${{FAKE_MKTEMP_SLEEP:-3}}"
+              printf '%s\\n' "$created"
+              exit 0
+            fi
             if [ "${{FAKE_MKTEMP_IGNORE_TERM:-0}}" = "1" ]; then
               trap '' TERM
             fi
@@ -415,6 +476,53 @@ if child == 0:
     os._exit(0)
 time.sleep(30)
 ' >/dev/null 2>&1 &
+            fi
+            if [ -n "${FAKE_DPKG_ZOMBIE_HOLDER_PID_FILE:-}" ]; then
+              # Create a real Linux zombie in this PGID whose parent lives in a
+              # different PGID (same session), so after dpkg exits the PGID holds
+              # a signal-able user zombie alongside the simulated root descendant.
+              python3 -c '
+import os, time
+target_pgid = os.getpgrp()
+r_fd, w_fd = os.pipe()
+holder = os.fork()
+if holder == 0:
+    os.close(r_fd)
+    devnull = os.open(os.devnull, os.O_RDWR)
+    for fd in (0, 1, 2):
+        os.dup2(devnull, fd)
+    if devnull > 2:
+        os.close(devnull)
+    os.setpgid(0, 0)
+    zombie = os.fork()
+    if zombie == 0:
+        os.close(w_fd)
+        os.setpgid(0, target_pgid)
+        os._exit(0)
+    deadline = time.monotonic() + 2.0
+    while time.monotonic() < deadline:
+        try:
+            with open(f"/proc/{zombie}/stat", "r", encoding="utf-8") as fh:
+                rest = fh.read().rsplit(") ", 1)[1].split()
+            if rest[0] == "Z" and int(rest[2]) == target_pgid:
+                break
+        except OSError:
+            pass
+        time.sleep(0.01)
+    os.write(w_fd, f"{os.getpid()}:{zombie}\\n".encode("ascii"))
+    os.close(w_fd)
+    time.sleep(30)
+    os._exit(0)
+os.close(w_fd)
+data = os.read(r_fd, 64).decode("ascii").strip()
+os.close(r_fd)
+holder_pid, zombie_pid = data.split(":", 1)
+with open(os.environ["FAKE_DPKG_ZOMBIE_HOLDER_PID_FILE"], "w", encoding="utf-8") as fh:
+    fh.write(f"{holder_pid}\\n")
+if os.environ.get("FAKE_DPKG_ZOMBIE_PID_FILE"):
+    with open(os.environ["FAKE_DPKG_ZOMBIE_PID_FILE"], "w", encoding="utf-8") as fh:
+        fh.write(f"{zombie_pid}\\n")
+' >/dev/null 2>&1
             fi
             if [ -n "${FAKE_DPKG_SELF_PID_FILE:-}" ]; then
               printf '%s\n' "$$" > "$FAKE_DPKG_SELF_PID_FILE"
@@ -1343,6 +1451,222 @@ time.sleep(30)
             f"expected sudo KILL escalation on mixed group: {calls}",
         )
         self.assertEqual(list(tmpdir.iterdir()), [], f"leftover files: {list(tmpdir.iterdir())}")
+
+    def test_mixed_zombie_and_root_descendant_pgid_escalates_to_sudo_kill(self) -> None:
+        cached = self.cache_dir / "fonts-noto-cjk_1%3a20230817+repack1-3_all.deb"
+        cached.write_text("VALID-DEB\n", encoding="utf-8")
+        root_pid_file = self.root / "mixed_zombie_root.pid"
+        holder_pid_file = self.root / "mixed_zombie_holder.pid"
+        zombie_pid_file = self.root / "mixed_zombie.pid"
+        tmpdir = self.root / "mixed_zombie_tmp"
+        tmpdir.mkdir()
+
+        try:
+            done, elapsed = self._run_script(
+                {
+                    "TMPDIR": str(tmpdir),
+                    "CJK_FONTS_TOTAL_TIMEOUT": "1",
+                    "CJK_FONTS_DPKG_TIMEOUT": "10",
+                    "CJK_FONTS_KILL_AFTER": "5",
+                    "CJK_FONTS_KILL_CMD": str(self.bin_dir / "fake-mixed-kill"),
+                    "CJK_FONTS_SUDO_KILL_CMD": self.real_kill,
+                    "FAKE_SUDO_WRAP": "1",
+                    "FAKE_MIXED_INCLUDE_ZOMBIES": "1",
+                    "FAKE_MIXED_ROOT_PID_FILE": str(root_pid_file),
+                    "FAKE_DPKG_ZOMBIE_HOLDER_PID_FILE": str(holder_pid_file),
+                    "FAKE_DPKG_ZOMBIE_PID_FILE": str(zombie_pid_file),
+                    "FAKE_DPKG_EXIT_FIRST_ON_TERM": "1",
+                    "FAKE_DPKG_SLEEP": "30",
+                }
+            )
+            self.assertNotEqual(done.returncode, 0, done.stdout + done.stderr)
+            self.assertLess(
+                elapsed,
+                1.5,
+                f"mixed zombie + root descendant cleanup exceeded 1s budget: {elapsed:.2f}s",
+            )
+            self.assertTrue(root_pid_file.exists(), "expected simulated root member pid file")
+            self.assertTrue(holder_pid_file.exists(), "expected zombie holder pid file")
+            self.assertTrue(zombie_pid_file.exists(), "expected zombie pid file")
+            root_pid = int(root_pid_file.read_text(encoding="utf-8").strip())
+            self._assert_pid_dead(root_pid, "simulated root descendant masked by user zombie")
+            calls = self._calls()
+            self.assertTrue(
+                any(c.startswith("sudo -n ") and "KILL" in c for c in calls),
+                f"expected sudo KILL escalation when user zombie masks root member: {calls}",
+            )
+            self.assertEqual(
+                list(tmpdir.iterdir()), [], f"leftover files: {list(tmpdir.iterdir())}"
+            )
+        finally:
+            for pid_file in (root_pid_file, holder_pid_file):
+                if pid_file.exists():
+                    pid = int(pid_file.read_text(encoding="utf-8").strip())
+                    try:
+                        os.kill(pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+
+    def test_entry_sigterm_interleaved_with_setsid_kills_new_pgid_descendant(self) -> None:
+        cached = self.cache_dir / "fonts-noto-cjk_1%3a20230817+repack1-3_all.deb"
+        cached.write_text("VALID-DEB\n", encoding="utf-8")
+        setsid_pid_file = self.root / "interleaved_setsid.pid"
+        setsid_ready_file = self.root / "interleaved_setsid.ready"
+        desc_pid_file = self.root / "interleaved_setsid_desc.pid"
+        tmpdir = self.root / "interleaved_setsid_tmp"
+        tmpdir.mkdir()
+
+        env = {
+            "PATH": f"{self.bin_dir}{os.pathsep}{os.environ['PATH']}",
+            "HOME": str(self.root),
+            "TMPDIR": str(tmpdir),
+            "CJK_FONTS_CACHE_DIR": str(self.cache_dir),
+            "CJK_FONTS_APT_CONF_FILE": str(self.apt_conf),
+            "CJK_FONTS_APT_MIRRORS_FILE": str(self.apt_mirrors),
+            "CJK_FONTS_APT_SOURCES_FILE": str(self.apt_sources),
+            "CJK_FONTS_APT_LEGACY_SOURCES_FILE": str(self.apt_legacy_sources),
+            "CJK_FONTS_FALLBACK_MIRROR": FALLBACK_MIRROR,
+            "CJK_FONTS_TOTAL_TIMEOUT": "10",
+            "FAKE_CALL_LOG": str(self.call_log),
+            "FAKE_SETSID_TERM_THEN_SETSID": "1",
+            "FAKE_SETSID_PID_FILE": str(setsid_pid_file),
+            "FAKE_SETSID_READY_FILE": str(setsid_ready_file),
+            "FAKE_SETSID_DESC_PID_FILE": str(desc_pid_file),
+        }
+
+        proc = subprocess.Popen(
+            ["bash", str(SCRIPT)],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            start_new_session=True,
+        )
+        try:
+            wait_until = time.monotonic() + 5.0
+            while not setsid_ready_file.exists() and time.monotonic() < wait_until:
+                time.sleep(0.02)
+            self.assertTrue(setsid_ready_file.exists(), "fake setsid launcher never started")
+
+            t_sig = time.monotonic()
+            proc.send_signal(signal.SIGTERM)
+            stdout, stderr = proc.communicate(timeout=5)
+            elapsed_after_sig = time.monotonic() - t_sig
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+            if desc_pid_file.exists():
+                desc_pid = int(desc_pid_file.read_text(encoding="utf-8").strip())
+                try:
+                    os.kill(desc_pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+
+        self.assertEqual(proc.returncode, 143, stdout + stderr)
+        self.assertLess(
+            elapsed_after_sig,
+            1.5,
+            f"TERM/setsid interleaved cleanup took too long: {elapsed_after_sig:.2f}s",
+        )
+        self.assertTrue(
+            desc_pid_file.exists(),
+            "expected fake setsid to cross setsid(2) on TERM and spawn descendant",
+        )
+        desc_pid = int(desc_pid_file.read_text(encoding="utf-8").strip())
+        self._assert_pid_dead(desc_pid, "TERM-ignoring descendant in newly created PGID")
+        self.assertEqual(
+            list(tmpdir.iterdir()), [], f"leftover tracking files: {list(tmpdir.iterdir())}"
+        )
+
+    def test_blocking_proc_scan_awk_during_post_watchdog_cleanup_stays_within_budget(
+        self,
+    ) -> None:
+        cached = self.cache_dir / "fonts-noto-cjk_1%3a20230817+repack1-3_all.deb"
+        cached.write_text("VALID-DEB\n", encoding="utf-8")
+        desc_pid_file = self.root / "awk_block_desc.pid"
+        awk_marker_file = self.root / "awk_block.marker"
+        tmpdir = self.root / "awk_block_tmp"
+        tmpdir.mkdir()
+
+        try:
+            done, elapsed = self._run_script(
+                {
+                    "TMPDIR": str(tmpdir),
+                    "CJK_FONTS_TOTAL_TIMEOUT": "1",
+                    "CJK_FONTS_DPKG_TIMEOUT": "10",
+                    "CJK_FONTS_KILL_AFTER": "5",
+                    "FAKE_DPKG_DESC_PID_FILE": str(desc_pid_file),
+                    "FAKE_DPKG_EXIT_FIRST_ON_TERM": "1",
+                    "FAKE_DPKG_SLEEP": "30",
+                    "FAKE_AWK_BLOCK_PROC_SCAN": "1",
+                    "FAKE_AWK_IGNORE_TERM": "1",
+                    "FAKE_AWK_SLEEP": "3",
+                    "FAKE_AWK_MARKER_FILE": str(awk_marker_file),
+                }
+            )
+            self.assertNotEqual(done.returncode, 0, done.stdout + done.stderr)
+            self.assertLess(
+                elapsed,
+                1.4,
+                f"blocking /proc awk scan exceeded 1s overall budget: {elapsed:.2f}s",
+            )
+            self.assertTrue(
+                awk_marker_file.exists(),
+                "expected /proc scan awk path to be exercised during teardown",
+            )
+            self.assertTrue(desc_pid_file.exists(), "expected descendant pid file")
+            desc_pid = int(desc_pid_file.read_text(encoding="utf-8").strip())
+            self._assert_pid_dead(desc_pid, "orphan descendant after bounded /proc scan timeout")
+            self.assertEqual(
+                list(tmpdir.iterdir()),
+                [],
+                f"post-watchdog cleanup left files behind: {list(tmpdir.iterdir())}",
+            )
+        finally:
+            if desc_pid_file.exists():
+                pid = int(desc_pid_file.read_text(encoding="utf-8").strip())
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+
+    def test_mktemp_timeout_after_creating_directory_leaves_no_orphan_dir(self) -> None:
+        tmpdir = self.root / "mktemp_orphan_tmp"
+        tmpdir.mkdir()
+        created_file = self.root / "mktemp_created.path"
+
+        done, elapsed = self._run_script(
+            {
+                "TMPDIR": str(tmpdir),
+                "CJK_FONTS_TOTAL_TIMEOUT": "1",
+                "CJK_FONTS_IO_TIMEOUT": "10",
+                "CJK_FONTS_KILL_AFTER": "5",
+                "FAKE_MKTEMP_CREATE_THEN_HANG": "1",
+                "FAKE_MKTEMP_IGNORE_TERM": "1",
+                "FAKE_MKTEMP_SLEEP": "3",
+                "FAKE_MKTEMP_CREATED_FILE": str(created_file),
+            }
+        )
+        self.assertNotEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertLess(
+            elapsed,
+            1.5,
+            f"mktemp hang after dir creation exceeded 1s budget: {elapsed:.2f}s",
+        )
+        self.assertTrue(
+            created_file.exists(), "expected fake mktemp to create directory before hanging"
+        )
+        created_dir = Path(created_file.read_text(encoding="utf-8").strip())
+        self.assertFalse(
+            created_dir.exists(),
+            f"mktemp-created directory leaked after timeout: {created_dir}",
+        )
+        self.assertEqual(
+            list(tmpdir.iterdir()),
+            [],
+            f"mktemp timeout left files/directories behind: {list(tmpdir.iterdir())}",
+        )
 
     def test_delayed_sudo_during_post_watchdog_cleanup_stays_within_budget(self) -> None:
         cached = self.cache_dir / "fonts-noto-cjk_1%3a20230817+repack1-3_all.deb"
