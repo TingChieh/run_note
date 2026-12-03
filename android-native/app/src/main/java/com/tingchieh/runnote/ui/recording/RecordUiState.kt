@@ -91,7 +91,8 @@ fun recordUiStateOf(
         online = online,
         queue = items,
         flushing = queue.flushing && queue.accountKey == accountKey,
-        error = snapshot.error,
+        // The queue's storage error belongs on the pre-run/queue page, not over a live run.
+        error = snapshot.error ?: queue.storageError?.takeIf { queue.accountKey == accountKey && screen !is RecordScreenState.Active },
     )
 }
 

@@ -182,6 +182,19 @@ class RecordingControllerTest {
     }
 
     @Test
+    fun aRefusedForegroundServiceLeavesARecoverableSessionNotARunningClock() = runTest {
+        val c = controller()
+        c.start("acct-a", "Asia/Shanghai")
+        clock.advance(3_000)
+        val interrupted = c.interrupt().session!!
+        assertEquals(RecordingPhase.RECOVERED, interrupted.phase)
+        clock.advance(60_000)
+        assertEquals(3_000, interrupted.elapsedMs(clock.elapsed))
+        assertEquals(RecordingPhase.RECOVERED, store.loadActiveSession()!!.phase)
+        assertEquals(RecordingPhase.RECORDING, c.resume().session!!.phase)
+    }
+
+    @Test
     fun finishingWithFewerThanTwoPointsKeepsNothing() = runTest {
         val c = controller()
         c.start("acct-a", "Asia/Shanghai")

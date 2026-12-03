@@ -36,6 +36,15 @@ object RecordingStateMachine {
         return session.closeInterval(nowWallMs, nowElapsedMs).copy(phase = RecordingPhase.PAUSED)
     }
 
+    /**
+     * Recording stopped without the user asking (the foreground service could not start, so no
+     * GPS arrives): close the interval now and wait as RECOVERED for an explicit 继续.
+     */
+    fun interrupt(session: RecordingSession, nowWallMs: Long, nowElapsedMs: Long): RecordingSession {
+        if (session.phase != RecordingPhase.RECORDING) return session
+        return session.closeInterval(nowWallMs, nowElapsedMs).copy(phase = RecordingPhase.RECOVERED, recoveredAtWallMs = nowWallMs)
+    }
+
     /** Opens a new segment, so the server never measures distance across the gap. */
     fun resume(session: RecordingSession, nowWallMs: Long, nowElapsedMs: Long): RecordingSession {
         if (session.phase != RecordingPhase.PAUSED && session.phase != RecordingPhase.RECOVERED) return session

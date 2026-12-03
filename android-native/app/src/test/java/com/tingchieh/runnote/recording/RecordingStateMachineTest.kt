@@ -108,6 +108,18 @@ class RecordingStateMachineTest {
     }
 
     @Test
+    fun anInterruptionStopsTheClockAndWaitsForAnExplicitResume() {
+        val s = started(wall = 1_000_000, elapsed = 50_000)
+        val interrupted = sm.interrupt(s, nowWallMs = 1_020_000, nowElapsedMs = 70_000)
+        assertEquals(RecordingPhase.RECOVERED, interrupted.phase)
+        assertEquals(20_000, interrupted.elapsedMs(999_999))
+        assertEquals(1_020_000L, interrupted.recoveredAtWallMs)
+        val paused = sm.pause(s, 1_010_000, 60_000)
+        assertSame("only a recording session is interrupted", paused, sm.interrupt(paused, 1_020_000, 70_000))
+        assertEquals(RecordingPhase.RECORDING, sm.resume(interrupted, 1_030_000, 80_000).phase)
+    }
+
+    @Test
     fun recoveringAPausedSessionChangesNothingButTheClockBase() {
         val paused = sm.pause(started(), 1_030_000, 80_000)
         val recovered = sm.recover(paused, 9_000_000)

@@ -1,5 +1,6 @@
 package com.tingchieh.runnote.recording
 
+import android.database.SQLException
 import com.tingchieh.runnote.data.CompanionApiException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -31,12 +32,14 @@ object UploadBackoff {
     }
 }
 
-enum class FlushResult { IDLE, OFFLINE, UPLOADED, PARTIAL, FAILED, AUTH_REQUIRED, ACCOUNT_MISMATCH, BUSY }
+enum class FlushResult { IDLE, OFFLINE, UPLOADED, PARTIAL, FAILED, AUTH_REQUIRED, ACCOUNT_MISMATCH, BUSY, STORAGE_ERROR }
 
 data class UploadQueueState(
     val accountKey: String? = null,
     val items: List<UploadItem> = emptyList(),
     val flushing: Boolean = false,
+    /** Set when the local database could not be read or written (e.g. storage full). */
+    val storageError: String? = null,
 ) {
     val waitingCount: Int get() = items.count { it.status != UploadStatus.UPLOADED }
 
@@ -67,7 +70,9 @@ class RecordingUploader(
     val state: StateFlow<UploadQueueState> = _state.asStateFlow()
 
     suspend fun refresh(accountKey: String): UploadQueueState = withContext(io) {
-        publish(accountKey, flushing = _state.value.flushing && _state.value.accountKey == accountKey)
+        storageGuarded(accountKey) {
+            publish(accountKey, flushing = _state.value.flushing && _state.value.accountKey == accountKey)
+        } ?: _state.value
     }
 
     /**
@@ -82,30 +87,56 @@ class RecordingUploader(
             gate.rerunRequested.set(true)
             return@withContext FlushResult.BUSY
         }
+        var result: FlushResult? = null
         try {
-            publish(accountKey, flushing = true)
-            var result = runFlush(accountKey, force, onlyKey)
-            while (gate.rerunRequested.getAndSet(false) && result != FlushResult.OFFLINE &&
-                result != FlushResult.AUTH_REQUIRED && result != FlushResult.ACCOUNT_MISMATCH
-            ) {
-                val forced = gate.forcedRetries.toList().also { gate.forcedRetries.removeAll(it.toSet()) }
-                for ((account, key) in forced) {
-                    val retried = runFlush(account, force = true, onlyKey = key)
-                    if (account == accountKey && retried != FlushResult.IDLE) result = retried
-                }
-                val again = runFlush(accountKey, force = false, onlyKey = null)
-                if (again != FlushResult.IDLE) result = again
-            }
+            result = storageGuarded(accountKey) { flushLocked(accountKey, force, onlyKey) } ?: FlushResult.STORAGE_ERROR
             result
         } finally {
             gate.lock.unlock()
-            publish(accountKey, flushing = false)
+            // After a storage failure keep its error visible: only the flushing flag changes.
+            if (result == FlushResult.STORAGE_ERROR || storageGuarded(accountKey) { publish(accountKey, flushing = false) } == null) {
+                _state.update { it.copy(flushing = false) }
+            }
         }
     }
 
+    /** The flush body; must run holding [FlushGate.lock]. */
+    private suspend fun flushLocked(accountKey: String, force: Boolean, onlyKey: String?): FlushResult {
+        publish(accountKey, flushing = true)
+        var result = runFlush(accountKey, force, onlyKey)
+        while (gate.rerunRequested.getAndSet(false) && result != FlushResult.OFFLINE &&
+            result != FlushResult.AUTH_REQUIRED && result != FlushResult.ACCOUNT_MISMATCH
+        ) {
+            val forced = gate.forcedRetries.toList().also { gate.forcedRetries.removeAll(it.toSet()) }
+            for ((account, key) in forced) {
+                val retried = runFlush(account, force = true, onlyKey = key)
+                if (account == accountKey && retried != FlushResult.IDLE) result = retried
+            }
+            val again = runFlush(accountKey, force = false, onlyKey = null)
+            if (again != FlushResult.IDLE) result = again
+        }
+        return result
+    }
+
     suspend fun discard(accountKey: String, key: String) = withContext(io) {
-        store.deleteQueueItem(accountKey, key)
-        publish(accountKey, flushing = _state.value.flushing)
+        storageGuarded(accountKey) {
+            store.deleteQueueItem(accountKey, key)
+            publish(accountKey, flushing = _state.value.flushing)
+        }
+        Unit
+    }
+
+    /**
+     * Local database failures (storage full, I/O error) stop here instead of escaping into the UI
+     * scope and crashing the app mid-run. Nothing is written on this path; the rows keep their
+     * last state (an interrupted UPLOADING row is due again on next launch and the server dedups
+     * it by key).
+     */
+    private inline fun <T> storageGuarded(accountKey: String, block: () -> T): T? = try {
+        block()
+    } catch (_: SQLException) {
+        _state.update { it.copy(accountKey = accountKey, storageError = STORAGE_ERROR) }
+        null
     }
 
     private suspend fun runFlush(accountKey: String, force: Boolean, onlyKey: String?): FlushResult {
@@ -150,7 +181,7 @@ class RecordingUploader(
                 // Interrupted mid-request (screen closed, app stopping): put the row back exactly as
                 // it was, so its retry schedule and last error survive. The server dedups a request
                 // that did land via the same Idempotency-Key.
-                withContext(NonCancellable) { store.updateQueueItem(item.copy(updatedAtMs = clock())) }
+                withContext(NonCancellable) { runCatching { store.updateQueueItem(item.copy(updatedAtMs = clock())) } }
                 throw ex
             } catch (ex: RecordingUploadException.Duplicate) {
                 store.updateQueueItem(
@@ -213,13 +244,15 @@ class RecordingUploader(
     )
 
     private fun publish(accountKey: String, flushing: Boolean): UploadQueueState {
-        val next = UploadQueueState(accountKey, store.queue(accountKey), flushing)
+        val next = UploadQueueState(accountKey, store.queue(accountKey), flushing, storageError = null)
         _state.update { next }
         return next
     }
 }
 
 /** One flush at a time per process, plus a note that another was asked for meanwhile. */
+private const val STORAGE_ERROR = "无法读写本机存储，上传已暂停；请检查存储空间"
+
 class FlushGate {
     val lock = Mutex()
     val rerunRequested = AtomicBoolean(false)

@@ -51,9 +51,15 @@ class RecordingService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val restartedBySystem = intent == null
         if (!location.hasFineLocation() || !goForeground()) {
-            // Without while-in-use access (e.g. restarted in the background) the session stays
-            // RECOVERED on disk; the app offers to resume it.
-            stopSelf()
+            // No while-in-use access, or the system refused the foreground start (e.g. the app
+            // went to the background meanwhile): no GPS will arrive, so a RECORDING session must
+            // not keep counting. It becomes RECOVERED and the app offers 继续. Stop right after
+            // that single write.
+            scope.launch {
+                controller.ensureLoaded()
+                controller.interrupt()
+                stopSelf()
+            }
             return START_NOT_STICKY
         }
         when (intent?.action) {

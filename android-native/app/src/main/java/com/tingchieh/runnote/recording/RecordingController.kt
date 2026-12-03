@@ -81,6 +81,9 @@ class RecordingController(
         if (it.phase == RecordingPhase.RECOVERED) RecordingStateMachine.resume(it, clock.wallMs(), clock.elapsedMs()) else it
     }
 
+    /** The foreground service was refused: stop counting time and offer 继续 (see [RecordingStateMachine.interrupt]). */
+    suspend fun interrupt(): RecordingSnapshot = transition { RecordingStateMachine.interrupt(it, clock.wallMs(), clock.elapsedMs()) }
+
     suspend fun heartbeat(): RecordingSnapshot = transition { RecordingStateMachine.heartbeat(it, clock.wallMs()) }
 
     suspend fun onFix(fix: LocationFix): RecordingSnapshot = locked {

@@ -117,7 +117,7 @@ fun RecordRoute(
         scope.launch {
             preview.stop()
             val started = controller.start(accountKey, timezone)
-            if (started.session?.phase == RecordingPhase.RECORDING) startService(context)
+            if (started.session?.phase == RecordingPhase.RECORDING && !startService(context)) controller.interrupt()
         }
     }
     // The result only refreshes the screen; starting stays an explicit tap.
@@ -147,7 +147,7 @@ fun RecordRoute(
             onResume = {
                 scope.launch {
                     val resumed = controller.resume()
-                    if (resumed.session?.phase == RecordingPhase.RECORDING) startService(context)
+                    if (resumed.session?.phase == RecordingPhase.RECORDING && !startService(context)) controller.interrupt()
                 }
             },
             onFinish = {
@@ -213,9 +213,19 @@ private fun readReadiness(device: DeviceLocationStatus, activity: Activity?, pre
     )
 }
 
-private fun startService(context: Context) {
-    // Only reached from a visible screen, so the foreground-service start is allowed.
-    runCatching { RecordingService.start(context) }
+/**
+ * Reached from a visible screen, so the start is normally allowed. It can still be refused if the
+ * app went to the background while the session was being saved; the caller then interrupts the
+ * session rather than show a recording that receives no GPS.
+ */
+private fun startService(context: Context): Boolean = try {
+    RecordingService.start(context)
+    true
+} catch (_: IllegalStateException) {
+    // ForegroundServiceStartNotAllowedException (Android 12+) is an IllegalStateException.
+    false
+} catch (_: SecurityException) {
+    false
 }
 
 private fun startSafely(context: Context, intent: Intent) {

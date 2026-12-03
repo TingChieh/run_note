@@ -274,6 +274,29 @@ class RecordingUploaderTest {
     }
 
     @Test
+    fun aLocalStorageFailureDuringUploadIsContainedAndRecoverable() = runTest {
+        val db = inMemoryRecordingDb()
+        val store = RecordingStore(db)
+        val u = RecordingUploader(store, source, { online }, { now }, UnconfinedTestDispatcher(testScheduler), FlushGate())
+        val points = listOf(TrackPoint(0, 0, 31.23, 121.47, now + 1_000, 5f, null), TrackPoint(1, 0, 31.24, 121.47, now + 400_000, 5f, null))
+        val session = RecordingStateMachine.start("00000001-0000-4000-8000-000000000000", "acct-a", "Asia/Shanghai", now, 0)
+            .copy(phase = RecordingPhase.FINISHING, lastPoint = points.last())
+        val item = store.finalize(session, GpxWriter.write(points, now, "t"), now)
+        val sql = db.openHelper.writableDatabase
+        sql.execSQL("CREATE TRIGGER disk_full BEFORE INSERT ON upload_queue BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+
+        assertEquals(FlushResult.STORAGE_ERROR, u.flush("acct-a"))
+        assertEquals(false, u.state.value.flushing)
+        assertTrue(u.state.value.storageError!!.contains("存储"))
+        assertEquals(UploadStatus.PENDING, store.queueItem(item.idempotencyKey)!!.status)
+
+        sql.execSQL("DROP TRIGGER disk_full")
+        assertEquals(FlushResult.UPLOADED, u.flush("acct-a"))
+        assertNull(u.state.value.storageError)
+        assertEquals(UploadStatus.UPLOADED, store.queueItem(item.idempotencyKey)!!.status)
+    }
+
+    @Test
     fun uploadedRowsArePrunedToTheMostRecentTen() = runTest {
         repeat(12) { enqueue("acct-a", it + 1) }
         uploader().flush("acct-a")
