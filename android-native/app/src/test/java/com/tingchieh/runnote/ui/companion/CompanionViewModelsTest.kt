@@ -25,6 +25,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -355,5 +356,72 @@ class CompanionViewModelsTest {
         } finally {
             Locale.setDefault(originalLocale)
         }
+    }
+
+    @Test
+    fun refreshFailureWhileLoadMoreInFlightClearsPaginationBusyState() = runTest(testDispatcher) {
+        val loadMoreStarted = CompletableDeferred<Unit>()
+        val releaseLoadMore = CompletableDeferred<Unit>()
+        var failRefresh = false
+        var loadMoreAttempts = 0
+
+        val repo = object : FakeCompanionRepository() {
+            override suspend fun getActivities(limit: Int, offset: Int, category: String?): ActivityListData {
+                if (offset == 0) {
+                    if (failRefresh) {
+                        throw CompanionApiException.NetworkError("刷新超时")
+                    }
+                    return ActivityListData(
+                        items = listOf(sampleActivity("act-1")),
+                        total = 2,
+                        limit = limit,
+                        offset = 0,
+                    )
+                }
+                loadMoreAttempts += 1
+                if (loadMoreAttempts == 1) {
+                    loadMoreStarted.complete(Unit)
+                    releaseLoadMore.await()
+                }
+                return ActivityListData(
+                    items = listOf(sampleActivity("act-2")),
+                    total = 2,
+                    limit = limit,
+                    offset = offset,
+                )
+            }
+        }
+
+        val vm = ActivitiesViewModel(repo, autoLoad = true)
+        advanceUntilIdle()
+        assertEquals(1, vm.uiState.value.items.size)
+        assertTrue(vm.uiState.value.hasMore)
+
+        // Start pagination and suspend it in flight
+        vm.loadMore()
+        runCurrent()
+        loadMoreStarted.await()
+        assertTrue(vm.uiState.value.isLoadingMore)
+
+        // Pull-to-refresh supersedes pagination and fails
+        failRefresh = true
+        vm.refresh()
+        runCurrent()
+
+        assertFalse("Superseding refresh failure must clear isLoadingMore", vm.uiState.value.isLoadingMore)
+        assertFalse(vm.uiState.value.isRefreshing)
+        assertEquals("刷新超时", vm.uiState.value.loadMoreError)
+
+        // Release old loadMore: it is superseded and must not leave busy state stuck
+        releaseLoadMore.complete(Unit)
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.isLoadingMore)
+
+        // User can retry pagination cleanly
+        vm.loadMore()
+        advanceUntilIdle()
+        assertEquals(2, vm.uiState.value.items.size)
+        assertFalse(vm.uiState.value.hasMore)
+        assertNull(vm.uiState.value.loadMoreError)
     }
 }

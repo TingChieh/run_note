@@ -271,6 +271,7 @@ class ActivitiesViewModel(
         _uiState.update {
             it.copy(
                 isRefreshing = true,
+                isLoadingMore = false,
                 loadMoreError = null,
             )
         }
@@ -383,6 +384,7 @@ class ActivitiesViewModel(
                     state.copy(
                         isInitialLoading = false,
                         isRefreshing = false,
+                        isLoadingMore = false,
                         errorMessage = if (keepExisting) null else errorMessage(err),
                         loadMoreError = if (keepExisting) errorMessage(err) else null,
                     )
@@ -439,6 +441,7 @@ class ActivityDetailViewModel(
 
     fun load() {
         val token = detailToken.incrementAndGet()
+        routeToken.incrementAndGet()
         _uiState.update {
             it.copy(
                 activity = Loadable.Loading,
