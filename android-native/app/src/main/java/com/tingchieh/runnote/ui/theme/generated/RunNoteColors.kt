@@ -5,8 +5,6 @@
 package com.tingchieh.runnote.ui.theme.generated
 
 import androidx.compose.material3.ColorScheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 
@@ -671,72 +669,6 @@ object RunNoteColors {
         ),
     )
 
-    fun toMaterial3ColorScheme(darkTheme: Boolean): ColorScheme {
-        val c = if (darkTheme) Dark else Light
-        return if (darkTheme) {
-            darkColorScheme(
-                primary = c.brandPrimary,
-                onPrimary = c.brandOnPrimary,
-                primaryContainer = c.brandPrimarySoft,
-                onPrimaryContainer = c.textDefault,
-                secondary = c.controlAccent,
-                onSecondary = c.brandOnPrimary,
-                secondaryContainer = c.controlAccentSoft,
-                onSecondaryContainer = c.textDefault,
-                tertiary = c.receiptMark,
-                onTertiary = c.receiptInk,
-                background = c.surfaceBackground,
-                onBackground = c.textDefault,
-                surface = c.surfaceDefault,
-                onSurface = c.textDefault,
-                surfaceVariant = c.surfaceMuted,
-                onSurfaceVariant = c.textMuted,
-                surfaceTint = Color.Transparent,
-                surfaceContainerLowest = c.surfaceDefault,
-                surfaceContainerLow = c.surfacePaper,
-                surfaceContainer = c.surfaceWell,
-                surfaceContainerHigh = c.surfaceMuted,
-                surfaceContainerHighest = c.surfaceDesk,
-                outline = c.borderControl,
-                outlineVariant = c.borderDefault,
-                error = c.statusError,
-                onError = c.brandOnPrimary,
-                errorContainer = c.statusErrorSoft,
-                onErrorContainer = c.statusError,
-                scrim = c.overlayScrim,
-            )
-        } else {
-            lightColorScheme(
-                primary = c.brandPrimary,
-                onPrimary = c.brandOnPrimary,
-                primaryContainer = c.brandPrimarySoft,
-                onPrimaryContainer = c.textDefault,
-                secondary = c.controlAccent,
-                onSecondary = c.brandOnPrimary,
-                secondaryContainer = c.controlAccentSoft,
-                onSecondaryContainer = c.textDefault,
-                tertiary = c.receiptMark,
-                onTertiary = c.receiptInk,
-                background = c.surfaceBackground,
-                onBackground = c.textDefault,
-                surface = c.surfaceDefault,
-                onSurface = c.textDefault,
-                surfaceVariant = c.surfaceMuted,
-                onSurfaceVariant = c.textMuted,
-                surfaceTint = Color.Transparent,
-                surfaceContainerLowest = c.surfaceDefault,
-                surfaceContainerLow = c.surfacePaper,
-                surfaceContainer = c.surfaceWell,
-                surfaceContainerHigh = c.surfaceMuted,
-                surfaceContainerHighest = c.surfaceDesk,
-                outline = c.borderControl,
-                outlineVariant = c.borderDefault,
-                error = c.statusError,
-                onError = c.brandOnPrimary,
-                errorContainer = c.statusErrorSoft,
-                onErrorContainer = c.statusError,
-                scrim = c.overlayScrim,
-            )
-        }
-    }
+    fun toMaterial3ColorScheme(darkTheme: Boolean): ColorScheme =
+        RunNoteBrandScheme.colorScheme(darkTheme = darkTheme)
 }

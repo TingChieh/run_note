@@ -121,6 +121,7 @@ runes/禁用 store、`#lib` 导入、重型库按需加载、禁用 `map.setStyl
 
 ### UI 设计系统（强制流程）
 
+- **Web 与 Android 范围分界**：本节描述 **Web 前端**（`frontend/`）；**Android 原生客户端**（`android-native/`）遵循 [`design/specs/android/`](design/specs/android/README.md) 与 [`design/tokens/android/`](design/tokens/android/android.tokens.json)，与 Web 共享品牌原色与数据语义但不共享 Web 页面布局。
 - **品牌语言与设计原则**：RunNote 的视觉设计以项目现有的 **Editorial Receipt Design** 为核心品牌语言。所有新增或修改的 UI 必须遵循 [Design System](docs/design-system/README.md)，优先复用已有 Design Tokens、排版规则及组件，不得自行引入新的视觉体系。强调**排版而非容器、数据而非装饰、品牌一致性而非流行设计趋势**；避免通用 AI Dashboard 风格、过度卡片化（如卡片套卡片、把指标拆成琐碎边框块）及无意义的装饰性胶囊标签。**具象票据元素**（如纸感、存根/账簿编排）主要用于记录、报告和分享场景；表单、导入、设置、管理等**操作型界面**始终以可用性为优先。
 - **改前核对与改后验证**：修改 UI 前必须先读 [Design System](docs/design-system/README.md)，再查 [组件](docs/design-system/components.md)、[页面模式](docs/design-system/patterns.md) 和 [令牌](docs/design-system/tokens.md)。检查目标路由、调用方及最接近的已成熟页面，核对共享组件、排版、色彩、间距、圆角、阴影、导航、表单和响应式；优先复用 `PageHeader`、`FeedbackState`、`PageSkeleton`、`SaveBar` 等适用实现，以及已有语义类和原生控件。修改后必须按第 9 节“UI 变更验收”进行视觉验证。延续现有品牌、主题、材质和响应式；未经确认，不得擅自改变产品整体设计方向、全局换肤或批量重写，避免重复样式与无目的的视觉创新。
 - **内容和数据优先。** 用标题、分组、对齐、留白和数据单位建立层级，信息密度以读得清、找得到、点得准为准。保留必要的图标文字、表单标签、无障碍名称、阅读顺序、键盘操作和可见焦点。限定在任务所需的功能范围内，避免新增一级导航、重复入口、无意义的卡片与装饰、不必要的弹窗、教程、功能推荐和无关设置。

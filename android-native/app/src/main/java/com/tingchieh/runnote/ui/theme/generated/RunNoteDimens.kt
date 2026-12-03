@@ -1,0 +1,58 @@
+// GENERATED FILE - DO NOT HAND-EDIT.
+// Source: design/tokens/android/android.tokens.json + design/tokens/themes/{light,dark}.json
+// Regenerate: python3 design/tokens/tools/build_android_tokens.py
+
+package com.tingchieh.runnote.ui.theme.generated
+
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+object RunNoteAndroidSpacing {
+    val space1: Dp = 4.dp
+    val space2: Dp = 8.dp
+    val space3: Dp = 12.dp
+    val space4: Dp = 16.dp
+    val space5: Dp = 20.dp
+    val space6: Dp = 24.dp
+    val space8: Dp = 32.dp
+    val space10: Dp = 40.dp
+    val space12: Dp = 48.dp
+}
+
+object RunNoteDimens {
+    val pageMarginCompact: Dp = 16.dp
+    val pageMarginMedium: Dp = 24.dp
+    val pageMarginExpanded: Dp = 24.dp
+    val sectionGapCompact: Dp = 24.dp
+    val sectionGapExpanded: Dp = 32.dp
+    val contentMaxWidthSingle: Dp = 640.dp
+    val paneListWidth: Dp = 360.dp
+    val listItemHeight1: Dp = 56.dp
+    val listItemHeight2: Dp = 72.dp
+    val listItemHeight3: Dp = 88.dp
+    val activityRowLeading: Dp = 48.dp
+    val chartHeightCompact: Dp = 160.dp
+    val mapHeroHeightMin: Dp = 240.dp
+    val mapHeroHeightMax: Dp = 420.dp
+    val topAppBarSmallHeight: Dp = 64.dp
+    val navigationBarHeight: Dp = 80.dp
+    val fabSize: Dp = 56.dp
+    val fabExtendedHeight: Dp = 56.dp
+    val smallFabSize: Dp = 40.dp
+    val recordPrimaryPrepare: Dp = 96.dp
+    val recordPrimaryLive: Dp = 80.dp
+    val bottomSheetPeekHeight: Dp = 112.dp
+    val buttonHeight: Dp = 40.dp
+    val avatarVisualSize: Dp = 40.dp
+    val emptyStateIconSize: Dp = 48.dp
+    val mapStatusScrimHeight: Dp = 24.dp
+    val touchMin: Dp = 48.dp
+    val touchGapMin: Dp = 8.dp
+}
+
+object RunNoteAndroidElevation {
+    val level0: Dp = 0.dp
+    val level1: Dp = 1.dp
+    val level2: Dp = 3.dp
+    val level3: Dp = 6.dp
+}

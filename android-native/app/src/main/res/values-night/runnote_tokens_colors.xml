@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- GENERATED FILE - DO NOT HAND-EDIT.
-     Source: design/tokens/themes/{light,dark}.json
+     Source: design/tokens/android/android.tokens.json + design/tokens/themes/{light,dark}.json
      Regenerate: python3 design/tokens/tools/build_android_tokens.py -->
 <resources>
-    <color name="runnote_surface_background">#292725</color>
+    <color name="runnote_surface_background">#1C1B19</color>
     <color name="runnote_brand_logo">#F2F0EE</color>
     <color name="runnote_brand_on_logo">#1D1C1A</color>
 </resources>
