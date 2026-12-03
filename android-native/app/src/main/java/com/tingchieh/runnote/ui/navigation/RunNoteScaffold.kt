@@ -581,16 +581,18 @@ private fun RailPrimaryAction(state: RunNotePrimaryFabState) {
                         minHeight = RunNoteTheme.dimens.fabSize,
                     )
                     .testTag("recording_return_strip")
-                    .clearAndSetSemantics {
+                    .semantics {
                         role = Role.Button
                         contentDescription = state.text
                     },
             ) {
                 Column(
-                    modifier = Modifier.padding(
-                        horizontal = RunNoteTheme.androidSpacing.space2,
-                        vertical = RunNoteTheme.androidSpacing.space2,
-                    ),
+                    modifier = Modifier
+                        .padding(
+                            horizontal = RunNoteTheme.androidSpacing.space2,
+                            vertical = RunNoteTheme.androidSpacing.space2,
+                        )
+                        .clearAndSetSemantics {},
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {

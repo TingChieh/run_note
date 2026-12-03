@@ -16,11 +16,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -41,6 +44,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
@@ -809,24 +813,35 @@ class RunNoteScaffoldNavigationTest {
         composeRule.onNodeWithTag("record_back").performClick()
         composeRule.waitForIdle()
 
-        // Compact pill reads its Text once without duplicate ContentDescription on parent
+        // Compact pill reads its Text once without duplicate ContentDescription on parent and
+        // responds to semantic OnClick (TalkBack / Switch Access)
         composeRule.onNodeWithTag("recording_return_strip")
             .assertIsDisplayed()
+            .assertHasClickAction()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
             .assertTextContains("● 记录中 · 0.00 km · 返回")
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("record_back").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
 
-        // Medium Rail pill uses full accessible description and navigates back to record on click
+        // Medium Rail pill exposes semantic OnClick + Role.Button + single ContentDescription (without
+        // duplicating abbreviated inner Text) and navigates to record via semantic OnClick
         boxWidth = 768.dp
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("recording_return_strip")
             .assertIsDisplayed()
+            .assertHasClickAction()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Text))
             .assert(
                 SemanticsMatcher("ContentDescription contains 记录中") { node ->
                     node.config.getOrNull(SemanticsProperties.ContentDescription)
                         ?.any { it.contains("● 记录中 · 0.00 km · 返回") } == true
                 },
             )
-            .performClick()
+            .performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("record_back").assertIsDisplayed()
         composeRule.onNodeWithTag("companion_nav_rail").assertDoesNotExist()
