@@ -38,8 +38,8 @@
 | `VERSION` | 唯一事实源（单行 SemVer） | `scripts/version.py check` |
 | `backend/pyproject.toml` | 后端打包与运行时读取来源（`/api/v1/admin/version`、`/api/v1/client/capabilities`） | `backend/tests/unit/test_version.py` + `scripts/version.py check` |
 | `frontend/package.json` | Web 与移动端离线包构建版本（`vite.mobile.config.ts` 注入 `__RUNNOTE_APP_VERSION__`） | `backend/tests/unit/test_version.py` + `scripts/version.py check` |
-| `android/package.json` | Capacitor Android 工程包版本 | `backend/tests/unit/test_version.py` + `scripts/version.py check` |
-| `android/native/app/build.gradle` | Android `versionName` 与单调 `versionCode` | `ServerUrlPolicyTest.kt` + `test_version.py` + `scripts/version.py check` |
+| `capacitor/package.json` | 遗留 Capacitor Android 工程包版本 | `backend/tests/unit/test_version.py` + `scripts/version.py check` |
+| `capacitor/native/app/build.gradle` | 遗留 Capacitor Android `versionName` 与单调 `versionCode` | `ServerUrlPolicyTest.kt` + `test_version.py` + `scripts/version.py check` |
 
 同时 `infra/native/ops/build-release.sh` 会把 `VERSION` 写入原生服务端发布包根目录的 `RELEASE` 文件（`version=<semver>`）。
 
@@ -119,7 +119,7 @@ python3 scripts/version.py validate-tag v2.7.0     # 发布前本地校验 tag +
 
 ## 4. 维护者一次性手动配置指南（签名 / Secrets / 权限）
 
-> **安全红线**：绝不将 `.jks` / `.keystore` / `.p12` / `keystore.properties` / base64 文本提交进仓库或贴入 PR/日志。根目录 `.gitignore` 与 `android/.gitignore` 已阻断相关文件模式，仍需妥善离线备份正式 Keystore。
+> **安全红线**：绝不将 `.jks` / `.keystore` / `.p12` / `keystore.properties` / base64 文本提交进仓库或贴入 PR/日志。根目录 `.gitignore` 与 `capacitor/.gitignore` 已阻断相关文件模式，仍需妥善离线备份正式 Keystore。
 
 ### 4.1 准备稳定复用的 Android Release Keystore
 
@@ -192,7 +192,7 @@ base64 -i "$HOME/.local/share/runnote-android/keystore/runnote-release.jks" | tr
 
 维护者在授权创建 `vX.Y.Z`（或预发布 `vX.Y.Z-rc.N`）前，逐项确认：
 
-- [ ] **版本号一致**：`python3 scripts/version.py check` 通过，`VERSION`、`backend/pyproject.toml`、`frontend/package.json`、`android/package.json`、`android/native/app/build.gradle`（`versionName` 与 `versionCode`）完全一致。
+- [ ] **版本号一致**：`python3 scripts/version.py check` 通过，`VERSION`、`backend/pyproject.toml`、`frontend/package.json`、`capacitor/package.json`、`capacitor/native/app/build.gradle`（`versionName` 与 `versionCode`）完全一致。
 - [ ] **CHANGELOG 就绪**：`CHANGELOG.md` 已将 `## [Unreleased]` 中本次发布内容移入精确格式标题 `## [X.Y.Z] - YYYY-MM-DD`，覆盖 `Added / Changed / Fixed / Breaking / Upgrade notes`（无空节、无占位符），并保留空的 `## [Unreleased]` 供后续开发使用。
 - [ ] **本地标签校验通过**：`python3 scripts/version.py validate-tag vX.Y.Z` 返回 `OK`。
 - [ ] **测试与门禁全绿**：目标提交在 `main` 上 `.github/workflows/ci.yml` 全部通过（后端 unit+integration、前端 unit/check/build/UI、Android unit/debug APK/权限审计、infra 演练）。

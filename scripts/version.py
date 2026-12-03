@@ -210,10 +210,10 @@ def read_declared_versions(repo: Path = ROOT) -> dict[str, object]:
     frontend_pkg = json.loads((repo / "frontend/package.json").read_text(encoding="utf-8"))
     frontend_version = frontend_pkg.get("version")
 
-    android_pkg = json.loads((repo / "android/package.json").read_text(encoding="utf-8"))
+    android_pkg = json.loads((repo / "capacitor/package.json").read_text(encoding="utf-8"))
     android_pkg_version = android_pkg.get("version")
 
-    gradle_text = (repo / "android/native/app/build.gradle").read_text(encoding="utf-8")
+    gradle_text = (repo / "capacitor/native/app/build.gradle").read_text(encoding="utf-8")
     gradle_names = [m.group(2) for m in GRADLE_VERSION_NAME_RE.finditer(gradle_text)]
     gradle_codes = [m.group(2) for m in GRADLE_VERSION_CODE_RE.finditer(gradle_text)]
 
@@ -260,16 +260,16 @@ def check_consistency(repo: Path = ROOT) -> list[str]:
         )
     if info["android_package"] != expected:
         errors.append(
-            f"android/package.json version is {info['android_package']!r}, expected {expected!r}"
+            f"capacitor/package.json version is {info['android_package']!r}, expected {expected!r}"
         )
     if info["android_gradle_names"] != [expected]:
         errors.append(
-            f"android/native/app/build.gradle versionName is {info['android_gradle_names']!r}, "
+            f"capacitor/native/app/build.gradle versionName is {info['android_gradle_names']!r}, "
             f"expected [{expected!r}]"
         )
     if info["android_gradle_codes"] != [expected_code]:
         errors.append(
-            f"android/native/app/build.gradle versionCode is {info['android_gradle_codes']!r}, "
+            f"capacitor/native/app/build.gradle versionCode is {info['android_gradle_codes']!r}, "
             f"expected [{expected_code!r}]"
         )
 
@@ -324,21 +324,21 @@ def sync_versions(target: SemVer, repo: Path = ROOT) -> None:
     )
 
     _update_json_version(repo / "frontend/package.json", version_str)
-    _update_json_version(repo / "android/package.json", version_str)
+    _update_json_version(repo / "capacitor/package.json", version_str)
 
-    gradle = repo / "android/native/app/build.gradle"
+    gradle = repo / "capacitor/native/app/build.gradle"
     gradle_text = gradle.read_text(encoding="utf-8")
     gradle_text = _replace_once(
         GRADLE_VERSION_CODE_RE,
         gradle_text,
         rf"\g<1>{code_str}\g<3>",
-        "versionCode in android/native/app/build.gradle",
+        "versionCode in capacitor/native/app/build.gradle",
     )
     gradle_text = _replace_once(
         GRADLE_VERSION_NAME_RE,
         gradle_text,
         rf"\g<1>{version_str}\g<3>",
-        "versionName in android/native/app/build.gradle",
+        "versionName in capacitor/native/app/build.gradle",
     )
     gradle.write_text(gradle_text, encoding="utf-8")
 

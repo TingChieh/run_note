@@ -14,12 +14,11 @@ spec = importlib.util.spec_from_file_location(
 changed_areas = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(changed_areas)
 
-ALL = {"backend": True, "frontend": True, "infra": True, "android": True, "android_native": True}
+ALL = {"backend": True, "frontend": True, "infra": True, "android_native": True}
 NONE = {
     "backend": False,
     "frontend": False,
     "infra": False,
-    "android": False,
     "android_native": False,
 }
 
@@ -41,24 +40,55 @@ class Classify(unittest.TestCase):
                 "backend": False,
                 "frontend": True,
                 "infra": False,
-                "android": True,
                 "android_native": False,
             },
         )
 
-    def test_android_only_runs_android_area(self):
+    def test_legacy_capacitor_only_source_runs_no_ci_area(self):
         self.assertEqual(
             changed_areas.classify(
-                ["android/native/app/src/main/java/com/tingchieh/runnote/MainActivity.kt"]
+                ["capacitor/native/app/src/main/java/com/tingchieh/runnote/MainActivity.kt"]
             ),
-            {
-                "backend": False,
-                "frontend": False,
-                "infra": False,
-                "android": True,
-                "android_native": False,
-            },
+            NONE,
         )
+
+    def test_legacy_capacitor_files_checked_by_active_ci_trigger_relevant_areas(self):
+        for path in ("capacitor/package.json", "capacitor/native/app/build.gradle"):
+            self.assertEqual(
+                changed_areas.classify([path]),
+                {
+                    "backend": True,
+                    "frontend": False,
+                    "infra": True,
+                    "android_native": False,
+                },
+                path,
+            )
+        for path in ("capacitor/.gitignore", "capacitor/scripts/audit-apk-permissions.py"):
+            self.assertEqual(
+                changed_areas.classify([path]),
+                {
+                    "backend": False,
+                    "frontend": False,
+                    "infra": True,
+                    "android_native": False,
+                },
+                path,
+            )
+        for path in (
+            "capacitor/native/app/src/main/res/values/colors.xml",
+            "capacitor/native/app/src/main/res/drawable/ic_splash_logo.xml",
+        ):
+            self.assertEqual(
+                changed_areas.classify([path]),
+                {
+                    "backend": False,
+                    "frontend": False,
+                    "infra": False,
+                    "android_native": True,
+                },
+                path,
+            )
 
     def test_android_native_and_design_tokens_run_android_native_area(self):
         for path in (
@@ -72,7 +102,6 @@ class Classify(unittest.TestCase):
                     "backend": False,
                     "frontend": False,
                     "infra": False,
-                    "android": False,
                     "android_native": True,
                 },
                 path,
@@ -85,7 +114,6 @@ class Classify(unittest.TestCase):
                 "backend": True,
                 "frontend": False,
                 "infra": False,
-                "android": False,
                 "android_native": False,
             },
         )
@@ -97,7 +125,6 @@ class Classify(unittest.TestCase):
                 "backend": False,
                 "frontend": False,
                 "infra": True,
-                "android": False,
                 "android_native": False,
             },
         )
@@ -119,7 +146,6 @@ class Classify(unittest.TestCase):
                 "backend": True,
                 "frontend": True,
                 "infra": False,
-                "android": True,
                 "android_native": False,
             },
         )
@@ -148,6 +174,26 @@ class ChangedFiles(unittest.TestCase):
 
     def test_unreachable_base_yields_nothing_so_everything_runs(self):
         self.assertEqual(changed_areas.changed_files("push", "1" * 40, "2" * 40), [])
+
+
+class CiWorkflowJobs(unittest.TestCase):
+    def test_legacy_capacitor_job_removed_and_android_native_preserved(self):
+        import re
+
+        ci_text = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        job_names = re.findall(r"^  ([\w-]+):\s*$", ci_text, re.MULTILINE)
+        self.assertIn("android-native", job_names)
+        self.assertNotIn("android", job_names)
+        try:
+            import yaml  # type: ignore[import-untyped]
+        except ImportError:
+            yaml = None
+        if yaml is not None:
+            parsed = yaml.safe_load(ci_text)
+            jobs = parsed["jobs"]
+            self.assertNotIn("android", jobs)
+            self.assertIn("android-native", jobs)
+            self.assertEqual(set(jobs["changes"]["outputs"].keys()), set(changed_areas.AREAS))
 
 
 if __name__ == "__main__":

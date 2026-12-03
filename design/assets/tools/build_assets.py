@@ -57,8 +57,8 @@ def emit(rel: str, content: str) -> None:
 # ---------------------------------------------------------------------------------------------
 # Logo — geometry from the Android splash/launcher vectors, colours from app.css
 # ---------------------------------------------------------------------------------------------
-SPLASH = "android/native/app/src/main/res/drawable/ic_splash_logo.xml"
-FOREGROUND = "android/native/app/src/main/res/drawable/ic_launcher_foreground.xml"
+SPLASH = "capacitor/native/app/src/main/res/drawable/ic_splash_logo.xml"
+FOREGROUND = "capacitor/native/app/src/main/res/drawable/ic_launcher_foreground.xml"
 APP_CSS = "frontend/src/app.css"
 
 badge_path, badge_src = attr(SPLASH, "pathData", 0)

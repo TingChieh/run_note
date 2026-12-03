@@ -230,15 +230,15 @@ jobs:
         run: |
           pnpm --dir frontend install --frozen-lockfile
           pnpm --dir frontend build:mobile
-          test -f android/public/index.html
-          pnpm --dir android install --frozen-lockfile
-          pnpm --dir android sync
-          test -f android/native/app/src/main/assets/public/index.html
+          test -f capacitor/public/index.html
+          pnpm --dir capacitor install --frozen-lockfile
+          pnpm --dir capacitor sync
+          test -f capacitor/native/app/src/main/assets/public/index.html
       - name: Run Android unit tests and build debug APK
-        working-directory: android/native
+        working-directory: capacitor/native
         run: ./gradlew --no-daemon testDebugUnitTest assembleDebug
       - name: Audit debug APK permissions
-        run: python3 android/scripts/audit-apk-permissions.py android/native/app/build/outputs/apk/debug/app-debug.apk
+        run: python3 capacitor/scripts/audit-apk-permissions.py capacitor/native/app/build/outputs/apk/debug/app-debug.apk
 
   android-release:
     name: android-release (signed APK, verify signature/badge/permissions, SHA-256)
@@ -323,12 +323,12 @@ jobs:
         run: |
           pnpm --dir frontend install --frozen-lockfile
           pnpm --dir frontend build:mobile
-          test -f android/public/index.html
-          pnpm --dir android install --frozen-lockfile
-          pnpm --dir android sync
-          test -f android/native/app/src/main/assets/public/index.html
+          test -f capacitor/public/index.html
+          pnpm --dir capacitor install --frozen-lockfile
+          pnpm --dir capacitor sync
+          test -f capacitor/native/app/src/main/assets/public/index.html
       - name: Assemble signed release APK
-        working-directory: android/native
+        working-directory: capacitor/native
         env:
           SIGNING_MODE: ${{ steps.signing.outputs.mode }}
           RUNNOTE_KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
@@ -359,7 +359,7 @@ jobs:
           APK_NAME: ${{ needs.validate.outputs.apk_name }}
           SHA256_NAME: ${{ needs.validate.outputs.sha256_name }}
         run: |
-          raw_apk="android/native/app/build/outputs/apk/release/app-release.apk"
+          raw_apk="capacitor/native/app/build/outputs/apk/release/app-release.apk"
           sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
           if [ -z "$sdk_root" ]; then
             echo "::error::ANDROID_HOME / ANDROID_SDK_ROOT is not set on runner"
@@ -383,7 +383,7 @@ jobs:
               ;;
           esac
 
-          python3 android/scripts/audit-apk-permissions.py "$raw_apk"
+          python3 capacitor/scripts/audit-apk-permissions.py "$raw_apk"
           "$apksigner" verify --verbose --print-certs "$raw_apk" > "$RUNNER_TEMP/apksigner.txt"
           cat "$RUNNER_TEMP/apksigner.txt"
 

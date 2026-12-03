@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, resolve } from 'node:path';
 
-const root = resolve(process.argv[2] ?? '../android/public');
+const root = resolve(process.argv[2] ?? '../capacitor/public');
 const port = Number(process.argv[3] ?? 4195);
 
 /** @type {Record<string, string>} */

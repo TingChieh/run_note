@@ -624,8 +624,8 @@ ROUTE_MAP = "frontend/src/lib/components/RouteMap.svelte"
 MAP_STYLE = "frontend/src/lib/api/map-style.ts"
 TOKENS_MD = "docs/design-system/tokens.md"
 BRAND_MD = "docs/design-system/brand.md"
-ANDROID_COLORS = "android/native/app/src/main/res/values/colors.xml"
-SPLASH_LOGO = "android/native/app/src/main/res/drawable/ic_splash_logo.xml"
+ANDROID_COLORS = "capacitor/native/app/src/main/res/values/colors.xml"
+SPLASH_LOGO = "capacitor/native/app/src/main/res/drawable/ic_splash_logo.xml"
 
 
 def web_differences(themes: dict) -> list[dict]:

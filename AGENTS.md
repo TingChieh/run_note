@@ -59,7 +59,7 @@ docs/              设计与验收记录（中文）；docs/design-system/ 为 U
 | 事实 | 源头 | 派生物 / 守护 |
 | --- | --- | --- |
 | API 请求与响应结构 | 后端 Pydantic schema 与路由 | `frontend/src/lib/api/generated/api.ts`（`cd backend && .venv/bin/python -m app.contract.typescript`）；`tests/unit/test_api_contract.py` 防过期，`frontend/tests/contract/api-types.ts` 与 `tests/unit/api-contract.test.ts` 防前端漂移 |
-| 应用版本号 | 根目录 `VERSION`（SemVer：`MAJOR.MINOR.PATCH` 或 `-(alpha\|beta\|rc).N`，由 `scripts/version.py` 同步） | `backend/pyproject.toml`、`frontend/package.json`、`android/package.json`、`android/native/app/build.gradle`（`versionName` 与单调 `versionCode`）；`GET /api/v1/admin/version`（仅站主）与 `GET /api/v1/client/capabilities` 读取后端版本；`scripts/version.py check`、`backend/tests/unit/test_version.py`、`infra/native/tests/test_release_tooling.py`、`ServerUrlPolicyTest.kt` 守护 |
+| 应用版本号 | 根目录 `VERSION`（SemVer：`MAJOR.MINOR.PATCH` 或 `-(alpha\|beta\|rc).N`，由 `scripts/version.py` 同步） | `backend/pyproject.toml`、`frontend/package.json`、`capacitor/package.json`、`capacitor/native/app/build.gradle`（`versionName` 与单调 `versionCode`）；`GET /api/v1/admin/version`（仅站主）与 `GET /api/v1/client/capabilities` 读取后端版本；`scripts/version.py check`、`backend/tests/unit/test_version.py`、`infra/native/tests/test_release_tooling.py`、`ServerUrlPolicyTest.kt` 守护 |
 | 距离、用时、配速 | `gpx/metrics.py` 与 `gpx/queries.py`（PostGIS） | 前端只格式化 |
 | CI 按路径跳过的规则 | `.github/scripts/changed_areas.py` | `scripts/verify.py` 直接复用 |
 | 检查命令 | `.github/workflows/ci.yml` | `scripts/verify.py`（`infra/native/tests/test_verify_script.py` 保持一致） |

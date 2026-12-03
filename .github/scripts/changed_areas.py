@@ -16,7 +16,7 @@ import re
 import subprocess
 import sys
 
-AREAS = ("backend", "frontend", "infra", "android", "android_native")
+AREAS = ("backend", "frontend", "infra", "android_native")
 
 # Documentation only: no code runs differently because of these.
 DOCS = re.compile(r"^(docs/|LICENSE$|.*\.md$)")
@@ -27,10 +27,23 @@ INFRA_FILES = {
     "frontend/pnpm-lock.yaml",
     "frontend/pnpm-workspace.yaml",
 }
+# Legacy Capacitor files still referenced by active CI checks (version sync, ops tests, design tokens).
+CAPACITOR_VERSION_FILES = {
+    "capacitor/package.json",
+    "capacitor/native/app/build.gradle",
+}
+CAPACITOR_INFRA_FILES = {
+    "capacitor/.gitignore",
+    *CAPACITOR_VERSION_FILES,
+}
+CAPACITOR_DESIGN_SOURCE_FILES = {
+    "capacitor/native/app/src/main/res/values/colors.xml",
+    "capacitor/native/app/src/main/res/drawable/ic_splash_logo.xml",
+}
 KNOWN_PREFIXES = (
     "backend/",
     "frontend/",
-    "android/",
+    "capacitor/",
     "android-native/",
     "design/",
     "infra/",
@@ -50,18 +63,19 @@ def classify(files: list[str]) -> dict[str, bool]:
             return dict.fromkeys(AREAS, True)
         if path.startswith(".github/"):  # the CI definition itself
             return dict.fromkeys(AREAS, True)
-        if path.startswith(("backend/", "scripts/")):
+        if path.startswith(("backend/", "scripts/")) or path in CAPACITOR_VERSION_FILES:
             result["backend"] = True
         if path.startswith("frontend/"):
             result["frontend"] = True
-            result["android"] = True
-        if path.startswith("android/"):
-            result["android"] = True
-        if path.startswith(("android-native/", "design/")):
+        if path.startswith(("android-native/", "design/")) or path in CAPACITOR_DESIGN_SOURCE_FILES:
             result["android_native"] = True
         # The release rehearsal packages and migrates both sides, so it also follows migrations,
-        # the offline scripts and the dependency manifests.
-        if path.startswith(("infra/", "backend/migrations/", "scripts/")) or path in INFRA_FILES:
+        # the offline scripts, the dependency manifests, and legacy Capacitor files checked by ops tests.
+        if (
+            path.startswith(("infra/", "backend/migrations/", "scripts/", "capacitor/scripts/"))
+            or path in INFRA_FILES
+            or path in CAPACITOR_INFRA_FILES
+        ):
             result["infra"] = True
     return result
 

@@ -18,8 +18,8 @@ export default defineConfig({
     tailwindcss(),
     sveltekit({
       adapter: adapter({
-        pages: '../android/public',
-        assets: '../android/public',
+        pages: '../capacitor/public',
+        assets: '../capacitor/public',
         fallback: 'index.html',
         precompress: false,
         strict: false,

@@ -101,7 +101,7 @@ object RunNoteColors {
 | `root-vs-shell` | 根元素 vs 运动壳层颜色 | `--foreground`、`--muted-foreground`、`--muted`、`--border`、`--primary-soft` 在 `:root`（app.css:49–56）与 `.sport-theme`（app.css:1537–1543）取值不同 | 取运动壳层：所有应用页面都包在 `.sport-theme` 里（`routes/+layout.svelte:645`） |
 | `glass-root-overridden` | 浅色玻璃底 | `:root` 写 `--glass-surface` #ffffff70 / `--glass-surface-hover` #ffffffa3（app.css:220–221），但 `.sport-theme` 用 `color-mix(--glass-fill-base × --glass-opacity)` 覆盖（liquid-glass.css:3–8），实际 #ffffff1f / #ffffff3d | 取实际生效值 #ffffff1f / #ffffff3d（与 Chromium 计算样式一致） |
 | `root-scoped-var` | 只在 `:root` 声明的派生变量 | `--scrollbar-thumb`（app.css:58）在 `:root` 解析 `--muted-foreground` 后继承，壳层内实际 #596b636b | 取实际继承值 #596b636b |
-| `android-colors-xml` | Android 现有颜色资源 | `android/native/app/src/main/res/values/colors.xml:9–10` 用根元素值（`#1E302B`、`#596B63`） | Compose 改用 tokens（`#202d23` / `#5c695e`）；本 PR 不改 Android |
+| `android-colors-xml` | Android 现有颜色资源 | `capacitor/native/app/src/main/res/values/colors.xml:9–10` 用根元素值（`#1E302B`、`#596B63`） | Compose 改用 tokens（`#202d23` / `#5c695e`）；本 PR 不改 Android |
 | `tokens-md-drift` | `docs/design-system/tokens.md` 文档值 | `--ring` 深色写 #9ce4c3（代码 #d9d5cf，app.css:1976）；`--receipt-edge`、`--perforation-line`、`--leader-line`、`--receipt-cap-border`、`--receipt-cap-accent`、`--shadow-sheet` 浅/深色与代码不同（tokens.md:29、93–99） | 一律取代码值 |
 | `map-route-color` | 地图路线色 | `map-style.ts`、`RouteMap.svelte:165` 用 `#14785b`，不是 `--primary` #17745c | `color.map.route` 单列 |
 | `map-local-background` | 本地地图背景 | 代码 `#edf3ef` / `#302e2c`（map-style.ts:117）；brand.md:77 写 `#eef0e8`（含网格、水色，代码中没有） | 取代码值 |

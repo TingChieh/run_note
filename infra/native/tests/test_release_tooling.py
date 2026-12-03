@@ -40,12 +40,12 @@ def _make_fake_repo(root: Path, version: str = "2.7.0", min_mobile: str = "2.6.0
         encoding="utf-8",
     )
 
-    (root / "android" / "native" / "app").mkdir(parents=True)
-    (root / "android" / "package.json").write_text(
+    (root / "capacitor" / "native" / "app").mkdir(parents=True)
+    (root / "capacitor" / "package.json").write_text(
         json.dumps({"name": "runnote-android", "version": str(sv)}, indent=2) + "\n",
         encoding="utf-8",
     )
-    (root / "android" / "native" / "app" / "build.gradle").write_text(
+    (root / "capacitor" / "native" / "app" / "build.gradle").write_text(
         textwrap.dedent(
             f"""\
             android {{
@@ -217,13 +217,13 @@ class ConsistencyAndSyncTests(unittest.TestCase):
             self.assertTrue(any("frontend/package.json" in e for e in ver.check_consistency(root)))
             ver.sync_versions(ver.parse_semver("2.7.0"), root)
 
-            # Android package.json drift
-            (root / "android/package.json").write_text('{"version": "2.5.0"}\n', encoding="utf-8")
-            self.assertTrue(any("android/package.json" in e for e in ver.check_consistency(root)))
+            # Legacy Capacitor package.json drift
+            (root / "capacitor/package.json").write_text('{"version": "2.5.0"}\n', encoding="utf-8")
+            self.assertTrue(any("capacitor/package.json" in e for e in ver.check_consistency(root)))
             ver.sync_versions(ver.parse_semver("2.7.0"), root)
 
-            # Android build.gradle versionCode drift
-            gradle = root / "android/native/app/build.gradle"
+            # Legacy Capacitor build.gradle versionCode drift
+            gradle = root / "capacitor/native/app/build.gradle"
             gradle.write_text(gradle.read_text(encoding="utf-8").replace("20700999", "20700"))
             self.assertTrue(any("versionCode" in e for e in ver.check_consistency(root)))
             ver.sync_versions(ver.parse_semver("2.7.0"), root)
@@ -247,7 +247,7 @@ class ConsistencyAndSyncTests(unittest.TestCase):
                 ver.sync_versions(ver.parse_semver(target), root)
                 self.assertEqual((root / "VERSION").read_text(encoding="utf-8").strip(), target)
                 self.assertEqual(ver.check_consistency(root), [])
-                gradle = (root / "android/native/app/build.gradle").read_text(encoding="utf-8")
+                gradle = (root / "capacitor/native/app/build.gradle").read_text(encoding="utf-8")
                 self.assertIn(f'versionName "{target}"', gradle)
                 self.assertIn(f"versionCode {expected_code}", gradle)
 
@@ -605,7 +605,7 @@ class WorkflowAndIgnorePolicyTests(unittest.TestCase):
 
     def test_signing_artifacts_are_gitignored(self):
         root_ignore = (REPO / ".gitignore").read_text(encoding="utf-8").splitlines()
-        android_ignore = (REPO / "android" / ".gitignore").read_text(encoding="utf-8").splitlines()
+        capacitor_ignore = (REPO / "capacitor" / ".gitignore").read_text(encoding="utf-8").splitlines()
         for pattern in (
             "*.jks",
             "*.keystore",
@@ -615,7 +615,7 @@ class WorkflowAndIgnorePolicyTests(unittest.TestCase):
             "*.apk",
         ):
             self.assertIn(pattern, root_ignore, f"{pattern} missing from root .gitignore")
-            self.assertIn(pattern, android_ignore, f"{pattern} missing from android/.gitignore")
+            self.assertIn(pattern, capacitor_ignore, f"{pattern} missing from capacitor/.gitignore")
 
 
 if __name__ == "__main__":
