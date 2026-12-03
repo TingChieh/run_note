@@ -67,7 +67,7 @@ class RecordScreenshotTest {
             RecordUiState(
                 RecordScreenState.PreRun(readiness(), GpsSignal.Fix(6f, 300)),
                 online = true,
-                queue = listOf(syntheticItem(UploadStatus.FAILED, error = "网络不可用，联网后自动重试", retryAt = NOW_WALL + 45_000)),
+                queue = listOf(syntheticItem(UploadStatus.FAILED, error = "无法连接服务器", retryAt = NOW_WALL + 45_000)),
             ),
         ),
     )

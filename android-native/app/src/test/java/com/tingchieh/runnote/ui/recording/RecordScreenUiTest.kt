@@ -250,6 +250,18 @@ class RecordScreenUiTest {
     }
 
     @Test
+    fun anUnreachableServerReadsOnceWithItsRetryTime() {
+        val retryAt = NOW_WALL + 45_000
+        val item = syntheticItem(UploadStatus.FAILED, error = "无法连接服务器", retryAt = retryAt)
+        assertEquals(
+            "无法连接服务器 · ${formatClock(retryAt, zone)} 自动重试",
+            uploadStatusText(item, online = true, nowWallMs = NOW_WALL, zone = zone).first,
+        )
+        assertEquals("无法连接服务器 · 联网后自动重试", uploadStatusText(item, online = false, nowWallMs = NOW_WALL, zone = zone).first)
+        assertEquals("无法连接服务器 · 即将重试", uploadStatusText(item, online = true, nowWallMs = retryAt, zone = zone).first)
+    }
+
+    @Test
     fun uploadedShowsServerFigures() {
         val item = syntheticItem(UploadStatus.UPLOADED)
         show(RecordUiState(RecordScreenState.Finished(FinishOutcome.Saved(item), item), online = true))

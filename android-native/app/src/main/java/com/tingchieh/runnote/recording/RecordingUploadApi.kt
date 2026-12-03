@@ -36,7 +36,7 @@ data class RecordingUploadResult(
 
 /** Upload failures other than 401, which stays a [CompanionApiException.Unauthorized] for refresh. */
 sealed class RecordingUploadException(message: String) : Exception(message) {
-    class Network(message: String = "网络不可用，联网后自动重试") : RecordingUploadException(message)
+    class Network(message: String = "无法连接服务器") : RecordingUploadException(message)
     /** The signed-in account is not the one that recorded this run. */
     class AccountMismatch(message: String = "当前登录账号与记录所属账号不同，未上传") : RecordingUploadException(message)
     /** GPX_DUPLICATE: the same run is already on the server; treat as uploaded. */
