@@ -83,7 +83,7 @@
 
 ## Android 客户端（Companion）
 
-Web 端仍是 RunNote 的主要支持体验。仓库同时包含基于 Capacitor 8 的 Android Companion 工程（`android/`，最低要求 Android 10 / API 29、系统 WebView 116+），通过 `server.url` 复用现有 SvelteKit UI，不改动 Web SSR 架构、服务端指标权威或数据库 Schema。
+Web 端仍是 RunNote 的主要支持体验。仓库同时包含基于 Capacitor 8 的历史 Android Companion 工程（`capacitor/`，最低要求 Android 10 / API 29、系统 WebView 116+），通过 `server.url` 复用现有 SvelteKit UI，不改动 Web SSR 架构、服务端指标权威或数据库 Schema。原生 Kotlin / Jetpack Compose Android 客户端位于 `android-native/`。
 
 - **当前基线**：Phase 0–3 代码已合入 `main`；最新公开 APK 为 `v2.7.1`（`20701999`，2026-11-28），当前 `main` 还包含尚未发布的 Health Connect 扩展与票据化数据汇总。
 - **已合入代码的能力**：

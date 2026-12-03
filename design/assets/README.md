@@ -20,7 +20,7 @@ python3 design/assets/tools/build_assets.py --check   # 源码与生成物不一
 | [`logo/runnote-clearspace.svg`](logo/runnote-clearspace.svg) | 安全区示意 |
 | [`logo/runnote-misuse.svg`](logo/runnote-misuse.svg) | 错误用法示例 |
 
-- **几何来源**：方块与 R 路径原样取自 `android/native/app/src/main/res/drawable/ic_splash_logo.xml`（视口裁到 `84 84 120 120`），字形取自 `ic_launcher_foreground.xml`；颜色取自 `--sport-brand` / `--brand-foreground`（`frontend/src/app.css`）。
+- **几何来源**：方块与 R 路径原样取自 `capacitor/native/app/src/main/res/drawable/ic_splash_logo.xml`（视口裁到 `84 84 120 120`），字形取自 `ic_launcher_foreground.xml`；颜色取自 `--sport-brand` / `--brand-foreground`（`frontend/src/app.css`）。
 - **安全区（建议，待负责人签收）**：四周至少 0.25 × 方块边长，不放文字、图形或边缘。现有实现没有书面规定。
 - **最小尺寸（建议，待负责人签收）**：16px / 16dp；低于 24 时不加站点名。现有实现没有书面规定。
 - **组合**：方块 + 站点名「RunNote」（20/700，`text.default`），间距 = 0.25 × 方块边长；Web 顶部条为 32px 方块 + 10px 间距。
@@ -76,6 +76,6 @@ npx svg2vectordrawable -i design/assets/icons/svg -o app/src/main/res/drawable  
 - 直接用 `painterResource(R.drawable.ic_xxx)`（VectorDrawable），或用 Valkyrie / svg-to-compose 生成 `ImageVector` 代码（`path(stroke = SolidColor(Color.Black), strokeLineWidth = 1.7f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) { … }`），使用时 `Icon(imageVector, contentDescription, tint = …)`。
 - 尺寸：导航 20dp、底部导航 22–24dp（M3 `NavigationBarItem` 图标默认 24dp，允许）、字段 20dp、指标 26dp。
 
-**自适应图标**：前景 `runnote-glyph.svg`（108dp 画布，安全区 66dp 内），背景纯色 `color.brand.logo`；单色层（themed icon，Android 13+）用同一字形。现有 `android/native` 的启动图标资源已存在，本 PR 不改动。
+**自适应图标**：前景 `runnote-glyph.svg`（108dp 画布，安全区 66dp 内），背景纯色 `color.brand.logo`；单色层（themed icon，Android 13+）用同一字形。现有 `capacitor/native` 的启动图标资源已存在，本 PR 不改动。
 
 **iOS**：SVG 直接放进 Asset Catalog（Preserve Vector Data、Render As Template）；Logo 用 light/dark 两个外观。

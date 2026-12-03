@@ -45,7 +45,7 @@ def test_the_frontend_package_declares_the_backend_version():
 
 
 def test_the_android_package_declares_the_backend_version():
-    declared = json.loads((REPO / "android/package.json").read_text(encoding="utf-8"))["version"]
+    declared = json.loads((REPO / "capacitor/package.json").read_text(encoding="utf-8"))["version"]
     assert declared == service.app_version(), (
         "VERSION is the single source of truth; run `python3 scripts/version.py sync`"
     )
@@ -53,7 +53,7 @@ def test_the_android_package_declares_the_backend_version():
 
 def test_the_android_app_declares_the_backend_version():
     tool = _load_version_tool()
-    gradle = (REPO / "android/native/app/build.gradle").read_text(encoding="utf-8")
+    gradle = (REPO / "capacitor/native/app/build.gradle").read_text(encoding="utf-8")
     names = re.findall(r'^\s*versionName\s+"([^"]+)"\s*$', gradle, re.MULTILINE)
     codes = re.findall(r"^\s*versionCode\s+(\d+)\s*$", gradle, re.MULTILINE)
     expected_name = service.app_version()
@@ -61,10 +61,10 @@ def test_the_android_app_declares_the_backend_version():
 
     assert names == [expected_name], (
         "VERSION is the single source of truth; "
-        f"set android/native/app/build.gradle versionName to {expected_name!r}"
+        f"set capacitor/native/app/build.gradle versionName to {expected_name!r}"
     )
     assert codes == [str(expected_code)], (
-        "android/native/app/build.gradle versionCode must match the monotonic SemVer formula "
+        "capacitor/native/app/build.gradle versionCode must match the monotonic SemVer formula "
         f"({expected_code}); run `python3 scripts/version.py sync`"
     )
 

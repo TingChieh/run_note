@@ -1,4 +1,4 @@
-"""Offline unit tests for android/scripts/audit-apk-permissions.py."""
+"""Offline unit tests for capacitor/scripts/audit-apk-permissions.py."""
 
 import importlib.util
 import tempfile
@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 REPO = Path(__file__).resolve().parents[3]
-SCRIPT = REPO / "android" / "scripts" / "audit-apk-permissions.py"
+SCRIPT = REPO / "capacitor" / "scripts" / "audit-apk-permissions.py"
 spec = importlib.util.spec_from_file_location("audit_apk_permissions", SCRIPT)
 audit_mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(audit_mod)

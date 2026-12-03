@@ -10,7 +10,7 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   webServer: {
-    command: 'node tests/fixtures/mobile-static-server.mjs ../android/public 4195',
+    command: 'node tests/fixtures/mobile-static-server.mjs ../capacitor/public 4195',
     url: 'http://127.0.0.1:4195/',
     reuseExistingServer: false,
     timeout: 15_000,

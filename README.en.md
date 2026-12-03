@@ -85,7 +85,7 @@ Turn GPX / TCX / Mi Fitness runs into calendars, trends, footprint maps and shar
 
 ## Android companion
 
-The web app remains the primary supported experience. The repository also includes a Capacitor 8 Android companion project (`android/`, requiring Android 10 / API 29 and System WebView 116+) that shares the existing SvelteKit UI via `server.url` while preserving Web SSR, server-authoritative metrics and the existing database schema.
+The web app remains the primary supported experience. The repository also includes the legacy Capacitor 8 Android companion project (`capacitor/`, requiring Android 10 / API 29 and System WebView 116+) that shares the existing SvelteKit UI via `server.url` while preserving Web SSR, server-authoritative metrics and the existing database schema. The native Kotlin / Jetpack Compose Android client lives in `android-native/`.
 
 - **Current baseline**: Phase 0–3 code is merged on `main`; the latest public APK is `v2.7.1` (`20701999`, 2026-11-28). Current `main` also includes the unreleased Health Connect expansion and Receipt-first dashboard.
 - **Capabilities merged in code**:

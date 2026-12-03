@@ -149,7 +149,7 @@ gradle.taskGraph.whenReady { taskGraph ->
             throw new GradleException(
                 'Release APK requires signing credentials outside the repository. ' +
                 'Provide RUNNOTE_KEYSTORE_PATH / RUNNOTE_KEYSTORE_PASSWORD / RUNNOTE_KEY_ALIAS / RUNNOTE_KEY_PASSWORD ' +
-                'via environment variables, Gradle -P properties, or git-ignored android/native/keystore.properties.'
+                'via environment variables, Gradle -P properties, or git-ignored capacitor/native/keystore.properties.'
             )
         }
         if (!file(keystorePath).exists()) {

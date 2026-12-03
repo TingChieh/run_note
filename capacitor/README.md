@@ -1,6 +1,8 @@
-# RunNote Android（Phase 1–3 Companion）
+# RunNote Capacitor（遗留 Phase 1–3 Companion）
 
-RunNote 的 Android Capacitor 容器工程（#132、#133、#134），直接复用同一套 RunNote Web UI，不改 Web SSR 架构、不引入独立页面 fork。
+RunNote 的历史 Android Capacitor 容器工程（#132、#133、#134，已从顶层 `android/` 迁移至 `capacitor/`，原生 Kotlin/Compose 客户端位于 `android-native/`），直接复用同一套 RunNote Web UI，不改 Web SSR 架构、不引入独立页面 fork。
+
+> **Capacitor CLI 平台命名说明**：Capacitor CLI 的平台参数固定为 `android`（`pnpm --dir capacitor sync` 执行 `cap sync android`），且 `capacitor.config.json` 通过 `"android": { "path": "native" }` 将平台目录指向 `capacitor/native`。顶层目录重命名为 `capacitor/` 不影响该相对路径约定。
 
 - **应用标识**：`com.tingchieh.runnote`（应用名 `RunNote`）
 - **版本**：统一由仓库根目录 `VERSION` 驱动并通过 `python3 scripts/version.py sync` 同步至 Web、Backend 与 Android（`versionCode` 采用单调递增规则 `MAJOR * 10_000_000 + MINOR * 100_000 + PATCH * 1_000 + STAGE_CODE`，支持 `alpha`/`beta`/`rc` 预发布到正式版平滑升级；详见 `docs/102-release-pipeline.md`）
@@ -12,18 +14,18 @@ RunNote 的 Android Capacitor 容器工程（#132、#133、#134），直接复�
 默认 `debug` 构建指向 `http://localhost:15297`（仓库不硬编码 staging 或生产域名），并可通过 `-Prunnote.serverUrl` 或 `RUNNOTE_SERVER_URL` 在构建时注入任意合法 HTTPS 来源（非环回地址强制 HTTPS）：
 
 ```sh
-pnpm --dir android install --frozen-lockfile
-pnpm --dir android sync
-(cd android/native && ./gradlew --no-daemon testDebugUnitTest assembleDebug)
+pnpm --dir capacitor install --frozen-lockfile
+pnpm --dir capacitor sync
+(cd capacitor/native && ./gradlew --no-daemon testDebugUnitTest assembleDebug)
 ```
 
-调试 APK 输出：`android/native/app/build/outputs/apk/debug/app-debug.apk`。
+调试 APK 输出：`capacitor/native/app/build/outputs/apk/debug/app-debug.apk`。
 
 本地隔离联调示例（使用明确模拟器序列号）：
 
 ```sh
 adb -s emulator-5554 reverse tcp:15297 tcp:15297
-adb -s emulator-5554 install -r android/native/app/build/outputs/apk/debug/app-debug.apk
+adb -s emulator-5554 install -r capacitor/native/app/build/outputs/apk/debug/app-debug.apk
 adb -s emulator-5554 shell am start -n com.tingchieh.runnote/.MainActivity
 ```
 
@@ -32,15 +34,15 @@ adb -s emulator-5554 shell am start -n com.tingchieh.runnote/.MainActivity
 **安全规则**：
 - Keystore 与口令必须放在仓库之外（例如 `~/.local/share/runnote-android/keystore/`，权限 `0600`），**绝不提交到仓库**。
 - Release 构建强制要求通过 `-Prunnote.serverUrl` 或 `RUNNOTE_SERVER_URL` 提供 `https://` 非环回服务地址；未配置服务地址或未配置签名凭证时 Gradle 直接拒绝构建。
-- Release 不启用明文 HTTP，不信任用户 CA（见 `android/native/app/src/main/res/xml/network_security_config.xml`）。
+- Release 不启用明文 HTTP，不信任用户 CA（见 `capacitor/native/app/src/main/res/xml/network_security_config.xml`）。
 
 通过环境变量注入示例：
 
 ```sh
-pnpm --dir android install --frozen-lockfile
-pnpm --dir android sync
+pnpm --dir capacitor install --frozen-lockfile
+pnpm --dir capacitor sync
 (
-  cd android/native && \
+  cd capacitor/native && \
   RUNNOTE_SERVER_URL="https://your-runnote.example" \
   RUNNOTE_KEYSTORE_PATH="$HOME/.local/share/runnote-android/keystore/runnote-release.jks" \
   RUNNOTE_KEYSTORE_PASSWORD="<store-password>" \
@@ -50,13 +52,13 @@ pnpm --dir android sync
 )
 ```
 
-也可将签名项写入 Git 忽略的本地文件 `android/native/keystore.properties`（键名：`runnote.keystore.path`、`runnote.keystore.password`、`runnote.key.alias`、`runnote.key.password`）。
+也可将签名项写入 Git 忽略的本地文件 `capacitor/native/keystore.properties`（键名：`runnote.keystore.path`、`runnote.keystore.password`、`runnote.key.alias`、`runnote.key.password`）。
 
 校验签名与指纹：
 
 ```sh
-apksigner verify --verbose --print-certs android/native/app/build/outputs/apk/release/app-release.apk
-sha256sum android/native/app/build/outputs/apk/release/app-release.apk
+apksigner verify --verbose --print-certs capacitor/native/app/build/outputs/apk/release/app-release.apk
+sha256sum capacitor/native/app/build/outputs/apk/release/app-release.apk
 ```
 
 ## 3. 容器能力与安全边界
