@@ -68,7 +68,7 @@ class PlatformLocationSource(context: Context) : LocationSource, DeviceLocationS
         val lm = manager ?: return false
         if (!hasFineLocation()) return false
         stop()
-        val callback = LocationListener { location -> onFix(location.toFix(), location.elapsedMs()) }
+        val callback = FixListener { location -> onFix(location.toFix(), location.elapsedMs()) }
         return try {
             lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, UPDATE_INTERVAL_MS, 0f, callback, Looper.getMainLooper())
             listener = callback
@@ -103,4 +103,22 @@ class PlatformLocationSource(context: Context) : LocationSource, DeviceLocationS
     companion object {
         const val UPDATE_INTERVAL_MS = 1_000L
     }
+}
+
+/**
+ * A listener that implements every [LocationListener] method. Before API 30 only
+ * onLocationChanged had a body: a SAM-converted lambda crashes with AbstractMethodError
+ * when the user switches location off while it is registered (seen on the API 29 emulator).
+ * Provider on/off is read from [DeviceLocationStatus.isLocationEnabled] on each tick instead.
+ */
+internal class FixListener(private val onLocation: (Location) -> Unit) : LocationListener {
+    override fun onLocationChanged(location: Location) = onLocation(location)
+
+    override fun onProviderEnabled(provider: String) = Unit
+
+    override fun onProviderDisabled(provider: String) = Unit
+
+    @Deprecated("Deprecated in API 29; still called on API 29")
+    @Suppress("DEPRECATION")
+    override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) = Unit
 }

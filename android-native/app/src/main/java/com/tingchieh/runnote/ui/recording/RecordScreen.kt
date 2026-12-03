@@ -598,7 +598,7 @@ private fun ActivePage(
                 tag = "record_recovered_notice",
             )
         } else if (session.recoveredAtWallMs != null && session.phase == RecordingPhase.RECORDING) {
-            InkNotice(text = "记录曾被系统中断，已自动继续；中断期间没有轨迹。", tag = "record_auto_resumed_notice")
+            InkNotice(text = "记录曾被系统中断，已继续记录；中断期间没有轨迹。", tag = "record_auto_resumed_notice")
         }
         if (session.pointLimitReached) {
             InkNotice(text = "轨迹点已达上限 ${com.tingchieh.runnote.recording.RecordingStateMachine.MAX_POINTS}，请结束本次记录。", tag = "record_point_limit")

@@ -215,6 +215,13 @@ class RecordScreenUiTest {
     }
 
     @Test
+    fun aRunResumedAfterAnInterruptionSaysTheGapHasNoTrack() {
+        show(active(syntheticSession(RecordingPhase.RECORDING, recoveredAt = NOW_WALL - 60_000)))
+        compose.onNodeWithTag("record_auto_resumed_notice").assertTextContains("记录曾被系统中断，已继续记录；中断期间没有轨迹。")
+        compose.onNodeWithTag("record_pause").assertIsDisplayed()
+    }
+
+    @Test
     fun resumingWithoutPermissionAsksForItFirst() {
         show(active(syntheticSession(RecordingPhase.RECOVERED, recoveredAt = NOW_WALL), r = readiness(access = LocationAccess.DENIED_CAN_ASK)))
         compose.onNodeWithTag("record_resume").assertDoesNotExist()
