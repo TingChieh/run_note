@@ -3,9 +3,20 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" tools:node="remove" />
-    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" tools:node="remove" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" tools:node="remove" />
+
+    <!-- GPS recording (slice 4): precise location while the user records, inside a foreground
+         service of type location that the user starts from the visible app. COARSE is declared
+         because Android 12+ requires it alongside FINE. Notifications make the service visible on
+         Android 13+. Background location is never requested and is stripped from every library. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" tools:node="remove" />
+
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
 
     <!-- Health Connect: read-only, exactly the twelve metrics approved in docs/108. No WRITE_*,
          no background reads, no exercise routes. -->
@@ -46,6 +57,10 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <service
+            android:name=".recording.RecordingService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
         <activity
             android:name=".HealthPermissionsRationaleActivity"
             android:exported="true">

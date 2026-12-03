@@ -10,6 +10,7 @@ import com.tingchieh.runnote.auth.AuthViewModel
 import com.tingchieh.runnote.data.CompanionRepository
 import com.tingchieh.runnote.health.HealthDataSource
 import com.tingchieh.runnote.ui.companion.OfflineSupport
+import com.tingchieh.runnote.ui.recording.RecordingSupport
 import com.tingchieh.runnote.ui.screens.CompanionShell
 import com.tingchieh.runnote.ui.screens.LoginScreen
 import com.tingchieh.runnote.ui.screens.RestoringSessionScreen
@@ -21,6 +22,8 @@ fun RunNoteApp(
     companionRepository: CompanionRepository? = null,
     offlineSupport: OfflineSupport? = null,
     healthDataSource: HealthDataSource? = null,
+    recordingSupport: RecordingSupport? = null,
+    openRecordingRequest: Int = 0,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     RunNoteAppContent(
@@ -37,6 +40,8 @@ fun RunNoteApp(
         onContinueOffline = viewModel::continueOffline,
         offlineSupport = offlineSupport,
         healthDataSource = healthDataSource,
+        recordingSupport = recordingSupport,
+        openRecordingRequest = openRecordingRequest,
         onRefreshSession = viewModel::refreshSession,
         onLogout = viewModel::logout,
     )
@@ -59,6 +64,8 @@ fun RunNoteAppContent(
     onContinueOffline: () -> Unit = {},
     offlineSupport: OfflineSupport? = null,
     healthDataSource: HealthDataSource? = null,
+    recordingSupport: RecordingSupport? = null,
+    openRecordingRequest: Int = 0,
 ) {
     when (uiState) {
         is AuthUiState.Restoring -> {
@@ -90,6 +97,8 @@ fun RunNoteAppContent(
                         onLogout = onLogout,
                         offlineSupport = offlineSupport,
                         healthDataSource = healthDataSource,
+                        recordingSupport = recordingSupport,
+                        openRecordingRequest = openRecordingRequest,
                     )
                 }
             } else {

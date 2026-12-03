@@ -1,5 +1,6 @@
 package com.tingchieh.runnote
 
+import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -9,11 +10,16 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import com.tingchieh.runnote.auth.AuthViewModel
 import com.tingchieh.runnote.data.AuthorizedCompanionRepository
 import com.tingchieh.runnote.data.CachingCompanionRepository
 import com.tingchieh.runnote.health.HealthConnectDataSource
+import com.tingchieh.runnote.recording.PlatformLocationSource
+import com.tingchieh.runnote.recording.RecordingUploader
+import com.tingchieh.runnote.sync.isNetworkAvailable
+import com.tingchieh.runnote.ui.recording.RecordingSupport
 import com.tingchieh.runnote.sync.ActivitySyncEngine
 import com.tingchieh.runnote.sync.networkAvailableEvents
 import com.tingchieh.runnote.ui.RunNoteApp
@@ -21,6 +27,9 @@ import com.tingchieh.runnote.ui.companion.OfflineSupport
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 
 class MainActivity : ComponentActivity() {
+
+    /** Bumped by the recording notification so the shell opens the recording screen. */
+    private val openRecordingRequest = mutableIntStateOf(0)
 
     private val authViewModel: AuthViewModel by viewModels {
         val app = application as RunNoteApplication
@@ -33,6 +42,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) handleIntent(intent)
 
         setContent {
             val darkTheme = isSystemInDarkTheme()
@@ -59,6 +69,7 @@ class MainActivity : ComponentActivity() {
                     authRepository = app.authRepository,
                     onSessionUpdated = authViewModel::onSessionUpdated,
                     onSessionExpired = authViewModel::onSessionExpired,
+                    uploadApi = app.recordingUploadApi,
                 )
                 val repository = CachingCompanionRepository(remote, app.cacheStore)
                 val offline = OfflineSupport(
@@ -66,7 +77,19 @@ class MainActivity : ComponentActivity() {
                     servingCache = repository.servingCache,
                     networkAvailable = networkAvailableEvents(app),
                 )
-                repository to offline
+                val location = PlatformLocationSource(app)
+                val recording = RecordingSupport(
+                    controller = app.recordingController,
+                    uploader = RecordingUploader(
+                        store = app.recordingStore,
+                        source = remote,
+                        isOnline = { isNetworkAvailable(app) },
+                    ),
+                    device = location,
+                    isOnline = { isNetworkAvailable(app) },
+                    networkAvailable = networkAvailableEvents(app),
+                )
+                Triple(repository, offline, recording)
             }
             val healthDataSource = remember(application) { HealthConnectDataSource(application) }
 
@@ -76,8 +99,23 @@ class MainActivity : ComponentActivity() {
                     companionRepository = services.first,
                     offlineSupport = services.second,
                     healthDataSource = healthDataSource,
+                    recordingSupport = services.third,
+                    openRecordingRequest = openRecordingRequest.intValue,
                 )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIntent(intent)
+    }
+
+    private fun handleIntent(intent: Intent?) {
+        if (intent?.action == ACTION_OPEN_RECORDING) openRecordingRequest.intValue++
+    }
+
+    companion object {
+        const val ACTION_OPEN_RECORDING = "com.tingchieh.runnote.OPEN_RECORDING"
     }
 }

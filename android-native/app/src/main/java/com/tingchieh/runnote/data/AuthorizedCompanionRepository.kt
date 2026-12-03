@@ -3,6 +3,12 @@ package com.tingchieh.runnote.data
 import com.tingchieh.runnote.auth.MobileAuthRepository
 import com.tingchieh.runnote.auth.RefreshResult
 import com.tingchieh.runnote.auth.StoredAuthSession
+import com.tingchieh.runnote.cache.accountKeyOf
+import com.tingchieh.runnote.recording.RecordingUploadApi
+import com.tingchieh.runnote.recording.RecordingUploadException
+import com.tingchieh.runnote.recording.RecordingUploadRequest
+import com.tingchieh.runnote.recording.RecordingUploadResult
+import com.tingchieh.runnote.recording.RecordingUploadSource
 
 interface CompanionRepository {
     suspend fun getSummary(dateFrom: String? = null, dateTo: String? = null): SummaryData
@@ -17,7 +23,7 @@ interface CompanionRepository {
 }
 
 /**
- * Authorized read-only repository that transparently uses the Keystore-backed
+ * Authorized repository (reads, plus the recording upload) that transparently uses the Keystore-backed
  * Bearer session from slice 1, attempts one serialized token refresh on HTTP 401,
  * and signals session expiration cleanly when credentials are no longer valid.
  */
@@ -27,7 +33,29 @@ class AuthorizedCompanionRepository(
     private val onSessionUpdated: (Long, StoredAuthSession) -> Unit = { _, _ -> },
     private val onSessionExpired: (Long, String) -> Unit = { _, _ -> },
     private val syncApi: ActivitySyncApi? = api as? ActivitySyncApi,
-) : CompanionRepository, ActivitySyncSource {
+    private val uploadApi: RecordingUploadApi? = null,
+) : CompanionRepository, ActivitySyncSource, RecordingUploadSource {
+
+    /**
+     * The one write this client makes. The session is checked against the recording's account on
+     * every attempt (including after a refresh), and `expected_owner_id` lets the server refuse a
+     * mismatch too, so a run is never filed under another account.
+     */
+    override suspend fun uploadRecording(
+        accountKey: String,
+        request: RecordingUploadRequest,
+    ): RecordingUploadResult {
+        val upload = requireNotNull(uploadApi) { "This repository has no upload client" }
+        return withAuthorizedSession { session ->
+            if (accountKeyOf(session) != accountKey) throw RecordingUploadException.AccountMismatch()
+            upload.uploadGpx(
+                serverUrl = session.serverUrl,
+                accessToken = session.accessToken,
+                expectedOwnerId = session.user.id,
+                request = request,
+            )
+        }
+    }
 
     override suspend fun fetchSyncPage(
         limit: Int,

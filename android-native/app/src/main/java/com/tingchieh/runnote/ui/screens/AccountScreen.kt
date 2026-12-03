@@ -8,10 +8,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
 import com.tingchieh.runnote.BuildConfig
 import com.tingchieh.runnote.auth.AuthUiState
 import com.tingchieh.runnote.ui.components.LedgerRow
@@ -31,6 +33,8 @@ fun AccountScreen(
     modifier: Modifier = Modifier,
     lastSyncLabel: String? = null,
     onOpenHealth: (() -> Unit)? = null,
+    recordingInProgress: Boolean = false,
+    pendingUploadCount: Int? = null,
 ) {
     val colors = RunNoteTheme.colors
     val user = state.session.user
@@ -83,6 +87,13 @@ fun AccountScreen(
                     value = formatSessionExpiry(state.session.accessExpiresAt),
                 )
                 LedgerRow(label = "客户端版本", value = BuildConfig.VERSION_NAME)
+                if (pendingUploadCount != null && pendingUploadCount > 0) {
+                    LedgerRow(
+                        label = "待上传记录",
+                        value = "$pendingUploadCount 条（仅本机）",
+                        modifier = Modifier.testTag("account_pending_uploads").semantics(mergeDescendants = true) {},
+                    )
+                }
                 if (lastSyncLabel != null) {
                     LedgerRow(
                         label = "离线缓存同步",
@@ -108,10 +119,26 @@ fun AccountScreen(
                     enabled = !busy,
                     modifier = Modifier.testTag("refresh_session_button"),
                 )
+                if (!recordingInProgress && pendingUploadCount != null && pendingUploadCount > 0) {
+                    Text(
+                        text = "退出后，未上传的记录仍只保存在本机；重新登录此账号会继续上传，其他账号看不到。",
+                        style = RunNoteTheme.typography.label,
+                        color = colors.textMuted,
+                        modifier = Modifier.testTag("account_pending_uploads_note"),
+                    )
+                }
+                if (recordingInProgress) {
+                    Text(
+                        text = "正在记录跑步，结束或放弃后才能退出登录。",
+                        style = RunNoteTheme.typography.label,
+                        color = colors.textMuted,
+                        modifier = Modifier.testTag("account_logout_blocked"),
+                    )
+                }
                 RunNoteSecondaryButton(
                     text = if (state.isLoggingOut) "正在退出…" else "退出登录",
                     onClick = onLogout,
-                    enabled = !busy,
+                    enabled = !busy && !recordingInProgress,
                     danger = true,
                     modifier = Modifier.testTag("logout_button"),
                 )
