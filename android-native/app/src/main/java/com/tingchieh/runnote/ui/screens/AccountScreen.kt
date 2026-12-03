@@ -29,6 +29,8 @@ fun AccountScreen(
     onRefreshSession: () -> Unit,
     onLogout: () -> Unit,
     modifier: Modifier = Modifier,
+    lastSyncLabel: String? = null,
+    onOpenHealth: (() -> Unit)? = null,
 ) {
     val colors = RunNoteTheme.colors
     val user = state.session.user
@@ -81,11 +83,25 @@ fun AccountScreen(
                     value = formatSessionExpiry(state.session.accessExpiresAt),
                 )
                 LedgerRow(label = "客户端版本", value = BuildConfig.VERSION_NAME)
+                if (lastSyncLabel != null) {
+                    LedgerRow(
+                        label = "离线缓存同步",
+                        value = lastSyncLabel,
+                        modifier = Modifier.testTag("account_last_sync"),
+                    )
+                }
             }
 
             PerforatedDivider()
 
             Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space3)) {
+                if (onOpenHealth != null) {
+                    RunNoteSecondaryButton(
+                        text = "健康与恢复（本机只读）",
+                        onClick = onOpenHealth,
+                        modifier = Modifier.testTag("account_open_health"),
+                    )
+                }
                 RunNoteSecondaryButton(
                     text = if (state.isRefreshing) "正在刷新…" else "刷新会话",
                     onClick = onRefreshSession,

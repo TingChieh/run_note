@@ -12,7 +12,12 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import com.tingchieh.runnote.auth.AuthViewModel
 import com.tingchieh.runnote.data.AuthorizedCompanionRepository
+import com.tingchieh.runnote.data.CachingCompanionRepository
+import com.tingchieh.runnote.health.HealthConnectDataSource
+import com.tingchieh.runnote.sync.ActivitySyncEngine
+import com.tingchieh.runnote.sync.networkAvailableEvents
 import com.tingchieh.runnote.ui.RunNoteApp
+import com.tingchieh.runnote.ui.companion.OfflineSupport
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 
 class MainActivity : ComponentActivity() {
@@ -47,20 +52,30 @@ class MainActivity : ComponentActivity() {
                 onDispose {}
             }
 
-            val companionRepository = remember(application, authViewModel) {
+            val services = remember(application, authViewModel) {
                 val app = application as RunNoteApplication
-                AuthorizedCompanionRepository(
+                val remote = AuthorizedCompanionRepository(
                     api = app.companionApi,
                     authRepository = app.authRepository,
                     onSessionUpdated = authViewModel::onSessionUpdated,
                     onSessionExpired = authViewModel::onSessionExpired,
                 )
+                val repository = CachingCompanionRepository(remote, app.cacheStore)
+                val offline = OfflineSupport(
+                    sync = ActivitySyncEngine(remote, app.cacheStore),
+                    servingCache = repository.servingCache,
+                    networkAvailable = networkAvailableEvents(app),
+                )
+                repository to offline
             }
+            val healthDataSource = remember(application) { HealthConnectDataSource(application) }
 
             RunNoteTheme(darkTheme = darkTheme) {
                 RunNoteApp(
                     viewModel = authViewModel,
-                    companionRepository = companionRepository,
+                    companionRepository = services.first,
+                    offlineSupport = services.second,
+                    healthDataSource = healthDataSource,
                 )
             }
         }

@@ -1,0 +1,170 @@
+package com.tingchieh.runnote.sync
+
+import com.tingchieh.runnote.cache.AccountCacheStore
+import com.tingchieh.runnote.data.ActivityItem
+import com.tingchieh.runnote.data.ActivityListData
+import com.tingchieh.runnote.data.ActivityRouteData
+import com.tingchieh.runnote.data.AllFootprintStatus
+import com.tingchieh.runnote.data.AllFootprintsData
+import com.tingchieh.runnote.data.CachingCompanionRepository
+import com.tingchieh.runnote.data.CompanionApiException
+import com.tingchieh.runnote.data.CompanionRepository
+import com.tingchieh.runnote.data.FootprintCollectionData
+import com.tingchieh.runnote.data.FootprintHeatmapCell
+import com.tingchieh.runnote.data.FootprintMode
+import com.tingchieh.runnote.data.FootprintTrackFeature
+import com.tingchieh.runnote.data.ProvinceSummaryData
+import com.tingchieh.runnote.data.RoutePoint
+import com.tingchieh.runnote.data.SummaryData
+import com.tingchieh.runnote.data.TrendsData
+import com.tingchieh.runnote.testing.activity
+import com.tingchieh.runnote.testing.inMemoryCache
+import com.tingchieh.runnote.testing.synced
+import com.tingchieh.runnote.testing.uuid
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class CachingCompanionRepositoryTest {
+
+    private val summary = SummaryData(2, 10_000.0, 2, 3_600.0, 2, 0, 2, 10_000.0, 360.0, 0)
+    private val track = FootprintTrackFeature(uuid(1), 0, "合成", "2026-10-01", listOf(listOf(RoutePoint(121.0, 31.0), RoutePoint(121.1, 31.1))))
+    private val collection = FootprintCollectionData(
+        mode = FootprintMode.TRACKS, scopeLabel = "全部年份", dateFrom = null, dateTo = null,
+        activityCount = 1, visibleActivityCount = 1, unsupportedSegmentCount = 0, gridSizeM = 100,
+        gridCrs = "EPSG:3857", countBasis = "x", maxCount = 1, tracks = listOf(track),
+        heatmapCells = listOf(FootprintHeatmapCell(1, 1, 1, listOf(RoutePoint(1.0, 1.0)))),
+    )
+
+    private class Remote : CompanionRepository {
+        var failure: CompanionApiException? = null
+        var summary: SummaryData? = null
+        var all: AllFootprintsData? = null
+        var activities = ActivityListData(emptyList(), 0, 20, 0)
+        private fun <T> answer(value: T?): T {
+            failure?.let { throw it }
+            return value ?: error("not stubbed")
+        }
+        override suspend fun getSummary(dateFrom: String?, dateTo: String?) = answer(summary)
+        override suspend fun getTrends(dateFrom: String, dateTo: String, period: String): TrendsData = answer(null)
+        override suspend fun getActivities(limit: Int, offset: Int, category: String?) = answer(activities)
+        override suspend fun getActivityCategories(): List<String> = answer(listOf("有氧"))
+        override suspend fun getActivityDetail(activityId: String): ActivityItem = answer(activity(1))
+        override suspend fun getActivityRoute(activityId: String): ActivityRouteData = answer(null)
+        override suspend fun getFootprints(dateFrom: String, dateTo: String, mode: FootprintMode): FootprintCollectionData = answer(null)
+        override suspend fun getAllFootprints(mode: FootprintMode) = answer(all)
+        override suspend fun getFootprintProvinces(year: Int?): ProvinceSummaryData = answer(null)
+    }
+
+    private lateinit var cache: AccountCacheStore
+    private val remote = Remote()
+    private lateinit var repo: CachingCompanionRepository
+
+    @Before
+    fun setUp() {
+        cache = inMemoryCache().first
+        cache.activate("a")
+        repo = CachingCompanionRepository(remote, cache, Dispatchers.Unconfined)
+    }
+
+    @Test
+    fun onlineAnswersComeFromTheServerAndAreRememberedForOffline() = runTest {
+        remote.summary = summary
+        assertEquals(summary, repo.getSummary())
+        assertFalse(repo.servingCache.value)
+
+        remote.failure = CompanionApiException.NetworkError("断网")
+        assertEquals(summary, repo.getSummary())
+        assertTrue(repo.servingCache.value)
+
+        remote.failure = null
+        remote.summary = summary.copy(activityCount = 3)
+        assertEquals(3, repo.getSummary().activityCount)
+        assertFalse("server wins as soon as it answers", repo.servingCache.value)
+    }
+
+    @Test
+    fun authAndValidationErrorsAreNeverMaskedByTheCache() = runTest {
+        remote.summary = summary
+        repo.getSummary()
+        for (failure in listOf(CompanionApiException.Unauthorized(), CompanionApiException.Validation(message = "x"))) {
+            remote.failure = failure
+            try {
+                repo.getSummary()
+                fail("expected $failure")
+            } catch (expected: CompanionApiException) {
+                assertEquals(failure, expected)
+            }
+        }
+    }
+
+    @Test
+    fun footprintGeometryIsNeverWrittenToTheCache() = runTest {
+        remote.all = AllFootprintsData(AllFootprintStatus.READY, "2026-11-01T00:00:00Z", false, false, collection)
+        assertEquals(1, repo.getAllFootprints(FootprintMode.TRACKS).result!!.tracks.size)
+
+        // A later pending snapshot does not replace the usable one.
+        remote.all = AllFootprintsData(AllFootprintStatus.PENDING, null, true, false, null)
+        repo.getAllFootprints(FootprintMode.TRACKS)
+
+        remote.failure = CompanionApiException.NetworkError("断网")
+        val offline = repo.getAllFootprints(FootprintMode.TRACKS).result!!
+        assertTrue(offline.geometryOmitted)
+        assertTrue(offline.tracks.isEmpty() && offline.heatmapCells.isEmpty())
+        assertEquals(1, offline.activityCount)
+        assertFalse(offline.isEmpty)
+    }
+
+    @Test
+    fun routesAreNotAvailableOffline() = runTest {
+        remote.failure = CompanionApiException.NetworkError("断网")
+        val error = runCatching { repo.getActivityRoute(uuid(1)) }.exceptionOrNull()
+        assertTrue(error is CompanionApiException.NetworkError)
+        assertTrue(error!!.message!!.contains("轨迹不做离线缓存"))
+    }
+
+    @Test
+    fun offlineActivitiesComeFromSyncedRowsAndNeverSyncedMeansError() = runTest {
+        remote.failure = CompanionApiException.NetworkError("断网")
+        assertTrue(runCatching { repo.getActivities(20, 0, null) }.exceptionOrNull() is CompanionApiException.NetworkError)
+
+        cache.replaceActivities(cache.currentLease()!!, listOf(synced(1), synced(2)), 1, "2026-11-01T00:00:00Z")
+        val page = repo.getActivities(20, 0, null)
+        assertEquals(2, page.total)
+        assertEquals(uuid(1), repo.getActivityDetail(uuid(1)).id)
+        assertEquals(listOf("有氧"), repo.getActivityCategories())
+    }
+
+    @Test
+    fun deletedOnServerIsDroppedFromCacheOnDetailOpen() = runTest {
+        cache.replaceActivities(cache.currentLease()!!, listOf(synced(1)), 1, "2026-11-01T00:00:00Z")
+        remote.failure = CompanionApiException.NotFound()
+        assertTrue(runCatching { repo.getActivityDetail(uuid(1)) }.isFailure)
+        assertEquals(0, cache.activityCount(cache.currentLease()!!))
+    }
+
+    @Test
+    fun aResponseThatArrivesAfterLogoutIsNotCached() = runTest {
+        remote.summary = summary
+        val slowRemote = object : CompanionRepository by remote {
+            override suspend fun getSummary(dateFrom: String?, dateTo: String?): SummaryData {
+                cache.purge()
+                cache.activate("b")
+                return summary
+            }
+        }
+        CachingCompanionRepository(slowRemote, cache, Dispatchers.Unconfined).getSummary()
+        remote.failure = CompanionApiException.NetworkError("断网")
+        assertTrue(runCatching { repo.getSummary() }.isFailure)
+    }
+}

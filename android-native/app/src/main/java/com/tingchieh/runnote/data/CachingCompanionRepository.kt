@@ -1,0 +1,156 @@
+package com.tingchieh.runnote.data
+
+import com.tingchieh.runnote.cache.AccountCacheStore
+import com.tingchieh.runnote.cache.CacheLease
+import com.tingchieh.runnote.cache.CachedValue
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
+
+/** True for failures where showing the last server answer is better than showing nothing. */
+val CompanionApiException.isTransient: Boolean
+    get() = this is CompanionApiException.NetworkError ||
+        this is CompanionApiException.RateLimited ||
+        (this is CompanionApiException.ServerError && statusCode >= 500)
+
+/**
+ * Network-first, read-only: the server is always authoritative, and the account-scoped cache only
+ * answers when the server cannot. Track geometry is never written to disk.
+ *
+ * Activity rows are written exclusively by the sync engine; this class only reads them.
+ */
+class CachingCompanionRepository(
+    private val remote: CompanionRepository,
+    private val cache: AccountCacheStore,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+) : CompanionRepository {
+
+    private val _servingCache = MutableStateFlow(false)
+    /** True while the most recent read had to be answered from the cache. */
+    val servingCache: StateFlow<Boolean> = _servingCache.asStateFlow()
+
+    override suspend fun getSummary(dateFrom: String?, dateTo: String?): SummaryData =
+        snapshotted("summary:$dateFrom:$dateTo", SummaryData.serializer()) {
+            remote.getSummary(dateFrom, dateTo)
+        }
+
+    override suspend fun getTrends(dateFrom: String, dateTo: String, period: String): TrendsData =
+        snapshotted("trends:$dateFrom:$dateTo:$period", TrendsData.serializer()) {
+            remote.getTrends(dateFrom, dateTo, period)
+        }
+
+    override suspend fun getActivities(limit: Int, offset: Int, category: String?): ActivityListData =
+        networkFirst(
+            fetch = { remote.getActivities(limit, offset, category) },
+            load = { cache.readActivityPage(it, category, limit, offset) },
+        )
+
+    override suspend fun getActivityCategories(): List<String> {
+        val serializer = ListSerializer(String.serializer())
+        return networkFirst(
+            fetch = { remote.getActivityCategories() },
+            store = { lease, value -> cache.writeSnapshot(lease, KEY_CATEGORIES, serializer, value) },
+            load = { cache.readCategories(it) ?: cache.readSnapshot(it, KEY_CATEGORIES, serializer) },
+        )
+    }
+
+    override suspend fun getActivityDetail(activityId: String): ActivityItem {
+        val lease = cache.currentLease()
+        return try {
+            networkFirst(
+                fetch = { remote.getActivityDetail(activityId) },
+                load = { cache.readActivity(it, activityId) },
+            )
+        } catch (gone: CompanionApiException.NotFound) {
+            if (lease != null) cacheIo { cache.removeActivity(lease, activityId) }
+            throw gone
+        }
+    }
+
+    override suspend fun getActivityRoute(activityId: String): ActivityRouteData =
+        try {
+            remote.getActivityRoute(activityId).also { _servingCache.value = false }
+        } catch (ex: CompanionApiException) {
+            if (!ex.isTransient) throw ex
+            throw CompanionApiException.NetworkError("轨迹不做离线缓存，联网后可查看", ex)
+        }
+
+    override suspend fun getFootprints(
+        dateFrom: String,
+        dateTo: String,
+        mode: FootprintMode,
+    ): FootprintCollectionData = snapshotted(
+        key = "footprints:$dateFrom:$dateTo:${mode.wireValue}",
+        serializer = FootprintCollectionData.serializer(),
+        redact = { it.toMetadataOnly() },
+    ) { remote.getFootprints(dateFrom, dateTo, mode) }
+
+    override suspend fun getAllFootprints(mode: FootprintMode): AllFootprintsData = snapshotted(
+        key = "footprints_all:${mode.wireValue}",
+        serializer = AllFootprintsData.serializer(),
+        redact = { it.copy(result = it.result?.toMetadataOnly()) },
+        // A pending or failed server snapshot must not replace the last usable one.
+        shouldStore = { it.status == AllFootprintStatus.READY && it.result != null },
+    ) { remote.getAllFootprints(mode) }
+
+    override suspend fun getFootprintProvinces(year: Int?): ProvinceSummaryData =
+        snapshotted("provinces:${year ?: "all"}", ProvinceSummaryData.serializer()) {
+            remote.getFootprintProvinces(year)
+        }
+
+    private suspend fun <T> snapshotted(
+        key: String,
+        serializer: KSerializer<T>,
+        redact: (T) -> T = { it },
+        shouldStore: (T) -> Boolean = { true },
+        fetch: suspend () -> T,
+    ): T = networkFirst(
+        fetch = fetch,
+        store = { lease, value ->
+            if (shouldStore(value)) cache.writeSnapshot(lease, key, serializer, redact(value))
+        },
+        load = { cache.readSnapshot(it, key, serializer) },
+    )
+
+    private suspend fun <T> networkFirst(
+        fetch: suspend () -> T,
+        store: (CacheLease, T) -> Unit = { _, _ -> },
+        load: (CacheLease) -> CachedValue<T>?,
+    ): T {
+        // Taken before the request: if the account changes while it is in flight, the lease dies.
+        val lease = cache.currentLease()
+        return try {
+            val value = fetch()
+            if (lease != null) cacheIo { store(lease, value) }
+            _servingCache.value = false
+            value
+        } catch (ex: CompanionApiException) {
+            if (lease == null || !ex.isTransient) throw ex
+            val cached = cacheIo { load(lease) } ?: throw ex
+            _servingCache.value = true
+            cached.value
+        }
+    }
+
+    // A broken cache must never break an online read.
+    private suspend fun <T> cacheIo(block: () -> T): T? = withContext(ioDispatcher) {
+        try {
+            block()
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private companion object {
+        const val KEY_CATEGORIES = "categories"
+    }
+}

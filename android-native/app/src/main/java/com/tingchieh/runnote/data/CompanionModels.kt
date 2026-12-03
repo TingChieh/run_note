@@ -1,5 +1,7 @@
 package com.tingchieh.runnote.data
 
+import kotlinx.serialization.Serializable
+
 /**
  * Domain models for RunNote Android slice 2 (read-only Companion).
  *
@@ -7,6 +9,7 @@ package com.tingchieh.runnote.data
  * FastAPI/PostGIS backend; the client validates and formats them without recomputation.
  */
 
+@Serializable
 data class SummaryData(
     val activityCount: Int,
     val distanceM: Double,
@@ -20,6 +23,7 @@ data class SummaryData(
     val qualityWarningCount: Int,
 )
 
+@Serializable
 data class TrendBucket(
     val bucketStart: String,
     val bucketEnd: String,
@@ -36,6 +40,7 @@ data class TrendBucket(
     val qualityWarningCount: Int,
 )
 
+@Serializable
 data class TrendsData(
     val period: String,
     val dateFrom: String,
@@ -43,6 +48,7 @@ data class TrendsData(
     val buckets: List<TrendBucket>,
 )
 
+@Serializable
 enum class TemporalQuality(val wireValue: String) {
     COMPLETE("complete"),
     INCOMPLETE("incomplete"),
@@ -56,6 +62,7 @@ enum class TemporalQuality(val wireValue: String) {
     }
 }
 
+@Serializable
 enum class ActivityVisibility(val wireValue: String) {
     PRIVATE("private"),
     UNLISTED("unlisted"),
@@ -68,6 +75,7 @@ enum class ActivityVisibility(val wireValue: String) {
     }
 }
 
+@Serializable
 data class ActivityItem(
     val id: String,
     val title: String,
@@ -103,6 +111,7 @@ data class ActivityItem(
         get() = timerSeconds ?: elapsedSeconds
 }
 
+@Serializable
 data class ActivityListData(
     val items: List<ActivityItem>,
     val total: Int,
@@ -113,6 +122,7 @@ data class ActivityListData(
         get() = offset + items.size < total
 }
 
+@Serializable
 data class RoutePoint(
     val lon: Double,
     val lat: Double,
@@ -136,11 +146,13 @@ data class ActivityRouteData(
         get() = segments.sumOf { it.points.size }
 }
 
+@Serializable
 enum class FootprintMode(val wireValue: String) {
     TRACKS("tracks"),
     HEATMAP("heatmap"),
 }
 
+@Serializable
 data class FootprintTrackFeature(
     val activityId: String,
     val segmentIndex: Int,
@@ -149,6 +161,7 @@ data class FootprintTrackFeature(
     val lines: List<List<RoutePoint>>,
 )
 
+@Serializable
 data class FootprintHeatmapCell(
     val i: Int,
     val j: Int,
@@ -156,6 +169,7 @@ data class FootprintHeatmapCell(
     val ring: List<RoutePoint>,
 )
 
+@Serializable
 data class FootprintCollectionData(
     val mode: FootprintMode,
     val scopeLabel: String,
@@ -170,14 +184,21 @@ data class FootprintCollectionData(
     val maxCount: Int,
     val tracks: List<FootprintTrackFeature>,
     val heatmapCells: List<FootprintHeatmapCell>,
+    /** True when this came from the offline cache, which keeps counts but never track geometry. */
+    val geometryOmitted: Boolean = false,
 ) {
     val isEmpty: Boolean
-        get() = when (mode) {
-            FootprintMode.TRACKS -> tracks.isEmpty()
-            FootprintMode.HEATMAP -> heatmapCells.isEmpty()
+        get() = when {
+            geometryOmitted -> activityCount == 0
+            mode == FootprintMode.TRACKS -> tracks.isEmpty()
+            else -> heatmapCells.isEmpty()
         }
+
+    fun toMetadataOnly(): FootprintCollectionData =
+        copy(tracks = emptyList(), heatmapCells = emptyList(), geometryOmitted = true)
 }
 
+@Serializable
 enum class AllFootprintStatus(val wireValue: String) {
     PENDING("pending"),
     READY("ready"),
@@ -190,6 +211,7 @@ enum class AllFootprintStatus(val wireValue: String) {
     }
 }
 
+@Serializable
 data class AllFootprintsData(
     val status: AllFootprintStatus,
     val generatedAt: String?,
@@ -198,12 +220,14 @@ data class AllFootprintsData(
     val result: FootprintCollectionData?,
 )
 
+@Serializable
 data class ProvinceCountData(
     val code: Int,
     val name: String,
     val activityCount: Int,
 )
 
+@Serializable
 data class ProvinceSummaryData(
     val year: Int?,
     val total: Int,

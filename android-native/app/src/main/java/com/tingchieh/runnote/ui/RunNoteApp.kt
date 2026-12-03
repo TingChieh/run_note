@@ -8,6 +8,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tingchieh.runnote.auth.AuthUiState
 import com.tingchieh.runnote.auth.AuthViewModel
 import com.tingchieh.runnote.data.CompanionRepository
+import com.tingchieh.runnote.health.HealthDataSource
+import com.tingchieh.runnote.ui.companion.OfflineSupport
 import com.tingchieh.runnote.ui.screens.CompanionShell
 import com.tingchieh.runnote.ui.screens.LoginScreen
 import com.tingchieh.runnote.ui.screens.RestoringSessionScreen
@@ -17,6 +19,8 @@ import com.tingchieh.runnote.ui.screens.SignedInPlaceholderScreen
 fun RunNoteApp(
     viewModel: AuthViewModel,
     companionRepository: CompanionRepository? = null,
+    offlineSupport: OfflineSupport? = null,
+    healthDataSource: HealthDataSource? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     RunNoteAppContent(
@@ -30,6 +34,9 @@ fun RunNoteApp(
         onSubmitLogin = viewModel::submitLogin,
         onRetryRestore = viewModel::restoreSession,
         onCancelRestore = viewModel::cancelRestoreAndSignOut,
+        onContinueOffline = viewModel::continueOffline,
+        offlineSupport = offlineSupport,
+        healthDataSource = healthDataSource,
         onRefreshSession = viewModel::refreshSession,
         onLogout = viewModel::logout,
     )
@@ -49,6 +56,9 @@ fun RunNoteAppContent(
     onLogout: () -> Unit,
     companionRepository: CompanionRepository? = null,
     sessionViewModelStoreOwner: ViewModelStoreOwner? = null,
+    onContinueOffline: () -> Unit = {},
+    offlineSupport: OfflineSupport? = null,
+    healthDataSource: HealthDataSource? = null,
 ) {
     when (uiState) {
         is AuthUiState.Restoring -> {
@@ -56,6 +66,7 @@ fun RunNoteAppContent(
                 state = uiState,
                 onRetry = onRetryRestore,
                 onCancelToLogin = onCancelRestore,
+                onContinueOffline = onContinueOffline,
             )
         }
         is AuthUiState.Unauthenticated -> {
@@ -77,6 +88,8 @@ fun RunNoteAppContent(
                         sessionViewModelStoreOwner = sessionViewModelStoreOwner,
                         onRefreshSession = onRefreshSession,
                         onLogout = onLogout,
+                        offlineSupport = offlineSupport,
+                        healthDataSource = healthDataSource,
                     )
                 }
             } else {

@@ -4,6 +4,8 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.time.Instant
+import java.time.OffsetDateTime
 import java.util.concurrent.atomic.AtomicLong
 
 sealed interface RestoreResult {
@@ -38,6 +40,7 @@ class MobileAuthRepository(
     private val deviceLabel: String,
     private val clientVersion: String,
     private val allowDebugLoopbackHttp: Boolean,
+    private val now: () -> Instant = Instant::now,
 ) {
     // Serialize token refreshes so rotated refresh tokens are never replayed concurrently.
     private val refreshMutex = Mutex()
@@ -99,6 +102,19 @@ class MobileAuthRepository(
         synchronized(storeLock) {
             sessionEpoch.get() to tokenStore.readSession()
         }
+
+    /**
+     * The stored session, if it may still be used to read this account's offline cache while the
+     * server is unreachable: its refresh token must not have expired. The server remains the judge
+     * once it can be reached again.
+     */
+    fun offlineSessionWithEpoch(): Pair<Long, StoredAuthSession>? {
+        val (epoch, session) = currentSessionWithEpoch()
+        if (session == null) return null
+        val expiresAt = runCatching { OffsetDateTime.parse(session.refreshExpiresAt).toInstant() }
+            .getOrNull() ?: return null
+        return if (expiresAt.isAfter(now())) epoch to session else null
+    }
 
     suspend fun refreshSessionForAccessToken(
         failedAccessToken: String,

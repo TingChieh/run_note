@@ -13,11 +13,13 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
 import java.time.LocalDate
+import java.time.OffsetDateTime
 import java.util.UUID
 
 interface CompanionApi {
@@ -85,7 +87,7 @@ interface CompanionApi {
 class OkHttpCompanionApi(
     private val httpClient: OkHttpClient = OkHttpMobileAuthApi.defaultHttpClient(),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-) : CompanionApi {
+) : CompanionApi, ActivitySyncApi {
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -220,6 +222,24 @@ class OkHttpCompanionApi(
         }
         val data = getEnvelopeData(serverUrl, PATH_FOOTPRINTS_PROVINCES, params, accessToken)
         return parseProvinceSummary(data.requireObject())
+    }
+
+    override suspend fun getActivitySync(
+        serverUrl: String,
+        accessToken: String,
+        limit: Int,
+        sinceVersion: Long?,
+        updatedSince: String?,
+        cursor: String?,
+    ): ActivitySyncPage {
+        val params = buildMap {
+            put("limit", limit.toString())
+            if (sinceVersion != null) put("since_version", sinceVersion.toString())
+            if (updatedSince != null) put("updated_since", updatedSince)
+            if (cursor != null) put("cursor", cursor)
+        }
+        val data = getEnvelopeData(serverUrl, PATH_ACTIVITY_SYNC, params, accessToken)
+        return parseActivitySync(data.requireObject())
     }
 
     private suspend fun getEnvelopeData(
@@ -448,6 +468,36 @@ class OkHttpCompanionApi(
         )
     }
 
+    internal fun parseActivitySync(obj: JsonObject): ActivitySyncPage {
+        val items = obj["items"] as? JsonArray ?: throw CompanionApiException.InvalidResponse()
+        val activeIds = obj["active_ids"]?.takeUnless { it is JsonNull }?.let { element ->
+            val array = element as? JsonArray ?: throw CompanionApiException.InvalidResponse()
+            array.map { entry ->
+                val id = (entry as? JsonPrimitive)?.takeIf { it.isString }?.content
+                    ?: throw CompanionApiException.InvalidResponse()
+                runCatching { UUID.fromString(id) }.getOrElse { throw CompanionApiException.InvalidResponse() }
+                id
+            }
+        }
+        val dataVersion = (obj["data_version"] as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull
+            ?.takeIf { it >= 0L }
+            ?: throw CompanionApiException.InvalidResponse()
+        return ActivitySyncPage(
+            dataVersion = dataVersion,
+            unchanged = obj.requireBoolean("unchanged"),
+            serverTime = obj.requireTimestamp("server_time"),
+            totalCount = obj.requireNonNegativeInt("total_count"),
+            items = items.map { element ->
+                val item = element.requireObject()
+                SyncedActivity(item = parseActivity(item), updatedAt = item.requireTimestamp("updated_at"))
+            },
+            nextCursor = obj.optionalString("next_cursor"),
+            hasMore = obj.requireBoolean("has_more"),
+            activeIds = activeIds,
+            fullResyncRequired = obj.requireBoolean("full_resync_required"),
+        )
+    }
+
     internal fun parseRoute(obj: JsonObject): ActivityRouteData {
         if (obj.requireString("type") != "FeatureCollection") {
             throw CompanionApiException.InvalidResponse()
@@ -660,6 +710,12 @@ class OkHttpCompanionApi(
         return raw
     }
 
+    private fun JsonObject.requireTimestamp(key: String): String {
+        val raw = requireString(key)
+        runCatching { OffsetDateTime.parse(raw) }.getOrElse { throw CompanionApiException.InvalidResponse() }
+        return raw
+    }
+
     private fun JsonObject.requireBoolean(key: String): Boolean {
         val prim = this[key] as? JsonPrimitive ?: throw CompanionApiException.InvalidResponse()
         return prim.booleanOrNull ?: throw CompanionApiException.InvalidResponse()
@@ -708,6 +764,7 @@ class OkHttpCompanionApi(
         const val PATH_SUMMARY = "/api/v1/statistics/summary"
         const val PATH_TRENDS = "/api/v1/statistics/trends"
         const val PATH_ACTIVITIES = "/api/v1/activities"
+        const val PATH_ACTIVITY_SYNC = "/api/v1/activities/sync"
         const val PATH_ACTIVITY_CATEGORIES = "/api/v1/activities/categories"
         const val PATH_FOOTPRINTS = "/api/v1/footprints"
         const val PATH_FOOTPRINTS_ALL = "/api/v1/footprints/all"
