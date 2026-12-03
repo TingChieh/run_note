@@ -2,9 +2,13 @@ package com.tingchieh.runnote.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tingchieh.runnote.auth.AuthUiState
 import com.tingchieh.runnote.auth.AuthViewModel
+import com.tingchieh.runnote.data.CompanionRepository
+import com.tingchieh.runnote.ui.screens.CompanionShell
 import com.tingchieh.runnote.ui.screens.LoginScreen
 import com.tingchieh.runnote.ui.screens.RestoringSessionScreen
 import com.tingchieh.runnote.ui.screens.SignedInPlaceholderScreen
@@ -12,10 +16,13 @@ import com.tingchieh.runnote.ui.screens.SignedInPlaceholderScreen
 @Composable
 fun RunNoteApp(
     viewModel: AuthViewModel,
+    companionRepository: CompanionRepository? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     RunNoteAppContent(
         uiState = uiState,
+        companionRepository = companionRepository,
+        sessionViewModelStoreOwner = viewModel.companionViewModelStoreOwner,
         onServerUrlChange = viewModel::onServerUrlChange,
         onEmailChange = viewModel::onEmailChange,
         onPasswordChange = viewModel::onPasswordChange,
@@ -40,6 +47,8 @@ fun RunNoteAppContent(
     onCancelRestore: () -> Unit,
     onRefreshSession: () -> Unit,
     onLogout: () -> Unit,
+    companionRepository: CompanionRepository? = null,
+    sessionViewModelStoreOwner: ViewModelStoreOwner? = null,
 ) {
     when (uiState) {
         is AuthUiState.Restoring -> {
@@ -60,11 +69,23 @@ fun RunNoteAppContent(
             )
         }
         is AuthUiState.Authenticated -> {
-            SignedInPlaceholderScreen(
-                state = uiState,
-                onRefreshSession = onRefreshSession,
-                onLogout = onLogout,
-            )
+            if (companionRepository != null) {
+                key(uiState.authSessionEpoch, uiState.session.serverUrl, uiState.session.user.id) {
+                    CompanionShell(
+                        authState = uiState,
+                        repository = companionRepository,
+                        sessionViewModelStoreOwner = sessionViewModelStoreOwner,
+                        onRefreshSession = onRefreshSession,
+                        onLogout = onLogout,
+                    )
+                }
+            } else {
+                SignedInPlaceholderScreen(
+                    state = uiState,
+                    onRefreshSession = onRefreshSession,
+                    onLogout = onLogout,
+                )
+            }
         }
     }
 }

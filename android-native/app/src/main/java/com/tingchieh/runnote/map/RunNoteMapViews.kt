@@ -1,0 +1,814 @@
+package com.tingchieh.runnote.map
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.view.MotionEvent
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.tingchieh.runnote.data.ActivityRouteData
+import com.tingchieh.runnote.data.FootprintCollectionData
+import com.tingchieh.runnote.data.FootprintHeatmapCell
+import com.tingchieh.runnote.data.FootprintMode
+import com.tingchieh.runnote.data.FootprintTrackFeature
+import com.tingchieh.runnote.data.RoutePoint
+import com.tingchieh.runnote.ui.theme.RunNoteTheme
+import com.tingchieh.runnote.ui.theme.generated.RunNoteColorScheme
+import org.maplibre.android.MapLibre
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.Style
+import kotlin.math.PI
+import kotlin.math.ln
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.tan
+
+enum class MapRendererMode {
+    MapLibreNative,
+    LocalCanvasFallback,
+}
+
+enum class BasemapStatus {
+    Loading,
+    Ready,
+    Failed,
+}
+
+val LocalMapRendererMode = staticCompositionLocalOf { MapRendererMode.MapLibreNative }
+
+val LocalBasemapStyleFetcher = staticCompositionLocalOf<BasemapStyleFetcher> {
+    OpenFreeMapStyleFetcher()
+}
+
+@Composable
+fun RunNoteRouteMap(
+    route: ActivityRouteData,
+    modifier: Modifier = Modifier,
+    darkTheme: Boolean = isSystemInDarkTheme(),
+    initialBasemapStatus: BasemapStatus = BasemapStatus.Loading,
+) {
+    val colors = RunNoteTheme.colors
+    val rendererMode = LocalMapRendererMode.current
+    val basemapFetcher = LocalBasemapStyleFetcher.current
+
+    var basemapStatus by remember(route) { mutableStateOf(initialBasemapStatus) }
+    var retryToken by remember { mutableIntStateOf(0) }
+    var mergedExternalStyle by remember(route, darkTheme, retryToken) { mutableStateOf<String?>(null) }
+    var nativeInitFailed by remember { mutableStateOf(false) }
+
+    val routeGeoJson = remember(route) { TrackGeometry.buildRouteGeoJson(route) }
+    val endpointsGeoJson = remember(route) { TrackGeometry.buildRouteEndpointsGeoJson(route) }
+    val bounds = remember(route) { TrackGeometry.routeBounds(route) }
+    val localStyleJson = remember(colors, darkTheme, routeGeoJson, endpointsGeoJson) {
+        RunNoteMapStyle.buildLocalStyleJson(
+            colors = colors,
+            darkTheme = darkTheme,
+            routeGeoJson = routeGeoJson,
+            endpointsGeoJson = endpointsGeoJson,
+        )
+    }
+
+    LaunchedEffect(darkTheme, retryToken, route, rendererMode) {
+        if (rendererMode == MapRendererMode.LocalCanvasFallback) {
+            return@LaunchedEffect
+        }
+        basemapStatus = BasemapStatus.Loading
+        val fetched = basemapFetcher.fetchStyleJson(darkTheme)
+        val merged = fetched?.let {
+            RunNoteMapStyle.mergeExternalBasemapStyle(
+                externalStyleJson = it,
+                colors = colors,
+                darkTheme = darkTheme,
+                routeGeoJson = routeGeoJson,
+                endpointsGeoJson = endpointsGeoJson,
+            )
+        }
+        if (merged != null) {
+            mergedExternalStyle = merged
+        } else {
+            mergedExternalStyle = null
+            basemapStatus = BasemapStatus.Failed
+        }
+    }
+
+    val accessibilityLabel = remember(route) {
+        val segs = route.segments.size
+        val markers = buildList {
+            if (route.start != null) add("起点")
+            if (route.end != null) add("终点")
+        }.joinToString("与")
+        if (markers.isNotEmpty()) {
+            "运动轨迹地图，共 $segs 段轨迹，标注${markers}位置"
+        } else {
+            "运动轨迹地图，共 $segs 段轨迹"
+        }
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(RunNoteTheme.layout.mapHeightAppDetail)
+                .clip(RunNoteTheme.shapes.sheet)
+                .background(colors.mapLocalBackground)
+                .border(
+                    width = RunNoteTheme.borders.hairline,
+                    color = colors.borderDefault,
+                    shape = RunNoteTheme.shapes.sheet,
+                )
+                .semantics { contentDescription = accessibilityLabel }
+                .testTag("route_map_container"),
+        ) {
+            if (rendererMode == MapRendererMode.MapLibreNative && !nativeInitFailed) {
+                NativeMapLibreSurface(
+                    localStyleJson = localStyleJson,
+                    externalMergedStyleJson = mergedExternalStyle,
+                    bounds = bounds,
+                    colors = colors,
+                    includeEndpointPins = true,
+                    onExternalReady = { basemapStatus = BasemapStatus.Ready },
+                    onExternalFailed = {
+                        mergedExternalStyle = null
+                        basemapStatus = BasemapStatus.Failed
+                    },
+                    onNativeUnavailable = {
+                        nativeInitFailed = true
+                        basemapStatus = BasemapStatus.Failed
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                LocalRouteCanvas(
+                    route = route,
+                    bounds = bounds,
+                    colors = colors,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("route_map_canvas_fallback"),
+                )
+            }
+        }
+
+        if (basemapStatus == BasemapStatus.Failed) {
+            BasemapFallbackNotice(
+                onRetry = {
+                    if (rendererMode == MapRendererMode.LocalCanvasFallback) {
+                        basemapStatus = BasemapStatus.Ready
+                    } else {
+                        retryToken += 1
+                    }
+                },
+            )
+        }
+    }
+}
+
+@Composable
+fun RunNoteFootprintMap(
+    collection: FootprintCollectionData,
+    modifier: Modifier = Modifier,
+    darkTheme: Boolean = isSystemInDarkTheme(),
+    initialBasemapStatus: BasemapStatus = BasemapStatus.Loading,
+) {
+    val colors = RunNoteTheme.colors
+    val rendererMode = LocalMapRendererMode.current
+    val basemapFetcher = LocalBasemapStyleFetcher.current
+
+    var basemapStatus by remember(collection) { mutableStateOf(initialBasemapStatus) }
+    var retryToken by remember { mutableIntStateOf(0) }
+    var mergedExternalStyle by remember(collection, darkTheme, retryToken) { mutableStateOf<String?>(null) }
+    var nativeInitFailed by remember { mutableStateOf(false) }
+
+    val paletteHex = remember(colors) { RunNoteMapStyle.footprintPaletteHex(colors) }
+    val tracksGeoJson = remember(collection, paletteHex) {
+        if (collection.mode == FootprintMode.TRACKS) {
+            TrackGeometry.buildFootprintTracksGeoJson(collection.tracks, paletteHex)
+        } else {
+            null
+        }
+    }
+    val heatmapGeoJson = remember(collection) {
+        if (collection.mode == FootprintMode.HEATMAP) {
+            TrackGeometry.buildFootprintHeatmapGeoJson(collection.heatmapCells)
+        } else {
+            null
+        }
+    }
+    val bounds = remember(collection) {
+        TrackGeometry.footprintBounds(collection.tracks, collection.heatmapCells)
+    }
+    val localStyleJson = remember(colors, darkTheme, tracksGeoJson, heatmapGeoJson) {
+        RunNoteMapStyle.buildLocalStyleJson(
+            colors = colors,
+            darkTheme = darkTheme,
+            footprintTracksGeoJson = tracksGeoJson,
+            footprintHeatmapGeoJson = heatmapGeoJson,
+        )
+    }
+
+    LaunchedEffect(darkTheme, retryToken, collection, rendererMode) {
+        if (rendererMode == MapRendererMode.LocalCanvasFallback) {
+            return@LaunchedEffect
+        }
+        basemapStatus = BasemapStatus.Loading
+        val fetched = basemapFetcher.fetchStyleJson(darkTheme)
+        val merged = fetched?.let {
+            RunNoteMapStyle.mergeExternalBasemapStyle(
+                externalStyleJson = it,
+                colors = colors,
+                darkTheme = darkTheme,
+                footprintTracksGeoJson = tracksGeoJson,
+                footprintHeatmapGeoJson = heatmapGeoJson,
+            )
+        }
+        if (merged != null) {
+            mergedExternalStyle = merged
+        } else {
+            mergedExternalStyle = null
+            basemapStatus = BasemapStatus.Failed
+        }
+    }
+
+    val accessibilityLabel = remember(collection) {
+        when (collection.mode) {
+            FootprintMode.TRACKS -> "足迹轨迹叠加地图，共 ${collection.visibleActivityCount} 条活动路线"
+            FootprintMode.HEATMAP -> "运动热力图，共 ${collection.heatmapCells.size} 个网格，最高 ${collection.maxCount} 次"
+        }
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(RunNoteTheme.layout.mapHeightAppDetail)
+                .clip(RunNoteTheme.shapes.sheet)
+                .background(colors.mapLocalBackground)
+                .border(
+                    width = RunNoteTheme.borders.hairline,
+                    color = colors.borderDefault,
+                    shape = RunNoteTheme.shapes.sheet,
+                )
+                .semantics { contentDescription = accessibilityLabel }
+                .testTag("footprint_map_container"),
+        ) {
+            if (rendererMode == MapRendererMode.MapLibreNative && !nativeInitFailed) {
+                NativeMapLibreSurface(
+                    localStyleJson = localStyleJson,
+                    externalMergedStyleJson = mergedExternalStyle,
+                    bounds = bounds,
+                    colors = colors,
+                    includeEndpointPins = false,
+                    onExternalReady = { basemapStatus = BasemapStatus.Ready },
+                    onExternalFailed = {
+                        mergedExternalStyle = null
+                        basemapStatus = BasemapStatus.Failed
+                    },
+                    onNativeUnavailable = {
+                        nativeInitFailed = true
+                        basemapStatus = BasemapStatus.Failed
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                LocalFootprintCanvas(
+                    mode = collection.mode,
+                    tracks = collection.tracks,
+                    cells = collection.heatmapCells,
+                    bounds = bounds,
+                    colors = colors,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("footprint_map_canvas_fallback"),
+                )
+            }
+        }
+
+        if (basemapStatus == BasemapStatus.Failed) {
+            BasemapFallbackNotice(
+                onRetry = {
+                    if (rendererMode == MapRendererMode.LocalCanvasFallback) {
+                        basemapStatus = BasemapStatus.Ready
+                    } else {
+                        retryToken += 1
+                    }
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun BasemapFallbackNotice(
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = RunNoteTheme.colors
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics { liveRegion = LiveRegionMode.Polite }
+            .testTag("basemap_fallback_notice"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = "底图暂不可用，轨迹仍可查看。",
+            style = RunNoteTheme.typography.label,
+            color = colors.textMuted,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(
+            onClick = onRetry,
+            modifier = Modifier
+                .defaultMinSize(
+                    minWidth = RunNoteTheme.touchTargets.minAndroid,
+                    minHeight = RunNoteTheme.touchTargets.minAndroid,
+                )
+                .testTag("retry_basemap_button"),
+        ) {
+            Text(
+                text = "重试底图",
+                style = RunNoteTheme.typography.labelSemibold,
+                color = colors.brandPrimary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun NativeMapLibreSurface(
+    localStyleJson: String,
+    externalMergedStyleJson: String?,
+    bounds: GeoBounds?,
+    colors: RunNoteColorScheme,
+    includeEndpointPins: Boolean,
+    onExternalReady: () -> Unit,
+    onExternalFailed: () -> Unit,
+    onNativeUnavailable: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val density = LocalDensity.current.density
+
+    val mapView = remember(context) {
+        runCatching {
+            MapLibre.getInstance(context)
+            MapView(context).apply {
+                onCreate(null)
+                // Prevent vertical ScrollView/LazyColumn from intercepting map pan/pinch gestures.
+                setOnTouchListener { view, event ->
+                    when (event.actionMasked) {
+                        MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE ->
+                            view.parent?.requestDisallowInterceptTouchEvent(true)
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                            view.parent?.requestDisallowInterceptTouchEvent(false)
+                    }
+                    false
+                }
+            }
+        }.getOrNull()
+    }
+
+    if (mapView == null) {
+        LaunchedEffect(Unit) { onNativeUnavailable() }
+        return
+    }
+
+    var mapLibreMap by remember(mapView) { mutableStateOf<MapLibreMap?>(null) }
+    var fittedBounds by remember(mapView) { mutableStateOf<GeoBounds?>(null) }
+    var appliedStyle by remember(mapView) { mutableStateOf<String?>(null) }
+    val hasExternalStyle by rememberUpdatedState(externalMergedStyleJson != null)
+    val latestOnExternalFailed by rememberUpdatedState(onExternalFailed)
+
+    DisposableEffect(lifecycleOwner, mapView) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> mapView.onStart()
+                Lifecycle.Event.ON_RESUME -> mapView.onResume()
+                Lifecycle.Event.ON_PAUSE -> mapView.onPause()
+                Lifecycle.Event.ON_STOP -> mapView.onStop()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        when {
+            lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) -> {
+                mapView.onStart()
+                mapView.onResume()
+            }
+            lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) -> {
+                mapView.onStart()
+            }
+        }
+        mapView.addOnDidFailLoadingMapListener {
+            if (hasExternalStyle) {
+                latestOnExternalFailed()
+            }
+        }
+        mapView.getMapAsync { map ->
+            map.uiSettings.isRotateGesturesEnabled = false
+            map.uiSettings.isTiltGesturesEnabled = false
+            mapLibreMap = map
+        }
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            runCatching {
+                mapView.onPause()
+                mapView.onStop()
+                mapView.onDestroy()
+            }
+        }
+    }
+
+    val targetStyleJson = externalMergedStyleJson ?: localStyleJson
+    val isExternal = externalMergedStyleJson != null
+
+    LaunchedEffect(mapLibreMap, targetStyleJson, bounds, colors) {
+        val map = mapLibreMap ?: return@LaunchedEffect
+        if (appliedStyle == targetStyleJson) {
+            if (bounds != null && fittedBounds != bounds) {
+                fitCamera(map, bounds, density)
+                fittedBounds = bounds
+            }
+            return@LaunchedEffect
+        }
+        appliedStyle = targetStyleJson
+        map.setStyle(Style.Builder().fromJson(targetStyleJson)) { style ->
+            if (includeEndpointPins) {
+                style.addImage(
+                    RunNoteMapStyle.ICON_START,
+                    createEndpointMarkerBitmap(
+                        label = "起",
+                        fillColor = colors.mapRoute.toArgb(),
+                        borderColor = colors.swatchDarkFg.toArgb(),
+                        textColor = colors.brandOnPrimary.toArgb(),
+                        density = density,
+                    ),
+                )
+                style.addImage(
+                    RunNoteMapStyle.ICON_END,
+                    createEndpointMarkerBitmap(
+                        label = "终",
+                        fillColor = colors.mapHeat16.toArgb(),
+                        borderColor = colors.swatchDarkFg.toArgb(),
+                        textColor = colors.swatchDarkFg.toArgb(),
+                        density = density,
+                    ),
+                )
+            }
+            if (bounds != null && fittedBounds != bounds) {
+                fitCamera(map, bounds, density)
+                fittedBounds = bounds
+            }
+            if (isExternal) {
+                onExternalReady()
+            }
+        }
+    }
+
+    AndroidView(
+        factory = { mapView },
+        modifier = modifier,
+    )
+}
+
+private fun fitCamera(map: MapLibreMap, bounds: GeoBounds, density: Float) {
+    val paddingPx = (36f * density).toInt()
+    val latLngBounds = LatLngBounds.Builder()
+        .include(LatLng(bounds.south, bounds.west))
+        .include(LatLng(bounds.north, bounds.east))
+        .build()
+    runCatching {
+        map.moveCamera(CameraUpdateFactory.newLatLngBounds(latLngBounds, paddingPx))
+    }
+}
+
+private fun createEndpointMarkerBitmap(
+    label: String,
+    fillColor: Int,
+    borderColor: Int,
+    textColor: Int,
+    density: Float,
+): Bitmap {
+    val sizePx = (28f * density).toInt().coerceAtLeast(28)
+    val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+    val canvas = AndroidCanvas(bitmap)
+    val cx = sizePx / 2f
+    val cy = sizePx / 2f
+    val borderWidth = 2f * density
+    val radius = (sizePx / 2f) - borderWidth
+
+    val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = fillColor
+        style = Paint.Style.FILL
+    }
+    val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = borderColor
+        style = Paint.Style.STROKE
+        strokeWidth = borderWidth
+    }
+    val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = textColor
+        textAlign = Paint.Align.CENTER
+        textSize = 12f * density
+        typeface = Typeface.DEFAULT_BOLD
+    }
+
+    canvas.drawCircle(cx, cy, radius, fillPaint)
+    canvas.drawCircle(cx, cy, radius, strokePaint)
+    val textY = cy - (textPaint.descent() + textPaint.ascent()) / 2f
+    canvas.drawText(label, cx, textY, textPaint)
+    return bitmap
+}
+
+/**
+ * Pure Compose Web-Mercator fallback canvas used in JVM Robolectric tests and if
+ * native GL initialization is unavailable on a device.
+ */
+@Composable
+private fun LocalRouteCanvas(
+    route: ActivityRouteData,
+    bounds: GeoBounds?,
+    colors: RunNoteColorScheme,
+    modifier: Modifier = Modifier,
+) {
+    val simplified = remember(route) { TrackGeometry.simplifyRoute(route) }
+    val padding = RunNoteTheme.spacing.space8
+    val strokeWidth = RunNoteTheme.spacing.space1
+    val borderWidth = RunNoteTheme.borders.rule
+    val markerSize = RunNoteTheme.iconSizes.goalRing
+
+    Box(modifier = modifier.background(colors.mapLocalBackground)) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            if (bounds == null) return@Canvas
+            val padPx = padding.toPx()
+            val projector = MercatorProjector(bounds, size.width, size.height, padPx)
+
+            for (segment in simplified.segments) {
+                val pts = segment.points
+                if (pts.size == 1) {
+                    drawCircle(
+                        color = colors.mapRoute,
+                        radius = strokeWidth.toPx(),
+                        center = projector.project(pts.first()),
+                    )
+                } else if (pts.size >= 2) {
+                    val path = Path()
+                    val first = projector.project(pts.first())
+                    path.moveTo(first.x, first.y)
+                    for (i in 1 until pts.size) {
+                        val pt = projector.project(pts[i])
+                        path.lineTo(pt.x, pt.y)
+                    }
+                    drawPath(
+                        path = path,
+                        color = colors.mapRoute,
+                        style = Stroke(
+                            width = strokeWidth.toPx(),
+                            cap = StrokeCap.Round,
+                            join = StrokeJoin.Round,
+                        ),
+                    )
+                }
+            }
+
+            val markerRadius = markerSize.toPx() / 2f
+            route.start?.let { start ->
+                val center = projector.project(start)
+                drawCircle(color = colors.mapRoute, radius = markerRadius, center = center)
+                drawCircle(
+                    color = colors.swatchDarkFg,
+                    radius = markerRadius,
+                    center = center,
+                    style = Stroke(width = borderWidth.toPx()),
+                )
+            }
+            route.end?.let { end ->
+                val center = projector.project(end)
+                drawCircle(color = colors.mapHeat16, radius = markerRadius, center = center)
+                drawCircle(
+                    color = colors.swatchDarkFg,
+                    radius = markerRadius,
+                    center = center,
+                    style = Stroke(width = borderWidth.toPx()),
+                )
+            }
+        }
+
+        // Accessible text markers for start/end in fallback mode
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(RunNoteTheme.spacing.space2),
+            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2),
+        ) {
+            if (route.start != null) {
+                EndpointBadgePill(text = "起", bg = colors.mapRoute, fg = colors.brandOnPrimary)
+            }
+            if (route.end != null) {
+                EndpointBadgePill(text = "终", bg = colors.mapHeat16, fg = colors.swatchDarkFg)
+            }
+        }
+    }
+}
+
+@Composable
+private fun EndpointBadgePill(text: String, bg: Color, fg: Color) {
+    Box(
+        modifier = Modifier
+            .size(RunNoteTheme.iconSizes.goalRing)
+            .clip(RunNoteTheme.shapes.pill)
+            .background(bg)
+            .border(RunNoteTheme.borders.rule, RunNoteTheme.colors.swatchDarkFg, RunNoteTheme.shapes.pill),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = RunNoteTheme.typography.caption,
+            color = fg,
+        )
+    }
+}
+
+@Composable
+private fun LocalFootprintCanvas(
+    mode: FootprintMode,
+    tracks: List<FootprintTrackFeature>,
+    cells: List<FootprintHeatmapCell>,
+    bounds: GeoBounds?,
+    colors: RunNoteColorScheme,
+    modifier: Modifier = Modifier,
+) {
+    val palette = remember(colors) {
+        listOf(
+            colors.mapFootprintRoute1,
+            colors.mapFootprintRoute2,
+            colors.mapFootprintRoute3,
+            colors.mapFootprintRoute4,
+            colors.mapFootprintRoute5,
+            colors.mapFootprintRoute6,
+        )
+    }
+    val padding = RunNoteTheme.spacing.space6
+    val lineStroke = RunNoteTheme.borders.statusStrip
+
+    Canvas(modifier = modifier.background(colors.mapLocalBackground)) {
+        if (bounds == null) return@Canvas
+        val projector = MercatorProjector(bounds, size.width, size.height, padding.toPx())
+
+        when (mode) {
+            FootprintMode.TRACKS -> {
+                tracks.forEachIndexed { idx, track ->
+                    val color = palette[idx % palette.size].copy(alpha = 0.85f)
+                    for (line in track.lines) {
+                        if (line.size == 1) {
+                            drawCircle(
+                                color = color,
+                                radius = lineStroke.toPx(),
+                                center = projector.project(line.first()),
+                            )
+                        } else if (line.size >= 2) {
+                            val path = Path()
+                            val p0 = projector.project(line.first())
+                            path.moveTo(p0.x, p0.y)
+                            for (i in 1 until line.size) {
+                                val pt = projector.project(line[i])
+                                path.lineTo(pt.x, pt.y)
+                            }
+                            drawPath(
+                                path = path,
+                                color = color,
+                                style = Stroke(
+                                    width = lineStroke.toPx(),
+                                    cap = StrokeCap.Round,
+                                    join = StrokeJoin.Round,
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+            FootprintMode.HEATMAP -> {
+                for (cell in cells) {
+                    if (cell.ring.size < 4) continue
+                    val fillColor = when {
+                        cell.count >= 16 -> colors.mapHeat16
+                        cell.count >= 8 -> colors.mapHeat8
+                        cell.count >= 4 -> colors.mapHeat4
+                        cell.count >= 2 -> colors.mapHeat2
+                        else -> colors.mapHeat1
+                    }.copy(alpha = 0.8f)
+                    val path = Path()
+                    val first = projector.project(cell.ring.first())
+                    path.moveTo(first.x, first.y)
+                    for (i in 1 until cell.ring.size) {
+                        val pt = projector.project(cell.ring[i])
+                        path.lineTo(pt.x, pt.y)
+                    }
+                    path.close()
+                    drawPath(path = path, color = fillColor, style = Fill)
+                }
+            }
+        }
+    }
+}
+
+private class MercatorProjector(
+    bounds: GeoBounds,
+    width: Float,
+    height: Float,
+    padding: Float,
+) {
+    private val minX = mercatorX(bounds.west)
+    private val maxX = mercatorX(bounds.east)
+    private val minY = mercatorY(bounds.north)
+    private val maxY = mercatorY(bounds.south)
+    private val scale: Float
+    private val offsetX: Float
+    private val offsetY: Float
+
+    init {
+        val usableW = max(1f, width - padding * 2f)
+        val usableH = max(1f, height - padding * 2f)
+        val spanX = max(1e-9, maxX - minX)
+        val spanY = max(1e-9, maxY - minY)
+        scale = min((usableW / spanX).toFloat(), (usableH / spanY).toFloat())
+        val renderedW = (spanX * scale).toFloat()
+        val renderedH = (spanY * scale).toFloat()
+        offsetX = (width - renderedW) / 2f
+        offsetY = (height - renderedH) / 2f
+    }
+
+    fun project(point: RoutePoint): Offset {
+        val x = offsetX + ((mercatorX(point.lon) - minX) * scale).toFloat()
+        val y = offsetY + ((mercatorY(point.lat) - minY) * scale).toFloat()
+        return Offset(x, y)
+    }
+
+    private fun mercatorX(lon: Double): Double = (lon + 180.0) / 360.0
+
+    private fun mercatorY(lat: Double): Double {
+        val clamped = lat.coerceIn(-85.05112878, 85.05112878)
+        val rad = clamped * PI / 180.0
+        return (1.0 - ln(tan(rad) + 1.0 / kotlin.math.cos(rad)) / PI) / 2.0
+    }
+}

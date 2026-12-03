@@ -2,6 +2,8 @@ package com.tingchieh.runnote.auth
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -32,6 +34,7 @@ sealed interface AuthUiState {
 
     data class Authenticated(
         val session: StoredAuthSession,
+        val authSessionEpoch: Long = 0L,
         val isRefreshing: Boolean = false,
         val isLoggingOut: Boolean = false,
         val statusMessage: String? = null,
@@ -55,6 +58,34 @@ class AuthViewModel(
     private val _uiState = MutableStateFlow<AuthUiState>(AuthUiState.Restoring())
     val uiState: StateFlow<AuthUiState> = _uiState.asStateFlow()
 
+    // Dedicated ViewModelStore scoped to the active authenticated session. Reset when
+    // authentication ends or a new session starts so companion ViewModels, navigation-scoped
+    // detail ViewModels, and their in-flight requests never outlive the session or leak stale
+    // data across re-logins.
+    private var companionViewModelStore = ViewModelStore()
+    @Volatile
+    private var companionStoreOwner: ViewModelStoreOwner = createStoreOwner(companionViewModelStore)
+    val companionViewModelStoreOwner: ViewModelStoreOwner
+        get() = companionStoreOwner
+
+    private fun createStoreOwner(store: ViewModelStore): ViewModelStoreOwner =
+        object : ViewModelStoreOwner {
+            override val viewModelStore: ViewModelStore = store
+        }
+
+    private fun resetCompanionStore() {
+        companionViewModelStore.clear()
+        companionViewModelStore = ViewModelStore()
+        companionStoreOwner = createStoreOwner(companionViewModelStore)
+    }
+
+    override fun onCleared() {
+        synchronized(stateLock) {
+            companionViewModelStore.clear()
+        }
+        super.onCleared()
+    }
+
     init {
         if (autoRestore) {
             restoreSession()
@@ -72,6 +103,7 @@ class AuthViewModel(
             val epoch = ++uiSessionEpoch
             val op = ++activeRestoreOpId
             ++activeRefreshOpId
+            resetCompanionStore()
             _uiState.value = AuthUiState.Restoring(errorMessage = null)
             epoch to op
         }
@@ -84,16 +116,22 @@ class AuthViewModel(
                     is RestoreResult.Authenticated -> {
                         ++uiSessionEpoch
                         ++activeRefreshOpId
-                        _uiState.value = AuthUiState.Authenticated(session = result.session)
+                        resetCompanionStore()
+                        _uiState.value = AuthUiState.Authenticated(
+                            session = result.session,
+                            authSessionEpoch = repository.currentSessionEpoch(),
+                        )
                     }
                     is RestoreResult.Unauthenticated -> {
                         ++uiSessionEpoch
+                        resetCompanionStore()
                         _uiState.value = AuthUiState.Unauthenticated(
                             serverUrl = result.lastServerUrl?.takeIf { it.isNotBlank() } ?: defaultServerUrl,
                         )
                     }
                     is RestoreResult.SessionExpired -> {
                         ++uiSessionEpoch
+                        resetCompanionStore()
                         _uiState.value = AuthUiState.Unauthenticated(
                             serverUrl = result.lastServerUrl?.takeIf { it.isNotBlank() } ?: defaultServerUrl,
                             errorMessage = result.message,
@@ -114,6 +152,7 @@ class AuthViewModel(
             ++uiSessionEpoch
             ++activeRestoreOpId
             ++activeRefreshOpId
+            resetCompanionStore()
             _uiState.value = AuthUiState.Unauthenticated(serverUrl = serverUrl)
         }
     }
@@ -190,7 +229,11 @@ class AuthViewModel(
                     is LoginResult.Success -> {
                         ++uiSessionEpoch
                         ++activeRefreshOpId
-                        _uiState.value = AuthUiState.Authenticated(session = result.session)
+                        resetCompanionStore()
+                        _uiState.value = AuthUiState.Authenticated(
+                            session = result.session,
+                            authSessionEpoch = repository.currentSessionEpoch(),
+                        )
                     }
                     is LoginResult.Failure -> {
                         // Keep typed inputs on failure per design/specs/components.md section 4.
@@ -207,7 +250,7 @@ class AuthViewModel(
     }
 
     fun refreshSession() {
-        val (startEpoch, opId, startSession) = synchronized(stateLock) {
+        val (startEpoch, opId, startAuthEpoch) = synchronized(stateLock) {
             val current = _uiState.value as? AuthUiState.Authenticated ?: return
             if (current.isRefreshing || current.isLoggingOut) return
             val op = ++activeRefreshOpId
@@ -216,24 +259,30 @@ class AuthViewModel(
                 statusMessage = null,
                 errorMessage = null,
             )
-            Triple(uiSessionEpoch, op, current.session)
+            Triple(uiSessionEpoch, op, current.authSessionEpoch)
         }
         viewModelScope.launch {
             val result = repository.refreshSession()
             synchronized(stateLock) {
                 if (uiSessionEpoch != startEpoch || activeRefreshOpId != opId) return@synchronized
                 val state = _uiState.value as? AuthUiState.Authenticated ?: return@synchronized
-                if (state.isLoggingOut || state.session != startSession) return@synchronized
+                // Fence by authSessionEpoch rather than exact session token equality so that if a
+                // concurrent automatic 401 refresh rotates tokens within the same session via
+                // onSessionUpdated while this manual refresh waited on refreshMutex, we still
+                // complete and clear isRefreshing.
+                if (state.isLoggingOut || state.authSessionEpoch != startAuthEpoch) return@synchronized
                 when (result) {
                     is RefreshResult.Success -> {
                         _uiState.value = AuthUiState.Authenticated(
                             session = result.session,
+                            authSessionEpoch = state.authSessionEpoch,
                             statusMessage = "会话令牌已刷新",
                         )
                     }
                     is RefreshResult.SessionExpired -> {
                         ++uiSessionEpoch
                         ++activeRefreshOpId
+                        resetCompanionStore()
                         _uiState.value = AuthUiState.Unauthenticated(
                             serverUrl = state.session.serverUrl,
                             errorMessage = result.message,
@@ -256,6 +305,10 @@ class AuthViewModel(
             if (current.isLoggingOut) return
             val epoch = ++uiSessionEpoch
             ++activeRefreshOpId
+            // Keep companionViewModelStore intact while Authenticated(isLoggingOut = true) is still
+            // composed; clearing it early would cause CompanionShell recomposition to instantiate
+            // brand-new ViewModels mid-logout. The store is cleared and replaced as soon as we
+            // transition to Unauthenticated below.
             _uiState.value = current.copy(
                 isLoggingOut = true,
                 statusMessage = null,
@@ -268,6 +321,7 @@ class AuthViewModel(
             synchronized(stateLock) {
                 if (uiSessionEpoch != logoutEpoch) return@synchronized
                 ++uiSessionEpoch
+                resetCompanionStore()
                 _uiState.value = AuthUiState.Unauthenticated(
                     serverUrl = serverUrl,
                     warningMessage = if (!result.serverRevoked) {
@@ -278,6 +332,31 @@ class AuthViewModel(
                     noticeMessage = if (result.serverRevoked) "已退出登录" else null,
                 )
             }
+        }
+    }
+
+    fun onSessionUpdated(originEpoch: Long, session: StoredAuthSession) {
+        synchronized(stateLock) {
+            val current = _uiState.value as? AuthUiState.Authenticated ?: return
+            if (current.isLoggingOut || current.authSessionEpoch != originEpoch) return
+            if (current.session.user.id != session.user.id || current.session.serverUrl != session.serverUrl) {
+                return
+            }
+            _uiState.value = current.copy(session = session)
+        }
+    }
+
+    fun onSessionExpired(originEpoch: Long, message: String = "登录已过期，请重新登录") {
+        synchronized(stateLock) {
+            val current = _uiState.value as? AuthUiState.Authenticated ?: return
+            if (current.isLoggingOut || current.authSessionEpoch != originEpoch) return
+            ++uiSessionEpoch
+            ++activeRefreshOpId
+            resetCompanionStore()
+            _uiState.value = AuthUiState.Unauthenticated(
+                serverUrl = current.session.serverUrl,
+                errorMessage = message.ifBlank { "登录已过期，请重新登录" },
+            )
         }
     }
 

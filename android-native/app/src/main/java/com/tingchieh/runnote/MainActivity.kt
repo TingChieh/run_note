@@ -9,7 +9,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
 import com.tingchieh.runnote.auth.AuthViewModel
+import com.tingchieh.runnote.data.AuthorizedCompanionRepository
 import com.tingchieh.runnote.ui.RunNoteApp
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 
@@ -45,8 +47,21 @@ class MainActivity : ComponentActivity() {
                 onDispose {}
             }
 
+            val companionRepository = remember(application, authViewModel) {
+                val app = application as RunNoteApplication
+                AuthorizedCompanionRepository(
+                    api = app.companionApi,
+                    authRepository = app.authRepository,
+                    onSessionUpdated = authViewModel::onSessionUpdated,
+                    onSessionExpired = authViewModel::onSessionExpired,
+                )
+            }
+
             RunNoteTheme(darkTheme = darkTheme) {
-                RunNoteApp(viewModel = authViewModel)
+                RunNoteApp(
+                    viewModel = authViewModel,
+                    companionRepository = companionRepository,
+                )
             }
         }
     }
