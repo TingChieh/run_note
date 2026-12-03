@@ -45,13 +45,23 @@ fun HealthRoute(
         },
         onManagePermissions = { openHealthSettings(context) },
         onInstallProvider = {
-            startSafely(
+            val opened = startSafely(
                 context,
                 Intent(
                     Intent.ACTION_VIEW,
                     Uri.parse("market://details?id=$PROVIDER_PACKAGE&url=healthconnect%3A%2F%2Fonboarding"),
                 ).setPackage("com.android.vending"),
             )
+            // Devices without the Play Store (emulators, some regions) fall back to the web listing.
+            if (!opened) {
+                startSafely(
+                    context,
+                    Intent(
+                        Intent.ACTION_VIEW,
+                        Uri.parse("https://play.google.com/store/apps/details?id=$PROVIDER_PACKAGE"),
+                    ),
+                )
+            }
         },
         onRetry = healthViewModel::refresh,
         onPreviousDay = healthViewModel::previousDay,
