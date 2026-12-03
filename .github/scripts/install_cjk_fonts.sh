@@ -142,13 +142,13 @@ proc_scan_pgid_non_zombies() {
   if [ "$limit_deadline_ms" -gt 0 ]; then
     set_now_ms
     rem_ms=$(( limit_deadline_ms - now_ms_val ))
-    # Reserve at least 60ms inside limit_deadline_ms for KILL and file cleanup,
+    # Reserve at least 45ms inside limit_deadline_ms for KILL and file cleanup,
     # and require at least 41ms for the scan itself so split_term_and_kill stays exact.
-    if [ "$rem_ms" -le 100 ]; then
+    if [ "$rem_ms" -le 85 ]; then
       return 2
     fi
-    if [ $(( rem_ms - 60 )) -lt "$scan_ms" ]; then
-      scan_ms=$(( rem_ms - 60 ))
+    if [ $(( rem_ms - 45 )) -lt "$scan_ms" ]; then
+      scan_ms=$(( rem_ms - 45 ))
     fi
   fi
 
@@ -274,10 +274,12 @@ inspect_target_state() {
       target_state_val="$group_state"
       return 0
     fi
+    local scan_truncated=0
     for p in "${proc_non_zombie_pids[@]}"; do
       if [ "$limit_deadline_ms" -gt 0 ]; then
         set_now_ms
         if [ "$now_ms_val" -ge "$limit_deadline_ms" ]; then
+          scan_truncated=1
           break
         fi
       fi
@@ -296,23 +298,35 @@ inspect_target_state() {
         esac
       fi
     done
-    if [ "$has_owned" -eq 1 ] && [ "$has_eperm" -eq 1 ]; then
+    if [ "$scan_truncated" -eq 1 ]; then
+      if [ "$has_owned" -eq 1 ] && [ "$has_eperm" -eq 1 ]; then
+        target_state_val="alive_mixed"
+      elif [ "$has_eperm" -eq 1 ] || [ "$group_state" = "alive_eperm" ]; then
+        target_state_val="alive_eperm"
+      else
+        # Incomplete per-PID audit: conservatively escalate alongside unpriv kill.
+        target_state_val="alive_mixed"
+      fi
+    elif [ "$has_owned" -eq 1 ] && [ "$has_eperm" -eq 1 ]; then
       target_state_val="alive_mixed"
     elif [ "$has_eperm" -eq 1 ]; then
       target_state_val="alive_eperm"
     elif [ "$has_owned" -eq 1 ]; then
       target_state_val="alive_owned"
     else
-      target_state_val="$group_state"
-      if [ "$limit_deadline_ms" -le 0 ] || [ "$now_ms_val" -lt "$limit_deadline_ms" ]; then
-        target_state_val="gone"
-      fi
+      target_state_val="gone"
     fi
     return 0
   fi
 
-  # Fallback when /proc scan is unavailable, hidepid-restricted, or timed out.
-  target_state_val="$group_state"
+  # Incomplete /proc scan (unavailable, hidepid-restricted, timed out, or tight budget):
+  # a signal-able user zombie can mask a live root member under group kill -0,
+  # so conservatively treat alive_owned as alive_mixed instead of cleanable-without-sudo.
+  if [ "$group_state" = "alive_owned" ]; then
+    target_state_val="alive_mixed"
+  else
+    target_state_val="$group_state"
+  fi
   return 0
 }
 
@@ -320,7 +334,7 @@ run_sudo_kill_bounded() {
   local sig="$1"
   local target="$2"
   local limit_deadline_ms="$3"
-  local rem_ms t_arg k_arg
+  local rem_ms t_arg k_arg rc
   set_now_ms
   rem_ms=$(( limit_deadline_ms - now_ms_val ))
   if [ "$rem_ms" -le 40 ]; then
@@ -329,7 +343,15 @@ run_sudo_kill_bounded() {
   split_term_and_kill "$rem_ms"
   t_arg="$(format_ms_as_seconds "$split_term_ms")"
   k_arg="$(format_ms_as_seconds "$split_kill_ms")"
-  timeout --kill-after="$k_arg" "$t_arg" sudo -n "$sudo_kill_cmd" -s "$sig" -- "$target" 2>/dev/null || true
+  if timeout --kill-after="$k_arg" "$t_arg" sudo -n "$sudo_kill_cmd" -s "$sig" -- "$target" 2>/dev/null; then
+    return 0
+  else
+    rc=$?
+    if is_timeout_exit "$rc"; then
+      return 124
+    fi
+    return 0
+  fi
 }
 
 deliver_signal_with_state() {
@@ -344,18 +366,95 @@ deliver_signal_with_state() {
   case "$state" in
     alive_owned)
       "$kill_cmd" -s "$sig" -- "$target" 2>/dev/null || true
+      return 0
       ;;
     alive_eperm)
       run_sudo_kill_bounded "$sig" "$target" "$limit_deadline_ms"
+      return $?
       ;;
     alive_mixed)
       "$kill_cmd" -s "$sig" -- "$target" 2>/dev/null || true
       run_sudo_kill_bounded "$sig" "$target" "$limit_deadline_ms"
+      return $?
       ;;
     gone)
       return 0
       ;;
   esac
+}
+
+# Deliver a signal to a batch of (target, state) pairs inside phase_deadline_ms.
+# Unprivileged signals run immediately; privileged sudo kills run concurrently
+# so multiple mixed-privilege groups cannot serially starve the phase budget.
+batch_sudo_failed=0
+deliver_signals_batch() {
+  local sig="$1"
+  local phase_deadline_ms="$2"
+  shift 2
+  local target state numeric rem_ms t_arg k_arg pid rc
+  local sudo_targets=()
+  local sudo_pids=()
+  batch_sudo_failed=0
+
+  while [ "$#" -ge 2 ]; do
+    target="$1"
+    state="$2"
+    shift 2
+    numeric="${target#-}"
+    if [[ ! "$numeric" =~ ^[1-9][0-9]*$ ]] || [ "$numeric" -le 1 ] || [ "$numeric" -eq "$$" ]; then
+      continue
+    fi
+    case "$state" in
+      alive_owned)
+        "$kill_cmd" -s "$sig" -- "$target" 2>/dev/null || true
+        ;;
+      alive_eperm)
+        sudo_targets+=("$target")
+        ;;
+      alive_mixed)
+        "$kill_cmd" -s "$sig" -- "$target" 2>/dev/null || true
+        sudo_targets+=("$target")
+        ;;
+      gone)
+        ;;
+    esac
+  done
+
+  if [ "${#sudo_targets[@]}" -eq 0 ]; then
+    return 0
+  fi
+
+  set_now_ms
+  rem_ms=$(( phase_deadline_ms - now_ms_val ))
+  if [ "$rem_ms" -le 40 ]; then
+    batch_sudo_failed=1
+    return 124
+  fi
+
+  split_term_and_kill "$rem_ms"
+  t_arg="$(format_ms_as_seconds "$split_term_ms")"
+  k_arg="$(format_ms_as_seconds "$split_kill_ms")"
+
+  for target in "${sudo_targets[@]}"; do
+    timeout --kill-after="$k_arg" "$t_arg" sudo -n "$sudo_kill_cmd" -s "$sig" -- "$target" 2>/dev/null &
+    sudo_pids+=("$!")
+  done
+
+  for pid in "${sudo_pids[@]}"; do
+    if wait "$pid"; then
+      rc=0
+    else
+      rc=$?
+      if is_timeout_exit "$rc"; then
+        batch_sudo_failed=1
+      fi
+    fi
+  done
+
+  if [ "$batch_sudo_failed" -ne 0 ]; then
+    return 124
+  fi
+  return 0
 }
 
 send_signal_to_target() {
@@ -364,6 +463,7 @@ send_signal_to_target() {
   local limit_deadline_ms="$3"
   inspect_target_state "$target" "$limit_deadline_ms"
   deliver_signal_with_state "$sig" "$target" "$target_state_val" "$limit_deadline_ms"
+  return $?
 }
 
 terminate_pid_and_pgid() {
@@ -371,75 +471,91 @@ terminate_pid_and_pgid() {
   local grace_ms="$2"
   local limit_deadline_ms="$3"
   local known_pgid_state="${4:-}"
-  local end_ms max_phase2_end pgid_escalated=0 pid_escalated=0 pgid_termed=0
+  local end_ms total_rem_ms kill_reserve_ms term_budget_ms term_deadline_ms
+  local pgid_escalated=0 pid_escalated=0 pgid_termed=0
   if [ -z "$pid" ] || [[ ! "$pid" =~ ^[1-9][0-9]*$ ]] || [ "$pid" -le 1 ] || [ "$pid" -eq "$$" ]; then
     return 0
   fi
 
   if [ "$grace_ms" -gt 0 ]; then
-    if [ -n "$known_pgid_state" ]; then
-      if [ "$known_pgid_state" != "gone" ]; then
-        pgid_termed=1
-      fi
-      deliver_signal_with_state TERM "-$pid" "$known_pgid_state" "$limit_deadline_ms"
-    else
-      inspect_target_state "-$pid" "$limit_deadline_ms"
-      if [ "$target_state_val" != "gone" ]; then
-        pgid_termed=1
-        deliver_signal_with_state TERM "-$pid" "$target_state_val" "$limit_deadline_ms"
-      fi
-    fi
-    send_signal_to_target TERM "$pid" "$limit_deadline_ms"
-    known_pgid_state=""
-
     set_now_ms
-    end_ms=$(( now_ms_val + grace_ms ))
-    max_phase2_end=$(( limit_deadline_ms - 120 ))
-    if [ "$end_ms" -gt "$max_phase2_end" ]; then
-      end_ms="$max_phase2_end"
-    fi
-    while [ "$now_ms_val" -lt "$end_ms" ]; do
-      inspect_target_state "-$pid" "$limit_deadline_ms"
-      if [ "$target_state_val" != "gone" ]; then
-        if [ "$pgid_termed" -eq 0 ]; then
+    total_rem_ms=$(( limit_deadline_ms - now_ms_val ))
+    if [ "$total_rem_ms" -gt 120 ]; then
+      kill_reserve_ms=$(( total_rem_ms * 60 / 100 ))
+      if [ "$kill_reserve_ms" -lt 120 ]; then
+        kill_reserve_ms=120
+      fi
+      term_budget_ms=$(( total_rem_ms - kill_reserve_ms ))
+      if [ "$term_budget_ms" -gt $(( grace_ms + 120 )) ]; then
+        term_budget_ms=$(( grace_ms + 120 ))
+      fi
+      term_deadline_ms=$(( now_ms_val + term_budget_ms ))
+
+      if [ -n "$known_pgid_state" ]; then
+        if [ "$known_pgid_state" != "gone" ]; then
           pgid_termed=1
-          deliver_signal_with_state TERM "-$pid" "$target_state_val" "$limit_deadline_ms"
         fi
+        deliver_signal_with_state TERM "-$pid" "$known_pgid_state" "$term_deadline_ms" || true
       else
-        inspect_target_state "$pid" "$limit_deadline_ms"
-        if [ "$target_state_val" = "gone" ]; then
-          # Re-verify -$pid after $pid is dead so a fork->setsid->exit race cannot escape.
-          inspect_target_state "-$pid" "$limit_deadline_ms"
-          if [ "$target_state_val" = "gone" ]; then
-            return 0
-          fi
+        inspect_target_state "-$pid" "$term_deadline_ms"
+        if [ "$target_state_val" != "gone" ]; then
+          pgid_termed=1
+          deliver_signal_with_state TERM "-$pid" "$target_state_val" "$term_deadline_ms" || true
+        fi
+      fi
+      send_signal_to_target TERM "$pid" "$term_deadline_ms" || true
+      known_pgid_state=""
+
+      set_now_ms
+      end_ms=$(( now_ms_val + grace_ms ))
+      if [ "$end_ms" -gt "$term_deadline_ms" ]; then
+        end_ms="$term_deadline_ms"
+      fi
+      while [ "$now_ms_val" -lt "$end_ms" ]; do
+        inspect_target_state "-$pid" "$term_deadline_ms"
+        if [ "$target_state_val" != "gone" ]; then
           if [ "$pgid_termed" -eq 0 ]; then
             pgid_termed=1
-            deliver_signal_with_state TERM "-$pid" "$target_state_val" "$limit_deadline_ms"
+            deliver_signal_with_state TERM "-$pid" "$target_state_val" "$term_deadline_ms" || true
+          fi
+        else
+          inspect_target_state "$pid" "$term_deadline_ms"
+          if [ "$target_state_val" = "gone" ]; then
+            # Re-verify -$pid after $pid is dead so a fork->setsid->exit race cannot escape.
+            inspect_target_state "-$pid" "$term_deadline_ms"
+            if [ "$target_state_val" = "gone" ]; then
+              return 0
+            fi
+            if [ "$pgid_termed" -eq 0 ]; then
+              pgid_termed=1
+              deliver_signal_with_state TERM "-$pid" "$target_state_val" "$term_deadline_ms" || true
+            fi
           fi
         fi
-      fi
-      set_now_ms
-    done
+        set_now_ms
+      done
+    else
+      known_pgid_state=""
+    fi
   fi
 
   if [ -n "$known_pgid_state" ]; then
     if [ "$known_pgid_state" = "alive_eperm" ] || [ "$known_pgid_state" = "alive_mixed" ]; then
       pgid_escalated=1
     fi
-    deliver_signal_with_state KILL "-$pid" "$known_pgid_state" "$limit_deadline_ms"
+    deliver_signal_with_state KILL "-$pid" "$known_pgid_state" "$limit_deadline_ms" || true
   else
     inspect_target_state "-$pid" "$limit_deadline_ms"
     if [ "$target_state_val" = "alive_eperm" ] || [ "$target_state_val" = "alive_mixed" ]; then
       pgid_escalated=1
     fi
-    deliver_signal_with_state KILL "-$pid" "$target_state_val" "$limit_deadline_ms"
+    deliver_signal_with_state KILL "-$pid" "$target_state_val" "$limit_deadline_ms" || true
   fi
   inspect_target_state "$pid" "$limit_deadline_ms"
   if [ "$target_state_val" = "alive_eperm" ] || [ "$target_state_val" = "alive_mixed" ]; then
     pid_escalated=1
   fi
-  deliver_signal_with_state KILL "$pid" "$target_state_val" "$limit_deadline_ms"
+  deliver_signal_with_state KILL "$pid" "$target_state_val" "$limit_deadline_ms" || true
 
   set_now_ms
   end_ms=$(( now_ms_val + 60 ))
@@ -450,7 +566,7 @@ terminate_pid_and_pgid() {
     inspect_target_state "-$pid" "$limit_deadline_ms"
     if { [ "$target_state_val" = "alive_eperm" ] || [ "$target_state_val" = "alive_mixed" ]; } && [ "$pgid_escalated" -eq 0 ]; then
       pgid_escalated=1
-      deliver_signal_with_state KILL "-$pid" "$target_state_val" "$limit_deadline_ms"
+      deliver_signal_with_state KILL "-$pid" "$target_state_val" "$limit_deadline_ms" || true
       set_now_ms
       end_ms=$(( now_ms_val + 60 ))
       if [ "$end_ms" -gt "$limit_deadline_ms" ]; then
@@ -460,13 +576,13 @@ terminate_pid_and_pgid() {
     fi
     if [ "$target_state_val" = "alive_owned" ]; then
       # Re-issue KILL if -$pid appeared after the initial KILL pass (fork->setsid interleaving).
-      deliver_signal_with_state KILL "-$pid" "alive_owned" "$limit_deadline_ms"
+      deliver_signal_with_state KILL "-$pid" "alive_owned" "$limit_deadline_ms" || true
     fi
     if [ "$target_state_val" = "gone" ]; then
       inspect_target_state "$pid" "$limit_deadline_ms"
       if { [ "$target_state_val" = "alive_eperm" ] || [ "$target_state_val" = "alive_mixed" ]; } && [ "$pid_escalated" -eq 0 ]; then
         pid_escalated=1
-        deliver_signal_with_state KILL "$pid" "$target_state_val" "$limit_deadline_ms"
+        deliver_signal_with_state KILL "$pid" "$target_state_val" "$limit_deadline_ms" || true
         set_now_ms
         end_ms=$(( now_ms_val + 60 ))
         if [ "$end_ms" -gt "$limit_deadline_ms" ]; then
@@ -480,11 +596,21 @@ terminate_pid_and_pgid() {
         if [ "$target_state_val" = "gone" ]; then
           return 0
         fi
-        deliver_signal_with_state KILL "-$pid" "$target_state_val" "$limit_deadline_ms"
+        deliver_signal_with_state KILL "-$pid" "$target_state_val" "$limit_deadline_ms" || true
       fi
     fi
     set_now_ms
   done
+
+  inspect_target_state "-$pid" "$limit_deadline_ms"
+  if [ "$target_state_val" != "gone" ]; then
+    return 1
+  fi
+  inspect_target_state "$pid" "$limit_deadline_ms"
+  if [ "$target_state_val" != "gone" ]; then
+    return 1
+  fi
+  return 0
 }
 
 bounded_wait_pid() {
@@ -548,9 +674,11 @@ cleanup_all_tracked_pgids() {
   local grace_ms="$2"
   local tracking_file="$3"
   local limit_deadline_ms="$4"
-  local t live end_ms max_phase2_end
+  local t live end_ms total_rem_ms kill_reserve_ms term_budget_ms term_deadline_ms
   local termed_targets=" "
   local escalated_targets=" "
+  local batch_args=()
+  local cleanup_incomplete=0
 
   collect_tracked_targets "$root_pid" "$tracking_file"
   if [ "${#collected_targets[@]}" -eq 0 ]; then
@@ -558,89 +686,121 @@ cleanup_all_tracked_pgids() {
   fi
 
   if [ "$grace_ms" -gt 0 ]; then
-    live=0
-    for t in "${collected_targets[@]}"; do
-      inspect_target_state "$t" "$limit_deadline_ms"
-      if [ "$target_state_val" != "gone" ]; then
-        termed_targets="${termed_targets}${t} "
-        deliver_signal_with_state TERM "$t" "$target_state_val" "$limit_deadline_ms"
-        live=1
-      fi
-    done
-
-    # Re-verify -$root_pid if root_pid exited after calling setsid(2) during the loop.
-    if [ "$live" -eq 0 ] && [ -n "$root_pid" ] && [[ "$root_pid" =~ ^[1-9][0-9]*$ ]]; then
-      inspect_target_state "-$root_pid" "$limit_deadline_ms"
-      if [ "$target_state_val" != "gone" ]; then
-        termed_targets="${termed_targets}-${root_pid} "
-        deliver_signal_with_state TERM "-$root_pid" "$target_state_val" "$limit_deadline_ms"
-        live=1
-      fi
-    fi
-
-    if [ "$live" -eq 0 ]; then
-      return 0
-    fi
-
-    # Refresh targets on every check so a child that crosses setsid(2) after
-    # TERM is sent (creating PGID -$root_pid or a new tracked PGID) also gets TERM
-    # and is never missed.
     set_now_ms
-    end_ms=$(( now_ms_val + grace_ms ))
-    max_phase2_end=$(( limit_deadline_ms - 120 ))
-    if [ "$end_ms" -gt "$max_phase2_end" ]; then
-      end_ms="$max_phase2_end"
-    fi
-    while [ "$now_ms_val" -lt "$end_ms" ]; do
-      collect_tracked_targets "$root_pid" "$tracking_file"
+    total_rem_ms=$(( limit_deadline_ms - now_ms_val ))
+    # Reserve executable budget for the final KILL phase so slow/delayed sudo TERM
+    # across multiple mixed-privilege groups can never starve KILL.
+    if [ "$total_rem_ms" -gt 120 ]; then
+      kill_reserve_ms=$(( total_rem_ms * 60 / 100 ))
+      if [ "$kill_reserve_ms" -lt 350 ] && [ "$total_rem_ms" -gt 450 ]; then
+        kill_reserve_ms=350
+      fi
+      term_budget_ms=$(( total_rem_ms - kill_reserve_ms ))
+      if [ "$term_budget_ms" -gt $(( grace_ms + 160 )) ]; then
+        term_budget_ms=$(( grace_ms + 160 ))
+      fi
+      term_deadline_ms=$(( now_ms_val + term_budget_ms ))
+
       live=0
+      batch_args=()
       for t in "${collected_targets[@]}"; do
-        if [[ "$termed_targets" == *" ${t} "* ]]; then
-          inspect_target_state "$t" "$limit_deadline_ms" "liveness"
-          if [ "$target_state_val" != "gone" ]; then
-            live=1
-          fi
-        else
-          inspect_target_state "$t" "$limit_deadline_ms"
-          if [ "$target_state_val" != "gone" ]; then
-            termed_targets="${termed_targets}${t} "
-            deliver_signal_with_state TERM "$t" "$target_state_val" "$limit_deadline_ms"
-            live=1
-          fi
-        fi
         set_now_ms
-        if [ "$now_ms_val" -ge "$end_ms" ]; then
+        if [ $(( term_deadline_ms - now_ms_val )) -le 50 ]; then
           break
         fi
-      done
-      if [ "$live" -eq 0 ] && [ -n "$root_pid" ] && [[ "$root_pid" =~ ^[1-9][0-9]*$ ]]; then
-        inspect_target_state "-$root_pid" "$limit_deadline_ms"
+        inspect_target_state "$t" "$term_deadline_ms"
         if [ "$target_state_val" != "gone" ]; then
-          if [[ "$termed_targets" != *" -${root_pid} "* ]]; then
-            termed_targets="${termed_targets}-${root_pid} "
-            deliver_signal_with_state TERM "-$root_pid" "$target_state_val" "$limit_deadline_ms"
-          fi
+          termed_targets="${termed_targets}${t} "
+          batch_args+=("$t" "$target_state_val")
           live=1
         fi
+      done
+
+      # Re-verify -$root_pid if root_pid exited after calling setsid(2) during the loop.
+      if [ "$live" -eq 0 ] && [ -n "$root_pid" ] && [[ "$root_pid" =~ ^[1-9][0-9]*$ ]]; then
+        set_now_ms
+        if [ "$now_ms_val" -lt "$term_deadline_ms" ]; then
+          inspect_target_state "-$root_pid" "$term_deadline_ms"
+          if [ "$target_state_val" != "gone" ]; then
+            termed_targets="${termed_targets}-${root_pid} "
+            batch_args+=("-$root_pid" "$target_state_val")
+            live=1
+          fi
+        fi
       fi
-      if [ "$live" -eq 0 ]; then
+
+      if [ "$live" -eq 0 ] && [ "$now_ms_val" -lt $(( term_deadline_ms - 50 )) ]; then
         return 0
       fi
+
+      if [ "${#batch_args[@]}" -gt 0 ]; then
+        deliver_signals_batch TERM "$term_deadline_ms" "${batch_args[@]}" || true
+      fi
+
+      # Refresh targets on every check so a child that crosses setsid(2) after
+      # TERM is sent (creating PGID -$root_pid or a new tracked PGID) also gets TERM
+      # and is never missed.
       set_now_ms
-    done
+      end_ms=$(( now_ms_val + grace_ms ))
+      if [ "$end_ms" -gt "$term_deadline_ms" ]; then
+        end_ms="$term_deadline_ms"
+      fi
+      while [ "$now_ms_val" -lt "$end_ms" ]; do
+        collect_tracked_targets "$root_pid" "$tracking_file"
+        live=0
+        batch_args=()
+        for t in "${collected_targets[@]}"; do
+          if [[ "$termed_targets" == *" ${t} "* ]]; then
+            inspect_target_state "$t" "$term_deadline_ms" "liveness"
+            if [ "$target_state_val" != "gone" ]; then
+              live=1
+            fi
+          else
+            inspect_target_state "$t" "$term_deadline_ms"
+            if [ "$target_state_val" != "gone" ]; then
+              termed_targets="${termed_targets}${t} "
+              batch_args+=("$t" "$target_state_val")
+              live=1
+            fi
+          fi
+          set_now_ms
+          if [ "$now_ms_val" -ge "$end_ms" ]; then
+            break
+          fi
+        done
+        if [ "$live" -eq 0 ] && [ -n "$root_pid" ] && [[ "$root_pid" =~ ^[1-9][0-9]*$ ]]; then
+          inspect_target_state "-$root_pid" "$term_deadline_ms"
+          if [ "$target_state_val" != "gone" ]; then
+            if [[ "$termed_targets" != *" -${root_pid} "* ]]; then
+              termed_targets="${termed_targets}-${root_pid} "
+              batch_args+=("-$root_pid" "$target_state_val")
+            fi
+            live=1
+          fi
+        fi
+        if [ "${#batch_args[@]}" -gt 0 ]; then
+          deliver_signals_batch TERM "$term_deadline_ms" "${batch_args[@]}" || true
+        fi
+        if [ "$live" -eq 0 ]; then
+          return 0
+        fi
+        set_now_ms
+      done
+    fi
   fi
 
   # Refresh targets before KILL so any process group created during fork->setsid
   # transition is guaranteed to receive SIGKILL.
   collect_tracked_targets "$root_pid" "$tracking_file"
   live=0
+  batch_args=()
   for t in "${collected_targets[@]}"; do
     inspect_target_state "$t" "$limit_deadline_ms"
     if [ "$target_state_val" != "gone" ]; then
       if [ "$target_state_val" = "alive_eperm" ] || [ "$target_state_val" = "alive_mixed" ]; then
         escalated_targets="${escalated_targets}${t} "
       fi
-      deliver_signal_with_state KILL "$t" "$target_state_val" "$limit_deadline_ms"
+      batch_args+=("$t" "$target_state_val")
       live=1
     fi
   done
@@ -651,13 +811,19 @@ cleanup_all_tracked_pgids() {
       if [ "$target_state_val" = "alive_eperm" ] || [ "$target_state_val" = "alive_mixed" ]; then
         escalated_targets="${escalated_targets}-${root_pid} "
       fi
-      deliver_signal_with_state KILL "-$root_pid" "$target_state_val" "$limit_deadline_ms"
+      batch_args+=("-$root_pid" "$target_state_val")
       live=1
     fi
   fi
 
   if [ "$live" -eq 0 ]; then
     return 0
+  fi
+
+  if [ "${#batch_args[@]}" -gt 0 ]; then
+    if ! deliver_signals_batch KILL "$limit_deadline_ms" "${batch_args[@]}"; then
+      cleanup_incomplete=1
+    fi
   fi
 
   set_now_ms
@@ -668,6 +834,7 @@ cleanup_all_tracked_pgids() {
   while [ "$now_ms_val" -lt "$end_ms" ]; do
     collect_tracked_targets "$root_pid" "$tracking_file"
     live=0
+    batch_args=()
     for t in "${collected_targets[@]}"; do
       inspect_target_state "$t" "$limit_deadline_ms"
       if [ "$target_state_val" = "gone" ]; then
@@ -675,17 +842,12 @@ cleanup_all_tracked_pgids() {
       fi
       if { [ "$target_state_val" = "alive_eperm" ] || [ "$target_state_val" = "alive_mixed" ]; } && [[ "$escalated_targets" != *" ${t} "* ]]; then
         escalated_targets="${escalated_targets}${t} "
-        deliver_signal_with_state KILL "$t" "$target_state_val" "$limit_deadline_ms"
-        set_now_ms
-        end_ms=$(( now_ms_val + 60 ))
-        if [ "$end_ms" -gt "$limit_deadline_ms" ]; then
-          end_ms="$limit_deadline_ms"
-        fi
+        batch_args+=("$t" "$target_state_val")
         live=1
       else
         # Re-issue KILL if a newly created PGID appeared after the first KILL pass.
         if [[ "$t" == -* ]] && [ "$target_state_val" = "alive_owned" ]; then
-          deliver_signal_with_state KILL "$t" "alive_owned" "$limit_deadline_ms"
+          deliver_signal_with_state KILL "$t" "alive_owned" "$limit_deadline_ms" || true
         fi
         live=1
       fi
@@ -697,8 +859,18 @@ cleanup_all_tracked_pgids() {
     if [ "$live" -eq 0 ] && [ -n "$root_pid" ] && [[ "$root_pid" =~ ^[1-9][0-9]*$ ]]; then
       inspect_target_state "-$root_pid" "$limit_deadline_ms"
       if [ "$target_state_val" != "gone" ]; then
-        deliver_signal_with_state KILL "-$root_pid" "$target_state_val" "$limit_deadline_ms"
+        batch_args+=("-$root_pid" "$target_state_val")
         live=1
+      fi
+    fi
+    if [ "${#batch_args[@]}" -gt 0 ]; then
+      if ! deliver_signals_batch KILL "$limit_deadline_ms" "${batch_args[@]}"; then
+        cleanup_incomplete=1
+      fi
+      set_now_ms
+      end_ms=$(( now_ms_val + 60 ))
+      if [ "$end_ms" -gt "$limit_deadline_ms" ]; then
+        end_ms="$limit_deadline_ms"
       fi
     fi
     if [ "$live" -eq 0 ]; then
@@ -706,6 +878,36 @@ cleanup_all_tracked_pgids() {
     fi
     set_now_ms
   done
+
+  if [ "$cleanup_incomplete" -ne 0 ]; then
+    set_now_ms
+    if [ "$now_ms_val" -ge "$limit_deadline_ms" ]; then
+      echo "::error::Failed to confirm cleanup of tracked process group(s) within budget"
+      return 1
+    fi
+  fi
+
+  # Final verification: only return clean (0) if every tracked target is confirmed gone.
+  collect_tracked_targets "$root_pid" "$tracking_file"
+  live=0
+  for t in "${collected_targets[@]}"; do
+    inspect_target_state "$t" "$limit_deadline_ms" "liveness"
+    if [ "$target_state_val" != "gone" ]; then
+      live=1
+      break
+    fi
+  done
+  if [ "$live" -eq 0 ] && [ -n "$root_pid" ] && [[ "$root_pid" =~ ^[1-9][0-9]*$ ]]; then
+    inspect_target_state "-$root_pid" "$limit_deadline_ms" "liveness"
+    if [ "$target_state_val" != "gone" ]; then
+      live=1
+    fi
+  fi
+  if [ "$live" -ne 0 ] || [ "$cleanup_incomplete" -ne 0 ]; then
+    echo "::error::Failed to confirm cleanup of tracked process group(s) within budget"
+    return 1
+  fi
+  return 0
 }
 
 cleanup_recorded_workdirs() {
@@ -779,26 +981,42 @@ remove_entry_pgid_file() {
 
 on_entry_signal() {
   local sig_rc="$1"
-  local sig_deadline_ms pgid_deadline_ms
+  local sig_deadline_ms pgid_deadline_ms first_sweep_clean=1 cleanup_clean=1
   trap - TERM INT HUP
   set_now_ms
-  sig_deadline_ms=$(( now_ms_val + 1000 ))
+  sig_deadline_ms=$(( now_ms_val + 1100 ))
   if [ "$outer_hard_deadline_ms" -gt 0 ] && [ "$outer_hard_deadline_ms" -lt "$sig_deadline_ms" ]; then
     sig_deadline_ms="$outer_hard_deadline_ms"
   fi
   if [ "$sig_deadline_ms" -lt $(( now_ms_val + 250 )) ]; then
     sig_deadline_ms=$(( now_ms_val + 250 ))
   fi
-  pgid_deadline_ms=$(( sig_deadline_ms - 150 ))
+  pgid_deadline_ms=$(( sig_deadline_ms - 180 ))
   if [ "$pgid_deadline_ms" -lt $(( now_ms_val + 150 )) ]; then
     pgid_deadline_ms=$(( sig_deadline_ms - 100 ))
   fi
-  cleanup_all_tracked_pgids "$entry_watchdog_pid" 80 "$entry_pgid_file" "$pgid_deadline_ms"
+  if ! cleanup_all_tracked_pgids "$entry_watchdog_pid" 80 "$entry_pgid_file" "$pgid_deadline_ms"; then
+    first_sweep_clean=0
+  fi
   bounded_wait_pid "$entry_watchdog_pid" "$pgid_deadline_ms"
-  # Final sweep in case the child crossed setsid(2) right before exiting.
-  cleanup_all_tracked_pgids "$entry_watchdog_pid" 0 "$entry_pgid_file" "$pgid_deadline_ms"
-  cleanup_recorded_workdirs "$entry_pgid_file" "$sig_deadline_ms" || true
-  remove_entry_pgid_file "$sig_deadline_ms" || true
+  # Final sweep in case the child crossed setsid(2) right before exiting,
+  # and final cleanliness gate for all tracked process groups.
+  set_now_ms
+  if [ "$first_sweep_clean" -eq 0 ] && [ "$now_ms_val" -ge "$pgid_deadline_ms" ]; then
+    cleanup_clean=0
+  elif ! cleanup_all_tracked_pgids "$entry_watchdog_pid" 0 "$entry_pgid_file" "$pgid_deadline_ms"; then
+    cleanup_clean=0
+  fi
+  if ! cleanup_recorded_workdirs "$entry_pgid_file" "$sig_deadline_ms"; then
+    cleanup_clean=0
+  fi
+  if ! remove_entry_pgid_file "$sig_deadline_ms"; then
+    cleanup_clean=0
+  fi
+  if [ "$cleanup_clean" -eq 0 ]; then
+    echo "::error::Entry signal teardown did not confirm complete cleanup within budget"
+    exit 124
+  fi
   exit "$sig_rc"
 }
 
@@ -859,7 +1077,11 @@ if [ "${_CJK_FONTS_WATCHDOG_ACTIVE:-0}" != "1" ] && [ -f "$0" ]; then
 
   # Post-watchdog teardown: the inner script has already exited, so any
   # surviving tracked process group is an orphan and gets SIGKILL immediately.
-  cleanup_all_tracked_pgids "$entry_watchdog_pid" 0 "$entry_pgid_file" "$teardown_pgid_deadline_ms"
+  if ! cleanup_all_tracked_pgids "$entry_watchdog_pid" 0 "$entry_pgid_file" "$teardown_pgid_deadline_ms"; then
+    if [ "$watchdog_rc" -eq 0 ]; then
+      watchdog_rc=1
+    fi
+  fi
   bounded_wait_pid "$entry_watchdog_pid" "$teardown_pgid_deadline_ms"
 
   if ! cleanup_recorded_workdirs "$entry_pgid_file" "$outer_hard_deadline_ms"; then
@@ -977,11 +1199,16 @@ run_pgid_bounded() {
         grace_ms=0
       fi
     fi
-    terminate_pid_and_pgid "$child_pgid" "$grace_ms" "$deadline_ms" "$pgid_state"
+    terminate_pid_and_pgid "$child_pgid" "$grace_ms" "$deadline_ms" "$pgid_state" || true
     inspect_target_state "-$child_pgid" "$deadline_ms"
   fi
   if [ "$target_state_val" = "gone" ]; then
     record_tracking_entry "PGID_DONE:${child_pgid}"
+  else
+    echo "::error::Failed to confirm cleanup of process group -${child_pgid} within budget"
+    if [ "$rc" -eq 0 ]; then
+      rc=1
+    fi
   fi
 
   if is_timeout_exit "$rc" && [ "$step_capped_by_overall" -eq 1 ]; then
@@ -1012,9 +1239,9 @@ on_inner_signal() {
     sig_deadline_ms="$deadline_ms"
   fi
   if [ -n "$active_child_pgid" ]; then
-    terminate_pid_and_pgid "$active_child_pgid" 50 "$sig_deadline_ms"
+    terminate_pid_and_pgid "$active_child_pgid" 50 "$sig_deadline_ms" || true
     bounded_wait_pid "$active_child_pgid" "$sig_deadline_ms"
-    terminate_pid_and_pgid "$active_child_pgid" 0 "$sig_deadline_ms"
+    terminate_pid_and_pgid "$active_child_pgid" 0 "$sig_deadline_ms" || true
   fi
   exit "$sig_rc"
 }

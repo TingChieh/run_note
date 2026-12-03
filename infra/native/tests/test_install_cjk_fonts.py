@@ -84,8 +84,16 @@ class InstallCjkFontsTest(unittest.TestCase):
             if [ "${1:-}" = "-n" ]; then
               shift
               printf 'sudo -n %s\n' "$*" >> "$FAKE_CALL_LOG"
-              if [ "${FAKE_SUDO_KILL_SLEEP:-0}" != "0" ]; then
-                sleep "$FAKE_SUDO_KILL_SLEEP"
+              sudo_sleep="${FAKE_SUDO_KILL_SLEEP:-0}"
+              case " $* " in
+                *" -s TERM "*)
+                  if [ "${FAKE_SUDO_TERM_SLEEP:-0}" != "0" ]; then
+                    sudo_sleep="$FAKE_SUDO_TERM_SLEEP"
+                  fi
+                  ;;
+              esac
+              if [ "$sudo_sleep" != "0" ]; then
+                sleep "$sudo_sleep"
               fi
             fi
             if [ "${FAKE_SUDO_WRAP:-0}" = "1" ]; then
@@ -104,6 +112,7 @@ class InstallCjkFontsTest(unittest.TestCase):
             f"""
             #!/usr/bin/env bash
             set -euo pipefail
+            orig_args="$*"
             target="${{@: -1}}"
             sig="0"
             if [ "${{1:-}}" = "-s" ]; then
@@ -131,8 +140,73 @@ class InstallCjkFontsTest(unittest.TestCase):
               read -r line < "/proc/${{p}}/stat" 2>/dev/null || return 1
               rest="${{line##*) }}"
               read -r _st _pp pg _ <<< "$rest"
-              printf '%s\n' "$pg"
+              printf '%s\\n' "$pg"
             }}
+
+            handle_mixed_pgid() {{
+              local pg="$1"
+              local rp="$2"
+              mapfile -t non_root_pids < <(
+                LC_ALL=C {real_awk} -v g="$pg" -v r="$rp" -v inc_z="${{FAKE_MIXED_INCLUDE_ZOMBIES:-0}}" '
+                  {{
+                    i = index($0, ") ")
+                    if (i > 0) {{
+                      split(substr($0, 1, i - 1), h, " ")
+                      p = h[1]
+                      split(substr($0, i + 2), a, " ")
+                      if (a[3] == g && p != r && (inc_z == "1" || (a[1] != "Z" && a[1] != "X" && a[1] != "x"))) {{
+                        print p
+                      }}
+                    }}
+                  }}
+                ' /proc/[0-9]*/stat 2>/dev/null || true
+              )
+              if [ "$sig" = "0" ]; then
+                if [ "${{#non_root_pids[@]}}" -gt 0 ]; then
+                  exit 0
+                fi
+                if pid_live "$rp"; then
+                  echo "kill: (${{target}}) - Operation not permitted" >&2
+                  exit 1
+                fi
+                echo "kill: (${{target}}) - No such process" >&2
+                exit 1
+              fi
+              printf 'unpriv-kill %s\\n' "$orig_args" >> "$FAKE_CALL_LOG"
+              # Unprivileged group signal hits normal-user members only and leaves
+              # the simulated root member alive in the same process group.
+              if [ "${{#non_root_pids[@]}}" -gt 0 ]; then
+                for p in "${{non_root_pids[@]}}"; do
+                  {real_kill} -s "$sig" "$p" 2>/dev/null || true
+                done
+                exit 0
+              fi
+              if pid_live "$rp"; then
+                echo "kill: (${{target}}) - Operation not permitted" >&2
+                exit 1
+              fi
+              echo "kill: (${{target}}) - No such process" >&2
+              exit 1
+            }}
+
+            if [ -n "${{FAKE_MIXED_GROUPS_FILE:-}}" ] && [ -f "$FAKE_MIXED_GROUPS_FILE" ]; then
+              while read -r g_pgid g_root _rest; do
+                if [ -z "${{g_pgid:-}}" ] || [ -z "${{g_root:-}}" ]; then
+                  continue
+                fi
+                if [ "$target" = "-${{g_pgid}}" ]; then
+                  handle_mixed_pgid "$g_pgid" "$g_root"
+                fi
+                if [ "$target" = "$g_root" ]; then
+                  if pid_live "$g_root"; then
+                    echo "kill: (${{target}}) - Operation not permitted" >&2
+                    exit 1
+                  fi
+                  echo "kill: (${{target}}) - No such process" >&2
+                  exit 1
+                fi
+              done < "$FAKE_MIXED_GROUPS_FILE"
+            fi
 
             user_pid=""
             root_pid=""
@@ -152,47 +226,7 @@ class InstallCjkFontsTest(unittest.TestCase):
             fi
 
             if [ -n "$mixed_pgid" ] && [ "$target" = "-${{mixed_pgid}}" ]; then
-              mapfile -t non_root_pids < <(
-                LC_ALL=C awk -v g="$mixed_pgid" -v r="$root_pid" -v inc_z="${{FAKE_MIXED_INCLUDE_ZOMBIES:-0}}" '
-                  {{
-                    i = index($0, ") ")
-                    if (i > 0) {{
-                      split(substr($0, 1, i - 1), h, " ")
-                      p = h[1]
-                      split(substr($0, i + 2), a, " ")
-                      if (a[3] == g && p != r && (inc_z == "1" || (a[1] != "Z" && a[1] != "X" && a[1] != "x"))) {{
-                        print p
-                      }}
-                    }}
-                  }}
-                ' /proc/[0-9]*/stat 2>/dev/null || true
-              )
-              if [ "$sig" = "0" ]; then
-                if [ "${{#non_root_pids[@]}}" -gt 0 ]; then
-                  exit 0
-                fi
-                if pid_live "$root_pid"; then
-                  echo "kill: (${{target}}) - Operation not permitted" >&2
-                  exit 1
-                fi
-                echo "kill: (${{target}}) - No such process" >&2
-                exit 1
-              fi
-              printf 'unpriv-kill %s\\n' "$*" >> "$FAKE_CALL_LOG"
-              # Unprivileged group signal hits normal-user members only and leaves
-              # the simulated root member alive in the same process group.
-              if [ "${{#non_root_pids[@]}}" -gt 0 ]; then
-                for p in "${{non_root_pids[@]}}"; do
-                  {real_kill} -s "$sig" "$p" 2>/dev/null || true
-                done
-                exit 0
-              fi
-              if pid_live "$root_pid"; then
-                echo "kill: (${{target}}) - Operation not permitted" >&2
-                exit 1
-              fi
-              echo "kill: (${{target}}) - No such process" >&2
-              exit 1
+              handle_mixed_pgid "$mixed_pgid" "$root_pid"
             fi
 
             if [ -n "$root_pid" ] && [ "$target" = "$root_pid" ]; then
@@ -465,6 +499,70 @@ class InstallCjkFontsTest(unittest.TestCase):
             if [ -n "${FAKE_MIXED_ROOT_PID_FILE:-}" ]; then
               (trap '' TERM; exec sleep 30) >/dev/null 2>&1 &
               printf '%s\n' "$!" > "$FAKE_MIXED_ROOT_PID_FILE"
+            fi
+            if [ -n "${FAKE_DPKG_MULTI_MIXED_GROUPS_FILE:-}" ]; then
+              python3 -c '
+import os, signal, time
+groups_file = os.environ["FAKE_DPKG_MULTI_MIXED_GROUPS_FILE"]
+pids_file = os.environ["FAKE_DPKG_MULTI_MIXED_PIDS_FILE"]
+pgid_track = os.environ.get("_CJK_FONTS_PGID_FILE", "")
+extra_count = int(os.environ.get("FAKE_DPKG_EXTRA_MIXED_GROUPS", "2"))
+
+def spawn_sleeper_in_current_pgid() -> int:
+    pid = os.fork()
+    if pid == 0:
+        devnull = os.open(os.devnull, os.O_RDWR)
+        for fd in (0, 1, 2):
+            os.dup2(devnull, fd)
+        if devnull > 2:
+            os.close(devnull)
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        time.sleep(30)
+        os._exit(0)
+    return pid
+
+records = []
+g1_pgid = os.getpgrp()
+g1_user = spawn_sleeper_in_current_pgid()
+g1_root = spawn_sleeper_in_current_pgid()
+records.append((g1_pgid, g1_user, g1_root))
+
+for _ in range(extra_count):
+    r_fd, w_fd = os.pipe()
+    leader = os.fork()
+    if leader == 0:
+        os.close(r_fd)
+        devnull = os.open(os.devnull, os.O_RDWR)
+        for fd in (0, 1, 2):
+            os.dup2(devnull, fd)
+        if devnull > 2:
+            os.close(devnull)
+        os.setsid()
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        pg = os.getpgrp()
+        u_pid = spawn_sleeper_in_current_pgid()
+        r_pid = spawn_sleeper_in_current_pgid()
+        os.write(w_fd, f"{pg} {u_pid} {r_pid}\\n".encode("ascii"))
+        os.close(w_fd)
+        os._exit(0)
+    os.close(w_fd)
+    line = os.read(r_fd, 128).decode("ascii").strip()
+    os.close(r_fd)
+    os.waitpid(leader, 0)
+    pg_s, u_s, r_s = line.split()
+    pg, u_pid, r_pid = int(pg_s), int(u_s), int(r_s)
+    records.append((pg, u_pid, r_pid))
+    if pgid_track:
+        with open(pgid_track, "a", encoding="utf-8") as fh:
+            fh.write(f"PGID:{pg}\\n")
+
+with open(groups_file, "w", encoding="utf-8") as fh:
+    for pg, _u, r_pid in records:
+        fh.write(f"{pg} {r_pid}\\n")
+with open(pids_file, "w", encoding="utf-8") as fh:
+    for pg, u_pid, r_pid in records:
+        fh.write(f"{pg} {u_pid} {r_pid}\\n")
+' >/dev/null 2>&1
             fi
             if [ "${FAKE_DPKG_SPAWN_ZOMBIE:-0}" = "1" ]; then
               # Spawn a parent in a separate wait loop that leaves a dead child unreaped (zombie)
@@ -1419,6 +1517,33 @@ if os.environ.get("FAKE_DPKG_ZOMBIE_PID_FILE"):
             proc.send_signal(signal.SIGTERM)
             stdout, stderr = proc.communicate(timeout=5)
             elapsed_after_sig = time.monotonic() - t_sig
+
+            self.assertEqual(proc.returncode, 143, stdout + stderr)
+            self.assertLess(
+                elapsed_after_sig,
+                1.5,
+                f"mixed-privilege entry SIGTERM took too long: {elapsed_after_sig:.2f}s",
+            )
+            user_pid = int(user_pid_file.read_text(encoding="utf-8").strip())
+            root_pid = int(root_pid_file.read_text(encoding="utf-8").strip())
+            self._assert_pid_dead(
+                user_pid, "mixed-privilege normal-user member after entry SIGTERM"
+            )
+            self._assert_pid_dead(
+                root_pid, "mixed-privilege simulated root member after entry SIGTERM"
+            )
+            calls = self._calls()
+            self.assertTrue(
+                any(c.startswith("unpriv-kill -s KILL ") for c in calls),
+                f"expected unprivileged KILL on mixed group: {calls}",
+            )
+            self.assertTrue(
+                any(c.startswith("sudo -n ") and "KILL" in c for c in calls),
+                f"expected sudo KILL escalation on mixed group: {calls}",
+            )
+            self.assertEqual(
+                list(tmpdir.iterdir()), [], f"leftover files: {list(tmpdir.iterdir())}"
+            )
         finally:
             if proc.poll() is None:
                 proc.kill()
@@ -1430,27 +1555,6 @@ if os.environ.get("FAKE_DPKG_ZOMBIE_PID_FILE"):
                         os.kill(pid, signal.SIGKILL)
                     except ProcessLookupError:
                         pass
-
-        self.assertEqual(proc.returncode, 143, stdout + stderr)
-        self.assertLess(
-            elapsed_after_sig,
-            1.5,
-            f"mixed-privilege entry SIGTERM took too long: {elapsed_after_sig:.2f}s",
-        )
-        user_pid = int(user_pid_file.read_text(encoding="utf-8").strip())
-        root_pid = int(root_pid_file.read_text(encoding="utf-8").strip())
-        self._assert_pid_dead(user_pid, "mixed-privilege normal-user member after entry SIGTERM")
-        self._assert_pid_dead(root_pid, "mixed-privilege simulated root member after entry SIGTERM")
-        calls = self._calls()
-        self.assertTrue(
-            any(c.startswith("unpriv-kill -s KILL ") for c in calls),
-            f"expected unprivileged KILL on mixed group: {calls}",
-        )
-        self.assertTrue(
-            any(c.startswith("sudo -n ") and "KILL" in c for c in calls),
-            f"expected sudo KILL escalation on mixed group: {calls}",
-        )
-        self.assertEqual(list(tmpdir.iterdir()), [], f"leftover files: {list(tmpdir.iterdir())}")
 
     def test_mixed_zombie_and_root_descendant_pgid_escalates_to_sudo_kill(self) -> None:
         cached = self.cache_dir / "fonts-noto-cjk_1%3a20230817+repack1-3_all.deb"
@@ -1552,6 +1656,22 @@ if os.environ.get("FAKE_DPKG_ZOMBIE_PID_FILE"):
             proc.send_signal(signal.SIGTERM)
             stdout, stderr = proc.communicate(timeout=5)
             elapsed_after_sig = time.monotonic() - t_sig
+
+            self.assertEqual(proc.returncode, 143, stdout + stderr)
+            self.assertLess(
+                elapsed_after_sig,
+                1.5,
+                f"TERM/setsid interleaved cleanup took too long: {elapsed_after_sig:.2f}s",
+            )
+            self.assertTrue(
+                desc_pid_file.exists(),
+                "expected fake setsid to cross setsid(2) on TERM and spawn descendant",
+            )
+            desc_pid = int(desc_pid_file.read_text(encoding="utf-8").strip())
+            self._assert_pid_dead(desc_pid, "TERM-ignoring descendant in newly created PGID")
+            self.assertEqual(
+                list(tmpdir.iterdir()), [], f"leftover tracking files: {list(tmpdir.iterdir())}"
+            )
         finally:
             if proc.poll() is None:
                 proc.kill()
@@ -1563,21 +1683,251 @@ if os.environ.get("FAKE_DPKG_ZOMBIE_PID_FILE"):
                 except ProcessLookupError:
                     pass
 
-        self.assertEqual(proc.returncode, 143, stdout + stderr)
-        self.assertLess(
-            elapsed_after_sig,
-            1.5,
-            f"TERM/setsid interleaved cleanup took too long: {elapsed_after_sig:.2f}s",
+    def test_mixed_zombie_and_root_with_scan_timeout_escalates_and_fails_cleanly(self) -> None:
+        cached = self.cache_dir / "fonts-noto-cjk_1%3a20230817+repack1-3_all.deb"
+        cached.write_text("VALID-DEB\n", encoding="utf-8")
+        root_pid_file = self.root / "scan_to_zombie_root.pid"
+        holder_pid_file = self.root / "scan_to_zombie_holder.pid"
+        zombie_pid_file = self.root / "scan_to_zombie.pid"
+        awk_marker_file = self.root / "scan_to_zombie_awk.marker"
+        tmpdir = self.root / "scan_to_zombie_tmp"
+        tmpdir.mkdir()
+
+        try:
+            done, elapsed = self._run_script(
+                {
+                    "TMPDIR": str(tmpdir),
+                    "CJK_FONTS_TOTAL_TIMEOUT": "2",
+                    "CJK_FONTS_DPKG_TIMEOUT": "10",
+                    "CJK_FONTS_KILL_AFTER": "5",
+                    "CJK_FONTS_KILL_CMD": str(self.bin_dir / "fake-mixed-kill"),
+                    "CJK_FONTS_SUDO_KILL_CMD": self.real_kill,
+                    "FAKE_SUDO_WRAP": "1",
+                    "FAKE_MIXED_INCLUDE_ZOMBIES": "1",
+                    "FAKE_MIXED_ROOT_PID_FILE": str(root_pid_file),
+                    "FAKE_DPKG_ZOMBIE_HOLDER_PID_FILE": str(holder_pid_file),
+                    "FAKE_DPKG_ZOMBIE_PID_FILE": str(zombie_pid_file),
+                    "FAKE_DPKG_SLEEP": "0",
+                    "FAKE_AWK_BLOCK_PROC_SCAN": "1",
+                    "FAKE_AWK_IGNORE_TERM": "1",
+                    "FAKE_AWK_SLEEP": "3",
+                    "FAKE_AWK_MARKER_FILE": str(awk_marker_file),
+                }
+            )
+            self.assertNotEqual(
+                done.returncode,
+                0,
+                "incomplete /proc scan over a zombie-masked group must not exit 0",
+            )
+            self.assertLess(
+                elapsed,
+                2.5,
+                f"mixed zombie+root scan-timeout cleanup exceeded budget: {elapsed:.2f}s",
+            )
+            self.assertTrue(awk_marker_file.exists(), "expected /proc scan awk path to time out")
+            self.assertTrue(root_pid_file.exists(), "expected simulated root member pid file")
+            self.assertTrue(holder_pid_file.exists(), "expected zombie holder pid file")
+            self.assertTrue(zombie_pid_file.exists(), "expected zombie pid file")
+            root_pid = int(root_pid_file.read_text(encoding="utf-8").strip())
+            self._assert_pid_dead(
+                root_pid, "simulated root descendant after conservative scan-timeout escalation"
+            )
+            calls = self._calls()
+            self.assertTrue(
+                any(c.startswith("sudo -n ") and "KILL" in c for c in calls),
+                f"expected conservative sudo KILL on incomplete /proc scan: {calls}",
+            )
+            self.assertIn("::error::", done.stdout)
+            self.assertEqual(
+                list(tmpdir.iterdir()), [], f"leftover files: {list(tmpdir.iterdir())}"
+            )
+        finally:
+            for pid_file in (root_pid_file, holder_pid_file):
+                if pid_file.exists():
+                    pid = int(pid_file.read_text(encoding="utf-8").strip())
+                    try:
+                        os.kill(pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+
+    def test_multi_group_delayed_sudo_term_reserves_budget_for_sudo_kill(self) -> None:
+        cached = self.cache_dir / "fonts-noto-cjk_1%3a20230817+repack1-3_all.deb"
+        cached.write_text("VALID-DEB\n", encoding="utf-8")
+        groups_file = self.root / "multi3_groups.txt"
+        pids_file = self.root / "multi3_pids.txt"
+        ready_file = self.root / "multi3.ready"
+        tmpdir = self.root / "multi3_tmp"
+        tmpdir.mkdir()
+
+        env = {
+            "PATH": f"{self.bin_dir}{os.pathsep}{os.environ['PATH']}",
+            "HOME": str(self.root),
+            "TMPDIR": str(tmpdir),
+            "CJK_FONTS_CACHE_DIR": str(self.cache_dir),
+            "CJK_FONTS_APT_CONF_FILE": str(self.apt_conf),
+            "CJK_FONTS_APT_MIRRORS_FILE": str(self.apt_mirrors),
+            "CJK_FONTS_APT_SOURCES_FILE": str(self.apt_sources),
+            "CJK_FONTS_APT_LEGACY_SOURCES_FILE": str(self.apt_legacy_sources),
+            "CJK_FONTS_FALLBACK_MIRROR": FALLBACK_MIRROR,
+            "CJK_FONTS_TOTAL_TIMEOUT": "10",
+            "CJK_FONTS_DPKG_TIMEOUT": "10",
+            "CJK_FONTS_KILL_CMD": str(self.bin_dir / "fake-mixed-kill"),
+            "CJK_FONTS_SUDO_KILL_CMD": self.real_kill,
+            "FAKE_CALL_LOG": str(self.call_log),
+            "FAKE_SUDO_WRAP": "1",
+            "FAKE_SUDO_TERM_SLEEP": "0.33",
+            "FAKE_SUDO_KILL_SLEEP": "0.10",
+            "FAKE_MIXED_GROUPS_FILE": str(groups_file),
+            "FAKE_DPKG_MULTI_MIXED_GROUPS_FILE": str(groups_file),
+            "FAKE_DPKG_MULTI_MIXED_PIDS_FILE": str(pids_file),
+            "FAKE_DPKG_EXTRA_MIXED_GROUPS": "2",
+            "FAKE_DPKG_READY_FILE": str(ready_file),
+            "FAKE_DPKG_EXIT_FIRST_ON_TERM": "1",
+            "FAKE_DPKG_SLEEP": "30",
+        }
+
+        proc = subprocess.Popen(
+            ["bash", str(SCRIPT)],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            start_new_session=True,
         )
-        self.assertTrue(
-            desc_pid_file.exists(),
-            "expected fake setsid to cross setsid(2) on TERM and spawn descendant",
+        try:
+            wait_until = time.monotonic() + 5.0
+            while not ready_file.exists() and time.monotonic() < wait_until:
+                time.sleep(0.02)
+            self.assertTrue(ready_file.exists(), "fake dpkg with 3 mixed groups never started")
+
+            t_sig = time.monotonic()
+            proc.send_signal(signal.SIGTERM)
+            stdout, stderr = proc.communicate(timeout=5)
+            elapsed_after_sig = time.monotonic() - t_sig
+
+            self.assertEqual(proc.returncode, 143, stdout + stderr)
+            self.assertLess(
+                elapsed_after_sig,
+                1.5,
+                f"3-group delayed sudo TERM cleanup took too long: {elapsed_after_sig:.2f}s",
+            )
+            rows = [
+                tuple(int(tok) for tok in line.split())
+                for line in pids_file.read_text(encoding="utf-8").splitlines()
+                if line.strip()
+            ]
+            self.assertEqual(len(rows), 3, f"expected 3 mixed-privilege groups, got {rows}")
+            calls = self._calls()
+            for pgid, user_pid, root_pid in rows:
+                self._assert_pid_dead(user_pid, f"group -{pgid} normal-user member")
+                self._assert_pid_dead(root_pid, f"group -{pgid} simulated root member")
+                self.assertTrue(
+                    any(
+                        c.startswith("sudo -n ") and "KILL" in c and f"-{pgid}" in c
+                        for c in calls
+                    ),
+                    f"expected sudo KILL for group -{pgid}, got calls: {calls}",
+                )
+            self.assertEqual(
+                list(tmpdir.iterdir()), [], f"leftover files: {list(tmpdir.iterdir())}"
+            )
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+            if pids_file.exists():
+                for line in pids_file.read_text(encoding="utf-8").splitlines():
+                    for tok in line.split()[1:]:
+                        try:
+                            os.kill(int(tok), signal.SIGKILL)
+                        except (ValueError, ProcessLookupError):
+                            pass
+
+    def test_multi_group_over_budget_sudo_kill_reports_explicit_not_clean(self) -> None:
+        cached = self.cache_dir / "fonts-noto-cjk_1%3a20230817+repack1-3_all.deb"
+        cached.write_text("VALID-DEB\n", encoding="utf-8")
+        groups_file = self.root / "multi3_ob_groups.txt"
+        pids_file = self.root / "multi3_ob_pids.txt"
+        ready_file = self.root / "multi3_ob.ready"
+        tmpdir = self.root / "multi3_ob_tmp"
+        tmpdir.mkdir()
+
+        env = {
+            "PATH": f"{self.bin_dir}{os.pathsep}{os.environ['PATH']}",
+            "HOME": str(self.root),
+            "TMPDIR": str(tmpdir),
+            "CJK_FONTS_CACHE_DIR": str(self.cache_dir),
+            "CJK_FONTS_APT_CONF_FILE": str(self.apt_conf),
+            "CJK_FONTS_APT_MIRRORS_FILE": str(self.apt_mirrors),
+            "CJK_FONTS_APT_SOURCES_FILE": str(self.apt_sources),
+            "CJK_FONTS_APT_LEGACY_SOURCES_FILE": str(self.apt_legacy_sources),
+            "CJK_FONTS_FALLBACK_MIRROR": FALLBACK_MIRROR,
+            "CJK_FONTS_TOTAL_TIMEOUT": "10",
+            "CJK_FONTS_DPKG_TIMEOUT": "10",
+            "CJK_FONTS_KILL_CMD": str(self.bin_dir / "fake-mixed-kill"),
+            "CJK_FONTS_SUDO_KILL_CMD": self.real_kill,
+            "FAKE_CALL_LOG": str(self.call_log),
+            "FAKE_SUDO_WRAP": "1",
+            "FAKE_SUDO_TERM_SLEEP": "0.33",
+            "FAKE_SUDO_KILL_SLEEP": "3",
+            "FAKE_MIXED_GROUPS_FILE": str(groups_file),
+            "FAKE_DPKG_MULTI_MIXED_GROUPS_FILE": str(groups_file),
+            "FAKE_DPKG_MULTI_MIXED_PIDS_FILE": str(pids_file),
+            "FAKE_DPKG_EXTRA_MIXED_GROUPS": "2",
+            "FAKE_DPKG_READY_FILE": str(ready_file),
+            "FAKE_DPKG_EXIT_FIRST_ON_TERM": "1",
+            "FAKE_DPKG_SLEEP": "30",
+        }
+
+        proc = subprocess.Popen(
+            ["bash", str(SCRIPT)],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            start_new_session=True,
         )
-        desc_pid = int(desc_pid_file.read_text(encoding="utf-8").strip())
-        self._assert_pid_dead(desc_pid, "TERM-ignoring descendant in newly created PGID")
-        self.assertEqual(
-            list(tmpdir.iterdir()), [], f"leftover tracking files: {list(tmpdir.iterdir())}"
-        )
+        try:
+            wait_until = time.monotonic() + 5.0
+            while not ready_file.exists() and time.monotonic() < wait_until:
+                time.sleep(0.02)
+            self.assertTrue(ready_file.exists(), "fake dpkg with 3 mixed groups never started")
+
+            t_sig = time.monotonic()
+            proc.send_signal(signal.SIGTERM)
+            stdout, stderr = proc.communicate(timeout=5)
+            elapsed_after_sig = time.monotonic() - t_sig
+
+            self.assertEqual(
+                proc.returncode,
+                124,
+                f"over-budget teardown must exit 124 (not clean 143): rc={proc.returncode} {stdout}{stderr}",
+            )
+            self.assertLess(
+                elapsed_after_sig,
+                1.5,
+                f"over-budget 3-group teardown exceeded signal budget: {elapsed_after_sig:.2f}s",
+            )
+            calls = self._calls()
+            self.assertTrue(
+                any(c.startswith("sudo -n ") and "KILL" in c for c in calls),
+                f"expected sudo KILL to be attempted despite delayed sudo TERM: {calls}",
+            )
+            self.assertIn("did not confirm complete cleanup", stdout)
+            self.assertEqual(
+                list(tmpdir.iterdir()), [], f"leftover files: {list(tmpdir.iterdir())}"
+            )
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+            if pids_file.exists():
+                for line in pids_file.read_text(encoding="utf-8").splitlines():
+                    for tok in line.split()[1:]:
+                        try:
+                            os.kill(int(tok), signal.SIGKILL)
+                        except (ValueError, ProcessLookupError):
+                            pass
 
     def test_blocking_proc_scan_awk_during_post_watchdog_cleanup_stays_within_budget(
         self,
