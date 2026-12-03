@@ -46,6 +46,7 @@ import com.tingchieh.runnote.ui.components.FeedbackTone
 import com.tingchieh.runnote.ui.components.RunNoteFeedbackState
 import com.tingchieh.runnote.ui.components.RunNoteSecondaryButton
 import com.tingchieh.runnote.ui.components.RunNoteSkeletonBlock
+import com.tingchieh.runnote.ui.navigation.runNoteScrollBottomPadding
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 
 private sealed interface ActivityListEntry {
@@ -112,8 +113,10 @@ fun ActivitiesScreen(
             state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
-                horizontal = RunNoteTheme.layout.appPageMarginPhone,
-                vertical = RunNoteTheme.spacing.space4,
+                start = RunNoteTheme.layout.appPageMarginPhone,
+                top = RunNoteTheme.spacing.space4,
+                end = RunNoteTheme.layout.appPageMarginPhone,
+                bottom = runNoteScrollBottomPadding(),
             ),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space3),

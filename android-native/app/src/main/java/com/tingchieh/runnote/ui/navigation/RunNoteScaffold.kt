@@ -91,6 +91,24 @@ fun resolveWindowWidthClass(width: Dp): RunNoteWindowWidthClass = when {
 
 val LocalRunNoteWindowWidthClass = staticCompositionLocalOf { RunNoteWindowWidthClass.Compact }
 
+/**
+ * True when [RunNoteScaffold] displays a bottom-right floating action button in Compact width.
+ * Scrollable tab screens add bottom clearance so scrolled-to-bottom content never stays obscured
+ * beneath the Extended FAB.
+ */
+val LocalRunNoteCompactFabVisible = staticCompositionLocalOf { false }
+
+/**
+ * Bottom content padding for scrollable screens hosted inside [RunNoteScaffold], reserving
+ * clearance below the final item when the Compact primary Extended FAB is present.
+ */
+@Composable
+fun runNoteScrollBottomPadding(): Dp = if (LocalRunNoteCompactFabVisible.current) {
+    RunNoteTheme.spacing.space4 + RunNoteTheme.dimens.fabExtendedHeight + RunNoteTheme.androidSpacing.space6
+} else {
+    RunNoteTheme.spacing.space4
+}
+
 @Immutable
 data class RunNoteNavDestination(
     val route: String,
@@ -179,7 +197,10 @@ fun RunNoteScaffold(
             else -> WindowInsets.safeDrawing
         }
 
-        CompositionLocalProvider(LocalRunNoteWindowWidthClass provides widthClass) {
+        CompositionLocalProvider(
+            LocalRunNoteWindowWidthClass provides widthClass,
+            LocalRunNoteCompactFabVisible provides showCompactFab,
+        ) {
             Row(modifier = Modifier.fillMaxSize()) {
                 if (showRail) {
                     key("navigation_rail") {

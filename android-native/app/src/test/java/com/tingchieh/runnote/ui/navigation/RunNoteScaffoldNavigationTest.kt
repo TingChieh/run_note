@@ -26,12 +26,18 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets as AndroidXInsets
 import androidx.core.view.ViewCompat
@@ -97,15 +103,19 @@ class RunNoteScaffoldNavigationTest {
 
     private val activityId1 = "11111111-1111-4111-8111-111111111111"
 
-    private fun sampleActivity() = ActivityItem(
-        id = activityId1,
-        title = "河畔晨跑",
+    private fun sampleActivity(
+        id: String = activityId1,
+        title: String = "河畔晨跑",
+        activityDate: String = "2026-10-13",
+    ) = ActivityItem(
+        id = id,
+        title = title,
         notes = "",
         category = "有氧",
-        activityDate = "2026-10-13",
+        activityDate = activityDate,
         timezone = "Asia/Shanghai",
-        startedAt = "2026-10-13T00:00:00Z",
-        endedAt = "2026-10-13T00:30:00Z",
+        startedAt = "${activityDate}T00:00:00Z",
+        endedAt = "${activityDate}T00:30:00Z",
         distanceM = 5_100.0,
         elapsedSeconds = 1_800.0,
         avgPaceSecondsPerKm = 352.9,
@@ -114,20 +124,38 @@ class RunNoteScaffoldNavigationTest {
         visibility = ActivityVisibility.PRIVATE,
         allowSharedRoute = false,
         hasRoute = true,
-        createdAt = "2026-10-13T01:00:00Z",
+        createdAt = "${activityDate}T01:00:00Z",
     )
 
-    private fun fakeRepository(onSummaryCall: () -> Unit = {}): CompanionRepository = object : CompanionRepository {
+    private fun fakeRepository(
+        activities: List<ActivityItem> = listOf(sampleActivity()),
+        onSummaryCall: () -> Unit = {},
+    ): CompanionRepository = object : CompanionRepository {
         override suspend fun getSummary(dateFrom: String?, dateTo: String?): SummaryData {
             onSummaryCall()
-            return SummaryData(1, 5_100.0, 1, 1_800.0, 1, 0, 1, 5_100.0, 352.9, 0)
+            return SummaryData(
+                activityCount = activities.size,
+                distanceM = activities.sumOf { it.distanceM },
+                activityDays = activities.size,
+                durationSumSeconds = activities.sumOf { it.elapsedSeconds ?: 0.0 },
+                knownDurationCount = activities.size,
+                missingDurationCount = 0,
+                paceEligibleCount = activities.size,
+                paceEligibleDistanceM = activities.sumOf { it.distanceM },
+                avgPaceSecondsPerKm = 352.9,
+                qualityWarningCount = 0,
+            )
         }
         override suspend fun getTrends(dateFrom: String, dateTo: String, period: String) =
             TrendsData(period, dateFrom, dateTo, emptyList())
-        override suspend fun getActivities(limit: Int, offset: Int, category: String?) =
-            ActivityListData(listOf(sampleActivity()), 1, limit, offset)
+        override suspend fun getActivities(limit: Int, offset: Int, category: String?): ActivityListData {
+            val filtered = if (category == null) activities else activities.filter { it.category == category }
+            val slice = filtered.drop(offset).take(limit)
+            return ActivityListData(slice, filtered.size, limit, offset)
+        }
         override suspend fun getActivityCategories() = listOf("有氧")
-        override suspend fun getActivityDetail(activityId: String) = sampleActivity()
+        override suspend fun getActivityDetail(activityId: String) =
+            activities.firstOrNull { it.id == activityId } ?: sampleActivity(id = activityId)
         override suspend fun getActivityRoute(activityId: String) = ActivityRouteData(
             segments = listOf(RouteSegmentData(0, 2, listOf(RoutePoint(121.47, 31.23), RoutePoint(121.48, 31.24)))),
             start = RoutePoint(121.47, 31.23),
@@ -364,7 +392,15 @@ class RunNoteScaffoldNavigationTest {
 
     @Test
     @Config(sdk = [35], qualifiers = "w1440dp-h900dp-mdpi")
-    fun resizingAcrossBreakpointsPreservesRouteAndBackStack() {
+    fun resizingAcrossBreakpointsPreservesScrolledPositionPushedRouteAndBackStack() {
+        val multiActivities = (1..15).map { idx ->
+            val day = (20 - idx).coerceAtLeast(1).toString().padStart(2, '0')
+            sampleActivity(
+                id = "act-${idx.toString().padStart(2, '0')}",
+                title = "跑步测试 $idx",
+                activityDate = "2026-10-$day",
+            )
+        }
         var boxWidth by mutableStateOf(390.dp)
         composeRule.setContent {
             CompositionLocalProvider(LocalMapRendererMode provides MapRendererMode.LocalCanvasFallback) {
@@ -372,7 +408,7 @@ class RunNoteScaffoldNavigationTest {
                     Box(modifier = Modifier.size(boxWidth, 900.dp)) {
                         CompanionShell(
                             authState = AuthUiState.Authenticated(session("11111111-1111-4111-8111-111111111111")),
-                            repository = fakeRepository(),
+                            repository = fakeRepository(activities = multiActivities),
                             onRefreshSession = {},
                             onLogout = {},
                             recordingSupport = fakeRecordingSupport(),
@@ -385,29 +421,56 @@ class RunNoteScaffoldNavigationTest {
         composeRule.onNodeWithTag("companion_bottom_nav").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_tab_activities").performClick()
         composeRule.onNodeWithTag("activities_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("activity_row_act-01").assertIsDisplayed()
 
-        // Resize Compact -> Medium
+        // Scroll past the top rows before resizing across Compact -> Medium -> Expanded.
+        composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("activity_row_act-15"))
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("activity_row_act-15").assertIsDisplayed()
+        composeRule.onNodeWithTag("activity_row_act-01").assertDoesNotExist()
+
+        // Resize Compact -> Medium while scrolled on Activities
         boxWidth = 768.dp
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("companion_nav_rail").assertIsDisplayed()
         composeRule.onNodeWithTag("companion_bottom_nav").assertDoesNotExist()
         composeRule.onNodeWithTag("activities_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_tab_activities").assertIsSelected()
+        composeRule.onNodeWithTag("activity_row_act-15").assertIsDisplayed()
+        composeRule.onNodeWithTag("activity_row_act-01").assertDoesNotExist()
 
-        // Resize Medium -> Expanded
+        // Resize Medium -> Expanded, then push detail route from the scrolled row
         boxWidth = 1440.dp
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("companion_nav_rail").assertIsDisplayed()
         composeRule.onNodeWithTag("activities_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_tab_activities").assertIsSelected()
+        composeRule.onNodeWithTag("activity_row_act-15").assertIsDisplayed()
+        composeRule.onNodeWithTag("activity_row_act-15").performClick()
 
-        // Resize Expanded -> Compact
+        composeRule.onNodeWithTag("activity_detail_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("shell_top_bar_title").assertTextEquals("活动详情")
+        composeRule.onNodeWithTag("companion_nav_rail").assertDoesNotExist()
+
+        // Resize Expanded -> Compact while pushed detail sits on top of the back stack
         boxWidth = 390.dp
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("activity_detail_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("companion_bottom_nav").assertDoesNotExist()
+
+        // System back pops detail and restores the scrolled Activities tab
+        composeRule.runOnUiThread {
+            composeRule.activity.onBackPressedDispatcher.onBackPressed()
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("activity_detail_screen").assertDoesNotExist()
+        composeRule.onNodeWithTag("activities_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("companion_bottom_nav").assertIsDisplayed()
         composeRule.onNodeWithTag("companion_nav_rail").assertDoesNotExist()
-        composeRule.onNodeWithTag("activities_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_tab_activities").assertIsSelected()
+        composeRule.onNodeWithTag("activity_row_act-15").assertIsDisplayed()
+        composeRule.onNodeWithTag("activity_row_act-01").assertDoesNotExist()
     }
 
     @Test
@@ -581,5 +644,70 @@ class RunNoteScaffoldNavigationTest {
             .assertWidthIsAtLeast(48.dp)
             .assertHeightIsAtLeast(48.dp)
         composeRule.onNodeWithContentDescription("离线模式", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w390dp-h720dp-xxhdpi")
+    fun compactBottomScrollClearsExtendedFabOnScrollableTabs() {
+        val multiActivities = (1..15).map { idx ->
+            val day = (20 - idx).coerceAtLeast(1).toString().padStart(2, '0')
+            sampleActivity(
+                id = "act-${idx.toString().padStart(2, '0')}",
+                title = "清场验证 $idx",
+                activityDate = "2026-10-$day",
+            )
+        }
+        composeRule.setContent {
+            CompositionLocalProvider(LocalMapRendererMode provides MapRendererMode.LocalCanvasFallback) {
+                RunNoteTheme(darkTheme = false) {
+                    CompanionShell(
+                        authState = AuthUiState.Authenticated(session("11111111-1111-4111-8111-111111111111")),
+                        repository = fakeRepository(activities = multiActivities),
+                        onRefreshSession = {},
+                        onLogout = {},
+                        recordingSupport = fakeRecordingSupport(),
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        val fabBounds = composeRule.onNodeWithTag("nav_record").getBoundsInRoot()
+
+        // 1. Dashboard recent runs 5th row scrolls clear above the Compact Extended FAB
+        repeat(3) {
+            composeRule.onNode(hasScrollAction()).performTouchInput { swipeUp() }
+            composeRule.waitForIdle()
+        }
+        val dashBottomRow = composeRule.onNodeWithTag("activity_row_act-05").getBoundsInRoot()
+        assertTrue(
+            "Expected scrolled Dashboard 5th row (${dashBottomRow.bottom}) above Compact FAB (${fabBounds.top})",
+            dashBottomRow.bottom <= fabBounds.top,
+        )
+
+        // 2. Activities last row clears above the Compact Extended FAB when scrolled to footer
+        composeRule.onNodeWithTag("nav_tab_activities").performClick()
+        composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("activities_all_loaded"))
+        composeRule.waitForIdle()
+        composeRule.onNode(hasScrollAction()).performTouchInput { swipeUp() }
+        composeRule.waitForIdle()
+        val actLastRow = composeRule.onNodeWithTag("activity_row_act-15").getBoundsInRoot()
+        assertTrue(
+            "Expected scrolled Activities last row (${actLastRow.bottom}) above Compact FAB (${fabBounds.top})",
+            actLastRow.bottom <= fabBounds.top,
+        )
+
+        // 3. Account logout button clears above the Compact Extended FAB when scrolled to bottom
+        composeRule.onNodeWithTag("nav_tab_account").performClick()
+        composeRule.waitForIdle()
+        repeat(2) {
+            composeRule.onNode(hasScrollAction()).performTouchInput { swipeUp() }
+            composeRule.waitForIdle()
+        }
+        val logoutBounds = composeRule.onNodeWithTag("logout_button").getBoundsInRoot()
+        assertTrue(
+            "Expected scrolled Account logout button (${logoutBounds.bottom}) above Compact FAB (${fabBounds.top})",
+            logoutBounds.bottom <= fabBounds.top,
+        )
     }
 }
