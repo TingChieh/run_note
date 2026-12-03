@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
@@ -22,6 +23,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
@@ -178,11 +180,16 @@ fun CompanionShell(
     val snackbarHostState = remember { SnackbarHostState() }
     val snackbarScope = rememberCoroutineScope()
     val syncError = syncState?.errorMessage
-    LaunchedEffect(syncError) {
+    LaunchedEffect(syncError, isFullScreenRecord) {
+        if (isFullScreenRecord) {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            return@LaunchedEffect
+        }
         if (syncError != null) {
             val result = snackbarHostState.showSnackbar(
                 message = "同步失败：$syncError",
                 actionLabel = "重试",
+                duration = SnackbarDuration.Long,
             )
             if (result == SnackbarResult.ActionPerformed) {
                 requestSync()
@@ -256,20 +263,34 @@ fun CompanionShell(
     val syncAction: RunNoteTopBarAction? = syncState?.let { state ->
         val isOffline = state.isOffline || servingCache
         when {
+            state.isSyncing -> RunNoteTopBarAction(
+                iconRes = R.drawable.ic_rn_refresh,
+                contentDescription = "正在同步…",
+                testTag = "shell_sync_action",
+                tint = when {
+                    state.errorMessage != null -> fixed.error
+                    isOffline -> fixed.warning
+                    else -> null
+                },
+                enabled = false,
+                onClick = {},
+                liveRegion = LiveRegionMode.Polite,
+            )
             state.errorMessage != null -> RunNoteTopBarAction(
                 iconRes = R.drawable.ic_rn_refresh,
-                contentDescription = "同步失败，点按重试",
+                contentDescription = "同步失败：${state.errorMessage}，点按重试",
                 testTag = "shell_sync_action",
                 tint = fixed.error,
-                enabled = !state.isSyncing,
+                enabled = true,
                 onClick = requestSync,
+                liveRegion = LiveRegionMode.Polite,
             )
             isOffline -> RunNoteTopBarAction(
                 iconRes = R.drawable.ic_rn_cloud_off,
                 contentDescription = "离线模式，显示本机缓存（上次同步：${formatSyncTime(state.lastSuccessAtMs)}），点按重新同步",
                 testTag = "shell_sync_action",
                 tint = fixed.warning,
-                enabled = !state.isSyncing,
+                enabled = true,
                 onClick = {
                     requestSync()
                     snackbarScope.launch {
@@ -277,12 +298,14 @@ fun CompanionShell(
                         val result = snackbarHostState.showSnackbar(
                             message = "离线模式 · 上次同步：$lastSync",
                             actionLabel = "重新同步",
+                            duration = SnackbarDuration.Long,
                         )
                         if (result == SnackbarResult.ActionPerformed) {
                             requestSync()
                         }
                     }
                 },
+                liveRegion = LiveRegionMode.Polite,
             )
             else -> null
         }
@@ -290,7 +313,7 @@ fun CompanionShell(
 
     val refreshAction: RunNoteTopBarAction? = when (currentRoute) {
         CompanionTab.Dashboard.route -> {
-            if (syncState?.errorMessage == null) {
+            if (syncAction == null) {
                 RunNoteTopBarAction(
                     iconRes = R.drawable.ic_rn_refresh,
                     contentDescription = "刷新",
@@ -305,7 +328,7 @@ fun CompanionShell(
             }
         }
         CompanionTab.Activities.route -> {
-            if (syncState?.errorMessage == null) {
+            if (syncAction == null) {
                 RunNoteTopBarAction(
                     iconRes = R.drawable.ic_rn_refresh,
                     contentDescription = "刷新",
@@ -320,7 +343,7 @@ fun CompanionShell(
             }
         }
         CompanionTab.Footprints.route -> {
-            if (syncState?.errorMessage == null) {
+            if (syncAction == null) {
                 RunNoteTopBarAction(
                     iconRes = R.drawable.ic_rn_refresh,
                     contentDescription = "刷新",

@@ -2,7 +2,6 @@ package com.tingchieh.runnote.ui.navigation
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -59,9 +58,12 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -125,6 +127,7 @@ data class RunNoteTopBarAction(
     val onClick: () -> Unit,
     val tint: Color? = null,
     val enabled: Boolean = true,
+    val liveRegion: LiveRegionMode? = null,
 )
 
 @Immutable
@@ -252,10 +255,12 @@ fun RunNoteScaffold(
                             }
                         },
                         snackbarHost = {
-                            SnackbarHost(
-                                hostState = snackbarHostState,
-                                modifier = Modifier.testTag("shell_snackbar_host"),
-                            )
+                            if (!fullScreenContent) {
+                                SnackbarHost(
+                                    hostState = snackbarHostState,
+                                    modifier = Modifier.testTag("shell_snackbar_host"),
+                                )
+                            }
                         },
                     ) { innerPadding ->
                         Box(
@@ -324,6 +329,13 @@ private fun RunNoteTopAppBar(
                             minWidth = RunNoteTheme.dimens.touchMin,
                             minHeight = RunNoteTheme.dimens.touchMin,
                         )
+                        .let { base ->
+                            if (action.liveRegion != null) {
+                                base.semantics { liveRegion = action.liveRegion }
+                            } else {
+                                base
+                            }
+                        }
                         .testTag(action.testTag),
                 ) {
                     Icon(
@@ -518,7 +530,6 @@ private fun CompactPrimaryFab(state: RunNotePrimaryFabState) {
                         minWidth = RunNoteTheme.dimens.fabSize,
                         minHeight = RunNoteTheme.dimens.fabExtendedHeight,
                     )
-                    .semantics { contentDescription = state.text }
                     .testTag("recording_return_strip"),
             ) {
                 Text(
@@ -558,6 +569,7 @@ private fun RailPrimaryAction(state: RunNotePrimaryFabState) {
         }
         is RunNotePrimaryFabState.RecordingInProgress -> {
             Surface(
+                onClick = state.onClick,
                 shape = RunNoteTheme.androidShapes.large,
                 color = RunNoteTheme.fixed.recordingPill,
                 contentColor = RunNoteTheme.fixed.onRecordingPill,
@@ -568,12 +580,11 @@ private fun RailPrimaryAction(state: RunNotePrimaryFabState) {
                         minWidth = RunNoteTheme.dimens.fabSize,
                         minHeight = RunNoteTheme.dimens.fabSize,
                     )
-                    .clickable(role = Role.Button, onClick = state.onClick)
-                    .semantics(mergeDescendants = true) {
+                    .testTag("recording_return_strip")
+                    .clearAndSetSemantics {
                         role = Role.Button
                         contentDescription = state.text
-                    }
-                    .testTag("recording_return_strip"),
+                    },
             ) {
                 Column(
                     modifier = Modifier.padding(

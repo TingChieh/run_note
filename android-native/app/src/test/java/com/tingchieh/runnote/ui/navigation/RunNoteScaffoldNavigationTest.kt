@@ -15,14 +15,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.getBoundsInRoot
@@ -86,6 +91,7 @@ import com.tingchieh.runnote.ui.companion.OfflineSupport
 import com.tingchieh.runnote.ui.recording.RecordingSupport
 import com.tingchieh.runnote.ui.screens.CompanionShell
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
@@ -677,7 +683,153 @@ class RunNoteScaffoldNavigationTest {
             .assertIsDisplayed()
             .assertWidthIsAtLeast(48.dp)
             .assertHeightIsAtLeast(48.dp)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
         composeRule.onNodeWithContentDescription("离线模式", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun syncFailureSnackbarNeverCoversRecordStartOnFullScreenRecordRoute() {
+        val offlineSupport = OfflineSupport(
+            sync = object : ActivitySync {
+                override suspend fun sync() = SyncOutcome.Failed(
+                    message = "网络超时",
+                    lastSuccessAtMs = null,
+                )
+            },
+            servingCache = MutableStateFlow(false),
+        )
+
+        composeRule.setContent {
+            CompositionLocalProvider(LocalMapRendererMode provides MapRendererMode.LocalCanvasFallback) {
+                RunNoteTheme(darkTheme = false) {
+                    CompanionShell(
+                        authState = AuthUiState.Authenticated(session("11111111-1111-4111-8111-111111111111")),
+                        repository = fakeRepository(),
+                        onRefreshSession = {},
+                        onLogout = {},
+                        offlineSupport = offlineSupport,
+                        recordingSupport = fakeRecordingSupport(),
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Failure snackbar surfaces on tabs while shell chrome is visible
+        composeRule.onNodeWithTag("shell_snackbar_host").assertIsDisplayed()
+        composeRule.onNodeWithText("同步失败：网络超时").assertIsDisplayed()
+
+        // Enter full-screen record route: snackbar must not render over record_start
+        composeRule.onNodeWithTag("nav_record").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("record_start").assertIsDisplayed().assertIsEnabled()
+        composeRule.onNodeWithTag("shell_snackbar_host").assertDoesNotExist()
+        composeRule.onNodeWithText("同步失败：网络超时").assertDoesNotExist()
+
+        // Starting recording remains unobstructed by shell snackbars
+        composeRule.onNodeWithTag("record_start").performClick()
+        composeRule.waitForIdle()
+
+        // Leaving full-screen record keeps failure feedback available on shell
+        composeRule.onNodeWithTag("record_back").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("shell_sync_action").assertIsDisplayed().assertIsEnabled()
+        composeRule.onNodeWithContentDescription("同步失败", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("shell_snackbar_host").assertIsDisplayed()
+    }
+
+    @Test
+    fun offlineAndSyncingTopBarActionExposesPoliteLiveRegionAndSyncingFeedback() {
+        val gate = CompletableDeferred<SyncOutcome>()
+        val offlineSupport = OfflineSupport(
+            sync = object : ActivitySync {
+                override suspend fun sync() = gate.await()
+            },
+            servingCache = MutableStateFlow(true),
+        )
+
+        composeRule.setContent {
+            CompositionLocalProvider(LocalMapRendererMode provides MapRendererMode.LocalCanvasFallback) {
+                RunNoteTheme(darkTheme = false) {
+                    CompanionShell(
+                        authState = AuthUiState.Authenticated(session("11111111-1111-4111-8111-111111111111")),
+                        repository = fakeRepository(),
+                        onRefreshSession = {},
+                        onLogout = {},
+                        offlineSupport = offlineSupport,
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        // While sync is in flight, TopAppBar surfaces polite live-region syncing state
+        composeRule.onNodeWithTag("shell_sync_action")
+            .assertIsDisplayed()
+            .assertIsNotEnabled()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        composeRule.onNodeWithContentDescription("正在同步…").assertIsDisplayed()
+
+        // Completing offline restores interactive retry action with polite live region
+        gate.complete(SyncOutcome.Offline(lastSuccessAtMs = 1_796_000_000_000L))
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("shell_sync_action")
+            .assertIsDisplayed()
+            .assertIsEnabled()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        composeRule.onNodeWithContentDescription("离线模式", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w1440dp-h900dp-mdpi")
+    fun compactAndRailRecordingPillsExposeSingleAccessibleLabelAndClickableRailAction() {
+        val support = fakeRecordingSupport()
+        var boxWidth by mutableStateOf(390.dp)
+
+        composeRule.setContent {
+            CompositionLocalProvider(LocalMapRendererMode provides MapRendererMode.LocalCanvasFallback) {
+                RunNoteTheme(darkTheme = false) {
+                    Box(modifier = Modifier.size(boxWidth, 900.dp)) {
+                        CompanionShell(
+                            authState = AuthUiState.Authenticated(session("11111111-1111-4111-8111-111111111111")),
+                            repository = fakeRepository(),
+                            onRefreshSession = {},
+                            onLogout = {},
+                            recordingSupport = support,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Start a live recording, then return to shell
+        composeRule.onNodeWithTag("nav_record").performClick()
+        composeRule.onNodeWithTag("record_start").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("record_back").performClick()
+        composeRule.waitForIdle()
+
+        // Compact pill reads its Text once without duplicate ContentDescription on parent
+        composeRule.onNodeWithTag("recording_return_strip")
+            .assertIsDisplayed()
+            .assertTextContains("● 记录中 · 0.00 km · 返回")
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
+
+        // Medium Rail pill uses full accessible description and navigates back to record on click
+        boxWidth = 768.dp
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("recording_return_strip")
+            .assertIsDisplayed()
+            .assert(
+                SemanticsMatcher("ContentDescription contains 记录中") { node ->
+                    node.config.getOrNull(SemanticsProperties.ContentDescription)
+                        ?.any { it.contains("● 记录中 · 0.00 km · 返回") } == true
+                },
+            )
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("record_back").assertIsDisplayed()
+        composeRule.onNodeWithTag("companion_nav_rail").assertDoesNotExist()
     }
 
     @Test
