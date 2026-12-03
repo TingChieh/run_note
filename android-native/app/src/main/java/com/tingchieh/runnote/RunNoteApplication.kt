@@ -11,8 +11,18 @@ import com.tingchieh.runnote.data.OkHttpCompanionApi
 import com.tingchieh.runnote.recording.OkHttpRecordingUploadApi
 import com.tingchieh.runnote.recording.RecordingController
 import com.tingchieh.runnote.recording.RecordingStore
+import com.tingchieh.runnote.ui.theme.AppearancePreferenceStore
+import com.tingchieh.runnote.ui.theme.SharedPreferencesAppearanceStore
 
 class RunNoteApplication : Application() {
+
+    /**
+     * Device-local appearance preferences (theme mode + Material You system color).
+     * Stored per device, never synced, and isolated from [cacheStore] and [KeystoreTokenStore].
+     */
+    val appearanceStore: AppearancePreferenceStore by lazy {
+        SharedPreferencesAppearanceStore(this)
+    }
 
     private val sharedHttpClient by lazy {
         OkHttpMobileAuthApi.defaultHttpClient()

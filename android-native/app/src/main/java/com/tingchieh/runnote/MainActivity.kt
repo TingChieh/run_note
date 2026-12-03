@@ -10,8 +10,10 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tingchieh.runnote.auth.AuthViewModel
 import com.tingchieh.runnote.data.AuthorizedCompanionRepository
 import com.tingchieh.runnote.data.CachingCompanionRepository
@@ -45,7 +47,9 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) handleIntent(intent)
 
         setContent {
-            val darkTheme = isSystemInDarkTheme()
+            val app = application as RunNoteApplication
+            val appearance by app.appearanceStore.preference.collectAsStateWithLifecycle()
+            val darkTheme = appearance.resolveDarkTheme(systemDarkTheme = isSystemInDarkTheme())
             DisposableEffect(darkTheme) {
                 enableEdgeToEdge(
                     statusBarStyle = SystemBarStyle.auto(
@@ -93,7 +97,10 @@ class MainActivity : ComponentActivity() {
             }
             val healthDataSource = remember(application) { HealthConnectDataSource(application) }
 
-            RunNoteTheme(darkTheme = darkTheme) {
+            RunNoteTheme(
+                darkTheme = darkTheme,
+                useSystemColor = appearance.useSystemColor,
+            ) {
                 RunNoteApp(
                     viewModel = authViewModel,
                     companionRepository = services.first,

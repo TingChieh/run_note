@@ -1,0 +1,91 @@
+# RunNote Android 设计系统规范
+
+适用于 `android-native/`（Kotlin + Jetpack Compose + Material 3）。所有数值以 [`design/tokens/android/android.tokens.json`](../../tokens/android/android.tokens.json) 与生成物为唯一事实源。
+
+## 1. 颜色体系
+
+颜色拆分为两套独立生成对象：
+
+1. **`RunNoteBrandScheme`**（M3 `ColorScheme`）：Android 11 及以下、关闭“使用系统取色”、或动态方案未通过运行时对比度校验时的完整界面色方案。
+2. **`RunNoteFixedColors`**（通过 `RunNoteTheme.fixed` 提供）：跨方案不变的固定扩展角色，包含品牌识别、图表数据、记录安全画面、“记录中”胶囊、语义状态、地图/足迹/热力与健康指标色。全部引用 `design/tokens/themes/{light,dark}.json` 中的共享语义色，不新增脱离共享色板的原始色值。
+
+### 1.1 品牌 M3 角色（`RunNoteBrandScheme`）
+
+| M3 角色 | 浅色 | 深色 | 说明 |
+| --- | --- | --- | --- |
+| `primary` / `onPrimary` | `#17745c` / `#ffffff` | `#77d4ac` / `#10251b` | 主操作、FAB、选中开关、分组标题；单屏面积目标 ≤ 10% |
+| `primaryContainer` / `onPrimaryContainer` | `#cfeacd` / `#14532d` | `#2c3a32` / `#9ce4c3` | 头像、列表前导图标容器 |
+| `secondary` / `onSecondary` | `#17745c` / `#ffffff` | `#77d4ac` / `#10251b` | 次级强调 |
+| `secondaryContainer` / `onSecondaryContainer` | `#e3f3d9` / `#14532d` | `#2c3a32` / `#c7edb5` | 导航指示器、选中筛选 Chip / 分段按钮 |
+| `tertiary` / `onTertiary` | `#e0ab00`（`graphicOnly`） / `#1e2c22` | `#f5c519` / `#1c1b19` | 非数据点缀；不承担峰值/今天/记录中高亮 |
+| `tertiaryContainer` / `onTertiaryContainer` | `#f5c519` / `#1e2c22` | `#3a3020` / `#f5d391` | 非数据点缀容器 |
+| `background` / `surface` | `#f6f7f4` | `#1c1b19` | 深色采用 OLED 更深基底 |
+| `surfaceContainerLowest` | `#ffffff` | `#161514` | 浅色明度最高，深色明度最低 |
+| `surfaceContainerLow` | `#fcfcf7` | `#201e1c` | — |
+| `surfaceContainer` | `#f2f4ec` | `#292725` | 导航栏与滚动后顶部栏着色 |
+| `surfaceContainerHigh` | `#eff2e9` | `#312f2c` | 骨架块与提升容器 |
+| `surfaceContainerHighest` | `#eaece4` | `#3a3735` | 浅色明度最低，深色明度最高 |
+| `onSurface` / `onSurfaceVariant` | `#202d23` / `#5c695e` | `#f2f0ee` / `#b1aca6` | 正文与辅助信息 |
+| `outline` / `outlineVariant` | `#7c8e82` / `#e0e6da` | `#827d77` / `#46433f` | 控件边框（≥ 3:1）与 1dp 分隔线 |
+| `error` / `onError` / `errorContainer` / `onErrorContainer` | `#a52b32` / `#ffffff` / `#fff1f1` / `#a52b32` | `#ffadb1` / `#10251b` / `#40252a` / `#ffadb1` | 错误角色 |
+| `inverseSurface` / `inverseOnSurface` / `inversePrimary` | `#202d23` / `#f6f7f4` / `#77d4ac` | `#f2f0ee` / `#1c1b19` / `#17745c` | Snackbar |
+| `scrim` | `#00000080` | `#00000080` | 模态遮罩 |
+
+强制不变量：
+- `surfaceTint` 固定为 `Color.Transparent`，层级完全由 `surfaceContainer*` 表达。
+- `surfaceContainer*` 明度严格单调：浅色 `Lowest > Low > Container > High > Highest`，深色 `Lowest < Low < Container < High < Highest`。
+
+### 1.2 固定扩展角色（`RunNoteFixedColors`）
+
+| 角色组 | 浅色 | 深色 | 用途 |
+| --- | --- | --- | --- |
+| `brand` / `onBrand` | `#17745c` / `#ffffff` | `#77d4ac` / `#10251b` | Logo 方块与品牌标识 |
+| `dataPrimary` / `dataPrimarySoft` | `#17745c` / `#cfeacd` | `#77d4ac` / `#2c3a32` | 图表主序列、趋势柱、7 日条 |
+| `dataHighlight` | `#e0ab00`（`graphicOnly`） | `#f5c519` | 峰值柱（浅色必须配文字标签与 1dp `onSurface` 描边） |
+| `dataHighlightContainer` / `onDataHighlightContainer` | `#f5c519` / `#1e2c22` | `#3a3020` / `#f5d391` | “今天”标记 |
+| `recordingSurface` / `onRecording` | `#fcfcf7` / `#10251b` | `#161514` / `#f6f4f1` | 记录中、暂停、进程恢复户外高对比画面（对比度 ≥ 15:1） |
+| `recordingPill` / `onRecordingPill` / `recordingLive` | `#f5c519` / `#1e2c22` / `#f5c519` | `#f5c519` / `#1e2c22` / `#f5c519` | “记录中”状态胶囊、Rail 记录入口与状态点（双主题固定黄底深墨字） |
+| `error*` / `warning*` / `success*` | 共享 `status.*` | 共享 `status.*` | 状态指示（图标 + 文字 + 容器，不再使用 3dp 左边线状态条） |
+| `map*` / `chart*` / `wellbeing*` / `sleep*` | 共享语义色 | 共享语义色 | 地图底色/路线/起终点/足迹 6 色/热力 5 档、图表日历色阶、健康与睡眠分期 |
+
+## 2. 字体与字阶
+
+使用系统无衬线字体（Roboto / Noto Sans CJK SC），不打包自定义字体；所有数字角色启用 `fontFeatureSettings = "tnum"`，不再用等宽字体承载普通数字与元信息（等宽仅用于诊断信息）。最小字号 `12sp`。
+
+| 角色 | 字号 / 行高 (sp) | 字重 | 说明 |
+| --- | --- | --- | --- |
+| `displaySmall` | 36 / 44 | 400 | 保留，少用 |
+| `headlineLarge` | 32 / 40 | 600 | Large TopAppBar 展开标题 |
+| `headlineSmall` | 24 / 32 | 600 | 空态/权限页标题 |
+| `titleLarge` | 22 / 28 | 500 | Small TopAppBar 标题、活动详情名 |
+| `titleMedium` | 16 / 24 | 600 | 分区标题、列表主文字、卡片标题 |
+| `titleSmall` | 14 / 20 | 600 | 设置分组标题、吸顶月份标题 |
+| `bodyLarge` / `bodyMedium` / `bodySmall` | 16/24 · 14/20 · 12/16 | 400 | 正文、副文字、坐标轴/时间戳 |
+| `labelLarge` / `labelMedium` / `labelSmall` | 14/20 · 12/16 · 12/16 | 500 | 按钮、分段、筛选、导航与指标标签 |
+| `metricHero` / `metricHeroExpanded` | 56/60 · 64/68 | 700 (`-0.02em`, `tnum`) | 首页与详情主距离 |
+| `metricLarge` / `metricMedium` / `metricSmall` | 32/36 · 22/28 · 17/22 | 600 (`tnum`) | 关键指标、指标网格、列表尾部距离 |
+| `recordHeroMax` / `recordSecondaryMax` | 上限 120 · 上限 52 | 700 (`tnum`) | 记录中按宽适配的大数字 |
+| `unitHero` / `unit` | 20/24 · 14/18 | 500 | 单位使用 `onSurfaceVariant`，不用主色 |
+
+字体缩放：正文与标签不设上限；`metric*` 与 `record*` 允许 `maxFontScale = 1.5`，200% 字体缩放下正文不截断、指标网格允许降列或换行。
+
+## 3. 间距、尺寸、形状与高度
+
+- **间距**：4dp 网格（`space1=4dp` 至 `space12=48dp`）；页面水平边距 Compact `16dp`、Medium/Expanded `24dp`；分区间距 Compact `24dp`、Expanded `32dp`。
+- **Android 布局与组件尺寸**：`contentMaxWidthSingle = 640dp`、`paneListWidth = 360dp`、`listItemHeight1/2/3 = 56/72/88dp`、`activityRowLeading = 48dp`、`chartHeightCompact = 160dp`、`mapHeroHeight = 240–420dp`（约 40% 屏高）、`topAppBarSmallHeight = 64dp`、`navigationBarHeight = 80dp`、`fabSize / fabExtendedHeight = 56dp`、`smallFabSize = 40dp`、`recordPrimaryPrepare = 96dp`、`recordPrimaryLive = 80dp`、`bottomSheetPeekHeight = 112dp`、`touchMin = 48dp`、`touchGapMin = 8dp`。
+- **形状**：`extraSmall = 4dp`、`small = 8dp`、`medium = 12dp`、`large = 16dp`、`extraLarge = 28dp`、`full = 50%`。
+- **高度与分隔**：内容区 `level0 = 0dp`；仅 FAB（`level3 = 6dp`）、地图浮动控件与菜单（`level2 = 3dp`）、模态 Sheet（`level1 = 1dp` + scrim）使用阴影。分隔使用 1dp `outlineVariant`（列表从文字起点缩进）；禁止卡片套卡片、禁止 2dp 墨色节线与打孔虚线。
+
+## 4. 导航、组件与状态模式
+
+- **导航**：使用标准 M3 `TopAppBar`、`NavigationBar`（Compact）、`NavigationRail`（Medium/Expanded）、开跑 FAB（滚动收起；记录中变为固定黄色状态胶囊）与系统返回/预测性返回。
+- **核心组件**：优先复用 M3 `ListItem`、`FilterChip`、`SegmentedButton`、`BottomSheet`、`Snackbar`、`AlertDialog`。自定义数据可视化（`TrendChart`、`MapHero`）保持直角柱/无网格线、静态地图进入全屏交互以避免滚动陷阱、拖动读数 + 数据表兜底。
+- **状态**：加载用静态 `surfaceContainerHigh` 骨架（无 shimmer，> 300ms 显示）；空态与整页错误用图标 + 标题 + 一句说明 + 单一操作；错误 `liveRegion = Assertive`，警告/离线 `Polite`；有已有数据时刷新失败改用带“重试”的 Snackbar。
+
+## 5. 动效、系统栏、自适应与无障碍
+
+- **动效**：目的地切换 fade through `200ms`、推入/返回共享 X 轴 `300ms`、地图容器变换 `400ms`、图表选中 `150ms`、FAB 宽度弹簧 `dampingRatio = 0.8, stiffness = 380`。
+- **减少动态效果**：`LocalReduceMotion` 读取 `Settings.Global.ANIMATOR_DURATION_SCALE == 0f`，开启时所有过渡直达终态；**长按结束计时必须以真实时间戳判定，独立于动画缩放**。
+- **Edge-to-Edge 与系统栏**：全页 edge-to-edge；状态栏与导航栏图标深浅跟随 App 解析后的实际明暗主题（而非仅系统暗色模式）；表单页 `imePadding()` 且 IME 可见时隐藏底部导航。
+- **自适应布局**：基于 `WindowSizeClass` 分为 Compact（`< 600dp`）、Medium（`600–839dp`）、Expanded（`≥ 840dp`），折叠屏状态切换保持列表滚动、选中项与地图视口。
+- **无障碍与触控**：全部可交互元素 `≥ 48×48dp` 且间距 `≥ 8dp`；颜色不是唯一信息（峰值带文字标签与描边、选中有勾选图标、状态带图标与文字）；顶部栏标题为页面首个 heading；记录页主按钮 `≥ 80dp`，结束需暂停后长按或确认对话框（TalkBack 提供自定义结束动作）。

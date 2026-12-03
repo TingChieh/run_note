@@ -1,6 +1,7 @@
 package com.tingchieh.runnote.map
 
 import com.tingchieh.runnote.ui.theme.generated.RunNoteColorScheme
+import com.tingchieh.runnote.ui.theme.generated.RunNoteFixedColors
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -44,6 +45,15 @@ object RunNoteMapStyle {
 
     fun basemapStyleUrl(darkTheme: Boolean): String = OPENFREEMAP_BASE_URL + basemapStyleName(darkTheme)
 
+    fun footprintPaletteHex(colors: RunNoteFixedColors): List<String> = listOf(
+        TrackGeometry.colorToCssHex(colors.mapFootprintRoute1),
+        TrackGeometry.colorToCssHex(colors.mapFootprintRoute2),
+        TrackGeometry.colorToCssHex(colors.mapFootprintRoute3),
+        TrackGeometry.colorToCssHex(colors.mapFootprintRoute4),
+        TrackGeometry.colorToCssHex(colors.mapFootprintRoute5),
+        TrackGeometry.colorToCssHex(colors.mapFootprintRoute6),
+    )
+
     fun footprintPaletteHex(colors: RunNoteColorScheme): List<String> = listOf(
         TrackGeometry.colorToCssHex(colors.mapFootprintRoute1),
         TrackGeometry.colorToCssHex(colors.mapFootprintRoute2),
@@ -54,14 +64,68 @@ object RunNoteMapStyle {
     )
 
     fun buildLocalStyleJson(
+        colors: RunNoteFixedColors,
+        darkTheme: Boolean,
+        routeGeoJson: JsonObject? = null,
+        endpointsGeoJson: JsonObject? = null,
+        footprintTracksGeoJson: JsonObject? = null,
+        footprintHeatmapGeoJson: JsonObject? = null,
+    ): String = buildLocalStyleJsonInternal(
+        bgHex = TrackGeometry.colorToCssHex(colors.mapLocalBackground),
+        routeHex = TrackGeometry.colorToCssHex(colors.mapRoute),
+        casingHex = TrackGeometry.colorToCssHex(colors.mapRouteCasing),
+        heatHex = listOf(
+            TrackGeometry.colorToCssHex(colors.mapHeat1),
+            TrackGeometry.colorToCssHex(colors.mapHeat2),
+            TrackGeometry.colorToCssHex(colors.mapHeat4),
+            TrackGeometry.colorToCssHex(colors.mapHeat8),
+            TrackGeometry.colorToCssHex(colors.mapHeat16),
+        ),
+        darkTheme = darkTheme,
+        routeGeoJson = routeGeoJson,
+        endpointsGeoJson = endpointsGeoJson,
+        footprintTracksGeoJson = footprintTracksGeoJson,
+        footprintHeatmapGeoJson = footprintHeatmapGeoJson,
+    )
+
+    fun buildLocalStyleJson(
         colors: RunNoteColorScheme,
         darkTheme: Boolean,
         routeGeoJson: JsonObject? = null,
         endpointsGeoJson: JsonObject? = null,
         footprintTracksGeoJson: JsonObject? = null,
         footprintHeatmapGeoJson: JsonObject? = null,
+    ): String = buildLocalStyleJsonInternal(
+        bgHex = TrackGeometry.colorToCssHex(colors.mapLocalBackground),
+        routeHex = TrackGeometry.colorToCssHex(colors.mapRoute),
+        casingHex = TrackGeometry.colorToCssHex(
+            if (darkTheme) colors.mapLocalBackground else colors.surfaceDefault,
+        ),
+        heatHex = listOf(
+            TrackGeometry.colorToCssHex(colors.mapHeat1),
+            TrackGeometry.colorToCssHex(colors.mapHeat2),
+            TrackGeometry.colorToCssHex(colors.mapHeat4),
+            TrackGeometry.colorToCssHex(colors.mapHeat8),
+            TrackGeometry.colorToCssHex(colors.mapHeat16),
+        ),
+        darkTheme = darkTheme,
+        routeGeoJson = routeGeoJson,
+        endpointsGeoJson = endpointsGeoJson,
+        footprintTracksGeoJson = footprintTracksGeoJson,
+        footprintHeatmapGeoJson = footprintHeatmapGeoJson,
+    )
+
+    private fun buildLocalStyleJsonInternal(
+        bgHex: String,
+        routeHex: String,
+        casingHex: String,
+        heatHex: List<String>,
+        darkTheme: Boolean,
+        routeGeoJson: JsonObject?,
+        endpointsGeoJson: JsonObject?,
+        footprintTracksGeoJson: JsonObject?,
+        footprintHeatmapGeoJson: JsonObject?,
     ): String {
-        val bgHex = TrackGeometry.colorToCssHex(colors.mapLocalBackground)
         val localSources = buildLocalSources(
             routeGeoJson = routeGeoJson,
             endpointsGeoJson = endpointsGeoJson,
@@ -69,8 +133,9 @@ object RunNoteMapStyle {
             footprintHeatmapGeoJson = footprintHeatmapGeoJson,
         )
         val localLayers = buildLocalLayers(
-            colors = colors,
-            darkTheme = darkTheme,
+            routeHex = routeHex,
+            casingHex = casingHex,
+            heatHex = heatHex,
             hasRoute = routeGeoJson != null,
             hasEndpoints = endpointsGeoJson != null,
             hasFootprintTracks = footprintTracksGeoJson != null,
@@ -109,12 +174,65 @@ object RunNoteMapStyle {
      */
     fun mergeExternalBasemapStyle(
         externalStyleJson: String,
+        colors: RunNoteFixedColors,
+        darkTheme: Boolean,
+        routeGeoJson: JsonObject? = null,
+        endpointsGeoJson: JsonObject? = null,
+        footprintTracksGeoJson: JsonObject? = null,
+        footprintHeatmapGeoJson: JsonObject? = null,
+    ): String? = mergeExternalBasemapStyleInternal(
+        externalStyleJson = externalStyleJson,
+        routeHex = TrackGeometry.colorToCssHex(colors.mapRoute),
+        casingHex = TrackGeometry.colorToCssHex(colors.mapRouteCasing),
+        heatHex = listOf(
+            TrackGeometry.colorToCssHex(colors.mapHeat1),
+            TrackGeometry.colorToCssHex(colors.mapHeat2),
+            TrackGeometry.colorToCssHex(colors.mapHeat4),
+            TrackGeometry.colorToCssHex(colors.mapHeat8),
+            TrackGeometry.colorToCssHex(colors.mapHeat16),
+        ),
+        routeGeoJson = routeGeoJson,
+        endpointsGeoJson = endpointsGeoJson,
+        footprintTracksGeoJson = footprintTracksGeoJson,
+        footprintHeatmapGeoJson = footprintHeatmapGeoJson,
+    )
+
+    fun mergeExternalBasemapStyle(
+        externalStyleJson: String,
         colors: RunNoteColorScheme,
         darkTheme: Boolean,
         routeGeoJson: JsonObject? = null,
         endpointsGeoJson: JsonObject? = null,
         footprintTracksGeoJson: JsonObject? = null,
         footprintHeatmapGeoJson: JsonObject? = null,
+    ): String? = mergeExternalBasemapStyleInternal(
+        externalStyleJson = externalStyleJson,
+        routeHex = TrackGeometry.colorToCssHex(colors.mapRoute),
+        casingHex = TrackGeometry.colorToCssHex(
+            if (darkTheme) colors.mapLocalBackground else colors.surfaceDefault,
+        ),
+        heatHex = listOf(
+            TrackGeometry.colorToCssHex(colors.mapHeat1),
+            TrackGeometry.colorToCssHex(colors.mapHeat2),
+            TrackGeometry.colorToCssHex(colors.mapHeat4),
+            TrackGeometry.colorToCssHex(colors.mapHeat8),
+            TrackGeometry.colorToCssHex(colors.mapHeat16),
+        ),
+        routeGeoJson = routeGeoJson,
+        endpointsGeoJson = endpointsGeoJson,
+        footprintTracksGeoJson = footprintTracksGeoJson,
+        footprintHeatmapGeoJson = footprintHeatmapGeoJson,
+    )
+
+    private fun mergeExternalBasemapStyleInternal(
+        externalStyleJson: String,
+        routeHex: String,
+        casingHex: String,
+        heatHex: List<String>,
+        routeGeoJson: JsonObject?,
+        endpointsGeoJson: JsonObject?,
+        footprintTracksGeoJson: JsonObject?,
+        footprintHeatmapGeoJson: JsonObject?,
     ): String? {
         val parsed = runCatching { json.parseToJsonElement(externalStyleJson) as? JsonObject }.getOrNull()
             ?: return null
@@ -147,8 +265,9 @@ object RunNoteMapStyle {
             footprintHeatmapGeoJson = footprintHeatmapGeoJson,
         )
         val localLayers = buildLocalLayers(
-            colors = colors,
-            darkTheme = darkTheme,
+            routeHex = routeHex,
+            casingHex = casingHex,
+            heatHex = heatHex,
             hasRoute = routeGeoJson != null,
             hasEndpoints = endpointsGeoJson != null,
             hasFootprintTracks = footprintTracksGeoJson != null,
@@ -204,25 +323,22 @@ object RunNoteMapStyle {
     }
 
     private fun buildLocalLayers(
-        colors: RunNoteColorScheme,
-        darkTheme: Boolean,
+        routeHex: String,
+        casingHex: String,
+        heatHex: List<String>,
         hasRoute: Boolean,
         hasEndpoints: Boolean,
         hasFootprintTracks: Boolean,
         hasFootprintHeatmap: Boolean,
     ): List<JsonObject> {
         val layers = mutableListOf<JsonObject>()
-        val routeHex = TrackGeometry.colorToCssHex(colors.mapRoute)
-        val casingHex = TrackGeometry.colorToCssHex(
-            if (darkTheme) colors.mapLocalBackground else colors.surfaceDefault,
-        )
 
         if (hasFootprintHeatmap) {
-            val h1 = TrackGeometry.colorToCssHex(colors.mapHeat1)
-            val h2 = TrackGeometry.colorToCssHex(colors.mapHeat2)
-            val h4 = TrackGeometry.colorToCssHex(colors.mapHeat4)
-            val h8 = TrackGeometry.colorToCssHex(colors.mapHeat8)
-            val h16 = TrackGeometry.colorToCssHex(colors.mapHeat16)
+            val h1 = heatHex[0]
+            val h2 = heatHex[1]
+            val h4 = heatHex[2]
+            val h8 = heatHex[3]
+            val h16 = heatHex[4]
             layers.add(
                 buildJsonObject {
                     put("id", "runnote-footprint-heatmap-fill")

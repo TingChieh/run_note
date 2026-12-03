@@ -4,10 +4,11 @@
 
 | 文档 | 内容 |
 | --- | --- |
-| [foundations.md](foundations.md) | 品牌命题与场景分级、颜色、对比度、字体字阶、间距与网格、圆角/线/阴影、深浅主题、动效与减少动态效果、图标、图像、断点与安全区 |
-| [components.md](components.md) | 导航、按钮、卡片与票据纸、表单、弹窗/抽屉、列表与表格、图表、地图、运动记录、分享海报、空/加载/错误、Toast；含现有截图 |
-| [cross-platform.md](cross-platform.md) | 跨端一致项 vs Android 原生重设计、Material You 动态取色建议、Web → Compose 映射表、iOS 备注 |
-| [android-acceptance.md](android-acceptance.md) | Android 视觉一致性验收：tokens、视口、系统栏、可访问性、逐屏清单、允许的原生差异、视觉回归流程、未验证事项 |
+| [foundations.md](foundations.md) | Web 与共享视觉基础：品牌命题与场景分级、颜色、对比度、字体字阶、间距与网格、圆角/线/阴影、深浅主题、动效与减少动态效果、图标、图像、断点与安全区 |
+| [components.md](components.md) | Web 基准组件模式与现有截图 |
+| [cross-platform.md](cross-platform.md) | 跨端共享层 vs 平台原生层边界、Material You 策略、iOS 备注 |
+| [android/README.md](android/README.md) | **Android 原生设计规范入口**（共享层 vs Android 层、负责人已确认决定、待定 Phase A/C 决策；含 [design-system.md](android/design-system.md) 与 [material-you.md](android/material-you.md)） |
+| [android-acceptance.md](android-acceptance.md) | Android 令牌、主题、动态取色与视觉回归验收标准（无 Web 逐屏/像素对照） |
 
 相关目录：[`../tokens/`](../tokens/README.md)（令牌与生成器）、[`../assets/`](../assets/README.md)（Logo、图标、地图样式）、[`../reference/`](../reference/README.md)（Web 参考截图与清单）。
 

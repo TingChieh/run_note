@@ -5,9 +5,11 @@ import org.junit.Test
 import java.io.File
 
 /**
- * Enforces the RunNote Android design-token and privacy-logging invariants:
+ * Enforces the RunNote Android design-token, Material You isolation, and privacy-logging invariants:
  * - No hardcoded Color(0x...) literals outside ui/theme/generated/
  * - No hardcoded raw .dp or .sp literals inside ui/ (outside ui/theme/generated/)
+ * - dynamicLightColorScheme / dynamicDarkColorScheme only allowed in ui/theme/RunNoteTheme.kt
+ * - Map drawing code (map/) never reads dynamic MaterialTheme.colorScheme
  * - No android.util.Log or println calls leaking tokens, coordinates, or personal data
  */
 class UiTokenPolicyTest {
@@ -57,6 +59,58 @@ class UiTokenPolicyTest {
 
         assertTrue(
             "Found design-token policy violations:\n${violations.joinToString("\n")}",
+            violations.isEmpty(),
+        )
+    }
+
+    @Test
+    fun dynamicColorApisRestrictedToRunNoteTheme() {
+        val root = mainSourceRoot()
+        val allowedFile = File(root, "ui/theme/RunNoteTheme.kt").canonicalFile
+        val dynamicApiRegex = Regex("""\b(?:dynamicLightColorScheme|dynamicDarkColorScheme)\b""")
+        val violations = mutableListOf<String>()
+
+        root.walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .filter { it.canonicalFile != allowedFile }
+            .forEach { file ->
+                val rel = file.relativeTo(root).path
+                file.readLines().forEachIndexed { idx, line ->
+                    val trimmed = line.trim()
+                    if (trimmed.startsWith("//") || trimmed.startsWith("*")) return@forEachIndexed
+                    if (dynamicApiRegex.containsMatchIn(line)) {
+                        violations.add("$rel:${idx + 1} uses dynamic color API outside RunNoteTheme.kt: $trimmed")
+                    }
+                }
+            }
+
+        assertTrue(
+            "Dynamic color extraction APIs must only appear in ui/theme/RunNoteTheme.kt:\n${violations.joinToString("\n")}",
+            violations.isEmpty(),
+        )
+    }
+
+    @Test
+    fun mapDrawingCodeDoesNotReadDynamicMaterialThemeColorScheme() {
+        val root = mainSourceRoot()
+        val mapDir = File(root, "map")
+        val violations = mutableListOf<String>()
+
+        mapDir.walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .forEach { file ->
+                val rel = file.relativeTo(root).path
+                file.readLines().forEachIndexed { idx, line ->
+                    val trimmed = line.trim()
+                    if (trimmed.startsWith("//") || trimmed.startsWith("*")) return@forEachIndexed
+                    if ("MaterialTheme.colorScheme" in line) {
+                        violations.add("$rel:${idx + 1} reads MaterialTheme.colorScheme in map drawing code: $trimmed")
+                    }
+                }
+            }
+
+        assertTrue(
+            "Map drawing code must read RunNoteTheme.fixed instead of dynamic MaterialTheme.colorScheme:\n${violations.joinToString("\n")}",
             violations.isEmpty(),
         )
     }

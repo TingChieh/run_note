@@ -9,15 +9,21 @@
 
 | 文件 | 内容 |
 | --- | --- |
-| [`tokens.json`](tokens.json) | 全部令牌：`primitive.color`（原色板）+ 语义层（`color`、`typography`、`spacing`、`radius`、`border`、`elevation`、`opacity`、`blur`、`z-index`、`motion`、`breakpoint`、`layout`、`icon`、`touch-target`）。`$extensions.runnote` 里有计数、对比度表与「现状差异」 |
+| [`tokens.json`](tokens.json) | 共享与 Web 基准令牌：`primitive.color`（原色板）+ 语义层（`color`、`typography`、`spacing`、`radius`、`border`、`elevation`、`opacity`、`blur`、`z-index`、`motion`、`breakpoint`、`layout`、`icon`、`touch-target`）。`$extensions.runnote` 里有计数、对比度表与「现状差异」 |
 | [`themes/light.json`](themes/light.json) / [`themes/dark.json`](themes/dark.json) | 每个语义颜色在该主题下的原色引用、解析后的十六进制值与来源行 |
 | [`tokens.schema.json`](tokens.schema.json) | JSON Schema（draft 2020-12），校验树结构、颜色格式、引用格式，且每个令牌必须带 `$extensions.runnote.source`（`file:line`） |
 | [`tokens.css`](tokens.css) | **仅 Web 参考映射**：`--rn-color-*` → 现有 Web 变量（带解析值兜底）。应用没有、也不得引入它 |
-| [`tools/build_tokens.py`](tools/build_tokens.py) | 生成与漂移检查（仅标准库，Python ≥ 3.11） |
+| [`android/android.tokens.json`](android/android.tokens.json) | **Android 原生分层令牌**：品牌 M3 角色（`color.role.brand.{light,dark}`）、固定扩展角色（`color.fixed.{light,dark}`，仅引用共享语义色）、Android 字阶、间距、尺寸、形状、高度与动效 |
+| [`android/android.schema.json`](android/android.schema.json) | JSON Schema（draft 2020-12），校验 Android 令牌结构、引用格式与单位 |
+| [`android/dynamic-fixtures.json`](android/dynamic-fixtures.json) | 确定性 Material You 动态配色测试夹具（蓝/紫/橙 `SchemeTonalSpot`、灰 `SchemeMonochrome` 浅/深 + 不合规回退夹具；仅供测试读取，不引入生产依赖） |
+| [`tools/build_tokens.py`](tools/build_tokens.py) | Web / 共享令牌生成与漂移检查（仅标准库，Python ≥ 3.11） |
+| [`tools/build_android_tokens.py`](tools/build_android_tokens.py) | Android Compose 令牌与 XML 生成、单调性/对比度校验与漂移检查（仅标准库，Python ≥ 3.11） |
 
 ```bash
-python3 design/tokens/tools/build_tokens.py           # 重新生成 tokens.json、themes/*.json、tokens.css
-python3 design/tokens/tools/build_tokens.py --check   # Web 源码改了而 tokens 没更新时退出 1
+python3 design/tokens/tools/build_tokens.py                  # 重新生成 tokens.json、themes/*.json、tokens.css
+python3 design/tokens/tools/build_tokens.py --check          # Web 源码改了而 tokens 没更新时退出 1
+python3 design/tokens/tools/build_android_tokens.py          # 重新生成 Android Compose Kotlin 与 XML 令牌
+python3 design/tokens/tools/build_android_tokens.py --check  # 校验 Android 令牌规范、对比度、单调性与生成物新鲜度
 ```
 
 本 PR 未把 `--check` 接入 CI（不改 CI 定义）；建议在第一个 Android PR 里把它加进 `scripts/verify.py` 的前端区域。
@@ -69,20 +75,13 @@ spacing.<n> radius.<name> motion.duration.<name> …
 
 **Web**：继续直接用 `app.css` 的变量与 Tailwind 映射。本目录不进入构建；`tokens.css` 只是对照表。
 
-**Android（Compose）**：建议在客户端仓库加一个 Gradle 任务读取 `tokens.json` / `themes/*.json`，生成：
+**Android（Compose）**：由 `tools/build_android_tokens.py` 读取共享 `themes/{light,dark}.json` 与 [`android/android.tokens.json`](android/android.tokens.json) 生成：
 
-```kotlin
-// 生成物示意（不在本 PR）
-object RunNoteColors {
-    val Light = RunNoteColorScheme(brandPrimary = Color(0xFF17745C), surfaceBackground = Color(0xFFF6F7F4), /* … */)
-    val Dark  = RunNoteColorScheme(brandPrimary = Color(0xFF77D4AC), surfaceBackground = Color(0xFF292725), /* … */)
-}
-// Material 3 只做映射：primary=brand.primary, onPrimary=brand.on-primary, background=surface.background,
-// surface=surface.default, onSurface=text.default, onSurfaceVariant=text.muted, outline=border.control,
-// outlineVariant=border.default, error=status.error, errorContainer=status.error-soft
-```
+- `RunNoteBrandScheme`：品牌 M3 `ColorScheme`（浅色与深色，深色采用 `#1c1b19` 基底与明度单调递增的 `surfaceContainer*`），用于 Android 11 及以下、关闭系统取色或动态配色未通过运行时对比度校验时的完整回退。
+- `RunNoteFixedColors`（通过 `RunNoteTheme.fixed` 暴露）：跨方案不变的品牌标识、数据主序列与峰值黄、地图/足迹/热力、健康指标、状态色、记录安全画面与固定黄「记录中」胶囊。
+- `RunNoteAndroidTypography`、`RunNoteAndroidShapes`、`RunNoteDimens`、`RunNoteMotion` 与 `res/values*/runnote_tokens_colors.xml`（同时在 Phase B 过渡期保留既有兼容令牌对象，供尚未重设计的页面继续编译运行）。
 
-不启用 Material You 动态取色（`dynamicColor = false`），理由见 [`../specs/cross-platform.md`](../specs/cross-platform.md#2-material-you-动态取色)。
+Android 12+（API 31+）**默认开启 Material You 系统动态取色**并可在「我的 › 外观」本地关闭；动态取色仅替换 M3 界面角色，不改变 `RunNoteTheme.fixed` 中的数据、安全与状态色，详见 [`../specs/android/material-you.md`](../specs/android/material-you.md)。
 
 **iOS（SwiftUI）**：同一份 JSON 生成 Asset Catalog 颜色集（Any/Dark 两个外观）与 `Font`/`CGFloat` 常量；字号走 `Font.system(size:weight:design:)` + `relativeTo:` 以支持 Dynamic Type，等宽数字用 `.monospacedDigit()`。
 

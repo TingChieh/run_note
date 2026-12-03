@@ -1,28 +1,24 @@
 # Cross-platform：跨平台一致性与 Android 原生重设计
 
-原则：**共享设计语言与 tokens，不共享网页 UI 实现**。Android 客户端（Kotlin + Jetpack Compose + Material 3）与未来 iOS（SwiftUI）读同一份 [`tokens.json`](../tokens/tokens.json)，但导航、弹层、选择器、权限、分享、系统栏等交互按平台惯例重做。不把 Web 布局 1:1 搬进 Compose。
+原则：**共享品牌原色、数据语义与资产，不共享网页页面结构或组件实现**。Android 客户端（Kotlin + Jetpack Compose + Material 3）消费共享语义色（[`tokens.json`](../tokens/tokens.json)）与 Android 分层令牌（[`android.tokens.json`](../tokens/android/android.tokens.json)），其页面架构、字阶、间距、形状、组件、系统取色与交互以 [`android/`](android/README.md) 为规范依据；未来 iOS（SwiftUI）按自身平台惯例实现。不把 Web 布局或 Receipt 页面骨架 1:1 搬进 Compose。
 
-## 1. 保持一致 vs 原生重设计
+## 1. 共享层 vs 平台原生层
 
-### 1.1 必须跨端一致（品牌层）
+### 1.1 必须跨端一致（共享层）
 
 | 项 | 一致到什么程度 | 理由 |
 | --- | --- | --- |
-| 品牌色、语义色（light/dark） | 值完全相同（`color.*`） | 品牌识别；用户在 Web 与 App 间切换时颜色含义不变 |
-| 字阶与数字规则 | 同一阶梯（28/20/18/16/14/12 + 主数字），等宽 tabular 数字、等宽小写单位 | 「数字是主角」是品牌命题 |
-| 间距节奏 | 4/8/12/16/24/32/48 | 账页结构依赖统一节奏 |
-| 圆角 | 控件 10、票据纸 16/4、凹槽 12、弹层 24、胶囊 | 同一材质语言 |
-| 阴影语言 | 内容区无阴影；只有浮层、底部导航、票据纸影 | 「印刷感来自克制」 |
-| 线 | 2px 墨色节线、1px 发丝线、2px 打孔虚线、点线引导 | 账页识别要素 |
-| 图标风格 | 24 viewBox 线性、描边 1.7、圆头；唯一例外是填充的 `play`（开跑） | 同一套图标资产（`assets/icons`） |
-| Logo | 同一套资产（`assets/logo`），浅色绿底白字、深色浅灰底黑字。**方案待负责人签收**：Web 现为文字标（圆角 31%）、Android 为矢量（圆角 20%），最小尺寸 16dp 与安全区 0.25× 也只是建议；签收前两端都以 `assets/logo` 现有矢量为准、不另行改动 | 品牌资产 |
-| 地图路线色与足迹色板 | `color.map.*` 完全相同 | 同一条路线在两端颜色一致 |
-| 图表色板与图表语法 | 直角柱、峰值黄 + 文字、进行中斜纹、无网格线、无环形进度 | 数据语言 |
-| 分享海报版式 | 同一版式、同一令牌；生成结果与 Web 视觉一致 | 分享物是品牌基准 |
-| Receipt 视觉母题 | 黄票头、纸面、打孔、点线、锯齿、印章按场景分级使用 | 品牌命题；场景规则见 foundations §0 |
-| 文案语气 | 「Do not narrate the interface」，中文简洁、可操作 | 同一产品声音 |
+| 品牌原色与语义数据/状态色 | 含义与原色值来自同一份 `design/tokens/themes/{light,dark}.json`（墨绿、票据黄、状态色、地图路线/足迹 6 色/热力 5 档、图表与日历色阶、健康指标色） | 用户在 Web 与 App 间切换时品牌记号与数据语义不变；Android 开启系统取色时仅替换 M3 界面角色，不改变数据/状态/记录安全色 |
+| 图标风格 | 24 viewBox 线性、圆头、统一描边；唯一实心例外为 `play`（开跑） | 同一套图标资产（`assets/icons`）；Android 可按同风格补充缺失图标 |
+| Logo 与地图资产 | 同一套资产（`assets/logo`、`assets/maps` 本地样式）。**Logo 最终方案仍待负责人签收**：签收前两端都以 `assets/logo` 现有矢量为准、不另行改动 | 品牌与地图识别资产 |
+| 单位与数字格式 | `km`、`/km`、`h:mm:ss`、配速 `5'13"`、中文日期、缺失值 `—`、数字 tabular（`tnum`） | 两端同一数字写法一致 |
+| 数据权威与隐私边界 | 距离/用时/配速以服务端为准（记录中本机预览注明）；健康数据不进入分享/海报/Widget/通知；分享图不含坐标 | `AGENTS.md` §3、§8 |
+| 无障碍原则 | WCAG AA 对比度、颜色不是唯一信息、缺失值有朗读说明、图表有结论描述与数据表兜底 | 实现方式各端原生，底线一致 |
+| 产品术语与文案语气 | 「Do not narrate the interface」，中文简洁、可操作，同一概念同一叫法 | 同一产品声音 |
 
-### 1.2 Android 原生重设计（交互层）
+> 注：Web 端的 Editorial Receipt 页面骨架（字阶 28/20/18/16/14/12、票头色带、2px 墨色节线、打孔虚线、点线引导）继续由 Web（`docs/design-system/` 与 `foundations.md`）维护，**不再作为 Android 原生页面的跨端强制一致项**；Android 端的颜色角色、字阶、间距、形状、组件与自适应布局见 [`android/design-system.md`](android/design-system.md)。
+
+### 1.2 Android 原生重设计（Android 层）
 
 | 项 | Android 做法 | Web 做法 | 理由 |
 | --- | --- | --- | --- |
@@ -45,16 +41,18 @@
 | 玻璃材质 | **不移植 SVG 折射玻璃**。交互层用 M3 表面 + 轻微半透明（`surface.default` 90–95%）与模糊（Android 12+ `RenderEffect`，低端机关闭） | Liquid Glass | 性能与可读性；Web 玻璃本身已在 WebKit 降级为磨砂 |
 | 页面切换动效 | M3 共享轴 / 淡入；predictive back 跟手 | ≥800 左右滑 | 平台惯例 |
 
-## 2. Material You 动态取色
+## 2. Material You 动态取色（Android 独有能力）
 
-**建议：默认关闭（`dynamicColor = false`），不提供开关。**
+**规范（负责人已确认）：Android 12+（API 31+）默认开启系统动态取色，可在「我的 › 外观」中关闭并切回 RunNote 品牌色；Android 11 及以下固定使用品牌色。** 完整规则见 [`android/material-you.md`](android/material-you.md)。
 
-- 品牌识别依赖暖白纸色 + 墨绿 + 票据黄；动态取色会把主色和表面换成壁纸色，破坏「数字是主角」的配色与数据色含义（日历色阶、峰值黄、路线色）。
-- 图表、地图、海报必须与 Web 同色，动态取色只会让 App 内部不一致。
-- 可以使用的 Material You 能力：主题图标（Android 13+ themed icon，用 [`runnote-glyph.svg`](../assets/logo/runnote-glyph.svg) 作为单色层）、系统深浅模式跟随。
-- 如果未来要提供，只能作为「设置 → 外观」里的显式选项，且只作用于导航栏/开关等交互层，不作用于数据内容层与海报。需负责人确认。
+- **作用边界**：系统取色仅驱动 M3 界面角色（主操作、FAB、导航与筛选选中、开关、表面与容器、头像与分隔）。
+- **固定层不变**：Logo 方块、图表主序列与峰值黄、地图路线/足迹 6 色/热力 5 档、健康与睡眠指标色、状态色（错误/警告/成功）、记录中户外高对比画面以及固定黄色的「记录中」胶囊绝不跟随壁纸变化。
+- **运行时校验与回退**：系统生成的动态方案必须通过关键 WCAG AA 对比度校验；任意一项不通过时整套回退到 `RunNoteBrandScheme`，不逐角色混用。
+- **存储边界**：外观偏好（深浅模式 + 使用系统取色）按设备本地保存，不同步服务端，退出登录不清除，不与账户缓存混用。
 
-## 3. Web 组件 → Compose 映射
+## 3. Web 组件 → Compose 映射（历史参考）
+
+> **Phase B 生效说明**：下表记录早期从 Web 迁移至 Compose 时的概念对照。自 Phase B 起，Android 原生客户端的规范组件、排版、形状、导航与颜色角色一律以 [`android/design-system.md`](android/design-system.md) 与 `design/tokens/android/android.tokens.json` 为准，不再以 Web Receipt 组件结构作为 Android 验收标准。
 
 | Web 组件 / 模式 | Compose 实现 | 关键 token | 行为差异 | 验收点 |
 | --- | --- | --- | --- | --- |
