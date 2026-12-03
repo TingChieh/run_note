@@ -9,7 +9,6 @@ import android.view.MotionEvent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -61,7 +60,7 @@ import com.tingchieh.runnote.data.FootprintMode
 import com.tingchieh.runnote.data.FootprintTrackFeature
 import com.tingchieh.runnote.data.RoutePoint
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
-import com.tingchieh.runnote.ui.theme.generated.RunNoteColorScheme
+import com.tingchieh.runnote.ui.theme.generated.RunNoteFixedColors
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
@@ -96,10 +95,11 @@ val LocalBasemapStyleFetcher = staticCompositionLocalOf<BasemapStyleFetcher> {
 fun RunNoteRouteMap(
     route: ActivityRouteData,
     modifier: Modifier = Modifier,
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    darkTheme: Boolean = RunNoteTheme.isDark,
     initialBasemapStatus: BasemapStatus = BasemapStatus.Loading,
 ) {
     val colors = RunNoteTheme.colors
+    val fixed = RunNoteTheme.fixed
     val rendererMode = LocalMapRendererMode.current
     val basemapFetcher = LocalBasemapStyleFetcher.current
 
@@ -111,9 +111,9 @@ fun RunNoteRouteMap(
     val routeGeoJson = remember(route) { TrackGeometry.buildRouteGeoJson(route) }
     val endpointsGeoJson = remember(route) { TrackGeometry.buildRouteEndpointsGeoJson(route) }
     val bounds = remember(route) { TrackGeometry.routeBounds(route) }
-    val localStyleJson = remember(colors, darkTheme, routeGeoJson, endpointsGeoJson) {
+    val localStyleJson = remember(fixed, darkTheme, routeGeoJson, endpointsGeoJson) {
         RunNoteMapStyle.buildLocalStyleJson(
-            colors = colors,
+            colors = fixed,
             darkTheme = darkTheme,
             routeGeoJson = routeGeoJson,
             endpointsGeoJson = endpointsGeoJson,
@@ -129,7 +129,7 @@ fun RunNoteRouteMap(
         val merged = fetched?.let {
             RunNoteMapStyle.mergeExternalBasemapStyle(
                 externalStyleJson = it,
-                colors = colors,
+                colors = fixed,
                 darkTheme = darkTheme,
                 routeGeoJson = routeGeoJson,
                 endpointsGeoJson = endpointsGeoJson,
@@ -165,7 +165,7 @@ fun RunNoteRouteMap(
                 .fillMaxWidth()
                 .height(RunNoteTheme.layout.mapHeightAppDetail)
                 .clip(RunNoteTheme.shapes.sheet)
-                .background(colors.mapLocalBackground)
+                .background(fixed.mapLocalBackground)
                 .border(
                     width = RunNoteTheme.borders.hairline,
                     color = colors.borderDefault,
@@ -179,7 +179,7 @@ fun RunNoteRouteMap(
                     localStyleJson = localStyleJson,
                     externalMergedStyleJson = mergedExternalStyle,
                     bounds = bounds,
-                    colors = colors,
+                    colors = fixed,
                     includeEndpointPins = true,
                     onExternalReady = { basemapStatus = BasemapStatus.Ready },
                     onExternalFailed = {
@@ -196,7 +196,7 @@ fun RunNoteRouteMap(
                 LocalRouteCanvas(
                     route = route,
                     bounds = bounds,
-                    colors = colors,
+                    colors = fixed,
                     modifier = Modifier
                         .fillMaxSize()
                         .testTag("route_map_canvas_fallback"),
@@ -222,10 +222,11 @@ fun RunNoteRouteMap(
 fun RunNoteFootprintMap(
     collection: FootprintCollectionData,
     modifier: Modifier = Modifier,
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    darkTheme: Boolean = RunNoteTheme.isDark,
     initialBasemapStatus: BasemapStatus = BasemapStatus.Loading,
 ) {
     val colors = RunNoteTheme.colors
+    val fixed = RunNoteTheme.fixed
     val rendererMode = LocalMapRendererMode.current
     val basemapFetcher = LocalBasemapStyleFetcher.current
 
@@ -234,7 +235,7 @@ fun RunNoteFootprintMap(
     var mergedExternalStyle by remember(collection, darkTheme, retryToken) { mutableStateOf<String?>(null) }
     var nativeInitFailed by remember { mutableStateOf(false) }
 
-    val paletteHex = remember(colors) { RunNoteMapStyle.footprintPaletteHex(colors) }
+    val paletteHex = remember(fixed) { RunNoteMapStyle.footprintPaletteHex(fixed) }
     val tracksGeoJson = remember(collection, paletteHex) {
         if (collection.mode == FootprintMode.TRACKS) {
             TrackGeometry.buildFootprintTracksGeoJson(collection.tracks, paletteHex)
@@ -252,9 +253,9 @@ fun RunNoteFootprintMap(
     val bounds = remember(collection) {
         TrackGeometry.footprintBounds(collection.tracks, collection.heatmapCells)
     }
-    val localStyleJson = remember(colors, darkTheme, tracksGeoJson, heatmapGeoJson) {
+    val localStyleJson = remember(fixed, darkTheme, tracksGeoJson, heatmapGeoJson) {
         RunNoteMapStyle.buildLocalStyleJson(
-            colors = colors,
+            colors = fixed,
             darkTheme = darkTheme,
             footprintTracksGeoJson = tracksGeoJson,
             footprintHeatmapGeoJson = heatmapGeoJson,
@@ -270,7 +271,7 @@ fun RunNoteFootprintMap(
         val merged = fetched?.let {
             RunNoteMapStyle.mergeExternalBasemapStyle(
                 externalStyleJson = it,
-                colors = colors,
+                colors = fixed,
                 darkTheme = darkTheme,
                 footprintTracksGeoJson = tracksGeoJson,
                 footprintHeatmapGeoJson = heatmapGeoJson,
@@ -300,7 +301,7 @@ fun RunNoteFootprintMap(
                 .fillMaxWidth()
                 .height(RunNoteTheme.layout.mapHeightAppDetail)
                 .clip(RunNoteTheme.shapes.sheet)
-                .background(colors.mapLocalBackground)
+                .background(fixed.mapLocalBackground)
                 .border(
                     width = RunNoteTheme.borders.hairline,
                     color = colors.borderDefault,
@@ -314,7 +315,7 @@ fun RunNoteFootprintMap(
                     localStyleJson = localStyleJson,
                     externalMergedStyleJson = mergedExternalStyle,
                     bounds = bounds,
-                    colors = colors,
+                    colors = fixed,
                     includeEndpointPins = false,
                     onExternalReady = { basemapStatus = BasemapStatus.Ready },
                     onExternalFailed = {
@@ -333,7 +334,7 @@ fun RunNoteFootprintMap(
                     tracks = collection.tracks,
                     cells = collection.heatmapCells,
                     bounds = bounds,
-                    colors = colors,
+                    colors = fixed,
                     modifier = Modifier
                         .fillMaxSize()
                         .testTag("footprint_map_canvas_fallback"),
@@ -398,7 +399,7 @@ private fun NativeMapLibreSurface(
     localStyleJson: String,
     externalMergedStyleJson: String?,
     bounds: GeoBounds?,
-    colors: RunNoteColorScheme,
+    colors: RunNoteFixedColors,
     includeEndpointPins: Boolean,
     onExternalReady: () -> Unit,
     onExternalFailed: () -> Unit,
@@ -499,8 +500,8 @@ private fun NativeMapLibreSurface(
                     createEndpointMarkerBitmap(
                         label = "起",
                         fillColor = colors.mapRoute.toArgb(),
-                        borderColor = colors.swatchDarkFg.toArgb(),
-                        textColor = colors.brandOnPrimary.toArgb(),
+                        borderColor = colors.mapMarkerBorder.toArgb(),
+                        textColor = colors.onBrand.toArgb(),
                         density = density,
                     ),
                 )
@@ -508,9 +509,9 @@ private fun NativeMapLibreSurface(
                     RunNoteMapStyle.ICON_END,
                     createEndpointMarkerBitmap(
                         label = "终",
-                        fillColor = colors.mapHeat16.toArgb(),
-                        borderColor = colors.swatchDarkFg.toArgb(),
-                        textColor = colors.swatchDarkFg.toArgb(),
+                        fillColor = colors.mapEndpointEnd.toArgb(),
+                        borderColor = colors.mapMarkerBorder.toArgb(),
+                        textColor = colors.mapMarkerBorder.toArgb(),
                         density = density,
                     ),
                 )
@@ -588,7 +589,7 @@ private fun createEndpointMarkerBitmap(
 private fun LocalRouteCanvas(
     route: ActivityRouteData,
     bounds: GeoBounds?,
-    colors: RunNoteColorScheme,
+    colors: RunNoteFixedColors,
     modifier: Modifier = Modifier,
 ) {
     val simplified = remember(route) { TrackGeometry.simplifyRoute(route) }
@@ -636,7 +637,7 @@ private fun LocalRouteCanvas(
                 val center = projector.project(start)
                 drawCircle(color = colors.mapRoute, radius = markerRadius, center = center)
                 drawCircle(
-                    color = colors.swatchDarkFg,
+                    color = colors.mapMarkerBorder,
                     radius = markerRadius,
                     center = center,
                     style = Stroke(width = borderWidth.toPx()),
@@ -644,9 +645,9 @@ private fun LocalRouteCanvas(
             }
             route.end?.let { end ->
                 val center = projector.project(end)
-                drawCircle(color = colors.mapHeat16, radius = markerRadius, center = center)
+                drawCircle(color = colors.mapEndpointEnd, radius = markerRadius, center = center)
                 drawCircle(
-                    color = colors.swatchDarkFg,
+                    color = colors.mapMarkerBorder,
                     radius = markerRadius,
                     center = center,
                     style = Stroke(width = borderWidth.toPx()),
@@ -662,10 +663,10 @@ private fun LocalRouteCanvas(
             horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2),
         ) {
             if (route.start != null) {
-                EndpointBadgePill(text = "起", bg = colors.mapRoute, fg = colors.brandOnPrimary)
+                EndpointBadgePill(text = "起", bg = colors.mapRoute, fg = colors.onBrand)
             }
             if (route.end != null) {
-                EndpointBadgePill(text = "终", bg = colors.mapHeat16, fg = colors.swatchDarkFg)
+                EndpointBadgePill(text = "终", bg = colors.mapEndpointEnd, fg = colors.mapMarkerBorder)
             }
         }
     }
@@ -678,7 +679,7 @@ private fun EndpointBadgePill(text: String, bg: Color, fg: Color) {
             .size(RunNoteTheme.iconSizes.goalRing)
             .clip(RunNoteTheme.shapes.pill)
             .background(bg)
-            .border(RunNoteTheme.borders.rule, RunNoteTheme.colors.swatchDarkFg, RunNoteTheme.shapes.pill),
+            .border(RunNoteTheme.borders.rule, RunNoteTheme.fixed.mapMarkerBorder, RunNoteTheme.shapes.pill),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -695,7 +696,7 @@ private fun LocalFootprintCanvas(
     tracks: List<FootprintTrackFeature>,
     cells: List<FootprintHeatmapCell>,
     bounds: GeoBounds?,
-    colors: RunNoteColorScheme,
+    colors: RunNoteFixedColors,
     modifier: Modifier = Modifier,
 ) {
     val palette = remember(colors) {

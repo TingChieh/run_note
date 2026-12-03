@@ -5,7 +5,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -697,9 +696,10 @@ fun MonthlyTrendBarChart(
     buckets: List<TrendBucket>,
     year: Int,
     modifier: Modifier = Modifier,
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    darkTheme: Boolean = RunNoteTheme.isDark,
 ) {
     val colors = RunNoteTheme.colors
+    val fixed = RunNoteTheme.fixed
     var tableExpanded by remember { mutableStateOf(false) }
 
     val maxDistance = remember(buckets) { buckets.maxOfOrNull { it.distanceM } ?: 0.0 }
@@ -717,8 +717,8 @@ fun MonthlyTrendBarChart(
         }
     }
 
-    val barColor = colors.brandPrimary
-    val peakColor = colors.chartPeak
+    val barColor = fixed.dataPrimary
+    val peakColor = fixed.dataHighlight
     val peakInkBorder = colors.textDefault
     val baselineColor = colors.borderDefault
     val emptySlotColor = colors.receiptPerforation

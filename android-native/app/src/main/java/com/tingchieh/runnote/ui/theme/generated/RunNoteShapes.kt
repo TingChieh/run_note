@@ -42,11 +42,5 @@ object RunNoteShapes {
         topEnd = RunNoteRadius.header,
     )
 
-    val Material3Shapes: Shapes = Shapes(
-        extraSmall = sheet,
-        small = controlEditorial,
-        medium = controlEditorial,
-        large = header,
-        extraLarge = card,
-    )
+    val Material3Shapes: Shapes = RunNoteAndroidShapes.Material3Shapes
 }

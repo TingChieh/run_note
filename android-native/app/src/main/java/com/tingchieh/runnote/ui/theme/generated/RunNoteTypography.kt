@@ -154,21 +154,5 @@ object RunNoteTypography {
     )
     val labelSemibold: TextStyle = label.copy(fontWeight = RunNoteFontWeights.semibold)
 
-    val Material3Typography: Typography = Typography(
-        displayLarge = periodHero,
-        displayMedium = figure,
-        displaySmall = pageTitle,
-        headlineLarge = pageTitle,
-        headlineMedium = sectionTitle,
-        headlineSmall = cardTitle,
-        titleLarge = sectionTitle,
-        titleMedium = cardTitle,
-        titleSmall = labelSemibold,
-        bodyLarge = body,
-        bodyMedium = label,
-        bodySmall = caption,
-        labelLarge = labelSemibold,
-        labelMedium = label,
-        labelSmall = caption,
-    )
+    val Material3Typography: Typography = RunNoteAndroidTypography.Material3Typography
 }

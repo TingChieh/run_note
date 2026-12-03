@@ -1,0 +1,314 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://runnote.local/schemas/android.tokens.schema.json",
+  "title": "RunNote Android Native Design Tokens",
+  "type": "object",
+  "required": [
+    "$schema",
+    "$description",
+    "$extensions",
+    "color",
+    "typography",
+    "space",
+    "shape",
+    "elevation",
+    "size",
+    "motion"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "sharedColorRef": {
+      "type": "object",
+      "required": ["$value"],
+      "additionalProperties": false,
+      "properties": {
+        "$value": {
+          "type": "string",
+          "pattern": "^\\{color\\.(?:(?:light|dark)\\.)?[a-z0-9-]+\\.[a-z0-9-]+\\}$"
+        },
+        "$description": { "type": "string" },
+        "$extensions": {
+          "type": "object",
+          "properties": {
+            "runnote": {
+              "type": "object",
+              "properties": {
+                "graphicOnly": { "type": "boolean" }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        }
+      }
+    },
+    "dpToken": {
+      "type": "object",
+      "required": ["$value", "$type"],
+      "additionalProperties": false,
+      "properties": {
+        "$type": { "const": "dimension" },
+        "$value": { "type": "string", "pattern": "^[0-9]+(?:\\.[0-9]+)?dp$" },
+        "$description": { "type": "string" }
+      }
+    },
+    "shapeToken": {
+      "type": "object",
+      "required": ["$value", "$type"],
+      "additionalProperties": false,
+      "properties": {
+        "$type": { "const": "dimension" },
+        "$value": { "type": "string", "pattern": "^(?:[0-9]+(?:\\.[0-9]+)?dp|50%)$" },
+        "$description": { "type": "string" }
+      }
+    },
+    "typeRole": {
+      "type": "object",
+      "required": ["fontSize", "lineHeight", "fontWeight"],
+      "additionalProperties": false,
+      "properties": {
+        "fontSize": { "type": "string", "pattern": "^[0-9]+(?:\\.[0-9]+)?sp$" },
+        "lineHeight": { "type": "string", "pattern": "^[0-9]+(?:\\.[0-9]+)?sp$" },
+        "fontWeight": { "type": "integer", "enum": [400, 500, 600, 700] },
+        "letterSpacing": { "type": "string", "pattern": "^(?:0|-?[0-9]+(?:\\.[0-9]+)?em)$" },
+        "tabular": { "type": "boolean" },
+        "maxFontScale": { "type": "number", "minimum": 1.0, "maximum": 2.0 },
+        "$description": { "type": "string" }
+      }
+    },
+    "brandModeMap": {
+      "type": "object",
+      "required": [
+        "primary",
+        "onPrimary",
+        "primaryContainer",
+        "onPrimaryContainer",
+        "secondary",
+        "onSecondary",
+        "secondaryContainer",
+        "onSecondaryContainer",
+        "tertiary",
+        "onTertiary",
+        "tertiaryContainer",
+        "onTertiaryContainer",
+        "background",
+        "onBackground",
+        "surface",
+        "onSurface",
+        "surfaceVariant",
+        "onSurfaceVariant",
+        "surfaceContainerLowest",
+        "surfaceContainerLow",
+        "surfaceContainer",
+        "surfaceContainerHigh",
+        "surfaceContainerHighest",
+        "outline",
+        "outlineVariant",
+        "error",
+        "onError",
+        "errorContainer",
+        "onErrorContainer",
+        "inverseSurface",
+        "inverseOnSurface",
+        "inversePrimary",
+        "scrim"
+      ],
+      "additionalProperties": false,
+      "patternProperties": {
+        "^[a-z][a-zA-Z0-9]*$": { "$ref": "#/$defs/sharedColorRef" }
+      }
+    },
+    "fixedModeMap": {
+      "type": "object",
+      "required": [
+        "brand",
+        "onBrand",
+        "dataPrimary",
+        "dataPrimarySoft",
+        "dataHighlight",
+        "dataHighlightContainer",
+        "onDataHighlightContainer",
+        "recordingSurface",
+        "onRecording",
+        "recordingLive",
+        "recordingPill",
+        "onRecordingPill",
+        "error",
+        "onError",
+        "errorContainer",
+        "onErrorContainer",
+        "errorBorder",
+        "warning",
+        "warningContainer",
+        "onWarningContainer",
+        "warningBorder",
+        "success",
+        "successContainer",
+        "onSuccessContainer",
+        "successBorder",
+        "mapLocalBackground",
+        "mapRoute",
+        "mapRouteCasing",
+        "mapMarkerBorder",
+        "mapEndpointEnd",
+        "mapFootprintRoute1",
+        "mapFootprintRoute2",
+        "mapFootprintRoute3",
+        "mapFootprintRoute4",
+        "mapFootprintRoute5",
+        "mapFootprintRoute6",
+        "mapHeat1",
+        "mapHeat2",
+        "mapHeat4",
+        "mapHeat8",
+        "mapHeat16"
+      ],
+      "additionalProperties": false,
+      "patternProperties": {
+        "^[a-z][a-zA-Z0-9]*$": { "$ref": "#/$defs/sharedColorRef" }
+      }
+    }
+  },
+  "properties": {
+    "$schema": { "type": "string" },
+    "$description": { "type": "string" },
+    "$extensions": {
+      "type": "object",
+      "required": ["runnote"],
+      "properties": {
+        "runnote": {
+          "type": "object",
+          "required": ["version", "sharedTokensVersion", "sharedColorGroups"],
+          "properties": {
+            "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
+            "sharedTokensVersion": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
+            "sharedColorGroups": {
+              "type": "array",
+              "items": { "type": "string" },
+              "minItems": 1
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "color": {
+      "type": "object",
+      "required": ["role", "fixed"],
+      "additionalProperties": false,
+      "properties": {
+        "role": {
+          "type": "object",
+          "required": ["brand"],
+          "additionalProperties": false,
+          "properties": {
+            "brand": {
+              "type": "object",
+              "required": ["light", "dark"],
+              "additionalProperties": false,
+              "properties": {
+                "light": { "$ref": "#/$defs/brandModeMap" },
+                "dark": { "$ref": "#/$defs/brandModeMap" }
+              }
+            }
+          }
+        },
+        "fixed": {
+          "type": "object",
+          "required": ["light", "dark"],
+          "additionalProperties": false,
+          "properties": {
+            "light": { "$ref": "#/$defs/fixedModeMap" },
+            "dark": { "$ref": "#/$defs/fixedModeMap" }
+          }
+        }
+      }
+    },
+    "typography": {
+      "type": "object",
+      "required": ["role", "metricMaxFontScale"],
+      "additionalProperties": false,
+      "properties": {
+        "metricMaxFontScale": { "type": "number", "minimum": 1.0, "maximum": 2.0 },
+        "role": {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": {
+            "^[a-z][a-zA-Z0-9]*$": { "$ref": "#/$defs/typeRole" }
+          }
+        }
+      }
+    },
+    "space": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^space[0-9]+$": { "$ref": "#/$defs/dpToken" }
+      }
+    },
+    "shape": {
+      "type": "object",
+      "required": ["extraSmall", "small", "medium", "large", "extraLarge", "full"],
+      "additionalProperties": false,
+      "patternProperties": {
+        "^[a-z][a-zA-Z0-9]*$": { "$ref": "#/$defs/shapeToken" }
+      }
+    },
+    "elevation": {
+      "type": "object",
+      "required": ["level0", "level1", "level2", "level3"],
+      "additionalProperties": false,
+      "patternProperties": {
+        "^level[0-9]+$": { "$ref": "#/$defs/dpToken" }
+      }
+    },
+    "size": {
+      "type": "object",
+      "required": ["touchMin", "touchGapMin"],
+      "additionalProperties": false,
+      "patternProperties": {
+        "^[a-z][a-zA-Z0-9]*$": { "$ref": "#/$defs/dpToken" }
+      }
+    },
+    "motion": {
+      "type": "object",
+      "required": ["durationMs", "spring"],
+      "additionalProperties": false,
+      "properties": {
+        "durationMs": {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": {
+            "^[a-z][a-zA-Z0-9]*$": {
+              "type": "object",
+              "required": ["$type", "$value"],
+              "additionalProperties": false,
+              "properties": {
+                "$type": { "const": "duration" },
+                "$value": { "type": "string", "pattern": "^[0-9]+ms$" },
+                "$description": { "type": "string" }
+              }
+            }
+          }
+        },
+        "spring": {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": {
+            "^[a-z][a-zA-Z0-9]*$": {
+              "type": "object",
+              "required": ["dampingRatio", "stiffness"],
+              "additionalProperties": false,
+              "properties": {
+                "dampingRatio": { "type": "number", "exclusiveMinimum": 0 },
+                "stiffness": { "type": "number", "exclusiveMinimum": 0 },
+                "$description": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

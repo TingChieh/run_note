@@ -1,105 +1,71 @@
-# Android 视觉一致性验收标准
+# Android 视觉与设计系统验收标准
 
-适用于未来 Kotlin + Jetpack Compose 客户端的每个 UI PR 与每次发版。目标是「品牌、字阶、色板不漂移；交互按平台惯例」。允许的原生差异必须在本文 §5 列出，未列出的差异视为回归。
+适用于 `android-native/`（Kotlin + Jetpack Compose + Material 3）的每个 UI PR 与发版。规范正文见 [`android/README.md`](android/README.md)、[`android/design-system.md`](android/design-system.md) 与 [`android/material-you.md`](android/material-you.md)。
 
-## 1. Token 一致性
+**核心口径**：Android 客户端以自身原生规范与截图基线验收，**不要求与 Web 截图逐屏布局一致或像素对齐**。共享层（品牌与语义数据色、资产、单位格式、隐私与无障碍底线）漂移视为回归；Android 原生层按 `design/specs/android/` 验收。
+
+## 1. 令牌与主题一致性
 
 | 检查 | 方法 | 通过标准 |
 | --- | --- | --- |
-| 颜色 | 生成的 Kotlin 颜色常量与 `design/tokens/themes/{light,dark}.json` 逐项比对（单元测试，读取 JSON） | 158 个语义色 light/dark 全部 **完全相等**（十六进制） |
-| 字阶 | `Typography` 与 `typography.role.*` 比对 | 字号（sp）、字重、行高（倍数 × 字号）完全相等；数字角色启用 `tnum` |
-| 间距 | 布局常量只引用 `spacing.*` / `layout.*` 生成值 | 代码中不出现 tokens 之外的魔法 dp（lint 规则或 review 检查） |
-| 圆角 | `Shapes` 与 `radius.*` | 控件 10dp、纸 16/4、凹槽 12、弹层 24 |
-| 阴影 / 表面 | 内容区 `tonalElevation = 0`、`shadowElevation = 0` | 只有底部导航、浮层、票据纸影有阴影 |
-| 线 | 节线 2dp `border.rule`、发丝线 1dp `border.default`、打孔 2dp 虚线 | 截图比对 |
-| 深浅主题 | 每个页面在 light 与 dark 都截图 | 两套都通过；深色 Logo/当前导航/主操作为中性灰 |
-| 生成物新鲜度 | CI 中 `python3 design/tokens/tools/build_tokens.py --check` 通过，且 App 的生成颜色来自当前 `tokens.json` | 版本号与 `tokens.json` → `$extensions.runnote.version` 一致 |
+| 共享原色与语义色 | `DesignTokensTest` 核对 `design/tokens/themes/{light,dark}.json` | 共享语义色组（`brand`、`status`、`map`、`chart`、`wellbeing` 等）与 Web 源值完全相等 |
+| Android 角色与固定色快照 | `DesignTokensTest` 核对 `design/tokens/android/android.tokens.json` | `RunNoteBrandScheme`、`RunNoteFixedColors`、字阶、间距、尺寸、形状与动效与 `android.tokens.json` 完全相等 |
+| 固定色纯引用约束 | `build_android_tokens.py --check` + `DesignTokensTest` | `color.fixed.*` 只引用共享语义色，不引入脱离共享色板的硬编码色值 |
+| 容器明度单调性 | `build_android_tokens.py --check` + `DesignTokensTest` | `surfaceContainerLowest..Highest` 浅色严格递减、深色严格递增 |
+| 对比度门槛 | `build_android_tokens.py --check` + `DesignTokensTest` | 品牌方案关键前景/背景 ≥ 4.5:1、`outline/surface` ≥ 3:1；固定状态色与图形色对动态中性表面区间（浅 T87–T100 / 深 T4–T24）满足对应门槛；`dataHighlight` 浅色标注 `graphicOnly` 并配文字与 1dp `onSurface` 描边 |
+| 禁止硬编码与隔离守护 | `UiTokenPolicyTest` | `ui/` 内禁止硬编码 `Color(0x...)` 与原始 `.dp`/`.sp`；`dynamicLight/DarkColorScheme` 只允许出现在 `ui/theme/RunNoteTheme.kt`；地图与图表绘制不依赖动态 `MaterialTheme.colorScheme` |
+| 生成物新鲜度 | `python3 design/tokens/tools/build_tokens.py --check` 与 `python3 design/tokens/tools/build_android_tokens.py --check` | 两者各自独立且全部通过；修改 Android 令牌不得影响 Web 输出 |
 
-## 2. 视口与系统 UI
+## 2. Material You 与外观偏好验证
 
-| 设备 / 配置 | 宽度 | 必验 |
-| --- | --- | --- |
-| 小屏手机 | 360dp | 全部页面；最长中文标题与最大数字不溢出 |
-| 标准手机 | 390–393dp | 全部页面（与 Web 390 参考图对照） |
-| 大屏手机 | 412dp | 全部页面 |
-| 平板 | 768dp（竖）/ 1024dp（横） | 列表-详情双栏、NavigationRail |
-| 横屏手机 | 高 ≤ 400dp | 记录页、详情、海报对话框可用，无内容被遮挡 |
-| 折叠屏（可选） | 展开 / 折叠切换 | 状态保持 |
+| 场景 | 通过标准 |
+| --- | --- |
+| API ≤ 30（Android 11 及以下） | 忽略系统取色开关，始终使用 `RunNoteBrandScheme` |
+| API ≥ 31 且默认/开启 | 使用动态 `ColorScheme`（测试注入 [`dynamic-fixtures.json`](../tokens/android/dynamic-fixtures.json)），强制 `surfaceTint = Transparent` |
+| API ≥ 31 且本地关闭 | 立即切回 `RunNoteBrandScheme` |
+| 动态方案不合规 | 任一运行时对比度校验不通过时，整套回退到 `RunNoteBrandScheme` |
+| 固定层不变性 | 品牌方案与任意动态方案下 `RunNoteTheme.fixed`（Logo、图表、路线、足迹、热力、健康、状态、记录画面与固定黄「记录中」胶囊）完全一致 |
+| 外观偏好存储 | 默认 `ThemeMode.SYSTEM` + `useSystemColor = true`；持久化在设备级偏好，退出登录保留，不写入账户缓存目录或数据库 |
+| 系统栏与减少动态效果 | 状态栏/导航栏图标深浅跟随解析后的 App 明暗主题；`LocalReduceMotion` 反映系统 `ANIMATOR_DURATION_SCALE == 0f` |
 
-- **edge-to-edge**：内容画到状态栏与导航栏下方；顶部内容与底部操作按 WindowInsets 留白，不被状态栏、挖孔、手势条遮挡；状态栏图标深浅随主题。
-- 三键导航与手势导航各验一次。
-- 软键盘弹出时：输入框可见、底部导航隐藏、保存条位于键盘之上。
+## 3. 视口、字体缩放与系统 UI 矩阵
 
-## 3. 可访问性
+Android 视觉回归与页面切片验收覆盖以下矩阵（B5 建立完整壳层基线，C1–C3 按切片补充页面）：
+
+| 维度 | 覆盖范围 |
+| --- | --- |
+| 手机宽度 | **320dp**（显示大小最大档下限）、**390dp**（标准手机）、**431dp**（大屏手机）；加导航壳层（Compact） |
+| 平板 / 折叠屏（自适应切片） | **600dp**（Medium，`NavigationRail`）、**840dp**（Expanded，双栏/列表-详情）；横屏手机（记录页） |
+| 主题 | 浅色 / 深色 |
+| 字体缩放 | **100%** 与 **200%**（关键页正文不截断、指标网格允许降列/换行） |
+| 配色方案 | 品牌色 + 确定性动态夹具（`dynamic-fixtures.json`：蓝 / 紫 / 橙 `TonalSpot` 与灰 `Monochrome`） |
+
+系统 UI 要求：
+- 全页 edge-to-edge，顶部栏/底部导航/浮动地图控件按 `WindowInsets` 避让状态栏、挖孔与手势条。
+- 三键导航与手势导航在真机走查均无遮挡；软键盘弹出时输入框可见且底部导航隐藏。
+
+## 4. 无障碍验收
 
 | 项 | 标准 |
 | --- | --- |
-| 触控目标 | 所有可点元素 ≥48×48dp（Accessibility Scanner / `minimumInteractiveComponentSize`） |
-| 对比度 | 文字 ≥4.5:1、大字与图形 ≥3:1（WCAG AA）；按 `tokens.json` → `$extensions.runnote.contrast` 已知例外：浅色 `receipt.mark`/纸 2.04:1，必须同时有加粗标签与数值、峰值柱 1dp 墨边 |
-| 字体缩放 | 系统字体 100% / 130% / 200%：正文不截断、不重叠；可滚动替代截断；展示用大数字可设上限但必须完整显示 |
-| 显示大小 | 系统「显示大小」最大档下布局不破 |
-| TalkBack | 每个页面可完整线性浏览；图标按钮有中文 contentDescription；图表有结论描述且可展开数据表；缺失值读作「缺失或无法可靠计算」 |
-| 焦点 / 键盘 | 外接键盘 Tab 可达全部控件，焦点可见；对话框关闭焦点回到触发处 |
-| 减少动态效果 | 系统「移除动画」开启时：无数字滚动、无地图飞行、无进度绘制，直接显示终态 |
-| 颜色不是唯一信息 | 状态、选中、峰值、进行中都有文字或形状区分 |
+| 触控目标 | 所有可点击元素 ≥ 48×48dp，相邻控件间距 ≥ 8dp |
+| 颜色不是唯一信息 | 峰值有文字标签与描边、选中有勾选图标或字重差、状态有图标与文字 |
+| TalkBack | 顶部栏标题为首个 heading，图标按钮有中文 `contentDescription`，图表提供结论描述与数据表，缺失值读作「缺失或无法可靠计算」，记录页长按结束提供自定义结束动作与确认框 |
+| 减少动态效果 | 系统移除动画开启时过渡直达终态；长按结束以真实时间戳计时，不因动画缩放为 0 瞬间触发 |
+| 记录安全画面不变性 | 记录中、暂停、进程恢复三态在品牌方案与任意动态方案下保持完全一致的固定高对比配色 |
 
-## 4. 组件与页面清单
+## 5. 视觉回归流程
 
-逐屏对照 Web 参考图（`design/reference/screenshots/`，同数据、同主题），检查品牌层一致、交互层符合平台：
+- **数据**：全部使用合成固定数据，不含真实轨迹或个人数据。
+- **不与 Web 做像素/布局比对**：Web 参考截图（`design/reference/screenshots/`）仅作 Web 侧资产留档，不作为 Android 回归判定依据。
+- **基线更新**：有意的 Android 视觉变化须在 PR 中附前后截图与对应规范/令牌变更，经负责人审阅后更新基线；禁止为通过测试弱化断言或无说明覆盖基线。
 
-| 屏幕 | 对照参考图 | 必须一致 | 重点 |
-| --- | --- | --- | --- |
-| 今天（数据汇总） | `dashboard-390x844-*` | 票头色带、主数字字号与单位、点线引导、目标账目、打卡柱状图色与峰值、热力色阶 | 加载/错误按区块独立 |
-| 跑步记录 | `activities-390x844-*` | 月份分组标题 + 合计、行结构、缩略图底色、数字右对齐 | 空态一句话 + 一个动作 |
-| 跑步详情 | `activity-detail-390x844-*`、`-320x568-light` | 票据纸、主数字、LedgerRow、每公里配速条、地图路线色与起终点 | 底图失败轨迹仍显示 |
-| 个人足迹 | `footprints-390x844-*` | 足迹 6 色、热力 5 档、空态 | 地图手势 |
-| 个人记录 | `records-390x844-*` | 5K/10K/累计三段、进步轨道 | — |
-| 年度回顾 | `recap-390x844-*` | 票据元素、章节眉题 | — |
-| 准备开跑 / 记录中 / 暂停 | `record-390x844-light`、`record-320x568-light` | 全墨色、字号、单一主按钮 | 前台服务通知、锁屏、触觉 |
-| 设置 / 目标与隐私 | `settings-*`、`preferences-*` | 节线分组、字段、开关色 | 保存条避让 IME |
-| 分享海报 | `state-poster-dialog-*` | 生成的 PNG 与 Web 同数据海报一致 | 系统分享面板 |
-| 登录 | `admin-login-390x844-*` | 表单字段、主按钮 | 密码管理器自动填充 |
-| 空 / 加载 / 错误 | `state-empty-*`、`state-loading-*`、`state-error-*` | 文案与结构 | 错误不用 Snackbar |
+## 6. 当前未验证事项（Phase B0–B2）
 
-## 5. 允许的原生差异（白名单）
+本基础切片聚焦规范、令牌与主题基础设施，以下项目尚未在真机/完整页面切片中验证，必须在后续 Phase B5 / C / D 补齐：
 
-只有下列差异可以与 Web 不同；其余视为回归：
-
-1. 导航容器：`NavigationBar` / `NavigationRail` 代替玻璃标签栏与顶部条；系统返回与 predictive back。
-2. 弹层形态：`AlertDialog`、`ModalBottomSheet`、全屏 Dialog、`DropdownMenu` 代替 `<dialog>` 与玻璃 Popover。
-3. 选择器：M3 日期/时间选择器代替自绘日历与滚轮。
-4. 分享：系统分享面板；权限说明页与系统权限对话框。
-5. 交互层材质：M3 表面（可轻微半透明/模糊）代替 SVG 折射玻璃。
-6. 列表：无限滚动 + 下拉刷新代替分页按钮；粘性月份头。
-7. 触控尺寸：44px → 48dp 上调带来的高度差。
-8. 地图控件：MapLibre Native 的手势与控件位置；归属信息位置。
-9. 图表交互：触摸拖动读数代替悬停。
-10. 动效：平台转场与弹簧参数；减少动态效果策略按系统设置。
-11. 系统字体：Roboto / Noto Sans CJK / 系统等宽代替 Web 字体栈（字号、字重、行高仍一致）。
-12. 原生独有：通知、Widget、触觉反馈、锁屏显示。
-
-**不允许**：品牌色或语义色变化、启用动态取色、字阶/字重改变、圆角体系改变、内容区加阴影或卡片套卡片、图表改用渐变/环形进度、地图路线色变化、海报版式变化、擅自改动 Logo（Logo 方案本身——文字标 vs 矢量、圆角、最小尺寸、安全区——仍**待负责人签收**，签收前以 `design/assets/logo` 现有矢量为准）。
-
-## 6. 视觉回归
-
-| 项 | 规范 |
-| --- | --- |
-| 基线 | 第一版 Android 截图（Compose Preview 截图测试，如 Roborazzi/Paparazzi，加真机/模拟器截图）经设计签收后入库；Web 参考图只作人工对照，不做像素比对（渲染引擎与字体不同） |
-| 设备矩阵 | 360 / 390 / 412dp × light / dark × 字体 100% / 200%；平板 768dp × light |
-| 数据 | 合成固定数据（与 `design/reference` 相同：2 条合成活动 + 固定的汇总/日历/目标/趋势数据，浏览器时间固定 2026-10-20 10:00 Asia/Shanghai，见 `design/reference/manifest.md`），不含真实轨迹 |
-| 容差 | 同一 Android 基线之间：逐像素差异 ≤0.1% 像素且无连续区域 >16×16dp 的差异；颜色取样（品牌色、表面、文字）ΔE00 ≤1。与 Web 参考图对照：颜色取样 ΔE00 ≤2、字号/间距/圆角 ±1dp、布局结构一致（允许 §5 差异） |
-| 更新流程 | 有意的视觉变化：PR 中附前后截图与差异图 → 说明对应的 token/规范变更 → 设计签收后更新基线；不得为通过测试直接覆盖基线 |
-| 签收人 | 设计负责人（品牌/视觉，必须）+ Android 负责人（实现/平台差异）；涉及 tokens 变更时同时更新 `design/tokens` 版本并由 Web 负责人确认 |
-| 频率 | 每个 UI PR 跑截图测试；每次发版做一次真机人工走查（至少 1 台中端机 + 1 台平板） |
-
-## 7. 本标准未验证的事项（当前）
-
-本 PR 只建立了规范，以下全部 **未验证**，Android 实现时必须实际执行：
-
-- Compose 实际渲染（没有任何 Compose 代码；tokens → Kotlin 的生成器也还没写）。
-- 真机：系统字体（Roboto / Noto Sans CJK）下中文与等宽数字的度量、截断与行高。
-- 动态字号 / 显示大小在真实布局中的表现。
-- MapLibre Native 与 Web 的路线渲染差异（线宽、抗锯齿、起终点标记）。
-- 半透明 / 模糊交互层在低端机上的性能。
-- iOS 全部内容（仅有备注）。
-- 本 PR 的 Web 参考截图只覆盖 Chrome 渲染，没有 WebKit / Firefox / Capacitor WebView。
+- 真机硬件渲染与真实壁纸 / OEM（Pixel、One UI、国产 ROM）动态调色板表现。
+- 切换壁纸触发 Activity 重建时，正在进行的 GPS 记录 UI 恢复表现。
+- 真机 TalkBack 线性朗读、系统字体 200% 缩放与显示大小最大档、手势导航与三键导航。
+- 日光下记录页可读性与户外实跑验证。
+- 完整页面与导航壳层重设计（属于 B3 / B4 / B5 与 Phase C1–C3）。

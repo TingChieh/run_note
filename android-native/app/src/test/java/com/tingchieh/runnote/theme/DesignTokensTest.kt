@@ -6,12 +6,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import com.tingchieh.runnote.ui.theme.RUNNOTE_DYNAMIC_COLOR_ENABLED
+import com.tingchieh.runnote.ui.theme.DynamicColorValidator
+import com.tingchieh.runnote.ui.theme.generated.RUNNOTE_ANDROID_TOKENS_VERSION
 import com.tingchieh.runnote.ui.theme.generated.RUNNOTE_SEMANTIC_COLOR_COUNT
+import com.tingchieh.runnote.ui.theme.generated.RUNNOTE_SHARED_TOKENS_VERSION
 import com.tingchieh.runnote.ui.theme.generated.RUNNOTE_TOKENS_VERSION
+import com.tingchieh.runnote.ui.theme.generated.RunNoteAndroidElevation
+import com.tingchieh.runnote.ui.theme.generated.RunNoteAndroidRadius
+import com.tingchieh.runnote.ui.theme.generated.RunNoteAndroidShapes
+import com.tingchieh.runnote.ui.theme.generated.RunNoteAndroidSpacing
+import com.tingchieh.runnote.ui.theme.generated.RunNoteAndroidTypography
 import com.tingchieh.runnote.ui.theme.generated.RunNoteBorders
+import com.tingchieh.runnote.ui.theme.generated.RunNoteBrandScheme
 import com.tingchieh.runnote.ui.theme.generated.RunNoteColors
+import com.tingchieh.runnote.ui.theme.generated.RunNoteDimens
 import com.tingchieh.runnote.ui.theme.generated.RunNoteElevation
+import com.tingchieh.runnote.ui.theme.generated.RunNoteFixedColorSchemes
+import com.tingchieh.runnote.ui.theme.generated.RunNoteMotion
 import com.tingchieh.runnote.ui.theme.generated.RunNoteOpacity
 import com.tingchieh.runnote.ui.theme.generated.RunNoteRadius
 import com.tingchieh.runnote.ui.theme.generated.RunNoteShapes
@@ -23,7 +34,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -32,6 +42,7 @@ import java.io.File
 class DesignTokensTest {
 
     private val json = Json { ignoreUnknownKeys = true }
+    private val sharedColorRefRegex = Regex("""^\{color\.(?:(light|dark)\.)?([a-z0-9-]+\.[a-z0-9-]+)\}$""")
 
     private fun repoRoot(): File {
         val prop = System.getProperty("runnote.repoRoot")
@@ -57,8 +68,29 @@ class DesignTokensTest {
         return Color(argb)
     }
 
+    private fun loadThemeColorMap(file: File): Map<String, String> {
+        val obj = json.parseToJsonElement(file.readText()).jsonObject["color"]!!.jsonObject
+        return obj.mapValues { (_, v) -> v.jsonObject["value"]!!.jsonPrimitive.content }
+    }
+
+    private fun resolveSharedColorRef(
+        ref: String,
+        mode: String,
+        lightMap: Map<String, String>,
+        darkMap: Map<String, String>,
+    ): Color {
+        val match = sharedColorRefRegex.matchEntire(ref)
+            ?: error("Expected shared semantic color ref, got: $ref")
+        val explicitMode = match.groupValues[1].ifEmpty { mode }
+        val semanticKey = match.groupValues[2]
+        val table = if (explicitMode == "dark") darkMap else lightMap
+        val hex = table[semanticKey]
+            ?: error("Shared semantic color $semanticKey missing from themes/$explicitMode.json")
+        return parseCssHexToComposeColor(hex)
+    }
+
     @Test
-    fun tokensVersionAndCountsMatchJsonSource() {
+    fun tokensVersionAndCountsMatchJsonSources() {
         val root = repoRoot()
         val tokensObj = json.parseToJsonElement(
             File(root, "design/tokens/tokens.json").readText(),
@@ -67,13 +99,20 @@ class DesignTokensTest {
         val version = runnoteExt["version"]!!.jsonPrimitive.content
         val expectedColorCount = runnoteExt["counts"]!!.jsonObject["color"]!!.jsonPrimitive.content.toInt()
 
+        val androidObj = json.parseToJsonElement(
+            File(root, "design/tokens/android/android.tokens.json").readText(),
+        ).jsonObject
+        val androidExt = androidObj["\$extensions"]!!.jsonObject["runnote"]!!.jsonObject
+
         assertEquals(version, RUNNOTE_TOKENS_VERSION)
+        assertEquals(version, RUNNOTE_SHARED_TOKENS_VERSION)
+        assertEquals(androidExt["version"]!!.jsonPrimitive.content, RUNNOTE_ANDROID_TOKENS_VERSION)
         assertEquals(expectedColorCount, RUNNOTE_SEMANTIC_COLOR_COUNT)
         assertEquals(158, RUNNOTE_SEMANTIC_COLOR_COUNT)
     }
 
     @Test
-    fun all158LightAndDarkSemanticColorsMatchThemesJsonExactly() {
+    fun sharedSemanticColorsAndPrimitivesEqualThemesJsonExactly() {
         val root = repoRoot()
         verifyThemeMode(
             themeFile = File(root, "design/tokens/themes/light.json"),
@@ -100,92 +139,196 @@ class DesignTokensTest {
     }
 
     @Test
-    fun material3ColorSchemeMapsSemanticTokensAndDisablesDynamicColor() {
-        assertFalse(RUNNOTE_DYNAMIC_COLOR_ENABLED)
+    fun androidBrandRolesMatchAndroidTokensSnapshot() {
+        val root = repoRoot()
+        val lightMap = loadThemeColorMap(File(root, "design/tokens/themes/light.json"))
+        val darkMap = loadThemeColorMap(File(root, "design/tokens/themes/dark.json"))
+        val androidObj = json.parseToJsonElement(
+            File(root, "design/tokens/android/android.tokens.json").readText(),
+        ).jsonObject
+        val brandObj = androidObj["color"]!!.jsonObject["role"]!!.jsonObject["brand"]!!.jsonObject
 
         for (dark in listOf(false, true)) {
-            val semantic = if (dark) RunNoteColors.Dark else RunNoteColors.Light
-            val m3 = RunNoteColors.toMaterial3ColorScheme(darkTheme = dark)
+            val mode = if (dark) "dark" else "light"
+            val expectedRoles = brandObj[mode]!!.jsonObject
+            val actualRoles = RunNoteBrandScheme.roleMap(darkTheme = dark)
+            val scheme = RunNoteBrandScheme.colorScheme(darkTheme = dark)
 
-            assertEquals(semantic.brandPrimary, m3.primary)
-            assertEquals(semantic.brandOnPrimary, m3.onPrimary)
-            assertEquals(semantic.brandPrimarySoft, m3.primaryContainer)
-            assertEquals(semantic.surfaceBackground, m3.background)
-            assertEquals(semantic.textDefault, m3.onBackground)
-            assertEquals(semantic.surfaceDefault, m3.surface)
-            assertEquals(semantic.textDefault, m3.onSurface)
-            assertEquals(semantic.textMuted, m3.onSurfaceVariant)
-            assertEquals(semantic.borderControl, m3.outline)
-            assertEquals(semantic.borderDefault, m3.outlineVariant)
-            assertEquals(semantic.statusError, m3.error)
-            assertEquals(semantic.statusErrorSoft, m3.errorContainer)
-            assertEquals(semantic.overlayScrim, m3.scrim)
-            assertEquals(Color.Transparent, m3.surfaceTint)
+            assertEquals(expectedRoles.size, actualRoles.size)
+            for ((roleName, elem) in expectedRoles) {
+                val ref = elem.jsonObject["\$value"]!!.jsonPrimitive.content
+                val expectedColor = resolveSharedColorRef(ref, mode, lightMap, darkMap)
+                assertEquals(
+                    "Brand role mismatch for $mode.$roleName",
+                    expectedColor,
+                    actualRoles[roleName],
+                )
+            }
+            assertEquals(Color.Transparent, scheme.surfaceTint)
+            assertEquals(scheme, RunNoteColors.toMaterial3ColorScheme(darkTheme = dark))
         }
     }
 
     @Test
-    fun typographyRolesAndTabularNumeralsMatchSpec() {
-        assertEquals(28.sp, RunNoteTypography.pageTitle.fontSize)
-        assertEquals(FontWeight(700), RunNoteTypography.pageTitle.fontWeight)
-        assertEquals(35.sp, RunNoteTypography.pageTitle.lineHeight)
+    fun fixedColorsReferenceSharedSemanticsOnlyAndMatchSnapshot() {
+        val root = repoRoot()
+        val lightMap = loadThemeColorMap(File(root, "design/tokens/themes/light.json"))
+        val darkMap = loadThemeColorMap(File(root, "design/tokens/themes/dark.json"))
+        val androidObj = json.parseToJsonElement(
+            File(root, "design/tokens/android/android.tokens.json").readText(),
+        ).jsonObject
+        val fixedObj = androidObj["color"]!!.jsonObject["fixed"]!!.jsonObject
 
-        assertEquals(20.sp, RunNoteTypography.sectionTitle.fontSize)
-        assertEquals(FontWeight(600), RunNoteTypography.sectionTitle.fontWeight)
+        for (dark in listOf(false, true)) {
+            val mode = if (dark) "dark" else "light"
+            val expectedEntries = fixedObj[mode]!!.jsonObject
+            val actualMap = RunNoteFixedColorSchemes.forTheme(darkTheme = dark).toTokenMap()
 
-        assertEquals(16.sp, RunNoteTypography.body.fontSize)
-        assertEquals(FontWeight(400), RunNoteTypography.body.fontWeight)
-        assertEquals(26.4.sp, RunNoteTypography.body.lineHeight)
+            assertEquals(expectedEntries.size, actualMap.size)
+            for ((roleName, elem) in expectedEntries) {
+                val ref = elem.jsonObject["\$value"]!!.jsonPrimitive.content
+                assertTrue(
+                    "Fixed color $mode.$roleName must reference shared semantic token, got $ref",
+                    sharedColorRefRegex.matches(ref),
+                )
+                val expectedColor = resolveSharedColorRef(ref, mode, lightMap, darkMap)
+                assertEquals(
+                    "Fixed color mismatch for $mode.$roleName",
+                    expectedColor,
+                    actualMap[roleName],
+                )
+            }
+        }
 
-        assertEquals(14.sp, RunNoteTypography.label.fontSize)
-        assertEquals(FontWeight(500), RunNoteTypography.label.fontWeight)
-        assertEquals(FontWeight(600), RunNoteTypography.labelSemibold.fontWeight)
-
-        assertEquals(12.sp, RunNoteTypography.caption.fontSize)
-
-        assertEquals(FontFamily.Monospace, RunNoteTypography.metaMono.fontFamily)
-        assertEquals("tnum", RunNoteTypography.metaMono.fontFeatureSettings)
-
-        assertEquals(FontFamily.Monospace, RunNoteTypography.eyebrowMono.fontFamily)
-        assertEquals(0.12.em, RunNoteTypography.eyebrowMono.letterSpacing)
-
-        assertEquals("tnum", RunNoteTypography.figure.fontFeatureSettings)
-        assertEquals((-0.03).em, RunNoteTypography.figure.letterSpacing)
-
-        assertEquals("tnum", RunNoteTypography.periodHero.fontFeatureSettings)
-        assertEquals("tnum", RunNoteTypography.unitMono.fontFeatureSettings)
+        // Owner decision: recording pill is fixed yellow in both light and dark.
+        assertEquals(RunNoteFixedColorSchemes.Light.recordingPill, RunNoteFixedColorSchemes.Dark.recordingPill)
+        assertEquals(RunNoteFixedColorSchemes.Light.onRecordingPill, RunNoteFixedColorSchemes.Dark.onRecordingPill)
+        assertEquals(parseCssHexToComposeColor("#f5c519"), RunNoteFixedColorSchemes.Light.recordingPill)
+        assertEquals(parseCssHexToComposeColor("#1e2c22"), RunNoteFixedColorSchemes.Light.onRecordingPill)
     }
 
     @Test
-    fun shapesSpacingTouchTargetsAndOpacityMatchSpec() {
+    fun surfaceContainerLuminanceIsMonotonicInLightAndDarkBrandSchemes() {
+        val light = RunNoteBrandScheme.Light
+        val lightLums = listOf(
+            light.surfaceContainerLowest,
+            light.surfaceContainerLow,
+            light.surfaceContainer,
+            light.surfaceContainerHigh,
+            light.surfaceContainerHighest,
+        ).map(DynamicColorValidator::relativeLuminance)
+        for (i in 0 until lightLums.lastIndex) {
+            assertTrue(
+                "Light surfaceContainer[$i]=${lightLums[i]} must be lighter than [${i + 1}]=${lightLums[i + 1]}",
+                lightLums[i] > lightLums[i + 1],
+            )
+        }
+
+        // Fixes Phase A T1: dark surfaceContainer* luminance increases monotonically from Lowest to Highest.
+        val dark = RunNoteBrandScheme.Dark
+        val darkLums = listOf(
+            dark.surfaceContainerLowest,
+            dark.surfaceContainerLow,
+            dark.surfaceContainer,
+            dark.surfaceContainerHigh,
+            dark.surfaceContainerHighest,
+        ).map(DynamicColorValidator::relativeLuminance)
+        for (i in 0 until darkLums.lastIndex) {
+            assertTrue(
+                "Dark surfaceContainer[$i]=${darkLums[i]} must be darker than [${i + 1}]=${darkLums[i + 1]}",
+                darkLums[i] < darkLums[i + 1],
+            )
+        }
+    }
+
+    @Test
+    fun brandAndFixedSchemesMeetContrastRequirements() {
+        for (dark in listOf(false, true)) {
+            val brand = RunNoteBrandScheme.colorScheme(darkTheme = dark)
+            assertTrue("Brand scheme (dark=$dark) must pass runtime contrast validator", DynamicColorValidator.isValid(brand))
+            assertTrue(DynamicColorValidator.contrastRatio(brand.onError, brand.error) >= 4.5)
+            assertTrue(DynamicColorValidator.contrastRatio(brand.onErrorContainer, brand.errorContainer) >= 4.5)
+
+            val fixed = RunNoteFixedColorSchemes.forTheme(darkTheme = dark)
+            assertTrue(DynamicColorValidator.contrastRatio(fixed.onBrand, fixed.brand) >= 4.5)
+            assertTrue(DynamicColorValidator.contrastRatio(fixed.onRecording, fixed.recordingSurface) >= 15.0)
+            assertTrue(DynamicColorValidator.contrastRatio(fixed.onRecordingPill, fixed.recordingPill) >= 7.0)
+            assertTrue(DynamicColorValidator.contrastRatio(fixed.onDataHighlightContainer, fixed.dataHighlightContainer) >= 4.5)
+            assertTrue(DynamicColorValidator.contrastRatio(fixed.onErrorContainer, fixed.errorContainer) >= 4.5)
+            assertTrue(DynamicColorValidator.contrastRatio(fixed.onWarningContainer, fixed.warningContainer) >= 4.5)
+            assertTrue(DynamicColorValidator.contrastRatio(fixed.onSuccessContainer, fixed.successContainer) >= 4.5)
+        }
+    }
+
+    @Test
+    fun androidTypographyShapesDimensAndMotionMatchSpec() {
+        assertEquals(36.sp, RunNoteAndroidTypography.displaySmall.fontSize)
+        assertEquals(32.sp, RunNoteAndroidTypography.headlineLarge.fontSize)
+        assertEquals(22.sp, RunNoteAndroidTypography.titleLarge.fontSize)
+        assertEquals(16.sp, RunNoteAndroidTypography.bodyLarge.fontSize)
+        assertEquals(12.sp, RunNoteAndroidTypography.bodySmall.fontSize)
+        assertEquals(56.sp, RunNoteAndroidTypography.metricHero.fontSize)
+        assertEquals(64.sp, RunNoteAndroidTypography.metricHeroExpanded.fontSize)
+        assertEquals("tnum", RunNoteAndroidTypography.metricHero.fontFeatureSettings)
+        assertEquals("tnum", RunNoteAndroidTypography.metricLarge.fontFeatureSettings)
+        assertEquals("tnum", RunNoteAndroidTypography.metricMedium.fontFeatureSettings)
+        assertEquals("tnum", RunNoteAndroidTypography.metricSmall.fontFeatureSettings)
+        assertEquals("tnum", RunNoteAndroidTypography.recordHeroMax.fontFeatureSettings)
+        assertEquals("tnum", RunNoteAndroidTypography.recordSecondaryMax.fontFeatureSettings)
+        assertEquals(FontFamily.SansSerif, RunNoteAndroidTypography.metricHero.fontFamily)
+        assertEquals(1.5f, RunNoteAndroidTypography.METRIC_MAX_FONT_SCALE, 0.0001f)
+
+        assertEquals(4.dp, RunNoteAndroidRadius.extraSmall)
+        assertEquals(8.dp, RunNoteAndroidRadius.small)
+        assertEquals(12.dp, RunNoteAndroidRadius.medium)
+        assertEquals(16.dp, RunNoteAndroidRadius.large)
+        assertEquals(28.dp, RunNoteAndroidRadius.extraLarge)
+        assertEquals(RunNoteAndroidShapes.small, RunNoteAndroidShapes.Material3Shapes.small)
+        assertEquals(RunNoteAndroidShapes.large, RunNoteAndroidShapes.Material3Shapes.large)
+
+        assertEquals(4.dp, RunNoteAndroidSpacing.space1)
+        assertEquals(16.dp, RunNoteAndroidSpacing.space4)
+        assertEquals(48.dp, RunNoteAndroidSpacing.space12)
+
+        assertEquals(16.dp, RunNoteDimens.pageMarginCompact)
+        assertEquals(24.dp, RunNoteDimens.pageMarginMedium)
+        assertEquals(640.dp, RunNoteDimens.contentMaxWidthSingle)
+        assertEquals(360.dp, RunNoteDimens.paneListWidth)
+        assertEquals(56.dp, RunNoteDimens.listItemHeight1)
+        assertEquals(72.dp, RunNoteDimens.listItemHeight2)
+        assertEquals(88.dp, RunNoteDimens.listItemHeight3)
+        assertEquals(160.dp, RunNoteDimens.chartHeightCompact)
+        assertEquals(240.dp, RunNoteDimens.mapHeroHeightMin)
+        assertEquals(420.dp, RunNoteDimens.mapHeroHeightMax)
+        assertTrue(RunNoteDimens.touchMin >= 48.dp)
+        assertEquals(48.dp, RunNoteDimens.touchMin)
+        assertEquals(8.dp, RunNoteDimens.touchGapMin)
+
+        assertEquals(0.dp, RunNoteAndroidElevation.level0)
+        assertEquals(1.dp, RunNoteAndroidElevation.level1)
+        assertEquals(3.dp, RunNoteAndroidElevation.level2)
+        assertEquals(6.dp, RunNoteAndroidElevation.level3)
+
+        assertEquals(200, RunNoteMotion.destinationFadeMs)
+        assertEquals(300, RunNoteMotion.sharedAxisMs)
+        assertEquals(400, RunNoteMotion.containerTransformMs)
+        assertEquals(0.8f, RunNoteMotion.fabExpressiveDampingRatio, 0.0001f)
+        assertEquals(380f, RunNoteMotion.fabExpressiveStiffness, 0.0001f)
+    }
+
+    @Test
+    fun legacyCompatibilityTokensRemainIntactDuringPhaseBTransition() {
+        assertEquals(28.sp, RunNoteTypography.pageTitle.fontSize)
+        assertEquals(FontWeight(700), RunNoteTypography.pageTitle.fontWeight)
+        assertEquals(FontFamily.Monospace, RunNoteTypography.metaMono.fontFamily)
+        assertEquals("tnum", RunNoteTypography.metaMono.fontFeatureSettings)
+        assertEquals((-0.03).em, RunNoteTypography.figure.letterSpacing)
         assertEquals(10.dp, RunNoteRadius.controlEditorial)
-        assertEquals(10.dp, RunNoteRadius.field)
-        assertEquals(4.dp, RunNoteRadius.sheet)
-        assertEquals(12.dp, RunNoteRadius.well)
-        assertEquals(16.dp, RunNoteRadius.header)
-        assertEquals(16.dp, RunNoteRadius.receiptSheet)
-        assertEquals(24.dp, RunNoteRadius.card)
-        assertEquals(RunNoteShapes.controlEditorial, RunNoteShapes.Material3Shapes.small)
-        assertEquals(RunNoteShapes.header, RunNoteShapes.Material3Shapes.large)
-
+        assertEquals(RunNoteAndroidShapes.Material3Shapes, RunNoteShapes.Material3Shapes)
         assertEquals(4.dp, RunNoteSpacing.space1)
-        assertEquals(8.dp, RunNoteSpacing.space2)
-        assertEquals(12.dp, RunNoteSpacing.space3)
-        assertEquals(16.dp, RunNoteSpacing.space4)
-        assertEquals(24.dp, RunNoteSpacing.space6)
-        assertEquals(32.dp, RunNoteSpacing.space8)
-        assertEquals(48.dp, RunNoteSpacing.space12)
-
         assertEquals(1.dp, RunNoteBorders.hairline)
-        assertEquals(2.dp, RunNoteBorders.rule)
-        assertEquals(3.dp, RunNoteBorders.statusStrip)
-
-        assertTrue(RunNoteTouchTargets.minAndroid >= 48.dp)
         assertEquals(48.dp, RunNoteTouchTargets.minAndroid)
-        assertEquals(48.dp, RunNoteTouchTargets.fieldTouch)
-
         assertEquals(0.45f, RunNoteOpacity.disabledButton, 0.0001f)
-        assertEquals(0.55f, RunNoteOpacity.disabled, 0.0001f)
         assertEquals(0.dp, RunNoteElevation.level0)
     }
 }

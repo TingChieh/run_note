@@ -528,7 +528,7 @@ private fun InkPage(modifier: Modifier, content: @Composable ColumnScope.() -> U
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(RunNoteTheme.colors.surfaceRecording)
+            .background(RunNoteTheme.fixed.recordingSurface)
             .testTag("record_screen"),
     ) {
         Column(
@@ -543,7 +543,7 @@ private fun InkPage(modifier: Modifier, content: @Composable ColumnScope.() -> U
 
 @Composable
 private fun SavingPage(error: String?, onRetry: () -> Unit, modifier: Modifier) {
-    val ink = RunNoteTheme.colors.textRecording
+    val ink = RunNoteTheme.fixed.onRecording
     InkPage(modifier) {
         Spacer(Modifier.weight(1f))
         if (error == null) {
@@ -576,8 +576,7 @@ private fun ActivePage(
     modifier: Modifier,
     zone: ZoneId,
 ) {
-    val colors = RunNoteTheme.colors
-    val ink = colors.textRecording
+    val ink = RunNoteTheme.fixed.onRecording
     val session = screen.session
     val elapsed = session.elapsedMs(nowElapsedMs)
     var confirmFinish by rememberSaveable { mutableStateOf(false) }
@@ -707,7 +706,7 @@ fun statusLine(session: RecordingSession, gps: GpsSignal, online: Boolean): Stri
 
 @Composable
 private fun InkNotice(text: String, tag: String) {
-    val ink = RunNoteTheme.colors.textRecording
+    val ink = RunNoteTheme.fixed.onRecording
     Text(
         text = text,
         style = RunNoteTheme.typography.label,
@@ -723,7 +722,7 @@ private fun InkNotice(text: String, tag: String) {
 
 @Composable
 private fun RecordingFigures(distanceM: Double, elapsedMs: Long) {
-    val ink = RunNoteTheme.colors.textRecording
+    val ink = RunNoteTheme.fixed.onRecording
     val km = formatKm(distanceM)
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val heroSize = fitFontSize(maxWidth, km.length + 1, RunNoteFontSizes.recHeroMax)
@@ -753,7 +752,7 @@ private fun RecordingFigures(distanceM: Double, elapsedMs: Long) {
 
 @Composable
 private fun FigureRow(label: String, value: String, size: TextUnit, tag: String) {
-    val ink = RunNoteTheme.colors.textRecording
+    val ink = RunNoteTheme.fixed.onRecording
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.Bottom,
@@ -789,11 +788,11 @@ private fun recNumberStyle(size: TextUnit, spacing: TextUnit) = TextStyle(
 /** The single ink action: 76 dp, full width, high contrast on the recording surface. */
 @Composable
 private fun InkButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val colors = RunNoteTheme.colors
+    val fixed = RunNoteTheme.fixed
     Button(
         onClick = onClick,
         shape = RunNoteTheme.shapes.controlEditorial,
-        colors = ButtonDefaults.buttonColors(containerColor = colors.textRecording, contentColor = colors.surfaceRecording),
+        colors = ButtonDefaults.buttonColors(containerColor = fixed.onRecording, contentColor = fixed.recordingSurface),
         elevation = ButtonDefaults.buttonElevation(RunNoteTheme.elevation.level0, RunNoteTheme.elevation.level0),
         modifier = modifier
             .fillMaxWidth()
@@ -815,7 +814,7 @@ private fun HoldToConfirmButton(
     modifier: Modifier = Modifier,
     holdMillis: Int = 1_500,
 ) {
-    val ink = RunNoteTheme.colors.textRecording
+    val ink = RunNoteTheme.fixed.onRecording
     val fill = ink.copy(alpha = RunNoteTheme.opacity.glass * 2)
     val progress = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
