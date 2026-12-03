@@ -36,6 +36,30 @@ class TrackGeometryAndStyleTest {
     }
 
     @Test
+    fun simplifyPolylinePreservesCollinearOutAndBackTurnaround() {
+        // Straight out-and-back route: 2,500 points east to (121.10, 31.00) and 2,500 points back
+        // to (121.0001, 31.00), exceeding the 4,000-point simplification threshold.
+        val outbound = (0..2_500).map { i ->
+            RoutePoint(lon = 121.0 + (0.1 * i / 2_500.0), lat = 31.0)
+        }
+        val inbound = (1..2_499).map { i ->
+            RoutePoint(lon = 121.1 - (0.0999 * i / 2_499.0), lat = 31.0)
+        }
+        val outAndBack = outbound + inbound
+        assertTrue(outAndBack.size > TrackGeometry.DEFAULT_ROUTE_MAX_POINTS)
+
+        val simplified = TrackGeometry.simplifyPolyline(outAndBack, maxPoints = 500)
+        assertTrue("Expected <= 500 points, got ${simplified.size}", simplified.size <= 500)
+        assertEquals(outAndBack.first(), simplified.first())
+        assertEquals(outAndBack.last(), simplified.last())
+        val maxLon = simplified.maxOf { it.lon }
+        assertTrue(
+            "Out-and-back turnaround at lon=121.1 must be preserved (got maxLon=$maxLon)",
+            maxLon >= 121.099,
+        )
+    }
+
+    @Test
     fun routeBoundsExpandsSinglePointAndIgnoresInvalidPoints() {
         val bounds = TrackGeometry.computeBounds(
             listOf(

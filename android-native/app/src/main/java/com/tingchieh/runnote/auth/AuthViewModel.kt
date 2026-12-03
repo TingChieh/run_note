@@ -250,7 +250,7 @@ class AuthViewModel(
     }
 
     fun refreshSession() {
-        val (startEpoch, opId, startSession) = synchronized(stateLock) {
+        val (startEpoch, opId, startAuthEpoch) = synchronized(stateLock) {
             val current = _uiState.value as? AuthUiState.Authenticated ?: return
             if (current.isRefreshing || current.isLoggingOut) return
             val op = ++activeRefreshOpId
@@ -259,14 +259,18 @@ class AuthViewModel(
                 statusMessage = null,
                 errorMessage = null,
             )
-            Triple(uiSessionEpoch, op, current.session)
+            Triple(uiSessionEpoch, op, current.authSessionEpoch)
         }
         viewModelScope.launch {
             val result = repository.refreshSession()
             synchronized(stateLock) {
                 if (uiSessionEpoch != startEpoch || activeRefreshOpId != opId) return@synchronized
                 val state = _uiState.value as? AuthUiState.Authenticated ?: return@synchronized
-                if (state.isLoggingOut || state.session != startSession) return@synchronized
+                // Fence by authSessionEpoch rather than exact session token equality so that if a
+                // concurrent automatic 401 refresh rotates tokens within the same session via
+                // onSessionUpdated while this manual refresh waited on refreshMutex, we still
+                // complete and clear isRefreshing.
+                if (state.isLoggingOut || state.authSessionEpoch != startAuthEpoch) return@synchronized
                 when (result) {
                     is RefreshResult.Success -> {
                         _uiState.value = AuthUiState.Authenticated(

@@ -145,11 +145,11 @@ object TrackGeometry {
         if (valid.size <= maxPoints || valid.size <= 2 || maxPoints < 2) return valid
 
         val bounds = computeBounds(valid) ?: return valid
-        val span = max(bounds.east - bounds.west, bounds.north - bounds.south)
-        if (span <= 0.0) return listOf(valid.first(), valid.last())
+        val diagSpan = hypot(bounds.east - bounds.west, bounds.north - bounds.south)
+        if (diagSpan <= 0.0) return listOf(valid.first(), valid.last())
 
         var low = 0.0
-        var high = span
+        var high = diagSpan
         var best = valid
 
         repeat(16) {
@@ -182,7 +182,7 @@ object TrackGeometry {
             val b = points[endIdx]
 
             for (i in (startIdx + 1) until endIdx) {
-                val dist = perpendicularDistance(points[i], a, b)
+                val dist = pointToSegmentDistance(points[i], a, b)
                 if (dist > maxDist) {
                     maxDist = dist
                     maxIdx = i
@@ -202,15 +202,19 @@ object TrackGeometry {
         return result
     }
 
-    private fun perpendicularDistance(p: RoutePoint, a: RoutePoint, b: RoutePoint): Double {
+    // Distance from point [p] to finite segment [a]..[b] (projection clamped to [0, 1]) so
+    // collinear out-and-back routes retain their turnaround error instead of collapsing to zero.
+    private fun pointToSegmentDistance(p: RoutePoint, a: RoutePoint, b: RoutePoint): Double {
         val dx = b.lon - a.lon
         val dy = b.lat - a.lat
-        if (dx == 0.0 && dy == 0.0) {
+        val lenSq = dx * dx + dy * dy
+        if (lenSq == 0.0) {
             return hypot(p.lon - a.lon, p.lat - a.lat)
         }
-        val num = abs(dy * p.lon - dx * p.lat + b.lon * a.lat - b.lat * a.lon)
-        val den = hypot(dx, dy)
-        return num / den
+        val t = (((p.lon - a.lon) * dx + (p.lat - a.lat) * dy) / lenSq).coerceIn(0.0, 1.0)
+        val projLon = a.lon + t * dx
+        val projLat = a.lat + t * dy
+        return hypot(p.lon - projLon, p.lat - projLat)
     }
 
     fun buildRouteGeoJson(route: ActivityRouteData): JsonObject {

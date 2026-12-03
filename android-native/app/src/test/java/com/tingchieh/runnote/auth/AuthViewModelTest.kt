@@ -3,6 +3,7 @@ package com.tingchieh.runnote.auth
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -397,5 +398,60 @@ class AuthViewModelTest {
         val expired = vm.uiState.value as AuthUiState.Unauthenticated
         assertEquals("当前会话已过期", expired.errorMessage)
         assertNotSame(secondStoreOwner, vm.companionViewModelStoreOwner)
+    }
+
+    @Test
+    fun manualRefreshCompletesAndClearsBusyStateWhenConcurrentAutomaticRefreshUpdatesSession() = runTest(testDispatcher) {
+        val api = FakeMobileAuthApi()
+        val store = FakeTokenStore()
+        val repo = MobileAuthRepository(api, store, "Test", "2.7.3", true)
+        val vm = AuthViewModel(repo, "http://10.0.2.2:8000")
+        runCurrent()
+
+        vm.onEmailChange("runner@example.test")
+        vm.onPasswordChange("valid-password-12345")
+        api.nextLogin = Result.success(sampleAuthData("access-1", "refresh-1"))
+        vm.submitLogin()
+        runCurrent()
+
+        val initialAuthed = vm.uiState.value as AuthUiState.Authenticated
+        val originEpoch = initialAuthed.authSessionEpoch
+
+        val refreshStarted = CompletableDeferred<Unit>()
+        val releaseRefresh = CompletableDeferred<MobileAuthData>()
+        api.refreshHandler = {
+            refreshStarted.complete(Unit)
+            releaseRefresh.await()
+        }
+
+        // 1) Companion automatic refresh starts and holds refreshMutex.
+        val autoRefreshJob = async {
+            val result = repo.refreshSessionForAccessToken(
+                failedAccessToken = "access-1",
+                expectedEpoch = originEpoch,
+            )
+            if (result is RefreshResult.Success) {
+                vm.onSessionUpdated(originEpoch, result.session)
+            }
+            result
+        }
+        runCurrent()
+        refreshStarted.await()
+
+        // 2) User taps manual "刷新会话" while automatic refresh is in-flight.
+        vm.refreshSession()
+        runCurrent()
+        assertTrue((vm.uiState.value as AuthUiState.Authenticated).isRefreshing)
+
+        // 3) Automatic refresh completes, updates session via onSessionUpdated, and releases mutex.
+        releaseRefresh.complete(sampleAuthData("access-2", "refresh-2"))
+        autoRefreshJob.await()
+        runCurrent()
+
+        // 4) Manual refresh must complete cleanly, clearing isRefreshing so logout/refresh stay usable.
+        val settled = vm.uiState.value as AuthUiState.Authenticated
+        assertFalse("Manual refresh must clear isRefreshing even after concurrent onSessionUpdated", settled.isRefreshing)
+        assertEquals("access-2", settled.session.accessToken)
+        assertEquals("会话令牌已刷新", settled.statusMessage)
     }
 }
