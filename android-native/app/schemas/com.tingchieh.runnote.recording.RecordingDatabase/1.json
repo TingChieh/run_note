@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "8e3cae77ec1e974e8802b9fe66cd918d",
+    "identityHash": "73c264f564746b461679482b56c53960",
     "entities": [
       {
         "tableName": "recording_session",
@@ -176,7 +176,7 @@
       },
       {
         "tableName": "upload_queue",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`idempotency_key` TEXT NOT NULL, `account_key` TEXT NOT NULL, `timezone` TEXT NOT NULL, `started_at_ms` INTEGER NOT NULL, `ended_at_ms` INTEGER NOT NULL, `active_ms` INTEGER NOT NULL, `preview_distance_m` REAL NOT NULL, `point_count` INTEGER NOT NULL, `segment_count` INTEGER NOT NULL, `gpx` TEXT NOT NULL, `status` TEXT NOT NULL, `attempt_count` INTEGER NOT NULL, `next_retry_at_ms` INTEGER, `last_error` TEXT, `permanent_error` INTEGER NOT NULL, `uploaded_activity_id` TEXT, `server_distance_m` REAL, `server_elapsed_s` REAL, `created_at_ms` INTEGER NOT NULL, `updated_at_ms` INTEGER NOT NULL, PRIMARY KEY(`idempotency_key`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`idempotency_key` TEXT NOT NULL, `account_key` TEXT NOT NULL, `timezone` TEXT NOT NULL, `started_at_ms` INTEGER NOT NULL, `ended_at_ms` INTEGER NOT NULL, `active_ms` INTEGER NOT NULL, `preview_distance_m` REAL NOT NULL, `point_count` INTEGER NOT NULL, `segment_count` INTEGER NOT NULL, `status` TEXT NOT NULL, `attempt_count` INTEGER NOT NULL, `next_retry_at_ms` INTEGER, `last_error` TEXT, `permanent_error` INTEGER NOT NULL, `uploaded_activity_id` TEXT, `server_distance_m` REAL, `server_elapsed_s` REAL, `created_at_ms` INTEGER NOT NULL, `updated_at_ms` INTEGER NOT NULL, PRIMARY KEY(`idempotency_key`))",
         "fields": [
           {
             "fieldPath": "idempotencyKey",
@@ -230,12 +230,6 @@
             "fieldPath": "segmentCount",
             "columnName": "segment_count",
             "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "gpx",
-            "columnName": "gpx",
-            "affinity": "TEXT",
             "notNull": true
           },
           {
@@ -312,11 +306,42 @@
             "createSql": "CREATE INDEX IF NOT EXISTS `index_upload_queue_account_key_created_at_ms` ON `${TABLE_NAME}` (`account_key`, `created_at_ms`)"
           }
         ]
+      },
+      {
+        "tableName": "upload_payload",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`idempotency_key` TEXT NOT NULL, `chunk_index` INTEGER NOT NULL, `data` TEXT NOT NULL, PRIMARY KEY(`idempotency_key`, `chunk_index`))",
+        "fields": [
+          {
+            "fieldPath": "idempotencyKey",
+            "columnName": "idempotency_key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "chunkIndex",
+            "columnName": "chunk_index",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "data",
+            "columnName": "data",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "idempotency_key",
+            "chunk_index"
+          ]
+        }
       }
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '8e3cae77ec1e974e8802b9fe66cd918d')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '73c264f564746b461679482b56c53960')"
     ]
   }
 }

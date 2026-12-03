@@ -183,6 +183,13 @@ class RecordScreenUiTest {
     }
 
     @Test
+    fun aStorageFailureWhileRecordingIsShown() {
+        show(active(syntheticSession(RecordingPhase.RECORDING)).copy(error = "无法写入本机存储，请检查存储空间"))
+        compose.onNodeWithTag("record_storage_error").assertTextContains("新的轨迹点暂时没有保存", substring = true)
+        compose.onNodeWithTag("record_pause").assertIsDisplayed()
+    }
+
+    @Test
     fun pausedOffersResumeAndAGuardedFinish() {
         show(active(syntheticSession(RecordingPhase.PAUSED)))
         compose.onNodeWithTag("record_status_line").assertTextContains("‖ 已暂停")

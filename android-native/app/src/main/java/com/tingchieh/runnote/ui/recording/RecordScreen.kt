@@ -124,7 +124,7 @@ fun RecordScreen(
             if (screen.session.phase == RecordingPhase.FINISHING) {
                 SavingPage(state.error, actions.onFinish, modifier)
             } else {
-                ActivePage(screen, state.online, nowElapsedMs, actions, modifier, zone)
+                ActivePage(screen, state.online, state.error, nowElapsedMs, actions, modifier, zone)
             }
         is RecordScreenState.Finished -> FinishedPage(screen, state, nowWallMs, actions, modifier, zone)
         RecordScreenState.ForeignSession -> LightPage(actions.onBack, modifier) {
@@ -570,6 +570,7 @@ private fun SavingPage(error: String?, onRetry: () -> Unit, modifier: Modifier) 
 private fun ActivePage(
     screen: RecordScreenState.Active,
     online: Boolean,
+    storageError: String?,
     nowElapsedMs: Long,
     actions: RecordActions,
     modifier: Modifier,
@@ -607,6 +608,10 @@ private fun ActivePage(
             )
         } else if (session.recoveredAtWallMs != null && session.phase == RecordingPhase.RECORDING) {
             InkNotice(text = "记录曾被系统中断，已继续记录；中断期间没有轨迹。", tag = "record_auto_resumed_notice")
+        }
+        if (storageError != null) {
+            // Points (or a pause) failed to persist: say plainly that the track is not being kept.
+            InkNotice(text = "$storageError。新的轨迹点暂时没有保存，记录可能不完整。", tag = "record_storage_error")
         }
         if (session.pointLimitReached) {
             InkNotice(text = "轨迹点已达上限 ${com.tingchieh.runnote.recording.RecordingStateMachine.MAX_POINTS}，请结束本次记录。", tag = "record_point_limit")

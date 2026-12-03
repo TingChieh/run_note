@@ -53,7 +53,8 @@ data class TrackPointEntity(
 
 /**
  * A finished recording waiting for (or done with) upload. [idempotencyKey] is the session id and
- * the request's Idempotency-Key; the GPX is cleared once the server has the activity.
+ * the request's Idempotency-Key. The GPX itself lives in [UploadPayloadChunkEntity] rows so no
+ * single row outgrows Android's 2 MiB cursor window; it is deleted once the server has the activity.
  */
 @Entity(
     tableName = "upload_queue",
@@ -69,7 +70,6 @@ data class UploadQueueEntity(
     @ColumnInfo(name = "preview_distance_m") val previewDistanceM: Double,
     @ColumnInfo(name = "point_count") val pointCount: Int,
     @ColumnInfo(name = "segment_count") val segmentCount: Int,
-    @ColumnInfo(name = "gpx") val gpx: String,
     @ColumnInfo(name = "status") val status: String,
     @ColumnInfo(name = "attempt_count") val attemptCount: Int,
     @ColumnInfo(name = "next_retry_at_ms") val nextRetryAtMs: Long?,
@@ -80,6 +80,17 @@ data class UploadQueueEntity(
     @ColumnInfo(name = "server_elapsed_s") val serverElapsedS: Double?,
     @ColumnInfo(name = "created_at_ms") val createdAtMs: Long,
     @ColumnInfo(name = "updated_at_ms") val updatedAtMs: Long,
+)
+
+/** One slice (at most [RecordingStore.PAYLOAD_CHUNK_CHARS] characters) of a queued run's GPX. */
+@Entity(
+    tableName = "upload_payload",
+    primaryKeys = ["idempotency_key", "chunk_index"],
+)
+data class UploadPayloadChunkEntity(
+    @ColumnInfo(name = "idempotency_key") val idempotencyKey: String,
+    @ColumnInfo(name = "chunk_index") val chunkIndex: Int,
+    @ColumnInfo(name = "data") val data: String,
 )
 
 @Dao
@@ -121,7 +132,22 @@ interface RecordingDao {
     fun queueItem(key: String): UploadQueueEntity?
 
     @Query("DELETE FROM upload_queue WHERE account_key = :accountKey AND idempotency_key = :key")
-    fun deleteQueueItem(accountKey: String, key: String)
+    fun deleteQueueItem(accountKey: String, key: String): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    fun insertPayloadChunks(rows: List<UploadPayloadChunkEntity>)
+
+    @Query("SELECT data FROM upload_payload WHERE idempotency_key = :key ORDER BY chunk_index")
+    fun payloadChunks(key: String): List<String>
+
+    @Query("SELECT COUNT(*) FROM upload_payload WHERE idempotency_key = :key")
+    fun payloadChunkCount(key: String): Int
+
+    @Query("DELETE FROM upload_payload WHERE idempotency_key = :key")
+    fun deletePayload(key: String)
+
+    @Query("DELETE FROM upload_payload WHERE idempotency_key NOT IN (SELECT idempotency_key FROM upload_queue)")
+    fun deleteOrphanPayloads()
 
     /** A request cut off by process death is due again now (the server dedups it by its key). */
     @Query("UPDATE upload_queue SET status = 'PENDING', next_retry_at_ms = NULL WHERE status = 'UPLOADING'")
@@ -138,7 +164,7 @@ interface RecordingDao {
 const val RECORDING_SCHEMA_VERSION = 1
 
 @Database(
-    entities = [RecordingSessionEntity::class, TrackPointEntity::class, UploadQueueEntity::class],
+    entities = [RecordingSessionEntity::class, TrackPointEntity::class, UploadQueueEntity::class, UploadPayloadChunkEntity::class],
     version = RECORDING_SCHEMA_VERSION,
     exportSchema = true,
 )

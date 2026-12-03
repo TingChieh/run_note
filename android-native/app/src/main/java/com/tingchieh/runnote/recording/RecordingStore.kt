@@ -69,7 +69,7 @@ class RecordingStore(private val database: RecordingDatabase) {
      */
     fun finalize(session: RecordingSession, gpx: GpxWriter.Result, nowMs: Long): UploadItem {
         database.runInTransaction {
-            dao.insertQueueItem(
+            val inserted = dao.insertQueueItem(
                 UploadQueueEntity(
                     idempotencyKey = session.sessionId,
                     accountKey = session.accountKey,
@@ -80,7 +80,6 @@ class RecordingStore(private val database: RecordingDatabase) {
                     previewDistanceM = session.distanceM,
                     pointCount = gpx.pointCount,
                     segmentCount = gpx.segmentCount,
-                    gpx = gpx.xml,
                     status = UploadStatus.PENDING.name,
                     attemptCount = 0,
                     nextRetryAtMs = null,
@@ -93,6 +92,14 @@ class RecordingStore(private val database: RecordingDatabase) {
                     updatedAtMs = nowMs,
                 ),
             )
+            if (inserted != -1L) {
+                // A repeat (row already queued) keeps the first payload, like the first row.
+                dao.insertPayloadChunks(
+                    gpx.xml.chunked(PAYLOAD_CHUNK_CHARS).mapIndexed { index, data ->
+                        UploadPayloadChunkEntity(session.sessionId, index, data)
+                    },
+                )
+            }
             dao.deletePoints(session.sessionId)
             dao.deleteSession(session.sessionId)
         }
@@ -110,8 +117,10 @@ class RecordingStore(private val database: RecordingDatabase) {
 
     fun queueItem(key: String): UploadItem? = dao.queueItem(key)?.toModel()
 
-    fun gpx(accountKey: String, key: String): String? =
-        dao.queueItem(key)?.takeIf { it.accountKey == accountKey }?.gpx?.takeIf { it.isNotEmpty() }
+    fun gpx(accountKey: String, key: String): String? = database.runInTransaction<String?> {
+        if (dao.queueItem(key)?.accountKey != accountKey) return@runInTransaction null
+        dao.payloadChunks(key).joinToString("").takeIf { it.isNotEmpty() }
+    }
 
     /** Writes [item]'s mutable fields; the GPX is kept unless the item is uploaded. */
     fun updateQueueItem(item: UploadItem) {
@@ -129,18 +138,27 @@ class RecordingStore(private val database: RecordingDatabase) {
                     serverDistanceM = item.serverDistanceM,
                     serverElapsedS = item.serverElapsedS,
                     updatedAtMs = item.updatedAtMs,
-                    gpx = if (item.status == UploadStatus.UPLOADED) "" else current.gpx,
                 ),
             )
+            if (item.status == UploadStatus.UPLOADED) dao.deletePayload(item.idempotencyKey)
         }
     }
 
-    fun deleteQueueItem(accountKey: String, key: String) = dao.deleteQueueItem(accountKey, key)
+    fun deleteQueueItem(accountKey: String, key: String) {
+        database.runInTransaction {
+            if (dao.deleteQueueItem(accountKey, key) > 0) dao.deletePayload(key)
+        }
+    }
 
     /** An upload cut short by a process kill is simply pending again: the key makes it safe to resend. */
     fun resetInterruptedUploads() = dao.resetInterruptedUploads()
 
-    fun pruneUploaded(accountKey: String, keep: Int = KEEP_UPLOADED) = dao.pruneUploaded(accountKey, keep)
+    fun pruneUploaded(accountKey: String, keep: Int = KEEP_UPLOADED) {
+        database.runInTransaction {
+            dao.pruneUploaded(accountKey, keep)
+            dao.deleteOrphanPayloads()
+        }
+    }
 
     private fun RecordingSessionEntity.toModel(last: TrackPoint?) = RecordingSession(
         sessionId = sessionId,
@@ -210,6 +228,9 @@ class RecordingStore(private val database: RecordingDatabase) {
     companion object {
         const val DATABASE_NAME = "runnote_recording.db"
         const val KEEP_UPLOADED = 10
+
+        /** GPX characters per payload row: far below the 2 MiB cursor window even as UTF-8. */
+        const val PAYLOAD_CHUNK_CHARS = 256 * 1024
 
         /** Outside Android backup, with deleted rows overwritten on disk. */
         fun openDatabase(
