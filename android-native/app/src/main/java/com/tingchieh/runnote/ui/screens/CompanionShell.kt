@@ -1,74 +1,34 @@
 package com.tingchieh.runnote.ui.screens
 
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.NavigationRailItemDefaults
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
-import com.tingchieh.runnote.health.HealthDataSource
-import com.tingchieh.runnote.ui.companion.OfflineSupport
-import com.tingchieh.runnote.ui.companion.SyncViewModel
-import com.tingchieh.runnote.ui.components.OfflineSyncBanner
-import com.tingchieh.runnote.ui.components.formatSyncTime
-import com.tingchieh.runnote.ui.health.HealthRoute
-import com.tingchieh.runnote.cache.accountKeyOf
-import com.tingchieh.runnote.recording.FinishOutcome
-import com.tingchieh.runnote.recording.RecordingPhase
-import com.tingchieh.runnote.ui.recording.RecordRoute
-import com.tingchieh.runnote.ui.recording.RecordingSupport
-import com.tingchieh.runnote.ui.recording.activeSessionFor
-import com.tingchieh.runnote.ui.recording.formatKm
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.role
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -81,12 +41,31 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.tingchieh.runnote.R
 import com.tingchieh.runnote.auth.AuthUiState
+import com.tingchieh.runnote.cache.accountKeyOf
 import com.tingchieh.runnote.data.CompanionRepository
+import com.tingchieh.runnote.health.HealthDataSource
+import com.tingchieh.runnote.recording.FinishOutcome
+import com.tingchieh.runnote.recording.RecordingPhase
 import com.tingchieh.runnote.ui.companion.ActivitiesViewModel
 import com.tingchieh.runnote.ui.companion.ActivityDetailViewModel
 import com.tingchieh.runnote.ui.companion.DashboardViewModel
 import com.tingchieh.runnote.ui.companion.FootprintsViewModel
+import com.tingchieh.runnote.ui.companion.OfflineSupport
+import com.tingchieh.runnote.ui.companion.SyncViewModel
+import com.tingchieh.runnote.ui.components.formatSyncTime
+import com.tingchieh.runnote.ui.health.HealthRoute
+import com.tingchieh.runnote.ui.navigation.RunNoteNavDestination
+import com.tingchieh.runnote.ui.navigation.RunNotePrimaryFabState
+import com.tingchieh.runnote.ui.navigation.RunNoteScaffold
+import com.tingchieh.runnote.ui.navigation.RunNoteTopBarAction
+import com.tingchieh.runnote.ui.navigation.RunNoteTopBarConfig
+import com.tingchieh.runnote.ui.recording.RecordRoute
+import com.tingchieh.runnote.ui.recording.RecordingSupport
+import com.tingchieh.runnote.ui.recording.activeSessionFor
+import com.tingchieh.runnote.ui.recording.formatKm
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 enum class CompanionTab(
     val route: String,
@@ -104,7 +83,8 @@ private const val ROUTE_ACTIVITY_DETAIL = "activity/{activityId}"
 private const val ARG_ACTIVITY_ID = "activityId"
 private const val ROUTE_HEALTH = "health"
 private const val ROUTE_RECORD = "record"
-private const val EXPANDED_WIDTH_DP = 840
+
+private val TOP_LEVEL_ROUTES: Set<String> = CompanionTab.entries.mapTo(mutableSetOf()) { it.route }
 
 @Composable
 fun CompanionShell(
@@ -120,13 +100,12 @@ fun CompanionShell(
     recordingSupport: RecordingSupport? = null,
     openRecordingRequest: Int = 0,
 ) {
-    val colors = RunNoteTheme.colors
+    val fixed = RunNoteTheme.fixed
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
-    // Pushed screens own the whole window: no bottom bar or rail.
-    val isDetailRoute = currentRoute == ROUTE_ACTIVITY_DETAIL || currentRoute == ROUTE_HEALTH ||
+    val isPushedRoute = currentRoute == ROUTE_ACTIVITY_DETAIL || currentRoute == ROUTE_HEALTH ||
         currentRoute == ROUTE_RECORD
-    val useRail = LocalConfiguration.current.screenWidthDp >= EXPANDED_WIDTH_DP
+    val isFullScreenRecord = currentRoute == ROUTE_RECORD
 
     // Scope all companion ViewModels to the authenticated session store (owned by AuthViewModel
     // in production, or a local disposable store in standalone tests) so logout / expiration
@@ -196,13 +175,30 @@ fun CompanionShell(
         appliedRevision = revision
     }
 
-    val navigateToTab: (CompanionTab) -> Unit = { tab ->
-        navController.navigate(tab.route) {
-            popUpTo(navController.graph.findStartDestination().id) {
-                saveState = true
+    val snackbarHostState = remember { SnackbarHostState() }
+    val snackbarScope = rememberCoroutineScope()
+    val syncError = syncState?.errorMessage
+    LaunchedEffect(syncError) {
+        if (syncError != null) {
+            val result = snackbarHostState.showSnackbar(
+                message = "同步失败：$syncError",
+                actionLabel = "重试",
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                requestSync()
             }
-            launchSingleTop = true
-            restoreState = true
+        }
+    }
+
+    val navigateToTab: (CompanionTab) -> Unit = { tab ->
+        if (currentRoute != tab.route) {
+            navController.navigate(tab.route) {
+                popUpTo(navController.graph.findStartDestination().id) {
+                    saveState = true
+                }
+                launchSingleTop = true
+                restoreState = true
+            }
         }
     }
 
@@ -231,7 +227,154 @@ fun CompanionShell(
         }
     }
 
-    val navHost: @Composable (Modifier) -> Unit = { contentModifier ->
+    val destinations = remember {
+        CompanionTab.entries.map { tab ->
+            RunNoteNavDestination(
+                route = tab.route,
+                label = tab.label,
+                iconRes = tab.iconRes,
+                testTag = tab.testTag,
+            )
+        }
+    }
+
+    val primaryFab: RunNotePrimaryFabState = when {
+        isPushedRoute || openRecord == null -> RunNotePrimaryFabState.Hidden
+        activeRecording != null -> {
+            val statusPrefix = if (activeRecording.phase == RecordingPhase.RECORDING) "● 记录中" else "‖ 记录已暂停"
+            val railPrefix = if (activeRecording.phase == RecordingPhase.RECORDING) "● 记录中" else "‖ 已暂停"
+            val km = formatKm(activeRecording.distanceM)
+            RunNotePrimaryFabState.RecordingInProgress(
+                text = "$statusPrefix · $km km · 返回",
+                railShortText = "$railPrefix\n$km km",
+                onClick = openRecord,
+            )
+        }
+        else -> RunNotePrimaryFabState.StartRun(onClick = openRecord)
+    }
+
+    val syncAction: RunNoteTopBarAction? = syncState?.let { state ->
+        val isOffline = state.isOffline || servingCache
+        when {
+            state.errorMessage != null -> RunNoteTopBarAction(
+                iconRes = R.drawable.ic_rn_refresh,
+                contentDescription = "同步失败，点按重试",
+                testTag = "shell_sync_action",
+                tint = fixed.error,
+                enabled = !state.isSyncing,
+                onClick = requestSync,
+            )
+            isOffline -> RunNoteTopBarAction(
+                iconRes = R.drawable.ic_rn_cloud_off,
+                contentDescription = "离线模式，显示本机缓存（上次同步：${formatSyncTime(state.lastSuccessAtMs)}），点按重新同步",
+                testTag = "shell_sync_action",
+                tint = fixed.warning,
+                enabled = !state.isSyncing,
+                onClick = {
+                    requestSync()
+                    snackbarScope.launch {
+                        val lastSync = formatSyncTime(state.lastSuccessAtMs)
+                        val result = snackbarHostState.showSnackbar(
+                            message = "离线模式 · 上次同步：$lastSync",
+                            actionLabel = "重新同步",
+                        )
+                        if (result == SnackbarResult.ActionPerformed) {
+                            requestSync()
+                        }
+                    }
+                },
+            )
+            else -> null
+        }
+    }
+
+    val refreshAction: RunNoteTopBarAction? = when (currentRoute) {
+        CompanionTab.Dashboard.route -> {
+            if (syncState?.errorMessage == null) {
+                RunNoteTopBarAction(
+                    iconRes = R.drawable.ic_rn_refresh,
+                    contentDescription = "刷新",
+                    testTag = "shell_refresh_action",
+                    onClick = {
+                        dashboardVm.refresh()
+                        requestSync()
+                    },
+                )
+            } else {
+                null
+            }
+        }
+        CompanionTab.Activities.route -> {
+            if (syncState?.errorMessage == null) {
+                RunNoteTopBarAction(
+                    iconRes = R.drawable.ic_rn_refresh,
+                    contentDescription = "刷新",
+                    testTag = "shell_refresh_action",
+                    onClick = {
+                        activitiesVm.refresh()
+                        requestSync()
+                    },
+                )
+            } else {
+                null
+            }
+        }
+        CompanionTab.Footprints.route -> {
+            if (syncState?.errorMessage == null) {
+                RunNoteTopBarAction(
+                    iconRes = R.drawable.ic_rn_refresh,
+                    contentDescription = "刷新",
+                    testTag = "shell_refresh_action",
+                    onClick = {
+                        footprintsVm.refresh()
+                        requestSync()
+                    },
+                )
+            } else {
+                null
+            }
+        }
+        else -> null
+    }
+
+    val topBarConfig: RunNoteTopBarConfig? = when (currentRoute) {
+        ROUTE_RECORD -> null
+        ROUTE_ACTIVITY_DETAIL -> RunNoteTopBarConfig(
+            title = "活动详情",
+            navigationBackTag = "activity_detail_back_button",
+            onNavigateBack = { navController.popBackStack() },
+        )
+        ROUTE_HEALTH -> RunNoteTopBarConfig(
+            title = "健康与恢复",
+            navigationBackTag = "health_back",
+            onNavigateBack = { navController.popBackStack() },
+        )
+        else -> {
+            val activeTab = CompanionTab.entries.firstOrNull { it.route == currentRoute } ?: CompanionTab.Dashboard
+            RunNoteTopBarConfig(
+                title = activeTab.label,
+                actions = listOfNotNull(syncAction, refreshAction),
+            )
+        }
+    }
+
+    val reduceMotion = RunNoteTheme.reduceMotion
+    val tabFadeMs = if (reduceMotion) 0 else RunNoteTheme.motion.destinationFadeMs
+    val pushMs = if (reduceMotion) 0 else RunNoteTheme.motion.sharedAxisMs
+
+    RunNoteScaffold(
+        destinations = destinations,
+        currentRoute = currentRoute,
+        onSelectDestination = { dest ->
+            CompanionTab.entries.firstOrNull { it.route == dest.route }?.let(navigateToTab)
+        },
+        topBar = topBarConfig,
+        primaryFab = primaryFab,
+        showNavigationChrome = !isPushedRoute,
+        fullScreenContent = isFullScreenRecord,
+        snackbarHostState = snackbarHostState,
+        modifier = modifier,
+    ) {
         // Provide the session-scoped ViewModelStoreOwner to NavHost so NavControllerViewModel and
         // per-destination back-stack entries (including ActivityDetailViewModel) are also cleared
         // immediately when authentication ends instead of leaking into MainActivity's store.
@@ -239,7 +382,47 @@ fun CompanionShell(
             NavHost(
                 navController = navController,
                 startDestination = CompanionTab.Dashboard.route,
-                modifier = contentModifier,
+                modifier = Modifier.fillMaxSize(),
+                enterTransition = {
+                    val fromTop = initialState.destination.route in TOP_LEVEL_ROUTES
+                    val toTop = targetState.destination.route in TOP_LEVEL_ROUTES
+                    when {
+                        reduceMotion -> EnterTransition.None
+                        fromTop && toTop -> fadeIn(animationSpec = tween(tabFadeMs))
+                        else -> slideInHorizontally(animationSpec = tween(pushMs)) { it / 6 } +
+                            fadeIn(animationSpec = tween(pushMs))
+                    }
+                },
+                exitTransition = {
+                    val fromTop = initialState.destination.route in TOP_LEVEL_ROUTES
+                    val toTop = targetState.destination.route in TOP_LEVEL_ROUTES
+                    when {
+                        reduceMotion -> ExitTransition.None
+                        fromTop && toTop -> fadeOut(animationSpec = tween(tabFadeMs))
+                        else -> slideOutHorizontally(animationSpec = tween(pushMs)) { -it / 6 } +
+                            fadeOut(animationSpec = tween(pushMs))
+                    }
+                },
+                popEnterTransition = {
+                    val fromTop = initialState.destination.route in TOP_LEVEL_ROUTES
+                    val toTop = targetState.destination.route in TOP_LEVEL_ROUTES
+                    when {
+                        reduceMotion -> EnterTransition.None
+                        fromTop && toTop -> fadeIn(animationSpec = tween(tabFadeMs))
+                        else -> slideInHorizontally(animationSpec = tween(pushMs)) { -it / 6 } +
+                            fadeIn(animationSpec = tween(pushMs))
+                    }
+                },
+                popExitTransition = {
+                    val fromTop = initialState.destination.route in TOP_LEVEL_ROUTES
+                    val toTop = targetState.destination.route in TOP_LEVEL_ROUTES
+                    when {
+                        reduceMotion -> ExitTransition.None
+                        fromTop && toTop -> fadeOut(animationSpec = tween(tabFadeMs))
+                        else -> slideOutHorizontally(animationSpec = tween(pushMs)) { it / 6 } +
+                            fadeOut(animationSpec = tween(pushMs))
+                    }
+                },
             ) {
                 composable(CompanionTab.Dashboard.route) {
                     val state by dashboardVm.uiState.collectAsStateWithLifecycle()
@@ -321,7 +504,11 @@ fun CompanionShell(
 
                 if (healthDataSource != null) {
                     composable(ROUTE_HEALTH) {
-                        HealthRoute(source = healthDataSource, onBack = { navController.popBackStack() })
+                        HealthRoute(
+                            source = healthDataSource,
+                            onBack = { navController.popBackStack() },
+                            showBackButton = false,
+                        )
                     }
                 }
 
@@ -340,248 +527,12 @@ fun CompanionShell(
                         onBack = { navController.popBackStack() },
                         onRetryDetail = detailVm::load,
                         onRetryRoute = detailVm::retryRoute,
+                        showTopBar = false,
                     )
                 }
             }
         }
     }
-
-    val banner: @Composable () -> Unit = {
-        if (activeRecording != null && openRecord != null) {
-            RecordingReturnStrip(
-                text = buildString {
-                    append(if (activeRecording.phase == RecordingPhase.RECORDING) "● 记录中" else "‖ 记录已暂停")
-                    append(" · ${formatKm(activeRecording.distanceM)} km · 返回")
-                },
-                onClick = openRecord,
-            )
-        }
-        if (syncState != null) {
-            OfflineSyncBanner(state = syncState, servingCache = servingCache, onRetry = requestSync)
-        }
-    }
-
-    if (useRail) {
-        Row(
-            modifier = modifier
-                .fillMaxSize()
-                .background(colors.surfaceBackground)
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .testTag("companion_shell"),
-        ) {
-            if (!isDetailRoute) {
-                NavigationRail(
-                    containerColor = colors.surfaceDefault,
-                    modifier = Modifier.testTag("companion_nav_rail"),
-                ) {
-                    if (openRecord != null) {
-                        NavigationRailItem(
-                            selected = false,
-                            onClick = openRecord,
-                            icon = { RecordNavIcon() },
-                            label = { Text(text = "开跑", style = RunNoteTheme.typography.caption) },
-                            colors = NavigationRailItemDefaults.colors(
-                                unselectedTextColor = colors.textDefault,
-                                indicatorColor = colors.navActive,
-                            ),
-                            modifier = Modifier
-                                .defaultMinSize(
-                                    minWidth = RunNoteTheme.touchTargets.tabbarItem,
-                                    minHeight = RunNoteTheme.touchTargets.tabbarItem,
-                                )
-                                .testTag("nav_record"),
-                        )
-                    }
-                    CompanionTab.entries.forEach { tab ->
-                        val selected = currentRoute == tab.route
-                        NavigationRailItem(
-                            selected = selected,
-                            onClick = { navigateToTab(tab) },
-                            icon = {
-                                Icon(
-                                    painter = painterResource(id = tab.iconRes),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(RunNoteTheme.iconSizes.tabbar),
-                                )
-                            },
-                            label = {
-                                Text(
-                                    text = tab.label,
-                                    style = if (selected) {
-                                        RunNoteTheme.typography.labelSemibold
-                                    } else {
-                                        RunNoteTheme.typography.caption
-                                    },
-                                )
-                            },
-                            colors = NavigationRailItemDefaults.colors(
-                                selectedIconColor = colors.navOnActive,
-                                selectedTextColor = colors.navOnActive,
-                                indicatorColor = colors.navActive,
-                                unselectedIconColor = colors.textMuted,
-                                unselectedTextColor = colors.textMuted,
-                            ),
-                            modifier = Modifier
-                                .defaultMinSize(
-                                    minWidth = RunNoteTheme.touchTargets.tabbarItem,
-                                    minHeight = RunNoteTheme.touchTargets.tabbarItem,
-                                )
-                                .testTag(tab.testTag),
-                        )
-                    }
-                }
-                Box(
-                    modifier = Modifier
-                        .width(RunNoteTheme.borders.hairline)
-                        .fillMaxHeight()
-                        .background(colors.borderDefault),
-                )
-            }
-            Column(Modifier.weight(1f).fillMaxHeight()) {
-                if (!isDetailRoute) banner()
-                navHost(Modifier.weight(1f).fillMaxWidth())
-            }
-        }
-    } else {
-        Scaffold(
-            modifier = modifier
-                .fillMaxSize()
-                .testTag("companion_shell"),
-            containerColor = colors.surfaceBackground,
-            contentWindowInsets = if (currentRoute == ROUTE_ACTIVITY_DETAIL || currentRoute == ROUTE_RECORD) {
-                WindowInsets(0, 0, 0, 0)
-            } else {
-                WindowInsets.safeDrawing
-            },
-            bottomBar = {
-                if (!isDetailRoute) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(RunNoteTheme.borders.hairline)
-                                .background(colors.borderDefault),
-                        )
-                        NavigationBar(
-                            containerColor = colors.surfaceDefault,
-                            tonalElevation = RunNoteTheme.elevation.level0,
-                            modifier = Modifier.testTag("companion_bottom_nav"),
-                        ) {
-                            CompanionTab.entries.forEach { tab ->
-                                if (tab == CompanionTab.Footprints && openRecord != null) {
-                                    RecordNavBarItem(onClick = openRecord)
-                                }
-                                val selected = currentRoute == tab.route
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = { navigateToTab(tab) },
-                                    icon = {
-                                        Icon(
-                                            painter = painterResource(id = tab.iconRes),
-                                            contentDescription = null,
-                                            modifier = Modifier.size(RunNoteTheme.iconSizes.tabbar),
-                                        )
-                                    },
-                                    label = {
-                                        Text(
-                                            text = tab.label,
-                                            style = if (selected) {
-                                                RunNoteTheme.typography.labelSemibold
-                                            } else {
-                                                RunNoteTheme.typography.caption
-                                            },
-                                        )
-                                    },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = colors.navOnActive,
-                                        selectedTextColor = colors.navOnActive,
-                                        indicatorColor = colors.navActive,
-                                        unselectedIconColor = colors.textMuted,
-                                        unselectedTextColor = colors.textMuted,
-                                    ),
-                                    modifier = Modifier
-                                        .defaultMinSize(
-                                            minWidth = RunNoteTheme.touchTargets.tabbarItem,
-                                            minHeight = RunNoteTheme.touchTargets.tabbarItem,
-                                        )
-                                        .testTag(tab.testTag),
-                                )
-                            }
-                        }
-                    }
-                }
-            },
-        ) { innerPadding ->
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-            ) {
-                if (!isDetailRoute) banner()
-                navHost(Modifier.weight(1f).fillMaxWidth())
-            }
-        }
-    }
-}
-
-/** The centre "开跑" action: a link into the recording flow, never a selected tab. */
-@Composable
-private fun RowScope.RecordNavBarItem(onClick: () -> Unit) {
-    val colors = RunNoteTheme.colors
-    NavigationBarItem(
-        selected = false,
-        onClick = onClick,
-        icon = { RecordNavIcon() },
-        label = { Text(text = "开跑", style = RunNoteTheme.typography.caption) },
-        colors = NavigationBarItemDefaults.colors(
-            unselectedTextColor = colors.textDefault,
-            indicatorColor = colors.navActive,
-        ),
-        modifier = Modifier
-            .defaultMinSize(
-                minWidth = RunNoteTheme.touchTargets.tabbarItem,
-                minHeight = RunNoteTheme.touchTargets.tabbarItem,
-            )
-            .testTag("nav_record"),
-    )
-}
-
-@Composable
-private fun RecordNavIcon() {
-    val colors = RunNoteTheme.colors
-    Box(
-        modifier = Modifier
-            .size(RunNoteTheme.spacing.space8)
-            .clip(CircleShape)
-            .background(colors.brandPrimary),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            painter = painterResource(id = R.drawable.ic_rn_play),
-            contentDescription = null,
-            tint = colors.brandOnPrimary,
-            modifier = Modifier.size(RunNoteTheme.iconSizes.tabbar),
-        )
-    }
-}
-
-/** Shown above the content on every tab while this account has a run in progress. */
-@Composable
-private fun RecordingReturnStrip(text: String, onClick: () -> Unit) {
-    val colors = RunNoteTheme.colors
-    Text(
-        text = text,
-        style = RunNoteTheme.typography.labelSemibold,
-        color = colors.surfaceRecording,
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(colors.textRecording)
-            .clickable(onClick = onClick)
-            .semantics { role = Role.Button }
-            .defaultMinSize(minHeight = RunNoteTheme.touchTargets.minAndroid)
-            .padding(horizontal = RunNoteTheme.layout.appPageMarginPhone, vertical = RunNoteTheme.spacing.space3)
-            .testTag("recording_return_strip"),
-    )
 }
 
 /**

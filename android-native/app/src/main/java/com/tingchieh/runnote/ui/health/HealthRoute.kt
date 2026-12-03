@@ -24,6 +24,7 @@ private const val PROVIDER_PACKAGE = "com.google.android.apps.healthdata"
 fun HealthRoute(
     source: HealthDataSource,
     onBack: () -> Unit,
+    showBackButton: Boolean = true,
 ) {
     val context = LocalContext.current
     // Scoped to this navigation entry: popping the screen discards every health value.
@@ -39,6 +40,7 @@ fun HealthRoute(
     HealthScreen(
         state = state,
         onBack = onBack,
+        showBackButton = showBackButton,
         onRequestPermissions = {
             runCatching { permissionLauncher.launch(HealthMetric.allPermissions) }
                 .onFailure { openHealthSettings(context) }

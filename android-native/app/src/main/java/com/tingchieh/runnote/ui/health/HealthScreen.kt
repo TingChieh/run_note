@@ -45,6 +45,7 @@ fun HealthScreen(
     onNextDay: () -> Unit,
     modifier: Modifier = Modifier,
     zone: ZoneId = ZoneId.systemDefault(),
+    showBackButton: Boolean = true,
 ) {
     val colors = RunNoteTheme.colors
     Column(
@@ -61,11 +62,13 @@ fun HealthScreen(
         verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space4),
     ) {
         val column = Modifier.widthIn(max = RunNoteTheme.layout.mobileTabbarMaxWidth)
-        RunNoteSecondaryButton(
-            text = "返回",
-            onClick = onBack,
-            modifier = column.testTag("health_back"),
-        )
+        if (showBackButton) {
+            RunNoteSecondaryButton(
+                text = "返回",
+                onClick = onBack,
+                modifier = column.testTag("health_back"),
+            )
+        }
         ReceiptSheetSurface(
             title = "健康与恢复",
             meta = "HEALTH CONNECT · 本机只读",

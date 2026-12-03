@@ -265,7 +265,18 @@
     },
     "size": {
       "type": "object",
-      "required": ["touchMin", "touchGapMin"],
+      "required": [
+        "topAppBarSmallHeight",
+        "navigationBarHeight",
+        "navigationRailWidth",
+        "navigationIconSize",
+        "windowWidthMediumMin",
+        "windowWidthExpandedMin",
+        "fabSize",
+        "fabExtendedHeight",
+        "touchMin",
+        "touchGapMin"
+      ],
       "additionalProperties": false,
       "patternProperties": {
         "^[a-z][a-zA-Z0-9]*$": { "$ref": "#/$defs/dpToken" }
