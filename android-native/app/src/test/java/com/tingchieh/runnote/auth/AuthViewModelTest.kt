@@ -455,3 +455,54 @@ class AuthViewModelTest {
         assertEquals("会话令牌已刷新", settled.statusMessage)
     }
 }
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class AuthViewModelOfflineTest {
+
+    private val testDispatcher = StandardTestDispatcher()
+
+    @Before
+    fun setUp() = Dispatchers.setMain(testDispatcher)
+
+    @After
+    fun tearDown() = Dispatchers.resetMain()
+
+    private fun stored(refreshExpiresAt: String) = StoredAuthSession(
+        serverUrl = "https://run.example.test",
+        accessToken = "a",
+        accessExpiresAt = "2026-12-02T14:30:00Z",
+        refreshToken = "r",
+        refreshExpiresAt = refreshExpiresAt,
+        user = MobileUser("u", "u@example.test", "u", "U"),
+    )
+
+    @Test
+    fun transientRestoreFailureCanOpenTheCachedSession() = runTest {
+        val api = FakeMobileAuthApi().apply {
+            nextRefresh = Result.failure(AuthApiException.NetworkError("无法连接服务器"))
+        }
+        val repo = MobileAuthRepository(api, FakeTokenStore(stored("2099-01-01T00:00:00Z")), "T", "2.7.3", false)
+        val vm = AuthViewModel(repo, "https://run.example.test")
+        advanceUntilIdle()
+        val restoring = vm.uiState.value as AuthUiState.Restoring
+        assertTrue(restoring.canContinueOffline)
+
+        vm.continueOffline()
+        val state = vm.uiState.value as AuthUiState.Authenticated
+        assertEquals("u", state.session.user.id)
+        assertEquals(repo.currentSessionEpoch(), state.authSessionEpoch)
+    }
+
+    @Test
+    fun expiredRefreshTokenCannotBeUsedOffline() = runTest {
+        val api = FakeMobileAuthApi().apply {
+            nextRefresh = Result.failure(AuthApiException.NetworkError("无法连接服务器"))
+        }
+        val repo = MobileAuthRepository(api, FakeTokenStore(stored("2020-01-01T00:00:00Z")), "T", "2.7.3", false)
+        val vm = AuthViewModel(repo, "https://run.example.test")
+        advanceUntilIdle()
+        assertFalse((vm.uiState.value as AuthUiState.Restoring).canContinueOffline)
+        vm.continueOffline()
+        assertTrue(vm.uiState.value is AuthUiState.Restoring)
+    }
+}

@@ -322,4 +322,47 @@ class CompanionScreenshotTest {
             AccountScreen(AuthUiState.Authenticated(session = session), {}, {})
         }
     }
+
+    private fun healthScreen(state: com.tingchieh.runnote.ui.health.HealthUiState): @Composable () -> Unit = {
+        com.tingchieh.runnote.ui.health.HealthScreen(
+            state = state,
+            onBack = {}, onRequestPermissions = {}, onManagePermissions = {}, onInstallProvider = {},
+            onRetry = {}, onPreviousDay = {}, onNextDay = {},
+            zone = java.time.ZoneId.of("Asia/Shanghai"),
+        )
+    }
+
+    @Test
+    fun healthReadyLightScreenshot() =
+        captureAndAssertSurface("health_ready_light", false, healthScreen(com.tingchieh.runnote.ui.health.readyHealthState()))
+
+    @Test
+    fun healthReadyDarkScreenshot() =
+        captureAndAssertSurface("health_ready_dark", true, healthScreen(com.tingchieh.runnote.ui.health.readyHealthState()))
+
+    @Test
+    fun healthPermissionLightScreenshot() = captureAndAssertSurface(
+        "health_permission_light",
+        false,
+        healthScreen(
+            com.tingchieh.runnote.ui.health.HealthUiState.NeedsPermission(
+                com.tingchieh.runnote.ui.health.PermissionPrompt.FIRST_USE,
+            ),
+        ),
+    )
+
+    @Test
+    fun offlineActivitiesDarkScreenshot() = captureAndAssertSurface("offline_activities_dark", true) {
+        androidx.compose.foundation.layout.Column {
+            com.tingchieh.runnote.ui.components.OfflineSyncBanner(
+                state = com.tingchieh.runnote.ui.companion.SyncUiState(isOffline = true, lastSuccessAtMs = 1_796_000_000_000L),
+                servingCache = true,
+                onRetry = {},
+            )
+            ActivitiesScreen(
+                state = ActivitiesUiState(isInitialLoading = false, items = listOf(syntheticActivity()), total = 1),
+                onRefresh = {}, onRetry = {}, onSelectCategory = {}, onLoadMore = {}, onActivityClick = {},
+            )
+        }
+    }
 }

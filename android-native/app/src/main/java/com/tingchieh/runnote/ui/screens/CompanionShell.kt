@@ -26,6 +26,20 @@ import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import com.tingchieh.runnote.health.HealthDataSource
+import com.tingchieh.runnote.ui.companion.OfflineSupport
+import com.tingchieh.runnote.ui.companion.SyncViewModel
+import com.tingchieh.runnote.ui.components.OfflineSyncBanner
+import com.tingchieh.runnote.ui.components.formatSyncTime
+import com.tingchieh.runnote.ui.health.HealthRoute
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -70,6 +84,7 @@ enum class CompanionTab(
 
 private const val ROUTE_ACTIVITY_DETAIL = "activity/{activityId}"
 private const val ARG_ACTIVITY_ID = "activityId"
+private const val ROUTE_HEALTH = "health"
 private const val EXPANDED_WIDTH_DP = 840
 
 @Composable
@@ -81,11 +96,14 @@ fun CompanionShell(
     modifier: Modifier = Modifier,
     sessionViewModelStoreOwner: ViewModelStoreOwner? = null,
     navController: NavHostController = rememberNavController(),
+    offlineSupport: OfflineSupport? = null,
+    healthDataSource: HealthDataSource? = null,
 ) {
     val colors = RunNoteTheme.colors
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
-    val isDetailRoute = currentRoute == ROUTE_ACTIVITY_DETAIL
+    // Pushed screens own the whole window: no bottom bar or rail.
+    val isDetailRoute = currentRoute == ROUTE_ACTIVITY_DETAIL || currentRoute == ROUTE_HEALTH
     val useRail = LocalConfiguration.current.screenWidthDp >= EXPANDED_WIDTH_DP
 
     // Scope all companion ViewModels to the authenticated session store (owned by AuthViewModel
@@ -124,6 +142,38 @@ fun CompanionShell(
         factory = FootprintsViewModel.factory(repository),
     )
 
+    val syncVm: SyncViewModel? = offlineSupport?.let { support ->
+        viewModel(
+            viewModelStoreOwner = activeStoreOwner,
+            key = "sync_$sessionKey",
+            factory = SyncViewModel.factory(support.sync),
+        )
+    }
+    val syncState = syncVm?.uiState?.collectAsStateWithLifecycle()?.value
+    val servingCache = offlineSupport?.servingCache?.collectAsStateWithLifecycle()?.value ?: false
+    val requestSync: () -> Unit = { syncVm?.requestSync() }
+    if (offlineSupport != null && syncVm != null) {
+        // Foreground only: start on return, cancel on leaving, retry when a network appears.
+        LifecycleEventEffect(Lifecycle.Event.ON_START) { syncVm.requestSync() }
+        LifecycleEventEffect(Lifecycle.Event.ON_STOP) { syncVm.onBackground() }
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        LaunchedEffect(offlineSupport, syncVm, lifecycle) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                offlineSupport.networkAvailable.collect { syncVm.requestSync() }
+            }
+        }
+    }
+    val revision = syncState?.revision ?: 0
+    var appliedRevision by rememberSaveable(sessionKey) { mutableIntStateOf(0) }
+    LaunchedEffect(revision) {
+        if (revision > appliedRevision) {
+            dashboardVm.refresh()
+            activitiesVm.refresh()
+            footprintsVm.refresh()
+        }
+        appliedRevision = revision
+    }
+
     val navigateToTab: (CompanionTab) -> Unit = { tab ->
         navController.navigate(tab.route) {
             popUpTo(navController.graph.findStartDestination().id) {
@@ -138,6 +188,10 @@ fun CompanionShell(
         navController.navigate("activity/$activityId") {
             launchSingleTop = true
         }
+    }
+
+    val openHealth: (() -> Unit)? = healthDataSource?.let {
+        { navController.navigate(ROUTE_HEALTH) { launchSingleTop = true } }
     }
 
     val navHost: @Composable (Modifier) -> Unit = { contentModifier ->
@@ -156,7 +210,11 @@ fun CompanionShell(
                         state = state,
                         onPreviousYear = dashboardVm::previousYear,
                         onNextYear = dashboardVm::nextYear,
-                        onRefresh = dashboardVm::refresh,
+                        onRefresh = {
+                            dashboardVm.refresh()
+                            requestSync()
+                        },
+                        onOpenHealth = openHealth,
                         onRetryYearSummary = dashboardVm::retryYearSummary,
                         onRetryAllTimeSummary = dashboardVm::retryAllTimeSummary,
                         onRetryTrends = dashboardVm::retryMonthlyTrends,
@@ -170,7 +228,10 @@ fun CompanionShell(
                     val state by activitiesVm.uiState.collectAsStateWithLifecycle()
                     ActivitiesScreen(
                         state = state,
-                        onRefresh = activitiesVm::refresh,
+                        onRefresh = {
+                            activitiesVm.refresh()
+                            requestSync()
+                        },
                         onRetry = activitiesVm::loadInitial,
                         onSelectCategory = activitiesVm::selectCategory,
                         onLoadMore = activitiesVm::loadMore,
@@ -187,7 +248,10 @@ fun CompanionShell(
                         onSelectYear = footprintsVm::selectYear,
                         onPreviousYear = footprintsVm::previousYear,
                         onNextYear = footprintsVm::nextYear,
-                        onRefresh = footprintsVm::refresh,
+                        onRefresh = {
+                            footprintsVm.refresh()
+                            requestSync()
+                        },
                         onRetryFootprints = footprintsVm::retryFootprints,
                         onRetryProvinces = footprintsVm::retryProvinces,
                         onOpenActivitiesTab = { navigateToTab(CompanionTab.Activities) },
@@ -200,7 +264,15 @@ fun CompanionShell(
                         state = authState,
                         onRefreshSession = onRefreshSession,
                         onLogout = onLogout,
+                        lastSyncLabel = syncState?.let { formatSyncTime(it.lastSuccessAtMs) },
+                        onOpenHealth = openHealth,
                     )
+                }
+
+                if (healthDataSource != null) {
+                    composable(ROUTE_HEALTH) {
+                        HealthRoute(source = healthDataSource, onBack = { navController.popBackStack() })
+                    }
                 }
 
                 composable(
@@ -221,6 +293,12 @@ fun CompanionShell(
                     )
                 }
             }
+        }
+    }
+
+    val banner: @Composable () -> Unit = {
+        if (syncState != null) {
+            OfflineSyncBanner(state = syncState, servingCache = servingCache, onRetry = requestSync)
         }
     }
 
@@ -282,7 +360,10 @@ fun CompanionShell(
                         .background(colors.borderDefault),
                 )
             }
-            navHost(Modifier.weight(1f).fillMaxHeight())
+            Column(Modifier.weight(1f).fillMaxHeight()) {
+                if (!isDetailRoute) banner()
+                navHost(Modifier.weight(1f).fillMaxWidth())
+            }
         }
     } else {
         Scaffold(
@@ -290,7 +371,11 @@ fun CompanionShell(
                 .fillMaxSize()
                 .testTag("companion_shell"),
             containerColor = colors.surfaceBackground,
-            contentWindowInsets = if (isDetailRoute) WindowInsets(0, 0, 0, 0) else WindowInsets.safeDrawing,
+            contentWindowInsets = if (currentRoute == ROUTE_ACTIVITY_DETAIL) {
+                WindowInsets(0, 0, 0, 0)
+            } else {
+                WindowInsets.safeDrawing
+            },
             bottomBar = {
                 if (!isDetailRoute) {
                     Column(modifier = Modifier.fillMaxWidth()) {
@@ -347,11 +432,14 @@ fun CompanionShell(
                 }
             },
         ) { innerPadding ->
-            navHost(
+            Column(
                 Modifier
                     .fillMaxSize()
                     .padding(innerPadding),
-            )
+            ) {
+                if (!isDetailRoute) banner()
+                navHost(Modifier.weight(1f).fillMaxWidth())
+            }
         }
     }
 }

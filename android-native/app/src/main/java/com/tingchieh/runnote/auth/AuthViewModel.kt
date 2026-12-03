@@ -13,6 +13,8 @@ import kotlinx.coroutines.launch
 sealed interface AuthUiState {
     data class Restoring(
         val errorMessage: String? = null,
+        /** Restore failed transiently but this account's cache may still be read. */
+        val canContinueOffline: Boolean = false,
     ) : AuthUiState
 
     data class Unauthenticated(
@@ -138,10 +140,27 @@ class AuthViewModel(
                         )
                     }
                     is RestoreResult.TransientError -> {
-                        _uiState.value = AuthUiState.Restoring(errorMessage = result.message)
+                        _uiState.value = AuthUiState.Restoring(
+                            errorMessage = result.message,
+                            canContinueOffline = repository.offlineSessionWithEpoch() != null,
+                        )
                     }
                 }
             }
+        }
+    }
+
+    /** Opens the signed-in shell on the stored session after a transient restore failure. */
+    fun continueOffline() {
+        synchronized(stateLock) {
+            val state = _uiState.value as? AuthUiState.Restoring ?: return
+            if (!state.canContinueOffline) return
+            val (epoch, session) = repository.offlineSessionWithEpoch() ?: return
+            ++uiSessionEpoch
+            ++activeRestoreOpId
+            ++activeRefreshOpId
+            resetCompanionStore()
+            _uiState.value = AuthUiState.Authenticated(session = session, authSessionEpoch = epoch)
         }
     }
 

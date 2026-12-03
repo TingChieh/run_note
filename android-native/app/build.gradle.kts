@@ -6,6 +6,7 @@ plugins {
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.ksp)
 }
 
 fun resolveOption(propName: String, envName: String, fallback: String = ""): String {
@@ -145,6 +146,7 @@ android {
             all {
                 it.dependsOn(prepareRobolectricSdk)
                 it.systemProperty("runnote.repoRoot", repoRootDir.absolutePath)
+                it.systemProperty("runnote.roomSchemas", "$projectDir/schemas")
                 it.systemProperty("robolectric.offline", "true")
                 it.systemProperty("robolectric.dependency.dir", robolectricDepsDir.get().asFile.absolutePath)
             }
@@ -156,6 +158,12 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
     }
+}
+
+// Exported Room schemas are committed so every cache migration can be tested against the real
+// previous shape.
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
 }
 
 gradle.taskGraph.whenReady {
@@ -202,6 +210,9 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)
+    implementation(libs.androidx.room.runtime)
+    ksp(libs.androidx.room.compiler)
+    implementation(libs.androidx.health.connect.client)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)

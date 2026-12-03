@@ -36,6 +36,7 @@ fun RestoringSessionScreen(
     onRetry: () -> Unit,
     onCancelToLogin: () -> Unit,
     modifier: Modifier = Modifier,
+    onContinueOffline: () -> Unit = {},
 ) {
     val colors = RunNoteTheme.colors
 
@@ -94,6 +95,13 @@ fun RestoringSessionScreen(
                         onClick = onRetry,
                         modifier = Modifier.testTag("restore_retry_button"),
                     )
+                    if (state.canContinueOffline) {
+                        RunNoteSecondaryButton(
+                            text = "离线查看本机缓存",
+                            onClick = onContinueOffline,
+                            modifier = Modifier.testTag("restore_continue_offline"),
+                        )
+                    }
                     RunNoteSecondaryButton(
                         text = "返回登录",
                         onClick = onCancelToLogin,

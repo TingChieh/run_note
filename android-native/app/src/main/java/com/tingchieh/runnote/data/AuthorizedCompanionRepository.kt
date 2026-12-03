@@ -26,7 +26,27 @@ class AuthorizedCompanionRepository(
     private val authRepository: MobileAuthRepository,
     private val onSessionUpdated: (Long, StoredAuthSession) -> Unit = { _, _ -> },
     private val onSessionExpired: (Long, String) -> Unit = { _, _ -> },
-) : CompanionRepository {
+    private val syncApi: ActivitySyncApi? = api as? ActivitySyncApi,
+) : CompanionRepository, ActivitySyncSource {
+
+    override suspend fun fetchSyncPage(
+        limit: Int,
+        sinceVersion: Long?,
+        updatedSince: String?,
+        cursor: String?,
+    ): ActivitySyncPage {
+        val sync = requireNotNull(syncApi) { "This API client does not support incremental sync" }
+        return withAuthorizedSession { session ->
+            sync.getActivitySync(
+                serverUrl = session.serverUrl,
+                accessToken = session.accessToken,
+                limit = limit,
+                sinceVersion = sinceVersion,
+                updatedSince = updatedSince,
+                cursor = cursor,
+            )
+        }
+    }
 
     override suspend fun getSummary(dateFrom: String?, dateTo: String?): SummaryData =
         withAuthorizedSession { session ->

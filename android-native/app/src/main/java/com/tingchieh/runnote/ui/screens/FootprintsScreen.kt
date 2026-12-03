@@ -306,6 +306,16 @@ private fun FootprintsReadyContent(
             return
         }
 
+        if (collection.geometryOmitted) {
+            RunNoteFeedbackState(
+                title = "离线缓存只保存足迹统计",
+                detail = "轨迹与热力网格不写入本机缓存，联网后刷新即可查看地图。",
+                tone = FeedbackTone.Info,
+                modifier = Modifier.testTag("footprints_metadata_only"),
+            )
+            return
+        }
+
         RunNoteFootprintMap(
             collection = collection,
             initialBasemapStatus = initialMapBasemapStatus,

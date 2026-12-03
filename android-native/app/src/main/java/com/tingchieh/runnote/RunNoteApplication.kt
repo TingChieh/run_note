@@ -5,13 +5,19 @@ import android.os.Build
 import com.tingchieh.runnote.auth.KeystoreTokenStore
 import com.tingchieh.runnote.auth.MobileAuthRepository
 import com.tingchieh.runnote.auth.OkHttpMobileAuthApi
-import com.tingchieh.runnote.data.CompanionApi
+import com.tingchieh.runnote.cache.AccountCacheStore
+import com.tingchieh.runnote.cache.CacheGuardingTokenStore
 import com.tingchieh.runnote.data.OkHttpCompanionApi
 
 class RunNoteApplication : Application() {
 
     private val sharedHttpClient by lazy {
         OkHttpMobileAuthApi.defaultHttpClient()
+    }
+
+    /** Account-scoped offline cache; its lifetime is bound to the token vault. */
+    val cacheStore: AccountCacheStore by lazy {
+        AccountCacheStore(AccountCacheStore.openDatabase(this))
     }
 
     val authRepository: MobileAuthRepository by lazy {
@@ -21,14 +27,14 @@ class RunNoteApplication : Application() {
             .ifBlank { "Android" }
         MobileAuthRepository(
             api = OkHttpMobileAuthApi(httpClient = sharedHttpClient),
-            tokenStore = KeystoreTokenStore(this),
+            tokenStore = CacheGuardingTokenStore(KeystoreTokenStore(this), cacheStore),
             deviceLabel = deviceLabel,
             clientVersion = BuildConfig.VERSION_NAME,
             allowDebugLoopbackHttp = BuildConfig.DEBUG,
         )
     }
 
-    val companionApi: CompanionApi by lazy {
+    val companionApi: OkHttpCompanionApi by lazy {
         OkHttpCompanionApi(httpClient = sharedHttpClient)
     }
 }

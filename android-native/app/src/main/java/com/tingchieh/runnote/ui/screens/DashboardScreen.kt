@@ -36,6 +36,7 @@ import com.tingchieh.runnote.ui.components.PerforatedDivider
 import com.tingchieh.runnote.ui.components.ReceiptSectionHeader
 import com.tingchieh.runnote.ui.components.ReceiptSheetSurface
 import com.tingchieh.runnote.ui.components.RunNoteFeedbackState
+import com.tingchieh.runnote.ui.components.RunNoteSecondaryButton
 import com.tingchieh.runnote.ui.components.RunNoteSkeletonBlock
 import com.tingchieh.runnote.ui.components.RunNoteStatusStrip
 import com.tingchieh.runnote.ui.components.StatusStripTone
@@ -56,6 +57,7 @@ fun DashboardScreen(
     onActivityClick: (String) -> Unit,
     onViewAllActivities: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenHealth: (() -> Unit)? = null,
 ) {
     val colors = RunNoteTheme.colors
 
@@ -78,6 +80,15 @@ fun DashboardScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space4),
         ) {
+            if (onOpenHealth != null) {
+                RunNoteSecondaryButton(
+                    text = "健康与恢复 · 本机只读",
+                    onClick = onOpenHealth,
+                    modifier = Modifier
+                        .widthIn(max = RunNoteTheme.layout.mobileTabbarMaxWidth)
+                        .testTag("dashboard_open_health"),
+                )
+            }
             ReceiptSheetSurface(
                 title = "数据汇总",
                 meta = "ANNUAL RECEIPT · ${state.selectedYear}",
