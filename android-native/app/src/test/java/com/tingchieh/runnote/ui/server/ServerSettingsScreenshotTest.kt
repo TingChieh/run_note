@@ -119,6 +119,39 @@ class ServerSettingsScreenshotTest {
         ),
     )
 
+    /** Wider windows (tablet / desktop-class): the card keeps its max width, centred. Robolectric only. */
+    @Test
+    @Config(qualifiers = "w768dp-h1024dp-xhdpi")
+    fun checkFailedLight768() = capture(
+        "settings-check-failed-light-768",
+        false,
+        settings(
+            ServerSettingsUiState(
+                current = official,
+                officialUrl = OFFICIAL,
+                input = "https://runnote.home.example",
+                step = ServerSettingsStep.CheckFailed(
+                    target = "https://runnote.home.example",
+                    message = "连接服务器超时",
+                ),
+            ),
+        ),
+    )
+
+    @Test
+    @Config(qualifiers = "w1440dp-h900dp-mdpi")
+    fun customHttpDark1440() = capture(
+        "settings-custom-http-dark-1440",
+        true,
+        settings(
+            ServerSettingsUiState(
+                current = ServerConfig("http://10.0.2.2:8000", ServerSource.CUSTOM),
+                officialUrl = OFFICIAL,
+                input = "http://10.0.2.2:8000",
+            ),
+        ),
+    )
+
     @Test
     fun loginServerRowLight() = capture("login-server-row-light", false) {
         LoginScreen(

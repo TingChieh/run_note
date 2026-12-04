@@ -181,7 +181,8 @@ class AuthViewModel(
     /**
      * Switches the effective server to [normalizedUrl] (null = official default) after the user
      * confirmed it. Clears the previous server's credentials and local data, drops every
-     * session-scoped ViewModel and in-flight operation, and lands on login for the new server.
+     * session-scoped ViewModel (and the coroutines they own) and lands on login for the new server.
+     * Results of requests already in flight are discarded by the epochs; they are not cancelled.
      * Returns false (state untouched) if the new URL could not be saved.
      */
     fun switchServer(normalizedUrl: String?): Boolean {
@@ -197,7 +198,7 @@ class AuthViewModel(
                 serverUrl = effectiveServerUrl(),
                 noticeMessage = if (outcome == SwitchOutcome.SWITCHED) "已切换服务器，请重新登录" else null,
                 warningMessage = if (outcome == SwitchOutcome.SWITCHED_CLEANUP_PENDING) {
-                    "已切换服务器，但部分本机数据未能清除，将在下次启动时重试"
+                    SWITCH_CLEANUP_PENDING_WARNING
                 } else {
                     null
                 },
@@ -247,6 +248,16 @@ class AuthViewModel(
         val (startEpoch, current) = synchronized(stateLock) {
             val state = _uiState.value as? AuthUiState.Unauthenticated ?: return
             if (!state.canSubmit) return
+            // The previous server's data must be gone before a new session exists: otherwise the
+            // retry at the next launch (which clears everything) would also wipe the new session.
+            if (serverSwitcher?.finishPendingSwitch() == false) {
+                _uiState.value = state.copy(
+                    errorMessage = LOGIN_BLOCKED_BY_CLEANUP,
+                    warningMessage = null,
+                    noticeMessage = null,
+                )
+                return
+            }
             val submitting = state.copy(
                 isSubmitting = true,
                 errorMessage = null,
@@ -396,6 +407,11 @@ class AuthViewModel(
     }
 
     companion object {
+        const val SWITCH_CLEANUP_PENDING_WARNING =
+            "已切换服务器，但旧服务器的部分本机数据未能清除。清除完成前无法登录；登录时和下次启动时会自动重试"
+        const val LOGIN_BLOCKED_BY_CLEANUP =
+            "旧服务器的本机数据仍未能清除，暂时无法登录。请检查存储空间后重试"
+
         fun factory(
             repository: MobileAuthRepository,
             effectiveServerUrl: () -> String,

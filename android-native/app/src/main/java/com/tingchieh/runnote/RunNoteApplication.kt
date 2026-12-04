@@ -33,8 +33,10 @@ class RunNoteApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        // A server switch interrupted by a process kill finishes before any credentials or cached
-        // rows can be read for the wrong server.
+        // A server switch interrupted by a process kill, or whose clean-up failed, is retried before
+        // any credentials or cached rows can be read for the wrong server. Clearing everything is
+        // safe here: login is refused while the marker is set (AuthViewModel.submitLogin), so the
+        // only data on the device is the previous server's.
         serverSwitcher.finishPendingSwitch()
     }
 
@@ -73,7 +75,7 @@ class RunNoteApplication : Application() {
             store = serverConfigStore,
             localDataClearers = listOf(
                 { authRepository.clearAllLocalData() },
-                { cacheStore.purge() },
+                { cacheStore.purgeOrThrow() },
             ),
         )
     }

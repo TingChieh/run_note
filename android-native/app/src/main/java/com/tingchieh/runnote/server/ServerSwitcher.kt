@@ -14,11 +14,18 @@ enum class SwitchOutcome {
 /**
  * Applies a server change: persist the new URL with a pending marker, clear everything the previous
  * server left on this device, then drop the marker. [localDataClearers] are the stores tied to one
- * server (credentials vault, offline cache, …); each must be safe to run again.
+ * server (credentials vault, offline cache, …); each must be safe to run again and must **throw**
+ * when it could not clear everything: the marker is removed only if every clearer returned.
+ *
+ * While the marker is set the previous server's data may still be on disk, so no new session may
+ * be created ([AuthViewModel][com.tingchieh.runnote.auth.AuthViewModel] retries the clean-up before
+ * each login and refuses the login while it fails). That keeps every retry — at login and at the
+ * next launch — limited to the previous server's data.
  *
  * Nothing in the app graph caches the server URL (every client takes it per request from the
  * session, which is cleared here, and [ServerOriginGuard] reads [ServerConfigStore] live), so no
- * process restart is needed.
+ * process restart is needed. Requests already sent are not cancelled; their results are discarded
+ * by the session epoch, and every later request is checked against the new server.
  */
 class ServerSwitcher(
     private val store: ServerConfigStore,
@@ -34,8 +41,9 @@ class ServerSwitcher(
     }
 
     /**
-     * Runs an interrupted clean-up (process killed mid-switch). Called at startup before any
-     * credentials or cached rows are read. Returns false if a step failed; the marker then stays.
+     * Runs a pending clean-up (failed, or interrupted by a process kill). Called at startup before
+     * any credentials or cached rows are read, and before every login. Returns true when nothing is
+     * pending; false if a step failed, in which case the marker stays.
      */
     fun finishPendingSwitch(): Boolean {
         if (!store.switchPending) return true

@@ -68,6 +68,21 @@ class AccountCacheStore(
         }
     }
 
+    /**
+     * [purge] for a server switch: every row must really be gone. Leases die first either way; a
+     * delete that fails (read-only or full storage, I/O error) is rethrown so the caller keeps its
+     * retry marker instead of reporting success with the old server's rows still on disk.
+     */
+    fun purgeOrThrow() {
+        synchronized(lock) {
+            generation++
+            activeAccount = null
+            knownEmpty = false
+            deleteRowsOrThrow(exceptAccount = null)
+            knownEmpty = true
+        }
+    }
+
     fun currentLease(): CacheLease? =
         synchronized(lock) { activeAccount?.let { CacheLease(it, generation) } }
 
@@ -194,7 +209,9 @@ class AccountCacheStore(
 
     // Raw SQL through the open helper: Room's DAOs refuse the main thread, but credentials are
     // cleared from it and the rows must be gone before that call returns.
-    private fun deleteRows(exceptAccount: String?): Boolean = runCatching {
+    private fun deleteRows(exceptAccount: String?): Boolean = runCatching { deleteRowsOrThrow(exceptAccount) }.isSuccess
+
+    private fun deleteRowsOrThrow(exceptAccount: String?) {
         val db = database.openHelper.writableDatabase
         db.beginTransaction()
         try {
@@ -209,7 +226,7 @@ class AccountCacheStore(
         } finally {
             db.endTransaction()
         }
-    }.isSuccess
+    }
 
     companion object {
         const val DATABASE_NAME = "runnote_cache.db"
