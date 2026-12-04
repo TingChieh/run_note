@@ -7,6 +7,9 @@ import com.tingchieh.runnote.auth.MobileAuthData
 import com.tingchieh.runnote.auth.MobileAuthRepository
 import com.tingchieh.runnote.auth.StoredAuthSession
 import com.tingchieh.runnote.auth.TokenStore
+import com.tingchieh.runnote.ui.server.ServerSettingsStep
+import com.tingchieh.runnote.ui.server.ServerSettingsSupport
+import com.tingchieh.runnote.ui.server.ServerSettingsViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -78,6 +81,32 @@ class ServerSwitcherTest {
 
         assertTrue(vm.switchServer("https://self.example.test"))
         assertEquals("https://self.example.test", (vm.uiState.value as AuthUiState.Unauthenticated).serverUrl)
+    }
+
+    @Test
+    fun settingsViewModelFollowsASwitchMadeByAnotherInstance() {
+        val store = InMemoryServerConfigStore(official)
+        val support = ServerSettingsSupport(store, { HealthCheckResult.Healthy }, allowLoopbackHttp = false)
+        val switcher = ServerSwitcher(store, emptyList())
+        // Login-scoped instance, opened and cancelled while the official server was current.
+        val loginVm = ServerSettingsViewModel(support) { url -> switcher.switchTo(url) != SwitchOutcome.NOT_SAVED }
+        loginVm.onInputChange("https://typed.example.test")
+        assertTrue(loginVm.uiState.value.current.isOfficial)
+
+        // The signed-in instance switches to a self-hosted server.
+        val accountVm = ServerSettingsViewModel(support) { url -> switcher.switchTo(url) != SwitchOutcome.NOT_SAVED }
+        accountVm.onInputChange("https://self.example.test")
+        accountVm.save()
+        accountVm.confirmSwitch()
+        assertEquals(ServerSettingsStep.Done, accountVm.uiState.value.step)
+
+        val reopened = loginVm.uiState.value
+        assertEquals("https://self.example.test", reopened.current.url)
+        assertFalse(reopened.current.isOfficial)
+        assertEquals("stale edits are dropped", "https://self.example.test", reopened.input)
+        assertEquals(ServerSettingsStep.Editing, reopened.step)
+        loginVm.restoreOfficial()
+        assertEquals("restore default is available again", ServerSettingsStep.Confirming(official, healthChecked = true), loginVm.uiState.value.step)
     }
 
     private object NoopApi : MobileAuthApi {

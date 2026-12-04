@@ -66,6 +66,16 @@ class ServerSettingsViewModel(
     val uiState: StateFlow<ServerSettingsUiState> = _uiState.asStateFlow()
     private var checkJob: Job? = null
 
+    init {
+        // The login-screen and signed-in instances live on; when the other one switches the server,
+        // start over from the new configuration rather than showing the old one as current.
+        viewModelScope.launch {
+            support.store.config.collect { config ->
+                if (_uiState.value.current != config && _uiState.value.step != ServerSettingsStep.Done) reset()
+            }
+        }
+    }
+
     private fun initialState(): ServerSettingsUiState {
         val current = support.store.config.value
         return ServerSettingsUiState(
