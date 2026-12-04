@@ -143,12 +143,33 @@ android {
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
+            val updateScreenshotsProp = providers.gradleProperty("runnote.updateScreenshots")
+                .orElse(providers.systemProperty("runnote.updateScreenshots"))
+            val ciEnv = providers.environmentVariable("CI")
+            val ghActionsEnv = providers.environmentVariable("GITHUB_ACTIONS")
+            fun isTruthyFlag(raw: String?): Boolean {
+                return when (raw?.trim()?.lowercase(Locale.ROOT).orEmpty()) {
+                    "true", "1", "yes", "on" -> true
+                    "false", "0", "no", "off", "" -> false
+                    else -> false
+                }
+            }
             all {
                 it.dependsOn(prepareRobolectricSdk)
                 it.systemProperty("runnote.repoRoot", repoRootDir.absolutePath)
                 it.systemProperty("runnote.roomSchemas", "$projectDir/schemas")
                 it.systemProperty("robolectric.offline", "true")
                 it.systemProperty("robolectric.dependency.dir", robolectricDepsDir.get().asFile.absolutePath)
+                val requestedUpdate = updateScreenshotsProp.orNull
+                if (isTruthyFlag(requestedUpdate)) {
+                    if (isTruthyFlag(ciEnv.orNull) || isTruthyFlag(ghActionsEnv.orNull)) {
+                        throw GradleException(
+                            "Refusing -Prunnote.updateScreenshots=$requestedUpdate in CI environment " +
+                                "(CI=${ciEnv.orNull}, GITHUB_ACTIONS=${ghActionsEnv.orNull}).",
+                        )
+                    }
+                    it.systemProperty("runnote.updateScreenshots", requestedUpdate!!)
+                }
             }
         }
     }
