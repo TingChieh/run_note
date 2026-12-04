@@ -17,25 +17,43 @@ import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.min
 
 /**
  * Pixel comparison tolerances for deterministic Robolectric native-graphics screenshot baselines.
  *
+ * Enforces three complementary gates:
+ * 1. Global percentage budget ([maxDiffPixelFraction])
+ * 2. Global absolute changed-pixel cap ([maxAbsoluteDiffPixels])
+ * 3. Overlapping localized tile budget ([tileSize]×[tileSize] windows stepped by [tileStep] with at
+ *    most [maxTileDiffPixels] changed pixels per tile) so small high-signal regressions (such as a
+ *    missing icon, badge, or glyph on a 1440×900 viewport) fail deterministically while minor
+ *    1–2 LSB anti-aliasing jitter stays tolerated.
+ *
  * Limitations:
  * - Minimal in-repo ARGB pixel comparator with no structural SSIM/perceptual metric or external
  *   dependency; minor subpixel anti-aliasing differences across host CPUs/Skia versions are absorbed
- *   only via [maxChannelDelta] and [maxDiffPixelFraction].
+ *   only via [maxChannelDelta] and the global/localized pixel budgets.
  * - Requires exact pixel dimensions (`width` and `height` must match the baseline 1:1).
  */
 data class PixelComparisonConfig(
     val maxChannelDelta: Int = 2,
     val maxDiffPixelFraction: Double = 0.002,
+    val maxAbsoluteDiffPixels: Int = 600,
+    val tileSize: Int = 32,
+    val tileStep: Int = 16,
+    val maxTileDiffPixels: Int = 48,
 ) {
     init {
         require(maxChannelDelta >= 0) { "maxChannelDelta must be >= 0" }
         require(maxDiffPixelFraction in 0.0..1.0) { "maxDiffPixelFraction must be in [0.0, 1.0]" }
+        require(maxAbsoluteDiffPixels >= 0) { "maxAbsoluteDiffPixels must be >= 0" }
+        require(tileSize > 0) { "tileSize must be > 0" }
+        require(tileStep in 1..tileSize) { "tileStep must be in 1..tileSize" }
+        require(maxTileDiffPixels >= 0) { "maxTileDiffPixels must be >= 0" }
     }
 
     companion object {
@@ -53,6 +71,12 @@ data class PixelDiffResult(
     val maxObservedChannelDelta: Int,
     val dimensionMismatch: Boolean = false,
     val expectedSize: Pair<Int, Int>? = null,
+    val worstTileDiffPixels: Int = 0,
+    val worstTileBudget: Int = 0,
+    val worstTileOrigin: Pair<Int, Int>? = null,
+    val exceededGlobalFraction: Boolean = false,
+    val exceededGlobalAbsolute: Boolean = false,
+    val exceededLocalizedTile: Boolean = false,
     val diffBitmap: Bitmap? = null,
 )
 
@@ -68,7 +92,28 @@ object ScreenshotBaselineSupport {
         json.parseToJsonElement(file.readText(Charsets.UTF_8)).jsonObject["palettes"]!!.jsonObject
     }
 
-    fun isUpdateMode(): Boolean = java.lang.Boolean.getBoolean(UPDATE_PROPERTY)
+    internal fun isTruthyFlag(raw: String?): Boolean {
+        val normalized = raw?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        return normalized.isNotEmpty() && normalized != "false" && normalized != "0"
+    }
+
+    fun isUpdateMode(): Boolean = isTruthyFlag(System.getProperty(UPDATE_PROPERTY))
+
+    fun isCiEnvironment(envLookup: (String) -> String? = System::getenv): Boolean =
+        isTruthyFlag(envLookup("CI")) || isTruthyFlag(envLookup("GITHUB_ACTIONS"))
+
+    fun requireUpdateAllowed(
+        updateRequested: Boolean = isUpdateMode(),
+        envLookup: (String) -> String? = System::getenv,
+    ) {
+        if (updateRequested && isCiEnvironment(envLookup)) {
+            throw IllegalStateException(
+                "Refusing screenshot baseline update mode (-P$UPDATE_PROPERTY=true) when CI is set " +
+                    "(CI=${envLookup("CI")}, GITHUB_ACTIONS=${envLookup("GITHUB_ACTIONS")}). " +
+                    "Baselines may only be updated locally after visual review.",
+            )
+        }
+    }
 
     fun repoRoot(): File {
         val prop = System.getProperty("runnote.repoRoot")
@@ -84,12 +129,85 @@ object ScreenshotBaselineSupport {
         error("Could not locate repository root containing design/tokens/android/dynamic-fixtures.json")
     }
 
+    fun baselineRootDir(): File =
+        File(repoRoot(), "android-native/app/src/test/resources/$RESOURCE_ROOT")
+
     fun baselineSourceFile(relativePath: String): File =
-        File(repoRoot(), "android-native/app/src/test/resources/$RESOURCE_ROOT/$relativePath")
+        File(baselineRootDir(), relativePath)
 
     fun diffOutputDir(relativePath: String): File {
         val sanitized = relativePath.removeSuffix(".png").replace(Regex("[^A-Za-z0-9._-]"), "_")
         return File(repoRoot(), "android-native/app/build/outputs/screenshot-diffs/$sanitized")
+    }
+
+    /**
+     * Verifies bidirectionally that [subDir] under [rootDir] contains the exact set of
+     * [expectedRelativePaths] (paths relative to [rootDir], e.g. `shell/foo.png`).
+     * Both missing expected files and extra/orphan files cause an [AssertionError].
+     */
+    fun verifyDirectoryManifest(
+        subDir: String,
+        expectedRelativePaths: Set<String>,
+        rootDir: File = baselineRootDir(),
+    ) {
+        val targetDir = File(rootDir, subDir)
+        if (!targetDir.isDirectory) {
+            throw AssertionError("Expected baseline directory does not exist: ${targetDir.absolutePath}")
+        }
+        val actualPaths = targetDir.walkTopDown()
+            .filter { it.isFile }
+            .map { it.relativeTo(rootDir).path.replace(File.separatorChar, '/') }
+            .toSortedSet()
+        val expectedSorted = expectedRelativePaths.toSortedSet()
+        val missing = expectedSorted - actualPaths
+        val extra = actualPaths - expectedSorted
+        if (missing.isNotEmpty() || extra.isNotEmpty()) {
+            throw AssertionError(
+                buildString {
+                    appendLine("Screenshot baseline manifest mismatch in '$subDir' (${targetDir.absolutePath}):")
+                    if (missing.isNotEmpty()) {
+                        appendLine("  Missing (${missing.size}): ${missing.joinToString()}")
+                    }
+                    if (extra.isNotEmpty()) {
+                        appendLine("  Extra/orphan (${extra.size}): ${extra.joinToString()}")
+                    }
+                }.trimEnd(),
+            )
+        }
+    }
+
+    /**
+     * Verifies bidirectionally across the entire [rootDir] that no unexpected/orphan files exist
+     * outside [expectedAllRelativePaths] and [allowedNonBaselineFiles].
+     */
+    fun verifyRootManifest(
+        expectedAllRelativePaths: Set<String>,
+        allowedNonBaselineFiles: Set<String> = setOf("README.md"),
+        rootDir: File = baselineRootDir(),
+    ) {
+        if (!rootDir.isDirectory) {
+            throw AssertionError("Expected baseline root directory does not exist: ${rootDir.absolutePath}")
+        }
+        val actualPaths = rootDir.walkTopDown()
+            .filter { it.isFile }
+            .map { it.relativeTo(rootDir).path.replace(File.separatorChar, '/') }
+            .toSortedSet()
+        val expectedSorted = (expectedAllRelativePaths + allowedNonBaselineFiles).toSortedSet()
+        val missing = expectedSorted - actualPaths
+        val extra = actualPaths - expectedSorted
+        if (missing.isNotEmpty() || extra.isNotEmpty()) {
+            throw AssertionError(
+                buildString {
+                    appendLine("Screenshot baseline root manifest mismatch (${rootDir.absolutePath}):")
+                    if (missing.isNotEmpty()) {
+                        appendLine("  Missing (${missing.size}): ${missing.joinToString()}")
+                    }
+                    if (extra.isNotEmpty()) {
+                        appendLine("  Extra/orphan (${extra.size}): ${extra.joinToString()}")
+                    }
+                }.trimEnd(),
+            )
+        }
     }
 
     fun loadDynamicFixtureScheme(paletteName: String, darkTheme: Boolean): ColorScheme {
@@ -248,6 +366,7 @@ object ScreenshotBaselineSupport {
         expected.getPixels(expectedPixels, 0, w, 0, 0, w, h)
         actual.getPixels(actualPixels, 0, w, 0, 0, w, h)
 
+        val diffMask = IntArray(total)
         var diffCount = 0
         var maxDelta = 0
         for (i in 0 until total) {
@@ -261,23 +380,69 @@ object ScreenshotBaselineSupport {
             val pxMax = maxOf(dA, dR, dG, dB)
             if (pxMax > maxDelta) maxDelta = pxMax
             if (pxMax > config.maxChannelDelta) {
+                diffMask[i] = 1
                 diffCount++
             }
         }
+
+        // Build 2D prefix sums for O(1) localized tile queries across overlapping tileSize x tileSize windows.
+        val stride = w + 1
+        val prefix = IntArray((h + 1) * stride)
+        for (y in 0 until h) {
+            var rowSum = 0
+            val srcRow = y * w
+            val prevDstRow = y * stride
+            val dstRow = (y + 1) * stride
+            for (x in 0 until w) {
+                rowSum += diffMask[srcRow + x]
+                prefix[dstRow + x + 1] = prefix[prevDstRow + x + 1] + rowSum
+            }
+        }
+
+        val yOrigins = tileOrigins(h, config.tileSize, config.tileStep)
+        val xOrigins = tileOrigins(w, config.tileSize, config.tileStep)
+        val fullTileArea = config.tileSize * config.tileSize
+        var worstTileDiff = 0
+        var worstTileBudget = config.maxTileDiffPixels
+        var worstTileOrigin: Pair<Int, Int>? = null
+        var exceededTile = false
+
+        for (ty in yOrigins) {
+            val y2 = min(h, ty + config.tileSize)
+            val rowTop = ty * stride
+            val rowBot = y2 * stride
+            for (tx in xOrigins) {
+                val x2 = min(w, tx + config.tileSize)
+                val tileDiff = prefix[rowBot + x2] - prefix[rowTop + x2] - prefix[rowBot + tx] + prefix[rowTop + tx]
+                val tileArea = (x2 - tx) * (y2 - ty)
+                val tileBudget = if (tileArea >= fullTileArea) {
+                    config.maxTileDiffPixels
+                } else {
+                    ((tileArea.toDouble() / fullTileArea.toDouble()) * config.maxTileDiffPixels)
+                        .toInt()
+                        .coerceAtLeast(min(8, tileArea))
+                }
+                if (tileDiff > tileBudget) {
+                    exceededTile = true
+                }
+                if (tileDiff > worstTileDiff || (tileDiff > tileBudget && worstTileOrigin == null)) {
+                    worstTileDiff = tileDiff
+                    worstTileBudget = tileBudget
+                    worstTileOrigin = tx to ty
+                }
+            }
+        }
+
         val fraction = if (total == 0) 0.0 else diffCount.toDouble() / total.toDouble()
-        val matched = fraction <= config.maxDiffPixelFraction
+        val exceededFraction = fraction > config.maxDiffPixelFraction
+        val exceededAbsolute = diffCount > config.maxAbsoluteDiffPixels
+        val matched = !exceededFraction && !exceededAbsolute && !exceededTile
 
         val diffBmp = if (!matched && buildDiffBitmap) {
             val diffPixels = IntArray(total)
             for (i in 0 until total) {
-                val e = expectedPixels[i]
                 val a = actualPixels[i]
-                val dA = abs(((e ushr 24) and 0xFF) - ((a ushr 24) and 0xFF))
-                val dR = abs(((e ushr 16) and 0xFF) - ((a ushr 16) and 0xFF))
-                val dG = abs(((e ushr 8) and 0xFF) - ((a ushr 8) and 0xFF))
-                val dB = abs((e and 0xFF) - (a and 0xFF))
-                val pxMax = maxOf(dA, dR, dG, dB)
-                diffPixels[i] = if (pxMax > config.maxChannelDelta) {
+                diffPixels[i] = if (diffMask[i] != 0) {
                     0xFFFF00FF.toInt() // High-visibility magenta highlight
                 } else {
                     val r = ((a ushr 16) and 0xFF) / 3
@@ -301,22 +466,62 @@ object ScreenshotBaselineSupport {
             maxObservedChannelDelta = maxDelta,
             dimensionMismatch = false,
             expectedSize = expected.width to expected.height,
+            worstTileDiffPixels = worstTileDiff,
+            worstTileBudget = worstTileBudget,
+            worstTileOrigin = worstTileOrigin,
+            exceededGlobalFraction = exceededFraction,
+            exceededGlobalAbsolute = exceededAbsolute,
+            exceededLocalizedTile = exceededTile,
             diffBitmap = diffBmp,
         )
     }
 
+    private fun tileOrigins(length: Int, tileSize: Int, tileStep: Int): List<Int> {
+        if (length <= tileSize) return listOf(0)
+        val origins = mutableListOf<Int>()
+        var pos = 0
+        while (pos + tileSize < length) {
+            origins.add(pos)
+            pos += tileStep
+        }
+        val tail = (length - tileSize).coerceAtLeast(0)
+        if (origins.lastOrNull() != tail) {
+            origins.add(tail)
+        }
+        return origins
+    }
+
     /**
      * Verifies [actual] against the checked-in baseline PNG at `test/resources/screenshot-baselines/[relativePath]`.
-     * When `-Prunnote.updateScreenshots=true` (or `-Drunnote.updateScreenshots=true`) is passed, writes
-     * [actual] to the baseline file instead of comparing.
+     * When `-Prunnote.updateScreenshots=true` (or `-Drunnote.updateScreenshots=true`) is passed outside CI,
+     * writes [actual] to the baseline file instead of comparing. Refuses update mode when CI is set.
      */
     fun assertMatchesBaseline(
         relativePath: String,
         actual: Bitmap,
         config: PixelComparisonConfig = PixelComparisonConfig.Default,
     ) {
-        if (isUpdateMode()) {
-            val outFile = baselineSourceFile(relativePath)
+        assertMatchesBaselineInternal(
+            relativePath = relativePath,
+            actual = actual,
+            config = config,
+            updateMode = isUpdateMode(),
+            envLookup = System::getenv,
+        )
+    }
+
+    internal fun assertMatchesBaselineInternal(
+        relativePath: String,
+        actual: Bitmap,
+        config: PixelComparisonConfig = PixelComparisonConfig.Default,
+        updateMode: Boolean,
+        envLookup: (String) -> String? = System::getenv,
+        baselineFileOverride: File? = null,
+    ) {
+        requireUpdateAllowed(updateRequested = updateMode, envLookup = envLookup)
+
+        if (updateMode) {
+            val outFile = baselineFileOverride ?: baselineSourceFile(relativePath)
             outFile.parentFile?.mkdirs()
             FileOutputStream(outFile).use { fos ->
                 check(actual.compress(Bitmap.CompressFormat.PNG, 100, fos)) {
@@ -328,14 +533,17 @@ object ScreenshotBaselineSupport {
         }
 
         val resourcePath = "$RESOURCE_ROOT/$relativePath"
-        val stream: InputStream = ScreenshotBaselineSupport::class.java.classLoader
-            ?.getResourceAsStream(resourcePath)
-            ?: baselineSourceFile(relativePath).takeIf { it.isFile }?.inputStream()
-            ?: throw AssertionError(
-                "Missing screenshot baseline '$resourcePath' (${baselineSourceFile(relativePath).absolutePath}). " +
-                    "To generate baselines intentionally after visual review, run:\n" +
-                    "  ./gradlew --no-daemon testDebugUnitTest -P$UPDATE_PROPERTY=true",
-            )
+        val stream: InputStream = if (baselineFileOverride != null) {
+            baselineFileOverride.takeIf { it.isFile }?.inputStream()
+        } else {
+            ScreenshotBaselineSupport::class.java.classLoader
+                ?.getResourceAsStream(resourcePath)
+                ?: baselineSourceFile(relativePath).takeIf { it.isFile }?.inputStream()
+        } ?: throw AssertionError(
+            "Missing screenshot baseline '$resourcePath' (${(baselineFileOverride ?: baselineSourceFile(relativePath)).absolutePath}). " +
+                "To generate baselines intentionally after visual review, run:\n" +
+                "  ./gradlew --no-daemon testDebugUnitTest -P$UPDATE_PROPERTY=true",
+        )
 
         val expected = stream.use { input ->
             BitmapFactory.Options().run {
@@ -355,17 +563,37 @@ object ScreenshotBaselineSupport {
                     writePng(File(outDir, "diff.png"), it)
                     it.recycle()
                 }
-                val reason = if (result.dimensionMismatch) {
-                    "dimension mismatch: expected ${result.expectedSize?.first}x${result.expectedSize?.second}, " +
-                        "actual ${result.width}x${result.height}"
-                } else {
-                    "pixel diff ${result.diffPixels}/${result.totalPixels} " +
-                        "(${String.format(java.util.Locale.ROOT, "%.4f%%", result.diffFraction * 100.0)} > " +
-                        "allowed ${String.format(java.util.Locale.ROOT, "%.4f%%", config.maxDiffPixelFraction * 100.0)}, " +
-                        "maxChannelDelta=${result.maxObservedChannelDelta}, allowed=${config.maxChannelDelta})"
+                val reasons = buildList {
+                    if (result.dimensionMismatch) {
+                        add(
+                            "dimension mismatch: expected ${result.expectedSize?.first}x${result.expectedSize?.second}, " +
+                                "actual ${result.width}x${result.height}",
+                        )
+                    } else {
+                        if (result.exceededGlobalFraction) {
+                            add(
+                                "global diff ${result.diffPixels}/${result.totalPixels} " +
+                                    "(${String.format(Locale.ROOT, "%.4f%%", result.diffFraction * 100.0)} > " +
+                                    "allowed ${String.format(Locale.ROOT, "%.4f%%", config.maxDiffPixelFraction * 100.0)})",
+                            )
+                        }
+                        if (result.exceededGlobalAbsolute) {
+                            add(
+                                "global pixel count ${result.diffPixels} > allowed ${config.maxAbsoluteDiffPixels}",
+                            )
+                        }
+                        if (result.exceededLocalizedTile) {
+                            val origin = result.worstTileOrigin?.let { "(${it.first},${it.second})" } ?: "(0,0)"
+                            add(
+                                "localized ${config.tileSize}x${config.tileSize} tile at $origin had " +
+                                    "${result.worstTileDiffPixels} diff pixels > allowed ${result.worstTileBudget}",
+                            )
+                        }
+                        add("maxChannelDelta=${result.maxObservedChannelDelta}, allowed=${config.maxChannelDelta}")
+                    }
                 }
                 throw AssertionError(
-                    "Screenshot baseline mismatch for '$relativePath': $reason.\n" +
+                    "Screenshot baseline mismatch for '$relativePath': ${reasons.joinToString("; ")}.\n" +
                         "Diff artifacts saved under: ${outDir.absolutePath}\n" +
                         "If this UI change is intentional, review the diff artifacts and update baselines with:\n" +
                         "  ./gradlew --no-daemon testDebugUnitTest -P$UPDATE_PROPERTY=true",

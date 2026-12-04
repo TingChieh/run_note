@@ -61,7 +61,7 @@ cd android-native
   --tests "com.tingchieh.runnote.ui.components.B4ComponentsBaselineTest"
 ```
 
-Intentional update mode (ONLY after reviewing design/token changes and inspecting diffs; never use in CI to mask regressions):
+Intentional update mode (ONLY locally after reviewing design/token changes and inspecting diffs; refused automatically by both Gradle and `ScreenshotBaselineSupport` whenever `CI` or `GITHUB_ACTIONS` is set):
 
 ```bash
 cd android-native
@@ -72,8 +72,12 @@ cd android-native
 
 After updating, inspect `git diff --stat` and review the changed PNGs before committing, and re-run without `-Prunnote.updateScreenshots=true` to verify clean comparison pass.
 
-## Comparator Limitations
+## Guardrails & Comparator Limitations
 
-- Uses a minimal in-repo ARGB pixel comparator (`PixelComparisonConfig`: `maxChannelDelta = 2` out of 255, `maxDiffPixelFraction = 0.002` / 0.2%) with no external image-diff library and no perceptual/SSIM metric.
-- Requires exact 1:1 `width × height` pixel match; any layout size change fails immediately with a dimension mismatch.
-- Relies on Robolectric's bundled Android 15 system fonts (`15-robolectric-12650502-i7`) and software/Skia native graphics; real device OEM fonts, hardware GPU shaders, live wallpapers, and TalkBack focus rings are outside Robolectric's scope.
+- **Three comparison gates (`PixelComparisonConfig`)**:
+  - `maxChannelDelta = 2` (out of 255) per ARGB channel.
+  - Global budgets: `maxDiffPixelFraction = 0.002` (0.2%) and `maxAbsoluteDiffPixels = 600`.
+  - Localized tile budget: overlapping `32×32` windows stepped by `16px` (`maxTileDiffPixels = 48` per full tile) so small high-signal regressions (such as a missing icon, badge, or glyph on `1440×900`) fail deterministically while minor anti-aliasing jitter stays tolerated.
+- **CI update-mode guard**: `-Prunnote.updateScreenshots=true` (or `-Drunnote.updateScreenshots=true`) is rejected in both `android-native/app/build.gradle.kts` and `ScreenshotBaselineSupport.requireUpdateAllowed` when `CI` or `GITHUB_ACTIONS` is set.
+- **Bidirectional manifest check**: `B3ShellBaselineTest`, `B4ComponentsBaselineTest`, and `ScreenshotComparatorTest` verify bidirectionally that the checked-in `shell/`, `components/`, and root `screenshot-baselines/` directories contain the exact expected 77 PNGs (both missing baselines and extra/orphan files fail).
+- **Limitations**: Uses a minimal in-repo ARGB pixel comparator with no external image-diff library and no perceptual/SSIM metric; requires exact 1:1 `width × height` pixel match; relies on Robolectric's bundled Android 15 system fonts (`15-robolectric-12650502-i7`) and software/Skia native graphics (real device OEM fonts, hardware GPU shaders, live wallpapers, and TalkBack focus rings are outside Robolectric's scope).

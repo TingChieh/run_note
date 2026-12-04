@@ -192,6 +192,9 @@ class B3ShellBaselineTest {
     }
 
     private fun runCases(cases: List<ShellCase>) {
+        if (!ScreenshotBaselineSupport.isUpdateMode()) {
+            ScreenshotBaselineSupport.verifyDirectoryManifest("shell", EXPECTED_BASELINE_PATHS)
+        }
         var activeCase by mutableStateOf(cases.first())
         composeRule.setContent {
             key(activeCase) {
@@ -238,114 +241,28 @@ class B3ShellBaselineTest {
 
     @Test
     @Config(qualifiers = "w390dp-h844dp-mdpi")
-    fun compact390x844Matrix() = runCases(
-        listOf(
-            ShellCase("shell_390x844_brand_light", darkTheme = false, expectRail = false),
-            ShellCase("shell_390x844_brand_dark", darkTheme = true, expectRail = false),
-            ShellCase("shell_390x844_dynamic_blue_light", darkTheme = false, dynamicPalette = "blue", expectRail = false),
-            ShellCase(
-                "shell_390x844_dynamic_blue_dark",
-                darkTheme = true,
-                dynamicPalette = "blue",
-                selectedTab = CompanionTab.Activities,
-                expectRail = false,
-            ),
-            ShellCase(
-                "shell_390x844_dynamic_monochrome_light_recording",
-                darkTheme = false,
-                dynamicPalette = "monochrome",
-                selectedTab = CompanionTab.Activities,
-                recordingInProgress = true,
-                showOfflineAction = true,
-                expectRail = false,
-            ),
-            ShellCase(
-                "shell_390x844_dynamic_invalid_fallback_light",
-                darkTheme = false,
-                dynamicPalette = "invalidLowContrast",
-                expectRail = false,
-            ),
-        ),
-    )
+    fun compact390x844Matrix() = runCases(COMPACT_390X844_CASES)
 
     @Test
     @Config(qualifiers = "w390dp-h720dp-mdpi")
-    fun compact390x720AdditionalShellSize() = runCases(
-        listOf(
-            ShellCase(
-                "shell_390x720_brand_light",
-                darkTheme = false,
-                selectedTab = CompanionTab.Footprints,
-                expectRail = false,
-            ),
-            ShellCase(
-                "shell_390x720_brand_dark",
-                darkTheme = true,
-                selectedTab = CompanionTab.Account,
-                recordingInProgress = true,
-                expectRail = false,
-            ),
-        ),
-    )
+    fun compact390x720AdditionalShellSize() = runCases(COMPACT_390X720_CASES)
 
     @Test
     @Config(qualifiers = "w768dp-h1024dp-mdpi")
-    fun medium768x1024Matrix() = runCases(
-        listOf(
-            ShellCase("shell_768x1024_brand_light", darkTheme = false, expectRail = true),
-            ShellCase("shell_768x1024_brand_dark", darkTheme = true, expectRail = true),
-            ShellCase(
-                "shell_768x1024_dynamic_purple_light",
-                darkTheme = false,
-                dynamicPalette = "purple",
-                selectedTab = CompanionTab.Activities,
-                expectRail = true,
-            ),
-            ShellCase(
-                "shell_768x1024_dynamic_monochrome_dark_recording",
-                darkTheme = true,
-                dynamicPalette = "monochrome",
-                selectedTab = CompanionTab.Footprints,
-                recordingInProgress = true,
-                expectRail = true,
-            ),
-        ),
-    )
+    fun medium768x1024Matrix() = runCases(MEDIUM_768X1024_CASES)
 
     @Test
     @Config(qualifiers = "w1440dp-h900dp-mdpi")
-    fun expanded1440x900Matrix() = runCases(
-        listOf(
-            ShellCase("shell_1440x900_brand_light", darkTheme = false, expectRail = true),
-            ShellCase("shell_1440x900_brand_dark", darkTheme = true, expectRail = true),
-            ShellCase(
-                "shell_1440x900_dynamic_orange_dark",
-                darkTheme = true,
-                dynamicPalette = "orange",
-                selectedTab = CompanionTab.Account,
-                expectRail = true,
-            ),
-            ShellCase(
-                "shell_1440x900_dynamic_blue_light_recording",
-                darkTheme = false,
-                dynamicPalette = "blue",
-                selectedTab = CompanionTab.Activities,
-                recordingInProgress = true,
-                expectRail = true,
-            ),
-        ),
-    )
+    fun expanded1440x900Matrix() = runCases(EXPANDED_1440X900_CASES)
 
     @Test
     @Config(qualifiers = "w390dp-h844dp-mdpi")
     fun compact390x844SystemInsetsAndPushedRoute() {
-        val topLevelCase = ShellCase("shell_390x844_brand_light_insets", darkTheme = false, expectRail = false)
-        val pushedCase = ShellCase(
-            "shell_390x844_brand_dark_pushed_insets",
-            darkTheme = true,
-            pushedDetailRoute = true,
-            expectRail = false,
-        )
+        if (!ScreenshotBaselineSupport.isUpdateMode()) {
+            ScreenshotBaselineSupport.verifyDirectoryManifest("shell", EXPECTED_BASELINE_PATHS)
+        }
+        val topLevelCase = COMPACT_INSET_CASES[0]
+        val pushedCase = COMPACT_INSET_CASES[1]
         var activeCase by mutableStateOf(topLevelCase)
         composeRule.setContent {
             key(activeCase) {
@@ -388,7 +305,10 @@ class B3ShellBaselineTest {
     @Test
     @Config(qualifiers = "w768dp-h1024dp-mdpi")
     fun medium768x1024SystemInsetsWithRail() {
-        val case = ShellCase("shell_768x1024_brand_light_insets", darkTheme = false, expectRail = true)
+        if (!ScreenshotBaselineSupport.isUpdateMode()) {
+            ScreenshotBaselineSupport.verifyDirectoryManifest("shell", EXPECTED_BASELINE_PATHS)
+        }
+        val case = MEDIUM_INSET_CASE
         composeRule.setContent {
             RenderShellCase(case)
         }
@@ -413,5 +333,123 @@ class B3ShellBaselineTest {
         } finally {
             bmp.recycle()
         }
+    }
+
+    @Test
+    fun shellBaselineManifestMatchesDirectoryExactly() {
+        if (!ScreenshotBaselineSupport.isUpdateMode()) {
+            ScreenshotBaselineSupport.verifyDirectoryManifest("shell", EXPECTED_BASELINE_PATHS)
+        }
+    }
+
+    companion object {
+        private val COMPACT_390X844_CASES = listOf(
+            ShellCase("shell_390x844_brand_light", darkTheme = false, expectRail = false),
+            ShellCase("shell_390x844_brand_dark", darkTheme = true, expectRail = false),
+            ShellCase("shell_390x844_dynamic_blue_light", darkTheme = false, dynamicPalette = "blue", expectRail = false),
+            ShellCase(
+                "shell_390x844_dynamic_blue_dark",
+                darkTheme = true,
+                dynamicPalette = "blue",
+                selectedTab = CompanionTab.Activities,
+                expectRail = false,
+            ),
+            ShellCase(
+                "shell_390x844_dynamic_monochrome_light_recording",
+                darkTheme = false,
+                dynamicPalette = "monochrome",
+                selectedTab = CompanionTab.Activities,
+                recordingInProgress = true,
+                showOfflineAction = true,
+                expectRail = false,
+            ),
+            ShellCase(
+                "shell_390x844_dynamic_invalid_fallback_light",
+                darkTheme = false,
+                dynamicPalette = "invalidLowContrast",
+                expectRail = false,
+            ),
+        )
+
+        private val COMPACT_390X720_CASES = listOf(
+            ShellCase(
+                "shell_390x720_brand_light",
+                darkTheme = false,
+                selectedTab = CompanionTab.Footprints,
+                expectRail = false,
+            ),
+            ShellCase(
+                "shell_390x720_brand_dark",
+                darkTheme = true,
+                selectedTab = CompanionTab.Account,
+                recordingInProgress = true,
+                expectRail = false,
+            ),
+        )
+
+        private val MEDIUM_768X1024_CASES = listOf(
+            ShellCase("shell_768x1024_brand_light", darkTheme = false, expectRail = true),
+            ShellCase("shell_768x1024_brand_dark", darkTheme = true, expectRail = true),
+            ShellCase(
+                "shell_768x1024_dynamic_purple_light",
+                darkTheme = false,
+                dynamicPalette = "purple",
+                selectedTab = CompanionTab.Activities,
+                expectRail = true,
+            ),
+            ShellCase(
+                "shell_768x1024_dynamic_monochrome_dark_recording",
+                darkTheme = true,
+                dynamicPalette = "monochrome",
+                selectedTab = CompanionTab.Footprints,
+                recordingInProgress = true,
+                expectRail = true,
+            ),
+        )
+
+        private val EXPANDED_1440X900_CASES = listOf(
+            ShellCase("shell_1440x900_brand_light", darkTheme = false, expectRail = true),
+            ShellCase("shell_1440x900_brand_dark", darkTheme = true, expectRail = true),
+            ShellCase(
+                "shell_1440x900_dynamic_orange_dark",
+                darkTheme = true,
+                dynamicPalette = "orange",
+                selectedTab = CompanionTab.Account,
+                expectRail = true,
+            ),
+            ShellCase(
+                "shell_1440x900_dynamic_blue_light_recording",
+                darkTheme = false,
+                dynamicPalette = "blue",
+                selectedTab = CompanionTab.Activities,
+                recordingInProgress = true,
+                expectRail = true,
+            ),
+        )
+
+        private val COMPACT_INSET_CASES = listOf(
+            ShellCase("shell_390x844_brand_light_insets", darkTheme = false, expectRail = false),
+            ShellCase(
+                "shell_390x844_brand_dark_pushed_insets",
+                darkTheme = true,
+                pushedDetailRoute = true,
+                expectRail = false,
+            ),
+        )
+
+        private val MEDIUM_INSET_CASE = ShellCase(
+            "shell_768x1024_brand_light_insets",
+            darkTheme = false,
+            expectRail = true,
+        )
+
+        val EXPECTED_BASELINE_PATHS: Set<String> = (
+            COMPACT_390X844_CASES +
+                COMPACT_390X720_CASES +
+                MEDIUM_768X1024_CASES +
+                EXPANDED_1440X900_CASES +
+                COMPACT_INSET_CASES +
+                MEDIUM_INSET_CASE
+            ).mapTo(linkedSetOf()) { "shell/${it.fileName}.png" }
     }
 }

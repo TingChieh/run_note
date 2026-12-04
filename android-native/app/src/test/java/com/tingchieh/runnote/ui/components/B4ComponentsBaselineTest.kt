@@ -520,6 +520,9 @@ class B4ComponentsBaselineTest {
     }
 
     private fun runComponentCases(cases: List<ComponentCase>) {
+        if (!ScreenshotBaselineSupport.isUpdateMode()) {
+            ScreenshotBaselineSupport.verifyDirectoryManifest("components", EXPECTED_BASELINE_PATHS)
+        }
         // Freeze monotonic clock so RunNoteSkeleton (300ms delay) and CircularProgressIndicator render
         // at an identical frame across runs and machines.
         composeRule.mainClock.autoAdvance = false
@@ -551,8 +554,29 @@ class B4ComponentsBaselineTest {
 
     @Test
     @Config(qualifiers = "w390dp-h1024dp-mdpi")
-    fun phone390BrandAndDynamicMatrix() {
-        val cases = buildList {
+    fun phone390BrandAndDynamicMatrix() = runComponentCases(PHONE_390_CASES)
+
+    @Test
+    @Config(qualifiers = "w320dp-h1400dp-mdpi")
+    fun narrow320FontScale2LongLabelsMatrix() = runComponentCases(NARROW_320_FS2_CASES)
+
+    @Test
+    @Config(qualifiers = "w768dp-h1024dp-mdpi")
+    fun tablet768ResponsiveComponentsMatrix() = runComponentCases(TABLET_768_CASES)
+
+    @Test
+    @Config(qualifiers = "w1440dp-h900dp-mdpi")
+    fun expanded1440ResponsiveComponentsMatrix() = runComponentCases(EXPANDED_1440_CASES)
+
+    @Test
+    fun componentBaselineManifestMatchesDirectoryExactly() {
+        if (!ScreenshotBaselineSupport.isUpdateMode()) {
+            ScreenshotBaselineSupport.verifyDirectoryManifest("components", EXPECTED_BASELINE_PATHS)
+        }
+    }
+
+    companion object {
+        private val PHONE_390_CASES = buildList {
             // Brand Light & Dark across all 7 component groups
             ComponentGroup.entries.forEach { group ->
                 add(ComponentCase("${group.slug}_390_brand_light", group, 390, darkTheme = false))
@@ -601,13 +625,8 @@ class B4ComponentsBaselineTest {
                 ),
             )
         }
-        runComponentCases(cases)
-    }
 
-    @Test
-    @Config(qualifiers = "w320dp-h1400dp-mdpi")
-    fun narrow320FontScale2LongLabelsMatrix() {
-        val cases = buildList {
+        private val NARROW_320_FS2_CASES = buildList {
             ComponentGroup.entries.forEach { group ->
                 add(
                     ComponentCase(
@@ -633,24 +652,22 @@ class B4ComponentsBaselineTest {
                 )
             }
         }
-        runComponentCases(cases)
-    }
 
-    @Test
-    @Config(qualifiers = "w768dp-h1024dp-mdpi")
-    fun tablet768ResponsiveComponentsMatrix() = runComponentCases(
-        listOf(
+        private val TABLET_768_CASES = listOf(
             ComponentCase("filters_768_brand_light", ComponentGroup.FILTERS, 768, darkTheme = false),
             ComponentCase("rows_768_brand_dark", ComponentGroup.ROWS, 768, darkTheme = true),
-        ),
-    )
+        )
 
-    @Test
-    @Config(qualifiers = "w1440dp-h900dp-mdpi")
-    fun expanded1440ResponsiveComponentsMatrix() = runComponentCases(
-        listOf(
+        private val EXPANDED_1440_CASES = listOf(
             ComponentCase("surfaces_1440_brand_light", ComponentGroup.SURFACES, 1440, darkTheme = false),
             ComponentCase("banners_1440_brand_dark", ComponentGroup.BANNERS, 1440, darkTheme = true),
-        ),
-    )
+        )
+
+        val EXPECTED_BASELINE_PATHS: Set<String> = (
+            PHONE_390_CASES +
+                NARROW_320_FS2_CASES +
+                TABLET_768_CASES +
+                EXPANDED_1440_CASES
+            ).mapTo(linkedSetOf()) { "components/${it.fileName}.png" }
+    }
 }
