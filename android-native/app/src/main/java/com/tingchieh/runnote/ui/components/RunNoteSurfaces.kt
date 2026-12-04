@@ -1,0 +1,173 @@
+package com.tingchieh.runnote.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import com.tingchieh.runnote.ui.theme.RunNoteTheme
+
+/**
+ * Tonal surface hierarchy matching Material 3 `surfaceContainer*` roles.
+ * Shadow elevation stays at 0dp for content surfaces; hierarchy is expressed solely via tone.
+ */
+enum class RunNoteSurfaceLevel {
+    Lowest,
+    Low,
+    Standard,
+    High,
+    Highest,
+    ;
+
+    @Composable
+    @ReadOnlyComposable
+    fun containerColor(): Color = when (this) {
+        Lowest -> MaterialTheme.colorScheme.surfaceContainerLowest
+        Low -> MaterialTheme.colorScheme.surfaceContainerLow
+        Standard -> MaterialTheme.colorScheme.surfaceContainer
+        High -> MaterialTheme.colorScheme.surfaceContainerHigh
+        Highest -> MaterialTheme.colorScheme.surfaceContainerHighest
+    }
+}
+
+internal val LocalInsideRunNoteCard = staticCompositionLocalOf { false }
+
+/**
+ * Flat tonal card primitive using `surfaceContainer*` roles and zero shadow elevation.
+ * Disallows nesting another [RunNoteCard] inside itself per `design-system.md` §3.
+ */
+@Composable
+fun RunNoteCard(
+    modifier: Modifier = Modifier,
+    level: RunNoteSurfaceLevel = RunNoteSurfaceLevel.Low,
+    shape: Shape = RunNoteTheme.androidShapes.large,
+    bordered: Boolean = false,
+    contentPadding: PaddingValues = PaddingValues(RunNoteTheme.androidSpacing.space4),
+    onClick: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    check(!LocalInsideRunNoteCard.current) {
+        "Nested RunNoteCard is disallowed by RunNote Android design system (design-system.md §3)."
+    }
+
+    val border = if (bordered) {
+        BorderStroke(RunNoteTheme.borders.hairline, MaterialTheme.colorScheme.outlineVariant)
+    } else {
+        null
+    }
+    val containerColor = level.containerColor()
+    val contentColor = MaterialTheme.colorScheme.onSurface
+    val cardContent: @Composable () -> Unit = {
+        CompositionLocalProvider(LocalInsideRunNoteCard provides true) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(contentPadding),
+                verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
+                content = content,
+            )
+        }
+    }
+
+    if (onClick != null) {
+        Surface(
+            onClick = onClick,
+            modifier = modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = RunNoteTheme.dimens.touchMin),
+            shape = shape,
+            color = containerColor,
+            contentColor = contentColor,
+            tonalElevation = RunNoteTheme.androidElevation.level0,
+            shadowElevation = RunNoteTheme.androidElevation.level0,
+            border = border,
+            content = cardContent,
+        )
+    } else {
+        Surface(
+            modifier = modifier.fillMaxWidth(),
+            shape = shape,
+            color = containerColor,
+            contentColor = contentColor,
+            tonalElevation = RunNoteTheme.androidElevation.level0,
+            shadowElevation = RunNoteTheme.androidElevation.level0,
+            border = border,
+            content = cardContent,
+        )
+    }
+}
+
+/**
+ * Section heading row with TalkBack heading semantics and an optional 48dp trailing text action.
+ */
+@Composable
+fun RunNoteSectionHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = title,
+            style = if (compact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+            color = if (compact) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier
+                .weight(1f)
+                .semantics { heading() },
+        )
+        if (actionLabel != null && onAction != null) {
+            RunNoteButton(
+                text = actionLabel,
+                onClick = onAction,
+                emphasis = RunNoteButtonEmphasis.Text,
+            )
+        }
+    }
+}
+
+/**
+ * 1dp `outlineVariant` divider with optional start inset aligned to list text.
+ */
+@Composable
+fun RunNoteDivider(
+    modifier: Modifier = Modifier,
+    insetStart: Boolean = false,
+) {
+    HorizontalDivider(
+        modifier = modifier.let { base ->
+            if (insetStart) {
+                base.padding(
+                    start = RunNoteTheme.dimens.activityRowLeading + RunNoteTheme.androidSpacing.space4,
+                )
+            } else {
+                base
+            }
+        },
+        thickness = RunNoteTheme.borders.hairline,
+        color = MaterialTheme.colorScheme.outlineVariant,
+    )
+}
