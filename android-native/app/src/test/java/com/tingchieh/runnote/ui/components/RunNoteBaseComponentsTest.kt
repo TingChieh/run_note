@@ -21,8 +21,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -39,8 +41,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import com.tingchieh.runnote.R
 import com.tingchieh.runnote.data.CompanionFormatters
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
@@ -54,8 +59,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
 class RunNoteBaseComponentsTest {
 
@@ -654,5 +661,237 @@ class RunNoteBaseComponentsTest {
             .assertHeightIsAtLeast(48.dp)
             .performClick()
         assertTrue(dangerClicked)
+    }
+
+    private fun assertNoTextOverflow(
+        node: SemanticsNodeInteraction,
+        label: String,
+        expectedMaxLines: Int? = null,
+    ) {
+        val layouts = mutableListOf<TextLayoutResult>()
+        node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action ->
+            action(layouts)
+        }
+        assertTrue("Expected TextLayoutResult for $label", layouts.isNotEmpty())
+        layouts.forEach { layout ->
+            assertTrue("$label should have at least 1 line", layout.lineCount >= 1)
+            expectedMaxLines?.let { maxLines ->
+                assertTrue(
+                    "$label expected <= $maxLines line(s), got ${layout.lineCount}",
+                    layout.lineCount <= maxLines,
+                )
+            }
+            assertTrue(
+                "$label exceeded maxLines: didExceedMaxLines=${layout.multiParagraph.didExceedMaxLines}",
+                !layout.multiParagraph.didExceedMaxLines,
+            )
+            assertTrue("$label overflowed height (didOverflowHeight=true)", !layout.didOverflowHeight)
+            for (line in 0 until layout.lineCount) {
+                assertTrue("$label line $line was ellipsized", !layout.isLineEllipsized(line))
+                val lineRight = layout.getLineRight(line)
+                assertTrue(
+                    "$label line $line right=$lineRight exceeded box width=${layout.size.width}",
+                    lineRight <= layout.size.width + 0.5f,
+                )
+                assertTrue(
+                    "$label line $line right=$lineRight exceeded maxWidth=${layout.layoutInput.constraints.maxWidth}",
+                    lineRight <= layout.layoutInput.constraints.maxWidth + 0.5f,
+                )
+            }
+            val intrinsicOverflow = layout.multiParagraph.maxIntrinsicWidth > layout.layoutInput.constraints.maxWidth + 0.5f
+            if (layout.didOverflowWidth) {
+                // Compose BasicText with minWidth=0 shrinks size.width to intrinsic width while
+                // keeping MultiParagraph.width at constraints.maxWidth, making didOverflowWidth
+                // return true even when no character clips or overflows maxWidth. Fail on any real overflow.
+                assertTrue(
+                    "$label overflowed width: size=${layout.size} constraints=${layout.layoutInput.constraints} " +
+                        "maxIntrinsic=${layout.multiParagraph.maxIntrinsicWidth} mpWidth=${layout.multiParagraph.width}",
+                    !intrinsicOverflow && layout.size.width + 0.5f >= layout.multiParagraph.maxIntrinsicWidth,
+                )
+            }
+        }
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w320dp-h640dp-mdpi")
+    fun segmentedSelectorAt320dpAnd200PercentFontAvoidsOverflowAndAlignsEvenly() {
+        var selectedTheme by mutableStateOf("system")
+        composeRule.setContent {
+            val baseDensity = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(density = baseDensity.density, fontScale = 2.0f),
+            ) {
+                RunNoteTheme(darkTheme = false, useSystemColor = false) {
+                    Box(
+                        modifier = Modifier
+                            .width(320.dp)
+                            .padding(horizontal = RunNoteTheme.dimens.pageMarginCompact),
+                    ) {
+                        RunNoteSegmentedSelector(
+                            options = listOf(
+                                RunNoteSegmentOption("system", "跟随系统", testTag = "p2_seg_system"),
+                                RunNoteSegmentOption("light", "浅色", testTag = "p2_seg_light"),
+                                RunNoteSegmentOption("dark", "深色", testTag = "p2_seg_dark"),
+                            ),
+                            selectedValue = selectedTheme,
+                            onSelect = { selectedTheme = it },
+                        )
+                    }
+                }
+            }
+        }
+
+        val tags = listOf("p2_seg_system", "p2_seg_light", "p2_seg_dark")
+        val bounds = tags.map { tag ->
+            composeRule.onNodeWithTag(tag)
+                .assertIsDisplayed()
+                .assertHeightIsAtLeast(48.dp)
+                .also { assertNoTextOverflow(it, tag) }
+                .getBoundsInRoot()
+        }
+
+        // All three segments fill the 288dp content width with identical left/right and equal heights
+        bounds.forEachIndexed { idx, rect ->
+            val width = rect.right - rect.left
+            assertTrue("Segment $idx expected 288dp width, got $width", abs(width.value - 288f) <= 1f)
+            assertTrue("Segment $idx left mismatch: ${rect.left}", abs(rect.left.value - bounds.first().left.value) <= 1f)
+            assertTrue("Segment $idx right mismatch: ${rect.right}", abs(rect.right.value - bounds.first().right.value) <= 1f)
+            val height = rect.bottom - rect.top
+            val firstHeight = bounds.first().bottom - bounds.first().top
+            assertTrue("Segment $idx height $height differs from first $firstHeight", abs(height.value - firstHeight.value) <= 1f)
+            if (idx > 0) {
+                val gap = rect.top - bounds[idx - 1].bottom
+                assertTrue("Segment $idx vertical gap $gap should be ~8dp", abs(gap.value - 8f) <= 1f)
+            }
+        }
+
+        // Selection click works cleanly in vertical fallback
+        composeRule.onNodeWithTag("p2_seg_light").performClick()
+        assertEquals("light", selectedTheme)
+        composeRule.onNodeWithTag("p2_seg_light").assertIsSelected()
+        assertNoTextOverflow(composeRule.onNodeWithTag("p2_seg_light"), "p2_seg_light_selected")
+    }
+
+    @Test
+    fun segmentedSelectorNormalSizeStaysSingleRowWithEqualAlignmentAndNoOverflow() {
+        var selectedTheme by mutableStateOf("system")
+        composeRule.setContent {
+            RunNoteTheme(darkTheme = false, useSystemColor = false) {
+                Box(
+                    modifier = Modifier
+                        .width(390.dp)
+                        .padding(horizontal = RunNoteTheme.dimens.pageMarginCompact),
+                ) {
+                    RunNoteSegmentedSelector(
+                        options = listOf(
+                            RunNoteSegmentOption("system", "跟随系统", testTag = "norm_seg_system"),
+                            RunNoteSegmentOption("light", "浅色", testTag = "norm_seg_light"),
+                            RunNoteSegmentOption("dark", "深色", testTag = "norm_seg_dark"),
+                        ),
+                        selectedValue = selectedTheme,
+                        onSelect = { selectedTheme = it },
+                    )
+                }
+            }
+        }
+
+        val tags = listOf("norm_seg_system", "norm_seg_light", "norm_seg_dark")
+        val bounds = tags.map { tag ->
+            composeRule.onNodeWithTag(tag)
+                .assertIsDisplayed()
+                .also { assertNoTextOverflow(it, tag, expectedMaxLines = 1) }
+                .getBoundsInRoot()
+        }
+
+        // Single horizontal row: identical top & bottom and left-to-right order
+        for (i in bounds.indices) {
+            assertTrue("Segment $i top mismatch", abs(bounds[i].top.value - bounds[0].top.value) <= 1f)
+            assertTrue("Segment $i bottom mismatch", abs(bounds[i].bottom.value - bounds[0].bottom.value) <= 1f)
+            if (i > 0) {
+                assertTrue("Segment $i should sit right of ${i - 1}", bounds[i].left >= bounds[i - 1].right - 2.dp)
+            }
+        }
+
+        composeRule.onNodeWithTag("norm_seg_dark").performClick()
+        assertEquals("dark", selectedTheme)
+        composeRule.onNodeWithTag("norm_seg_dark").assertIsSelected()
+        assertNoTextOverflow(composeRule.onNodeWithTag("norm_seg_dark"), "norm_seg_dark_selected", expectedMaxLines = 1)
+    }
+
+    @Test
+    fun listRowAppliesCallerModifierToRootInWeightedRowAndAlignsDivider() {
+        var rowClicked = false
+        var iconClicked = false
+        composeRule.setContent {
+            RunNoteTheme(darkTheme = false, useSystemColor = false) {
+                Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3)) {
+                    Row(modifier = Modifier.width(320.dp)) {
+                        RunNoteListRow(
+                            headline = "跑步记录列表项",
+                            supportingText = "包含分隔线与权重修饰符",
+                            onClick = { rowClicked = true },
+                            showDivider = true,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("weighted_list_row"),
+                        )
+                        RunNoteIconAction(
+                            iconRes = R.drawable.ic_rn_refresh,
+                            contentDescription = "刷新条目",
+                            onClick = { iconClicked = true },
+                            modifier = Modifier.testTag("neighbor_icon_action"),
+                        )
+                    }
+                    RunNoteListRow(
+                        headline = "固定宽度条目",
+                        showDivider = true,
+                        modifier = Modifier
+                            .width(200.dp)
+                            .testTag("fixed_width_list_row"),
+                    )
+                    RunNoteListRow(
+                        headline = "固定宽度条目",
+                        showDivider = false,
+                        modifier = Modifier
+                            .width(200.dp)
+                            .testTag("fixed_width_no_divider_row"),
+                    )
+                }
+            }
+        }
+
+        val weightedBounds = composeRule.onNodeWithTag("weighted_list_row")
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(72.dp)
+            .getBoundsInRoot()
+        val neighborBounds = composeRule.onNodeWithTag("neighbor_icon_action")
+            .assertIsDisplayed()
+            .assertWidthIsAtLeast(48.dp)
+            .assertHeightIsAtLeast(48.dp)
+            .getBoundsInRoot()
+
+        val weightedWidth = weightedBounds.right - weightedBounds.left
+        val neighborWidth = neighborBounds.right - neighborBounds.left
+        assertTrue("48dp neighbor must not collapse (got $neighborWidth)", neighborWidth >= 48.dp - 0.5.dp)
+        assertTrue("Weighted row should receive remaining ~272dp (got $weightedWidth)", abs(weightedWidth.value - 272f) <= 1f)
+        assertTrue("Weighted row must not overlap neighbor", weightedBounds.right <= neighborBounds.left + 1.dp)
+
+        val fixedBounds = composeRule.onNodeWithTag("fixed_width_list_row").getBoundsInRoot()
+        val fixedWidth = fixedBounds.right - fixedBounds.left
+        val fixedHeight = fixedBounds.bottom - fixedBounds.top
+        val noDividerBounds = composeRule.onNodeWithTag("fixed_width_no_divider_row").getBoundsInRoot()
+        val noDividerWidth = noDividerBounds.right - noDividerBounds.left
+        val noDividerHeight = noDividerBounds.bottom - noDividerBounds.top
+        assertTrue("Fixed width row expected 200dp, got $fixedWidth", abs(fixedWidth.value - 200f) <= 1f)
+        assertTrue("No-divider row expected 200dp, got $noDividerWidth", abs(noDividerWidth.value - 200f) <= 1f)
+        assertTrue(
+            "Divider row height ($fixedHeight) should exceed no-divider height ($noDividerHeight) by ~1dp",
+            abs((fixedHeight - noDividerHeight).value - 1f) <= 0.5f,
+        )
+
+        composeRule.onNodeWithTag("weighted_list_row").performClick()
+        composeRule.onNodeWithTag("neighbor_icon_action").performClick()
+        assertTrue(rowClicked)
+        assertTrue(iconClicked)
     }
 }

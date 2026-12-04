@@ -72,7 +72,7 @@ fun RunNoteListRow(
         else -> RunNoteTheme.dimens.listItemHeight1
     }
 
-    val rowModifier = modifier
+    val listItemModifier = Modifier
         .fillMaxWidth()
         .defaultMinSize(minHeight = minHeight)
         .let { base ->
@@ -83,7 +83,7 @@ fun RunNoteListRow(
             }
         }
 
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(modifier = modifier.semantics(mergeDescendants = true) {}) {
         ListItem(
             headlineContent = {
                 Text(
@@ -144,7 +144,7 @@ fun RunNoteListRow(
                 overlineColor = scheme.onSurfaceVariant,
                 trailingIconColor = scheme.onSurfaceVariant,
             ),
-            modifier = rowModifier,
+            modifier = listItemModifier,
         )
         if (showDivider) {
             RunNoteDivider(insetStart = leadingIconRes != null)
