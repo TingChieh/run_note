@@ -12,6 +12,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [2.7.4] - 2026-12-05
+
+### Added
+- Native Android client (Kotlin + Jetpack Compose, `android-native/`): Compose scaffold, design token theme and mobile Bearer auth (#205); read-only Companion with dashboard, activities, activity detail map and footprints (#208); read-only Health Connect with offline cache and account-isolated incremental sync (#210); native GPS recording with foreground service, process recovery and offline upload (#213, hardening in #214).
+- Native Android Phase B: specs, Android token split and brand/Material You theme (#215), unified adaptive navigation shell (#216), Material 3 base component layer (#217) and shell/component screenshot baselines (#218).
+- Native Android in-app self-hosted server URL (#219).
+
+### Changed
+- The Android release APK (`runnote-android-v*.apk`) is now built from the native client in `android-native/` and signed with the existing release keystore; the legacy Capacitor app is no longer the released APK. `release.yml` builds, audits and signs `android-native`.
+- The legacy Capacitor Android project moved from `android/` to `capacitor/`, and its legacy CI was dropped (#211).
+- CI: cached Noto CJK fonts and rebalanced frontend-ui across 6 shards (#206).
+
+### Upgrade notes
+- No database migration or server-side change is required when upgrading from `2.7.3`.
+- Android installs of `2.7.3` or earlier upgrade in place (same `com.tingchieh.runnote` application id and release keystore, `versionCode 20704999`). The native app keeps its own sign-in, so you will be asked to sign in again after upgrading.
+
 ## [2.7.3] - 2026-12-02
 
 ### Added

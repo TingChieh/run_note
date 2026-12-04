@@ -1,5 +1,6 @@
 import java.net.URI
 import java.util.Locale
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
@@ -9,6 +10,13 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+// Release signing material never lives in the repository: it comes from -P properties, environment
+// variables, or a git-ignored android-native/keystore.properties (same names as capacitor/native).
+val keystoreProps = Properties().apply {
+    val file = rootProject.file("keystore.properties")
+    if (file.isFile) file.inputStream().use { load(it) }
+}
+
 fun resolveOption(propName: String, envName: String, fallback: String = ""): String {
     if (project.hasProperty(propName)) {
         val value = project.property(propName)?.toString()?.trim().orEmpty()
@@ -16,6 +24,8 @@ fun resolveOption(propName: String, envName: String, fallback: String = ""): Str
     }
     val envVal = System.getenv(envName)?.trim().orEmpty()
     if (envVal.isNotEmpty()) return envVal
+    val fileVal = keystoreProps.getProperty(propName)?.trim().orEmpty()
+    if (fileVal.isNotEmpty()) return fileVal
     return fallback
 }
 
@@ -89,6 +99,13 @@ val releaseServerUrl = configuredServerUrl
 
 validateServerUrl(debugServerUrl, allowLoopbackHttp = true)
 
+val releaseKeystorePath = resolveOption("runnote.keystore.path", "RUNNOTE_KEYSTORE_PATH")
+val releaseKeystorePassword = resolveOption("runnote.keystore.password", "RUNNOTE_KEYSTORE_PASSWORD")
+val releaseKeyAlias = resolveOption("runnote.key.alias", "RUNNOTE_KEY_ALIAS")
+val releaseKeyPassword = resolveOption("runnote.key.password", "RUNNOTE_KEY_PASSWORD")
+val hasReleaseSigning = listOf(releaseKeystorePath, releaseKeystorePassword, releaseKeyAlias, releaseKeyPassword)
+    .all { it.isNotEmpty() }
+
 val robolectricSdk: Configuration by configurations.creating {
     isTransitive = false
 }
@@ -117,6 +134,20 @@ android {
         buildConfig = true
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseKeystorePath)
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+                enableV1Signing = false
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
+    }
+
     buildTypes {
         debug {
             buildConfigField("String", "RUNNOTE_SERVER_URL", "\"${escapeJavaString(debugServerUrl)}\"")
@@ -128,6 +159,9 @@ android {
                 "proguard-rules.pro",
             )
             buildConfigField("String", "RUNNOTE_SERVER_URL", "\"${escapeJavaString(releaseServerUrl)}\"")
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
@@ -195,6 +229,16 @@ gradle.taskGraph.whenReady {
     }
     if (buildingRelease) {
         validateServerUrl(releaseServerUrl, allowLoopbackHttp = false)
+        if (!hasReleaseSigning) {
+            throw GradleException(
+                "Release APK requires signing credentials outside the repository. " +
+                    "Provide RUNNOTE_KEYSTORE_PATH / RUNNOTE_KEYSTORE_PASSWORD / RUNNOTE_KEY_ALIAS / RUNNOTE_KEY_PASSWORD " +
+                    "via environment variables, Gradle -P properties, or git-ignored android-native/keystore.properties.",
+            )
+        }
+        if (!file(releaseKeystorePath).isFile) {
+            throw GradleException("Configured release keystore file does not exist.")
+        }
     }
 }
 

@@ -41,6 +41,8 @@
 | `capacitor/package.json` | 遗留 Capacitor Android 工程包版本 | `backend/tests/unit/test_version.py` + `scripts/version.py check` |
 | `capacitor/native/app/build.gradle` | 遗留 Capacitor Android `versionName` 与单调 `versionCode` | `ServerUrlPolicyTest.kt` + `test_version.py` + `scripts/version.py check` |
 
+自 `2.7.4` 起，正式发布的 Android APK 由原生客户端 `android-native/` 构建：其 `versionName` / `versionCode` 在构建时直接读取根目录 `VERSION`（同一单调公式），签名沿用同一组 `RUNNOTE_KEYSTORE_PATH` / `RUNNOTE_KEYSTORE_PASSWORD` / `RUNNOTE_KEY_ALIAS` / `RUNNOTE_KEY_PASSWORD`（环境变量、Gradle `-Prunnote.keystore.*` 或 git 忽略的 `android-native/keystore.properties`），`release.yml` 以 `-Prunnote.serverUrl` 传入 `ANDROID_RELEASE_SERVER_URL`。遗留 Capacitor 工程仍参与版本一致性校验，但不再作为发布产物。
+
 同时 `infra/native/ops/build-release.sh` 会把 `VERSION` 写入原生服务端发布包根目录的 `RELEASE` 文件（`version=<semver>`）。
 
 > 预存在遗留说明：`frontend/src/mobile-routes/+page.svelte` 与 `frontend/src/mobile-routes/login/+page.svelte` 中保留了 `__RUNNOTE_APP_VERSION__` 未定义时的 `'2.6.0'` 兜底字面量；该兜底不参与正常构建（`pnpm build:mobile` 通过 `frontend/vite.mobile.config.ts` 始终从 `frontend/package.json` 注入真实 `__RUNNOTE_APP_VERSION__`），本次不顺带改动业务路由文件。
