@@ -43,15 +43,16 @@ class RunNoteAppUiTest {
 
     @Test
     fun loginScreenLightModeRendersDisabledStateAnd48dpTouchTargets() {
+        var changeServerClicks = 0
         composeRule.setContent {
             RunNoteTheme(darkTheme = false) {
                 LoginScreen(
                     state = AuthUiState.Unauthenticated(serverUrl = "https://run.example.test"),
-                    onServerUrlChange = {},
                     onEmailChange = {},
                     onPasswordChange = {},
                     onTogglePasswordVisibility = {},
                     onSubmit = {},
+                    onChangeServer = { changeServerClicks++ },
                 )
             }
         }
@@ -59,7 +60,15 @@ class RunNoteAppUiTest {
         composeRule.onNodeWithText("RunNote").assertIsDisplayed()
         composeRule.onNodeWithText("RUNNOTE · 账号登录").assertIsDisplayed()
         composeRule.onNodeWithText("RUNNOTE · BEARER AUTH").assertDoesNotExist()
-        composeRule.onNodeWithTag("server_url_input").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        // The server is read-only here: it is changed (validated, checked, confirmed) in server settings.
+        composeRule.onNodeWithTag("server_url_input").assertDoesNotExist()
+        composeRule.onNodeWithTag("login_server_url").assertIsDisplayed().assertTextContains("https://run.example.test")
+        composeRule.onNodeWithTag("login_change_server")
+            .assertIsDisplayed()
+            .assertWidthIsAtLeast(48.dp)
+            .assertHeightIsAtLeast(48.dp)
+            .performClick()
+        assertEquals(1, changeServerClicks)
         composeRule.onNodeWithTag("email_input").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         composeRule.onNodeWithTag("password_input").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         composeRule.onNodeWithTag("password_visibility_toggle")
@@ -86,7 +95,6 @@ class RunNoteAppUiTest {
                         password = "wrong-password-12345",
                         errorMessage = "邮箱或密码不正确",
                     ),
-                    onServerUrlChange = {},
                     onEmailChange = {},
                     onPasswordChange = {},
                     onTogglePasswordVisibility = {},
@@ -117,7 +125,6 @@ class RunNoteAppUiTest {
                         serverUrl = "https://run.example.test",
                         warningMessage = warningText,
                     ),
-                    onServerUrlChange = {},
                     onEmailChange = {},
                     onPasswordChange = {},
                     onTogglePasswordVisibility = {},
@@ -147,7 +154,6 @@ class RunNoteAppUiTest {
                         passwordVisible = true,
                         isSubmitting = true,
                     ),
-                    onServerUrlChange = {},
                     onEmailChange = {},
                     onPasswordChange = {},
                     onTogglePasswordVisibility = {},

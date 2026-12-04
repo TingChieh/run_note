@@ -32,6 +32,12 @@ class CacheGuardingTokenStore(
         delegate.clearSession()
     }
 
+    @Synchronized
+    override fun clearAll() {
+        cache.purge()
+        delegate.clearAll()
+    }
+
     override fun readLastServerUrl(): String? = delegate.readLastServerUrl()
 
     override fun saveLastServerUrl(serverUrl: String) = delegate.saveLastServerUrl(serverUrl)

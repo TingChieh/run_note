@@ -65,6 +65,8 @@ import com.tingchieh.runnote.ui.recording.RecordRoute
 import com.tingchieh.runnote.ui.recording.RecordingSupport
 import com.tingchieh.runnote.ui.recording.activeSessionFor
 import com.tingchieh.runnote.ui.recording.formatKm
+import com.tingchieh.runnote.ui.server.ServerSettingsRoute
+import com.tingchieh.runnote.ui.server.ServerSettingsSupport
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -85,6 +87,7 @@ private const val ROUTE_ACTIVITY_DETAIL = "activity/{activityId}"
 private const val ARG_ACTIVITY_ID = "activityId"
 private const val ROUTE_HEALTH = "health"
 private const val ROUTE_RECORD = "record"
+private const val ROUTE_SERVER = "server"
 
 private val TOP_LEVEL_ROUTES: Set<String> = CompanionTab.entries.mapTo(mutableSetOf()) { it.route }
 
@@ -101,12 +104,14 @@ fun CompanionShell(
     healthDataSource: HealthDataSource? = null,
     recordingSupport: RecordingSupport? = null,
     openRecordingRequest: Int = 0,
+    serverSettings: ServerSettingsSupport? = null,
+    onSwitchServer: (String?) -> Boolean = { false },
 ) {
     val fixed = RunNoteTheme.fixed
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val isPushedRoute = currentRoute == ROUTE_ACTIVITY_DETAIL || currentRoute == ROUTE_HEALTH ||
-        currentRoute == ROUTE_RECORD
+        currentRoute == ROUTE_RECORD || currentRoute == ROUTE_SERVER
     val isFullScreenRecord = currentRoute == ROUTE_RECORD
 
     // Scope all companion ViewModels to the authenticated session store (owned by AuthViewModel
@@ -217,6 +222,10 @@ fun CompanionShell(
 
     val openHealth: (() -> Unit)? = healthDataSource?.let {
         { navController.navigate(ROUTE_HEALTH) { launchSingleTop = true } }
+    }
+
+    val openServerSettings: (() -> Unit)? = serverSettings?.let {
+        { navController.navigate(ROUTE_SERVER) { launchSingleTop = true } }
     }
 
     val accountKey = remember(authState.session.serverUrl, authState.session.user.id) { accountKeyOf(authState.session) }
@@ -372,6 +381,11 @@ fun CompanionShell(
             navigationBackTag = "health_back",
             onNavigateBack = { navController.popBackStack() },
         )
+        ROUTE_SERVER -> RunNoteTopBarConfig(
+            title = "服务器",
+            navigationBackTag = "server_settings_back",
+            onNavigateBack = { navController.popBackStack() },
+        )
         else -> {
             val activeTab = CompanionTab.entries.firstOrNull { it.route == currentRoute } ?: CompanionTab.Dashboard
             RunNoteTopBarConfig(
@@ -511,7 +525,19 @@ fun CompanionShell(
                         onOpenHealth = openHealth,
                         recordingInProgress = activeRecording != null,
                         pendingUploadCount = uploadQueue?.waitingCount,
+                        onOpenServerSettings = openServerSettings,
                     )
+                }
+
+                if (serverSettings != null) {
+                    composable(ROUTE_SERVER) {
+                        ServerSettingsRoute(
+                            support = serverSettings,
+                            switchServer = onSwitchServer,
+                            onClose = { navController.popBackStack() },
+                            recordingInProgress = activeRecording != null,
+                        )
+                    }
                 }
 
                 if (recordingSupport != null) {

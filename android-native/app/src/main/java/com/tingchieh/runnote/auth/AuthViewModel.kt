@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewModelScope
+import com.tingchieh.runnote.server.ServerSwitcher
+import com.tingchieh.runnote.server.SwitchOutcome
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,6 +20,7 @@ sealed interface AuthUiState {
     ) : AuthUiState
 
     data class Unauthenticated(
+        /** The effective server login goes to; read-only here, changed in server settings. */
         val serverUrl: String,
         val email: String = "",
         val password: String = "",
@@ -46,8 +49,11 @@ sealed interface AuthUiState {
 
 class AuthViewModel(
     private val repository: MobileAuthRepository,
-    private val defaultServerUrl: String,
+    defaultServerUrl: String,
     autoRestore: Boolean = true,
+    /** The effective server (ServerConfigStore); login always goes there. */
+    private val effectiveServerUrl: () -> String = { defaultServerUrl },
+    private val serverSwitcher: ServerSwitcher? = null,
 ) : ViewModel() {
 
     private val stateLock = Any()
@@ -92,10 +98,9 @@ class AuthViewModel(
         if (autoRestore) {
             restoreSession()
         } else {
-            val serverUrl = repository.defaultServerUrl(defaultServerUrl)
             synchronized(stateLock) {
                 ++uiSessionEpoch
-                _uiState.value = AuthUiState.Unauthenticated(serverUrl = serverUrl)
+                _uiState.value = AuthUiState.Unauthenticated(serverUrl = effectiveServerUrl())
             }
         }
     }
@@ -127,15 +132,13 @@ class AuthViewModel(
                     is RestoreResult.Unauthenticated -> {
                         ++uiSessionEpoch
                         resetCompanionStore()
-                        _uiState.value = AuthUiState.Unauthenticated(
-                            serverUrl = result.lastServerUrl?.takeIf { it.isNotBlank() } ?: defaultServerUrl,
-                        )
+                        _uiState.value = AuthUiState.Unauthenticated(serverUrl = effectiveServerUrl())
                     }
                     is RestoreResult.SessionExpired -> {
                         ++uiSessionEpoch
                         resetCompanionStore()
                         _uiState.value = AuthUiState.Unauthenticated(
-                            serverUrl = result.lastServerUrl?.takeIf { it.isNotBlank() } ?: defaultServerUrl,
+                            serverUrl = effectiveServerUrl(),
                             errorMessage = result.message,
                         )
                     }
@@ -166,27 +169,40 @@ class AuthViewModel(
 
     fun cancelRestoreAndSignOut() {
         repository.clearLocalSession()
-        val serverUrl = repository.defaultServerUrl(defaultServerUrl)
         synchronized(stateLock) {
             ++uiSessionEpoch
             ++activeRestoreOpId
             ++activeRefreshOpId
             resetCompanionStore()
-            _uiState.value = AuthUiState.Unauthenticated(serverUrl = serverUrl)
+            _uiState.value = AuthUiState.Unauthenticated(serverUrl = effectiveServerUrl())
         }
     }
 
-    fun onServerUrlChange(value: String) {
+    /**
+     * Switches the effective server to [normalizedUrl] (null = official default) after the user
+     * confirmed it. Clears the previous server's credentials and local data, drops every
+     * session-scoped ViewModel and in-flight operation, and lands on login for the new server.
+     * Returns false (state untouched) if the new URL could not be saved.
+     */
+    fun switchServer(normalizedUrl: String?): Boolean {
+        val switcher = serverSwitcher ?: return false
         synchronized(stateLock) {
-            val state = _uiState.value
-            if (state is AuthUiState.Unauthenticated && !state.isSubmitting) {
-                _uiState.value = state.copy(
-                    serverUrl = value,
-                    errorMessage = null,
-                    warningMessage = null,
-                    noticeMessage = null,
-                )
-            }
+            val outcome = switcher.switchTo(normalizedUrl)
+            if (outcome == SwitchOutcome.NOT_SAVED) return false
+            ++uiSessionEpoch
+            ++activeRestoreOpId
+            ++activeRefreshOpId
+            resetCompanionStore()
+            _uiState.value = AuthUiState.Unauthenticated(
+                serverUrl = effectiveServerUrl(),
+                noticeMessage = if (outcome == SwitchOutcome.SWITCHED) "已切换服务器，请重新登录" else null,
+                warningMessage = if (outcome == SwitchOutcome.SWITCHED_CLEANUP_PENDING) {
+                    "已切换服务器，但部分本机数据未能清除，将在下次启动时重试"
+                } else {
+                    null
+                },
+            )
+            return true
         }
     }
 
@@ -241,7 +257,7 @@ class AuthViewModel(
             uiSessionEpoch to submitting
         }
         viewModelScope.launch {
-            val result = repository.login(current.serverUrl, current.email, current.password)
+            val result = repository.login(effectiveServerUrl(), current.email, current.password)
             synchronized(stateLock) {
                 if (uiSessionEpoch != startEpoch) return@synchronized
                 when (result) {
@@ -303,7 +319,7 @@ class AuthViewModel(
                         ++activeRefreshOpId
                         resetCompanionStore()
                         _uiState.value = AuthUiState.Unauthenticated(
-                            serverUrl = state.session.serverUrl,
+                            serverUrl = effectiveServerUrl(),
                             errorMessage = result.message,
                         )
                     }
@@ -319,7 +335,7 @@ class AuthViewModel(
     }
 
     fun logout() {
-        val (logoutEpoch, serverUrl) = synchronized(stateLock) {
+        val logoutEpoch = synchronized(stateLock) {
             val current = _uiState.value as? AuthUiState.Authenticated ?: return
             if (current.isLoggingOut) return
             val epoch = ++uiSessionEpoch
@@ -333,7 +349,7 @@ class AuthViewModel(
                 statusMessage = null,
                 errorMessage = null,
             )
-            epoch to current.session.serverUrl
+            epoch
         }
         viewModelScope.launch {
             val result = repository.logout(revokeAllDevices = false)
@@ -342,7 +358,7 @@ class AuthViewModel(
                 ++uiSessionEpoch
                 resetCompanionStore()
                 _uiState.value = AuthUiState.Unauthenticated(
-                    serverUrl = serverUrl,
+                    serverUrl = effectiveServerUrl(),
                     warningMessage = if (!result.serverRevoked) {
                         result.warningMessage ?: MobileAuthRepository.LOGOUT_SERVER_WARNING
                     } else {
@@ -373,7 +389,7 @@ class AuthViewModel(
             ++activeRefreshOpId
             resetCompanionStore()
             _uiState.value = AuthUiState.Unauthenticated(
-                serverUrl = current.session.serverUrl,
+                serverUrl = effectiveServerUrl(),
                 errorMessage = message.ifBlank { "登录已过期，请重新登录" },
             )
         }
@@ -382,13 +398,16 @@ class AuthViewModel(
     companion object {
         fun factory(
             repository: MobileAuthRepository,
-            defaultServerUrl: String,
+            effectiveServerUrl: () -> String,
+            serverSwitcher: ServerSwitcher?,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 return AuthViewModel(
                     repository = repository,
-                    defaultServerUrl = defaultServerUrl,
+                    defaultServerUrl = effectiveServerUrl(),
+                    effectiveServerUrl = effectiveServerUrl,
+                    serverSwitcher = serverSwitcher,
                 ) as T
             }
         }

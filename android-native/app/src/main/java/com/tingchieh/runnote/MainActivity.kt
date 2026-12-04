@@ -22,6 +22,7 @@ import com.tingchieh.runnote.recording.PlatformLocationSource
 import com.tingchieh.runnote.recording.RecordingUploader
 import com.tingchieh.runnote.sync.isNetworkAvailable
 import com.tingchieh.runnote.ui.recording.RecordingSupport
+import com.tingchieh.runnote.ui.server.ServerSettingsSupport
 import com.tingchieh.runnote.sync.ActivitySyncEngine
 import com.tingchieh.runnote.sync.networkAvailableEvents
 import com.tingchieh.runnote.ui.RunNoteApp
@@ -37,7 +38,8 @@ class MainActivity : ComponentActivity() {
         val app = application as RunNoteApplication
         AuthViewModel.factory(
             repository = app.authRepository,
-            defaultServerUrl = BuildConfig.RUNNOTE_SERVER_URL,
+            effectiveServerUrl = { app.serverConfigStore.config.value.url },
+            serverSwitcher = app.serverSwitcher,
         )
     }
 
@@ -96,6 +98,14 @@ class MainActivity : ComponentActivity() {
                 Triple(repository, offline, recording)
             }
             val healthDataSource = remember(application) { HealthConnectDataSource(application) }
+            val serverSettings = remember(application) {
+                val app = application as RunNoteApplication
+                ServerSettingsSupport(
+                    store = app.serverConfigStore,
+                    healthChecker = app.serverHealthChecker,
+                    allowLoopbackHttp = BuildConfig.DEBUG,
+                )
+            }
 
             RunNoteTheme(
                 darkTheme = darkTheme,
@@ -108,6 +118,7 @@ class MainActivity : ComponentActivity() {
                     healthDataSource = healthDataSource,
                     recordingSupport = services.third,
                     openRecordingRequest = openRecordingRequest.intValue,
+                    serverSettings = serverSettings,
                 )
             }
         }

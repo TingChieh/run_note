@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
@@ -36,6 +37,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import com.tingchieh.runnote.auth.AuthUiState
+import com.tingchieh.runnote.ui.components.LedgerRow
 import com.tingchieh.runnote.ui.components.PerforatedDivider
 import com.tingchieh.runnote.ui.components.ReceiptCardContainer
 import com.tingchieh.runnote.ui.components.RunNoteBrandBar
@@ -47,12 +49,13 @@ import com.tingchieh.runnote.ui.theme.RunNoteTheme
 @Composable
 fun LoginScreen(
     state: AuthUiState.Unauthenticated,
-    onServerUrlChange: (String) -> Unit,
     onEmailChange: (String) -> Unit,
     onPasswordChange: (String) -> Unit,
     onTogglePasswordVisibility: () -> Unit,
     onSubmit: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Opens server settings (self-hosted URL); null hides the entry. */
+    onChangeServer: (() -> Unit)? = null,
 ) {
     val colors = RunNoteTheme.colors
     val focusManager = LocalFocusManager.current
@@ -116,34 +119,39 @@ fun LoginScreen(
                 )
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2)) {
-                Text(
-                    text = "服务器地址",
-                    style = RunNoteTheme.typography.label,
-                    color = colors.textDefault,
-                )
-                OutlinedTextField(
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2),
+            ) {
+                LedgerRow(
+                    label = "服务器",
                     value = state.serverUrl,
-                    onValueChange = onServerUrlChange,
-                    enabled = !state.isSubmitting,
-                    singleLine = true,
-                    textStyle = RunNoteTheme.typography.body,
-                    shape = RunNoteTheme.shapes.field,
-                    colors = fieldColors,
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Uri,
-                        imeAction = ImeAction.Next,
-                        autoCorrectEnabled = false,
-                    ),
-                    keyboardActions = KeyboardActions(
-                        onNext = { focusManager.moveFocus(FocusDirection.Down) },
-                    ),
+                    valueMaxLines = Int.MAX_VALUE,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = RunNoteTheme.touchTargets.fieldTouch)
-                        .testTag("server_url_input")
-                        .semantics { contentDescription = "服务器地址" },
+                        .weight(1f)
+                        .testTag("login_server_url")
+                        .semantics(mergeDescendants = true) {},
                 )
+                if (onChangeServer != null) {
+                    TextButton(
+                        onClick = onChangeServer,
+                        enabled = !state.isSubmitting,
+                        contentPadding = PaddingValues(horizontal = RunNoteTheme.spacing.space2),
+                        modifier = Modifier
+                            .defaultMinSize(
+                                minWidth = RunNoteTheme.touchTargets.minAndroid,
+                                minHeight = RunNoteTheme.touchTargets.minAndroid,
+                            )
+                            .testTag("login_change_server")
+                            .semantics { contentDescription = "更改服务器" },
+                    ) {
+                        Text(
+                            text = "更改",
+                            style = RunNoteTheme.typography.label,
+                            color = colors.brandPrimary,
+                        )
+                    }
+                }
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2)) {
