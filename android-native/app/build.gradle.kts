@@ -148,8 +148,11 @@ android {
             val ciEnv = providers.environmentVariable("CI")
             val ghActionsEnv = providers.environmentVariable("GITHUB_ACTIONS")
             fun isTruthyFlag(raw: String?): Boolean {
-                val normalized = raw?.trim()?.lowercase(Locale.ROOT).orEmpty()
-                return normalized.isNotEmpty() && normalized != "false" && normalized != "0"
+                return when (raw?.trim()?.lowercase(Locale.ROOT).orEmpty()) {
+                    "true", "1", "yes", "on" -> true
+                    "false", "0", "no", "off", "" -> false
+                    else -> false
+                }
             }
             all {
                 it.dependsOn(prepareRobolectricSdk)

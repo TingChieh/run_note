@@ -46,6 +46,8 @@ data class PixelComparisonConfig(
     val tileSize: Int = 32,
     val tileStep: Int = 16,
     val maxTileDiffPixels: Int = 48,
+    val runChannelDelta: Int = 12,
+    val maxContiguousRunPixels: Int = 63,
 ) {
     init {
         require(maxChannelDelta >= 0) { "maxChannelDelta must be >= 0" }
@@ -54,6 +56,8 @@ data class PixelComparisonConfig(
         require(tileSize > 0) { "tileSize must be > 0" }
         require(tileStep in 1..tileSize) { "tileStep must be in 1..tileSize" }
         require(maxTileDiffPixels >= 0) { "maxTileDiffPixels must be >= 0" }
+        require(runChannelDelta >= 0) { "runChannelDelta must be >= 0" }
+        require(maxContiguousRunPixels >= 0) { "maxContiguousRunPixels must be >= 0" }
     }
 
     companion object {
@@ -74,9 +78,12 @@ data class PixelDiffResult(
     val worstTileDiffPixels: Int = 0,
     val worstTileBudget: Int = 0,
     val worstTileOrigin: Pair<Int, Int>? = null,
+    val longestHorizontalRun: Int = 0,
+    val longestVerticalRun: Int = 0,
     val exceededGlobalFraction: Boolean = false,
     val exceededGlobalAbsolute: Boolean = false,
     val exceededLocalizedTile: Boolean = false,
+    val exceededContiguousRun: Boolean = false,
     val diffBitmap: Bitmap? = null,
 )
 
@@ -93,8 +100,11 @@ object ScreenshotBaselineSupport {
     }
 
     internal fun isTruthyFlag(raw: String?): Boolean {
-        val normalized = raw?.trim()?.lowercase(Locale.ROOT).orEmpty()
-        return normalized.isNotEmpty() && normalized != "false" && normalized != "0"
+        return when (raw?.trim()?.lowercase(Locale.ROOT).orEmpty()) {
+            "true", "1", "yes", "on" -> true
+            "false", "0", "no", "off", "" -> false
+            else -> false
+        }
     }
 
     fun isUpdateMode(): Boolean = isTruthyFlag(System.getProperty(UPDATE_PROPERTY))
@@ -367,6 +377,8 @@ object ScreenshotBaselineSupport {
         actual.getPixels(actualPixels, 0, w, 0, 0, w, h)
 
         val diffMask = IntArray(total)
+        val runThreshold = maxOf(config.maxChannelDelta, config.runChannelDelta)
+        val runMask = BooleanArray(total)
         var diffCount = 0
         var maxDelta = 0
         for (i in 0 until total) {
@@ -382,6 +394,31 @@ object ScreenshotBaselineSupport {
             if (pxMax > config.maxChannelDelta) {
                 diffMask[i] = 1
                 diffCount++
+            }
+            if (pxMax > runThreshold) {
+                runMask[i] = true
+            }
+        }
+
+        // Track longest high-contrast horizontal/vertical contiguous runs to catch 1dp hairlines/dividers
+        // whose 32px tile footprint falls under maxTileDiffPixels at mdpi.
+        var longestHorizontalRun = 0
+        var longestVerticalRun = 0
+        val colRuns = IntArray(w)
+        for (y in 0 until h) {
+            var rowRun = 0
+            val rowOffset = y * w
+            for (x in 0 until w) {
+                if (runMask[rowOffset + x]) {
+                    rowRun++
+                    if (rowRun > longestHorizontalRun) longestHorizontalRun = rowRun
+                    val vRun = colRuns[x] + 1
+                    colRuns[x] = vRun
+                    if (vRun > longestVerticalRun) longestVerticalRun = vRun
+                } else {
+                    rowRun = 0
+                    colRuns[x] = 0
+                }
             }
         }
 
@@ -436,7 +473,10 @@ object ScreenshotBaselineSupport {
         val fraction = if (total == 0) 0.0 else diffCount.toDouble() / total.toDouble()
         val exceededFraction = fraction > config.maxDiffPixelFraction
         val exceededAbsolute = config.maxAbsoluteDiffPixels?.let { diffCount > it } ?: false
-        val matched = !exceededFraction && !exceededAbsolute && !exceededTile
+        val exceededContiguousRun =
+            longestHorizontalRun > config.maxContiguousRunPixels ||
+                longestVerticalRun > config.maxContiguousRunPixels
+        val matched = !exceededFraction && !exceededAbsolute && !exceededTile && !exceededContiguousRun
 
         val diffBmp = if (!matched && buildDiffBitmap) {
             val diffPixels = IntArray(total)
@@ -469,9 +509,12 @@ object ScreenshotBaselineSupport {
             worstTileDiffPixels = worstTileDiff,
             worstTileBudget = worstTileBudget,
             worstTileOrigin = worstTileOrigin,
+            longestHorizontalRun = longestHorizontalRun,
+            longestVerticalRun = longestVerticalRun,
             exceededGlobalFraction = exceededFraction,
             exceededGlobalAbsolute = exceededAbsolute,
             exceededLocalizedTile = exceededTile,
+            exceededContiguousRun = exceededContiguousRun,
             diffBitmap = diffBmp,
         )
     }
@@ -587,6 +630,13 @@ object ScreenshotBaselineSupport {
                             add(
                                 "localized ${config.tileSize}x${config.tileSize} tile at $origin had " +
                                     "${result.worstTileDiffPixels} diff pixels > allowed ${result.worstTileBudget}",
+                            )
+                        }
+                        if (result.exceededContiguousRun) {
+                            add(
+                                "contiguous hairline run (horizontal=${result.longestHorizontalRun}, " +
+                                    "vertical=${result.longestVerticalRun}) > allowed ${config.maxContiguousRunPixels} " +
+                                    "at runChannelDelta>${config.runChannelDelta}",
                             )
                         }
                         add("maxChannelDelta=${result.maxObservedChannelDelta}, allowed=${config.maxChannelDelta}")

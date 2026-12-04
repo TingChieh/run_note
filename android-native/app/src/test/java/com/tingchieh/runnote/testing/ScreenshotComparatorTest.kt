@@ -185,37 +185,160 @@ class ScreenshotComparatorTest {
     }
 
     @Test
+    fun removing1dpDividersInRowsAndSurfacesBaselinesFailsContiguousRunGate() {
+        val cases = listOf(
+            Triple("components/rows_390_brand_light.png", 88, 32..357),
+            Triple("components/rows_390_brand_light.png", 173, 104..357),
+            Triple("components/rows_768_brand_dark.png", 88, 32..735),
+            Triple("components/rows_768_brand_dark.png", 173, 104..735),
+            Triple("components/surfaces_390_brand_light.png", 365, 88..373),
+        )
+        cases.forEach { (path, y, xRange) ->
+            val expected = decodeBaselineBitmap(path)
+            val mutated = expected.copy(Bitmap.Config.ARGB_8888, true)
+            try {
+                val bg = expected.getPixel(xRange.first, y - 1)
+                fillRect(mutated, left = xRange.first, top = y, rightInclusive = xRange.last, bottomInclusive = y, color = bg)
+
+                val expectedLen = xRange.last - xRange.first + 1
+                val result = ScreenshotBaselineSupport.compareBitmaps(expected, mutated)
+                assertFalse("Removing 1dp divider ($expectedLen px) in $path at y=$y must fail", result.matched)
+                assertTrue("Expected contiguous run gate to catch divider removal in $path", result.exceededContiguousRun)
+                assertFalse("1dp mdpi divider falls under 32x32 tile cap in $path", result.exceededLocalizedTile)
+                assertFalse("Single divider removal falls under 0.2% global fraction in $path", result.exceededGlobalFraction)
+                assertEquals(expectedLen, result.longestHorizontalRun)
+                assertNotNull(result.diffBitmap)
+            } finally {
+                expected.recycle()
+                mutated.recycle()
+            }
+        }
+
+        // Vertical 1dp boundary check: 64px vertical run fails while 63px stays within contiguous run limit.
+        val expectedVert = solidBitmap(200, 200, Color.WHITE)
+        val mutated64 = solidBitmap(200, 200, Color.WHITE).apply {
+            for (y in 10 until 74) setPixel(50, y, Color.DKGRAY)
+        }
+        val mutated63 = solidBitmap(200, 200, Color.WHITE).apply {
+            for (y in 10 until 73) setPixel(50, y, Color.DKGRAY)
+        }
+        try {
+            val res64 = ScreenshotBaselineSupport.compareBitmaps(expectedVert, mutated64)
+            assertFalse("64px vertical hairline must fail contiguous run gate", res64.matched)
+            assertTrue(res64.exceededContiguousRun)
+            assertEquals(64, res64.longestVerticalRun)
+
+            val res63 = ScreenshotBaselineSupport.compareBitmaps(expectedVert, mutated63)
+            assertTrue("63px vertical run remains tolerated", res63.matched)
+            assertFalse(res63.exceededContiguousRun)
+        } finally {
+            expectedVert.recycle()
+            mutated64.recycle()
+            mutated63.recycle()
+        }
+    }
+
+    @Test
     fun legitimateWideAntiAliasingPassesWithoutArtificial600PxCap() {
         val expected = solidBitmap(1440, 900, Color.WHITE)
-        val mutated = solidBitmap(1440, 900, Color.WHITE).apply {
+        val mutatedAaTint = solidBitmap(1440, 900, Color.WHITE).apply {
             // Simulate a 1px vertical anti-aliasing seam shift across all 900px of height:
-            // 900 changed pixels = 0.0694% (< 0.2%) and <= 32 diff px per 32x32 tile (<= 48).
+            // channel delta 10 (> maxChannelDelta=2, <= runChannelDelta=12), 900 changed px = 0.0694% (< 0.2%),
+            // and <= 32 diff px per 32x32 tile (<= 48).
+            val aaShade = Color.rgb(245, 245, 245)
             for (y in 0 until 900) {
-                setPixel(500, y, Color.BLACK)
+                setPixel(500, y, aaShade)
+            }
+        }
+        val mutatedSlantedHighContrast = solidBitmap(1440, 900, Color.WHITE).apply {
+            // Also verify a high-contrast 1px slanted edge across 900px (runs <= 32px < 64px) passes.
+            for (y in 0 until 900) {
+                setPixel(500 + (y / 32), y, Color.BLACK)
             }
         }
         try {
-            val defaultResult = ScreenshotBaselineSupport.compareBitmaps(expected, mutated)
+            val defaultResult = ScreenshotBaselineSupport.compareBitmaps(expected, mutatedAaTint)
             assertTrue(
-                "Legitimate 1px vertical AA edge (900 px < 0.2%, <= 32 px/tile) must pass without 600px cap",
+                "Legitimate 1px vertical AA edge (900 px < 0.2%, <= 32 px/tile, delta=10) must pass without 600px cap",
                 defaultResult.matched,
             )
             assertEquals(900, defaultResult.diffPixels)
             assertFalse(defaultResult.exceededGlobalAbsolute)
             assertFalse(defaultResult.exceededGlobalFraction)
             assertFalse(defaultResult.exceededLocalizedTile)
+            assertFalse(defaultResult.exceededContiguousRun)
+
+            val slantedResult = ScreenshotBaselineSupport.compareBitmaps(expected, mutatedSlantedHighContrast)
+            assertTrue("Slanted 900px seam with runs <= 32px must pass", slantedResult.matched)
+            assertEquals(900, slantedResult.diffPixels)
+            assertFalse(slantedResult.exceededContiguousRun)
 
             // Opt-in explicit absolute cap remains functional when requested.
             val cappedResult = ScreenshotBaselineSupport.compareBitmaps(
                 expected,
-                mutated,
+                mutatedAaTint,
                 config = PixelComparisonConfig(maxAbsoluteDiffPixels = 600),
             )
             assertFalse(cappedResult.matched)
             assertTrue(cappedResult.exceededGlobalAbsolute)
         } finally {
             expected.recycle()
-            mutated.recycle()
+            mutatedAaTint.recycle()
+            mutatedSlantedHighContrast.recycle()
+        }
+    }
+
+    @Test
+    fun truthyFlagParsesExplicitAllowedAndDisabledValuesOnly() {
+        listOf("true", "TRUE", " 1 ", "yes", "YES", "on", " ON ").forEach { enabled ->
+            assertTrue("Expected '$enabled' to enable flag", ScreenshotBaselineSupport.isTruthyFlag(enabled))
+        }
+        listOf(null, "", "   ", "false", "FALSE", "0", "no", "NO", "off", " OFF ", "maybe").forEach { disabled ->
+            assertFalse("Expected '$disabled' to disable flag", ScreenshotBaselineSupport.isTruthyFlag(disabled))
+        }
+
+        // Verify System property -Drunnote.updateScreenshots=no / =off never overwrites baseline or trips CI guard
+        val original = solidBitmap(16, 16, Color.WHITE)
+        val blackened = solidBitmap(16, 16, Color.BLACK)
+        val tmpDir = createTempDirectory("rn_flag_parse").toFile()
+        val targetFile = File(tmpDir, "flag_probe.png")
+        val prevProp = System.getProperty(ScreenshotBaselineSupport.UPDATE_PROPERTY)
+        try {
+            targetFile.outputStream().use { original.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            listOf("no", "off", "false", "0").forEach { disabledVal ->
+                System.setProperty(ScreenshotBaselineSupport.UPDATE_PROPERTY, disabledVal)
+                assertFalse("isUpdateMode must be false for '$disabledVal'", ScreenshotBaselineSupport.isUpdateMode())
+                ScreenshotBaselineSupport.requireUpdateAllowed(envLookup = { key -> if (key == "CI") "true" else null })
+                val mismatchErr = runCatching {
+                    ScreenshotBaselineSupport.assertMatchesBaselineInternal(
+                        relativePath = "shell/flag_probe.png",
+                        actual = blackened,
+                        updateMode = ScreenshotBaselineSupport.isUpdateMode(),
+                        envLookup = { key -> if (key == "CI") "true" else null },
+                        baselineFileOverride = targetFile,
+                    )
+                }.exceptionOrNull()
+                assertTrue("Expected normal verification failure (not update mode) for '$disabledVal'", mismatchErr is AssertionError)
+                ScreenshotBaselineSupport.diffOutputDir("shell/flag_probe.png").deleteRecursively()
+            }
+
+            listOf("yes", "on", "1", "true").forEach { enabledVal ->
+                System.setProperty(ScreenshotBaselineSupport.UPDATE_PROPERTY, enabledVal)
+                assertTrue("isUpdateMode must be true for '$enabledVal'", ScreenshotBaselineSupport.isUpdateMode())
+                val ciErr = runCatching {
+                    ScreenshotBaselineSupport.requireUpdateAllowed(envLookup = { key -> if (key == "CI") "true" else null })
+                }.exceptionOrNull()
+                assertTrue("Expected CI guard for '$enabledVal'", ciErr is IllegalStateException)
+            }
+        } finally {
+            if (prevProp == null) {
+                System.clearProperty(ScreenshotBaselineSupport.UPDATE_PROPERTY)
+            } else {
+                System.setProperty(ScreenshotBaselineSupport.UPDATE_PROPERTY, prevProp)
+            }
+            tmpDir.deleteRecursively()
+            original.recycle()
+            blackened.recycle()
         }
     }
 
