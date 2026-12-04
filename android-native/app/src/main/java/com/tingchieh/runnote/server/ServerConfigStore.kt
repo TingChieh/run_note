@@ -39,6 +39,11 @@ interface ServerConfigStore {
      */
     fun beginSwitch(normalizedUrl: String?)
 
+    /**
+     * Removes the pending marker once every trace of the previous server is gone. Throws
+     * [IOException] if that could not be persisted; the switch then stays pending (in this process
+     * and at the next launch) so no new session is created that the next launch would wipe.
+     */
     fun completeSwitch()
 }
 
@@ -92,17 +97,42 @@ class SharedPreferencesServerConfigStore(
                     "Server URL must be validated and normalized before switching"
                 }
             }
-            val editor = prefs.edit().putInt(KEY_SCHEMA, SCHEMA_VERSION).putBoolean(KEY_SWITCH_PENDING, true)
-            if (custom == null) editor.remove(KEY_CUSTOM_URL) else editor.putString(KEY_CUSTOM_URL, custom)
-            if (!editor.commit()) throw IOException("无法保存服务器设置")
+            commitOrRollback { editor ->
+                editor.putInt(KEY_SCHEMA, SCHEMA_VERSION).putBoolean(KEY_SWITCH_PENDING, true)
+                if (custom == null) editor.remove(KEY_CUSTOM_URL) else editor.putString(KEY_CUSTOM_URL, custom)
+            }
             _config.value = configFor(custom)
         }
     }
 
     override fun completeSwitch() {
         synchronized(lock) {
-            prefs.edit().remove(KEY_SWITCH_PENDING).commit()
+            commitOrRollback { it.remove(KEY_SWITCH_PENDING) }
         }
+    }
+
+    /**
+     * `SharedPreferences.commit()` updates the in-memory values before it writes the file, and
+     * returns false if the write failed: the process would then see a state the disk does not hold
+     * (e.g. no pending marker in memory, marker still on disk). On failure the touched keys are put
+     * back to what they were, so memory matches the disk again, and [IOException] is thrown.
+     */
+    private fun commitOrRollback(change: (SharedPreferences.Editor) -> Unit) {
+        val before = TRANSACTION_KEYS.associateWith { prefs.all[it] }
+        val editor = prefs.edit()
+        change(editor)
+        if (editor.commit()) return
+        val restore = prefs.edit()
+        for ((key, value) in before) {
+            when (value) {
+                null -> restore.remove(key)
+                is Boolean -> restore.putBoolean(key, value)
+                is Int -> restore.putInt(key, value)
+                is String -> restore.putString(key, value)
+            }
+        }
+        restore.commit()
+        throw IOException("无法保存服务器设置")
     }
 
     private fun readConfig(): ServerConfig = synchronized(lock) {
@@ -140,6 +170,7 @@ class SharedPreferencesServerConfigStore(
         internal const val KEY_CUSTOM_URL = "custom_url"
         internal const val KEY_SWITCH_PENDING = "switch_pending"
         private const val SCHEMA_VERSION = 1
+        private val TRANSACTION_KEYS = listOf(KEY_SCHEMA, KEY_CUSTOM_URL, KEY_SWITCH_PENDING)
     }
 }
 

@@ -14,14 +14,29 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import com.tingchieh.runnote.auth.AuthUiState
+import com.tingchieh.runnote.recording.DeviceLocationStatus
+import com.tingchieh.runnote.recording.FakeClock
+import com.tingchieh.runnote.recording.FlushGate
+import com.tingchieh.runnote.recording.RecordingController
+import com.tingchieh.runnote.recording.RecordingStore
+import com.tingchieh.runnote.recording.RecordingUploadRequest
+import com.tingchieh.runnote.recording.RecordingUploadResult
+import com.tingchieh.runnote.recording.RecordingUploadSource
+import com.tingchieh.runnote.recording.RecordingUploader
+import com.tingchieh.runnote.recording.inMemoryRecordingDb
+import com.tingchieh.runnote.recording.inMemoryRecordingStateDb
+import com.tingchieh.runnote.recording.sessionIds
 import com.tingchieh.runnote.server.HealthCheckResult
 import com.tingchieh.runnote.server.InMemoryServerConfigStore
 import com.tingchieh.runnote.server.ServerHealthChecker
 import com.tingchieh.runnote.server.ServerSource
 import com.tingchieh.runnote.testing.session
 import com.tingchieh.runnote.ui.RunNoteAppContent
+import com.tingchieh.runnote.ui.recording.RecordingSupport
 import com.tingchieh.runnote.ui.screens.AccountScreen
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -269,5 +284,64 @@ class ServerSettingsUiTest {
         composeRule.onNodeWithTag("server_cancel_button").performScrollTo().performClick()
         composeRule.onNodeWithTag("server_settings_card").assertDoesNotExist()
         composeRule.onNodeWithTag("login_submit_button").assertExists()
+    }
+
+    @Test
+    fun loginScreenServerSettingsIsLockedWhileARunIsStillRecordingAfterTheSessionExpired() {
+        val harness = Harness(InMemoryServerConfigStore(official, custom = "https://self.example.test"))
+        val store = RecordingStore(inMemoryRecordingDb(), inMemoryRecordingStateDb())
+        val clock = FakeClock()
+        val controller = RecordingController(store, clock, Dispatchers.Unconfined, sessionIds(), "test")
+        val noUploads = object : RecordingUploadSource {
+            override suspend fun uploadRecording(accountKey: String, request: RecordingUploadRequest): RecordingUploadResult =
+                error("not uploading in this test")
+        }
+        val device = object : DeviceLocationStatus {
+            override fun hasFineLocation() = true
+            override fun hasCoarseLocation() = true
+            override fun hasNotificationPermission() = true
+            override fun isLocationEnabled() = true
+            override fun gpsLimitedByBatterySaver() = false
+        }
+        val recording = RecordingSupport(
+            controller = controller,
+            uploader = RecordingUploader(store, noUploads, isOnline = { false }, clock = { clock.wall }, io = Dispatchers.Unconfined, gate = FlushGate()),
+            device = device,
+            isOnline = { false },
+        )
+        // Started while signed in; the sign-in then expired and the app is back on the login screen.
+        runBlocking { controller.start("previous-server-account", "Asia/Shanghai") }
+
+        composeRule.setContent {
+            RunNoteTheme(darkTheme = false) {
+                RunNoteAppContent(
+                    uiState = AuthUiState.Unauthenticated(serverUrl = "https://self.example.test", errorMessage = "登录已过期，请重新登录"),
+                    onEmailChange = {},
+                    onPasswordChange = {},
+                    onTogglePasswordVisibility = {},
+                    onSubmitLogin = {},
+                    onRetryRestore = {},
+                    onCancelRestore = {},
+                    onRefreshSession = {},
+                    onLogout = {},
+                    recordingSupport = recording,
+                    serverSettings = harness.support,
+                    onSwitchServer = harness::switch,
+                )
+            }
+        }
+        composeRule.onNodeWithTag("login_change_server").performClick()
+        composeRule.onNodeWithTag("server_switch_blocked").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("server_url_field").assertIsNotEnabled()
+        composeRule.onNodeWithTag("server_save_button").performScrollTo().assertIsNotEnabled()
+        composeRule.onNodeWithTag("server_restore_default_button").performScrollTo().assertIsNotEnabled()
+        assertTrue(harness.checked.isEmpty())
+        assertTrue(harness.switched.isEmpty())
+
+        // Once the run is ended, switching is available again.
+        runBlocking { controller.discard() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("server_switch_blocked").assertDoesNotExist()
+        composeRule.onNodeWithTag("server_restore_default_button").performScrollTo().assertIsEnabled()
     }
 }

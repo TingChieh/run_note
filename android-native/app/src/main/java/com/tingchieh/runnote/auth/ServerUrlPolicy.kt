@@ -1,5 +1,6 @@
 package com.tingchieh.runnote.auth
 
+import java.net.IDN
 import java.net.URI
 import java.net.URISyntaxException
 import java.util.Locale
@@ -47,6 +48,7 @@ object ServerUrlPolicy {
         if (trimmed.any { it.isWhitespace() || it.isISOControl() }) {
             return ValidationResult(valid = false, reason = "服务器地址格式不正确")
         }
+        nonAsciiHostReason(trimmed)?.let { return ValidationResult(valid = false, reason = it) }
         val uri = try {
             URI(trimmed)
         } catch (_: URISyntaxException) {
@@ -64,7 +66,13 @@ object ServerUrlPolicy {
         }
         val host = uri.host?.lowercase(Locale.ROOT).orEmpty()
         if (host.isEmpty()) {
-            return ValidationResult(valid = false, reason = "服务器地址缺少主机名")
+            val authority = uri.rawAuthority
+            val reason = if (authority.isNullOrEmpty()) {
+                "服务器地址缺少主机名"
+            } else {
+                "主机名无效：只能包含字母、数字、连字符（-）和点（.）"
+            }
+            return ValidationResult(valid = false, reason = reason)
         }
         if (uri.rawFragment != null || uri.rawQuery != null) {
             return ValidationResult(valid = false, reason = "服务器地址不能包含参数或锚点（# ?）")
@@ -90,6 +98,30 @@ object ServerUrlPolicy {
             return ValidationResult(valid = false, reason = "正式版仅支持 HTTPS 服务器地址")
         }
         return ValidationResult(valid = true, normalizedUrl = formatOrigin(scheme, host, port))
+    }
+
+    private val AUTHORITY = Regex("^([A-Za-z][A-Za-z0-9+.-]*)://([^/?#]*)")
+
+    /**
+     * Internationalized domain names must be entered in their ASCII (Punycode) form; say so, with
+     * the converted address when it can be computed, instead of a generic "missing host".
+     */
+    private fun nonAsciiHostReason(url: String): String? {
+        val match = AUTHORITY.find(url) ?: return null
+        val authority = match.groupValues[2]
+        if (authority.none { it.code > 0x7F }) return null
+        if ('@' in authority) return "服务器地址不能包含账号或密码"
+        val portStart = authority.lastIndexOf(':').takeIf { idx -> idx >= 0 && authority.substring(idx + 1).all { it.isDigit() } }
+        val name = if (portStart == null) authority else authority.substring(0, portStart)
+        val portSuffix = if (portStart == null) "" else authority.substring(portStart)
+        val ascii = runCatching { IDN.toASCII(name, IDN.USE_STD3_ASCII_RULES).lowercase(Locale.ROOT) }.getOrNull()
+            ?.takeIf { it.isNotBlank() && it.all { c -> c.code <= 0x7F } }
+        val scheme = match.groupValues[1].lowercase(Locale.ROOT)
+        return if (ascii != null) {
+            "域名需使用 Punycode（xn--）形式，例如 $scheme://$ascii$portSuffix"
+        } else {
+            "域名包含无法转换的字符，请填写 Punycode（xn--）形式的地址"
+        }
     }
 
     private fun formatOrigin(scheme: String, host: String, port: Int): String {

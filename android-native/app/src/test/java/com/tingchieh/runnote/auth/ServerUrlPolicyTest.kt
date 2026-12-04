@@ -114,4 +114,24 @@ class ServerUrlPolicyTest {
         )
         assertEquals("正式版仅支持 HTTPS 服务器地址", ServerUrlPolicy.validate("http://localhost:8000", false).reason)
     }
+
+    @Test
+    fun internationalizedDomainNamesGetAnActionablePunycodeMessage() {
+        val result = ServerUrlPolicy.validate("https://跑步.example", allowDebugLoopbackHttp = false)
+        assertFalse(result.valid)
+        assertEquals("域名需使用 Punycode（xn--）形式，例如 https://xn--4lw574e.example", result.reason)
+        assertEquals(
+            "域名需使用 Punycode（xn--）形式，例如 https://xn--bcher-kva.example:8443",
+            ServerUrlPolicy.validate("https://Bücher.example:8443/", false).reason,
+        )
+        assertEquals("服务器地址不能包含账号或密码", ServerUrlPolicy.validate("https://user@跑步.example", false).reason)
+        // The suggested form is itself accepted.
+        assertEquals("https://xn--4lw574e.example", ServerUrlPolicy.normalizeOrNull("https://xn--4lw574e.example", false))
+        // ASCII hosts that are not valid host names say why, instead of "missing host".
+        assertEquals(
+            "主机名无效：只能包含字母、数字、连字符（-）和点（.）",
+            ServerUrlPolicy.validate("https://run_note.example.com", false).reason,
+        )
+        assertEquals("服务器地址缺少主机名", ServerUrlPolicy.validate("https:///x", false).reason)
+    }
 }

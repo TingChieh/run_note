@@ -51,7 +51,8 @@ class ServerSwitcher(
         for (clear in localDataClearers) {
             ok = runCatching { clear() }.isSuccess && ok
         }
-        if (ok) store.completeSwitch()
-        return ok
+        // Clearing the marker is part of the transaction: if it cannot be persisted the switch is
+        // still pending, so login stays blocked instead of creating a session the next launch wipes.
+        return ok && runCatching { store.completeSwitch() }.isSuccess
     }
 }

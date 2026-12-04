@@ -12,6 +12,7 @@ import com.tingchieh.runnote.auth.AuthUiState
 import com.tingchieh.runnote.auth.AuthViewModel
 import com.tingchieh.runnote.data.CompanionRepository
 import com.tingchieh.runnote.health.HealthDataSource
+import com.tingchieh.runnote.recording.RecordingPhase
 import com.tingchieh.runnote.ui.companion.OfflineSupport
 import com.tingchieh.runnote.ui.recording.RecordingSupport
 import com.tingchieh.runnote.ui.screens.CompanionShell
@@ -87,11 +88,18 @@ fun RunNoteAppContent(
         is AuthUiState.Unauthenticated -> {
             var showServerSettings by rememberSaveable { mutableStateOf(false) }
             if (serverSettings != null && showServerSettings) {
+                // A sign-in can expire while a run is being recorded; the recording (keyed to the
+                // previous server and account) keeps going, so switching is refused as it is when
+                // signed in. A RECOVERED session (interrupted, no GPS running) does not block.
+                val recordingSnapshot = recordingSupport?.controller?.state?.collectAsStateWithLifecycle()?.value
+                val recordingRunning = recordingSnapshot?.session
+                    ?.let { it.isActive && it.phase != RecordingPhase.RECOVERED } == true
                 ServerSettingsRoute(
                     support = serverSettings,
                     switchServer = onSwitchServer,
                     onClose = { showServerSettings = false },
                     viewModelKey = "server_settings_login",
+                    recordingInProgress = recordingRunning,
                     standalone = true,
                 )
             } else {
