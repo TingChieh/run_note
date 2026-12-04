@@ -1,0 +1,417 @@
+package com.tingchieh.runnote.ui.navigation
+
+import android.os.Build
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets as AndroidXInsets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import com.tingchieh.runnote.R
+import com.tingchieh.runnote.testing.ScreenshotBaselineSupport
+import com.tingchieh.runnote.ui.components.RunNoteBannerTone
+import com.tingchieh.runnote.ui.components.RunNoteCard
+import com.tingchieh.runnote.ui.components.RunNoteInlineBanner
+import com.tingchieh.runnote.ui.components.RunNoteKeyValueRow
+import com.tingchieh.runnote.ui.components.RunNoteSurfaceLevel
+import com.tingchieh.runnote.ui.screens.CompanionTab
+import com.tingchieh.runnote.ui.theme.RunNoteTheme
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * Deterministic 160dpi (`mdpi`) screenshot baseline matrix for the B3 adaptive navigation shell
+ * ([RunNoteScaffold]) covering:
+ * - Compact 390x844, Compact short 390x720, Medium 768x1024, and Expanded 1440x900
+ * - Light and dark themes
+ * - Brand scheme + dynamic-color fixtures (`blue`, `purple`, `orange`, `monochrome`, `invalidLowContrast`)
+ * - Selected navigation states, StartRun FAB vs fixed-yellow RecordingInProgress pill
+ * - TopBar actions, pushed route back chrome, and system bar / cutout WindowInsets
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35])
+class B3ShellBaselineTest {
+
+    @get:Rule
+    val composeRule = createAndroidComposeRule<ComponentActivity>()
+
+    private data class ShellCase(
+        val fileName: String,
+        val darkTheme: Boolean,
+        val dynamicPalette: String? = null,
+        val selectedTab: CompanionTab = CompanionTab.Dashboard,
+        val recordingInProgress: Boolean = false,
+        val showOfflineAction: Boolean = false,
+        val pushedDetailRoute: Boolean = false,
+        val expectRail: Boolean,
+    )
+
+    private val destinations = CompanionTab.entries.map { tab ->
+        RunNoteNavDestination(
+            route = tab.route,
+            label = tab.label,
+            iconRes = tab.iconRes,
+            testTag = tab.testTag,
+        )
+    }
+
+    @Composable
+    private fun RenderShellCase(case: ShellCase) {
+        val dynamicScheme = case.dynamicPalette?.let { palette ->
+            ScreenshotBaselineSupport.loadDynamicFixtureScheme(palette, case.darkTheme)
+        }
+        RunNoteTheme(
+            darkTheme = case.darkTheme,
+            useSystemColor = case.dynamicPalette != null,
+            reduceMotion = true,
+            sdkInt = Build.VERSION_CODES.S,
+            dynamicColorSchemeProvider = { dynamicScheme },
+        ) {
+            val fixed = RunNoteTheme.fixed
+            val primaryFab = when {
+                case.pushedDetailRoute -> RunNotePrimaryFabState.Hidden
+                case.recordingInProgress -> RunNotePrimaryFabState.RecordingInProgress(
+                    text = "● 记录中 · 3.42 km · 返回",
+                    railShortText = "● 记录中\n3.42 km",
+                    onClick = {},
+                )
+                else -> RunNotePrimaryFabState.StartRun(onClick = {})
+            }
+            val topBarActions = when {
+                case.pushedDetailRoute -> emptyList()
+                case.showOfflineAction -> listOf(
+                    RunNoteTopBarAction(
+                        iconRes = R.drawable.ic_rn_cloud_off,
+                        contentDescription = "离线模式",
+                        testTag = "shell_sync_action",
+                        onClick = {},
+                        tint = fixed.warning,
+                    ),
+                )
+                else -> listOf(
+                    RunNoteTopBarAction(
+                        iconRes = R.drawable.ic_rn_refresh,
+                        contentDescription = "刷新",
+                        testTag = "shell_refresh_action",
+                        onClick = {},
+                    ),
+                )
+            }
+            val topBar = if (case.pushedDetailRoute) {
+                RunNoteTopBarConfig(
+                    title = "活动详情",
+                    navigationBackTag = "activity_detail_back_button",
+                    onNavigateBack = {},
+                )
+            } else {
+                RunNoteTopBarConfig(
+                    title = case.selectedTab.label,
+                    actions = topBarActions,
+                )
+            }
+
+            RunNoteScaffold(
+                destinations = destinations,
+                currentRoute = case.selectedTab.route,
+                onSelectDestination = {},
+                topBar = topBar,
+                primaryFab = primaryFab,
+                showNavigationChrome = !case.pushedDetailRoute,
+                fullScreenContent = false,
+            ) {
+                val widthClass = LocalRunNoteWindowWidthClass.current
+                val compactFabVisible = LocalRunNoteCompactFabVisible.current
+                val horizontalPad = if (widthClass == RunNoteWindowWidthClass.Compact) {
+                    RunNoteTheme.dimens.pageMarginCompact
+                } else {
+                    RunNoteTheme.dimens.pageMarginMedium
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(
+                            horizontal = horizontalPad,
+                            vertical = RunNoteTheme.androidSpacing.space4,
+                        )
+                        .testTag("shell_baseline_body"),
+                    verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
+                ) {
+                    RunNoteCard(
+                        level = RunNoteSurfaceLevel.Low,
+                        modifier = Modifier.testTag("shell_panel_${case.fileName}"),
+                    ) {
+                        Text(
+                            text = if (case.pushedDetailRoute) "推送页面内容区域" else "壳层布局基线 · ${case.selectedTab.label}",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        RunNoteKeyValueRow(
+                            label = "窗口分级",
+                            value = widthClass.name,
+                        )
+                        RunNoteKeyValueRow(
+                            label = "配色方案",
+                            value = case.dynamicPalette?.let { "dynamic:$it" } ?: "brand",
+                        )
+                        RunNoteKeyValueRow(
+                            label = "Compact FAB 可见",
+                            value = compactFabVisible.toString(),
+                        )
+                    }
+                    if (case.recordingInProgress) {
+                        RunNoteInlineBanner(
+                            message = "记录中胶囊保持固定票据黄，不随壁纸动态变色",
+                            tone = RunNoteBannerTone.Info,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun runCases(cases: List<ShellCase>) {
+        var activeCase by mutableStateOf(cases.first())
+        composeRule.setContent {
+            key(activeCase) {
+                RenderShellCase(activeCase)
+            }
+        }
+        cases.forEach { case ->
+            composeRule.runOnIdle { activeCase = case }
+            composeRule.waitForIdle()
+            assertShellAssertions(case)
+            val bitmap = ScreenshotBaselineSupport.captureComposeBitmap(composeRule)
+            try {
+                ScreenshotBaselineSupport.assertMatchesBaseline("shell/${case.fileName}.png", bitmap)
+            } finally {
+                bitmap.recycle()
+            }
+        }
+    }
+
+    private fun assertShellAssertions(case: ShellCase) {
+        composeRule.onNodeWithTag("shell_top_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("shell_baseline_body").assertIsDisplayed()
+        composeRule.onNodeWithTag("shell_panel_${case.fileName}").assertIsDisplayed()
+        if (case.pushedDetailRoute) {
+            composeRule.onNodeWithTag("companion_bottom_nav").assertDoesNotExist()
+            composeRule.onNodeWithTag("companion_nav_rail").assertDoesNotExist()
+            composeRule.onNodeWithTag("activity_detail_back_button").assertIsDisplayed()
+            return
+        }
+        composeRule.onNodeWithTag(case.selectedTab.testTag).assertIsSelected()
+        if (case.expectRail) {
+            composeRule.onNodeWithTag("companion_nav_rail").assertIsDisplayed()
+            composeRule.onNodeWithTag("companion_bottom_nav").assertDoesNotExist()
+        } else {
+            composeRule.onNodeWithTag("companion_bottom_nav").assertIsDisplayed()
+            composeRule.onNodeWithTag("companion_nav_rail").assertDoesNotExist()
+        }
+        if (case.recordingInProgress) {
+            composeRule.onNodeWithTag("recording_return_strip").assertIsDisplayed()
+        } else {
+            composeRule.onNodeWithTag("nav_record").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w390dp-h844dp-mdpi")
+    fun compact390x844Matrix() = runCases(
+        listOf(
+            ShellCase("shell_390x844_brand_light", darkTheme = false, expectRail = false),
+            ShellCase("shell_390x844_brand_dark", darkTheme = true, expectRail = false),
+            ShellCase("shell_390x844_dynamic_blue_light", darkTheme = false, dynamicPalette = "blue", expectRail = false),
+            ShellCase(
+                "shell_390x844_dynamic_blue_dark",
+                darkTheme = true,
+                dynamicPalette = "blue",
+                selectedTab = CompanionTab.Activities,
+                expectRail = false,
+            ),
+            ShellCase(
+                "shell_390x844_dynamic_monochrome_light_recording",
+                darkTheme = false,
+                dynamicPalette = "monochrome",
+                selectedTab = CompanionTab.Activities,
+                recordingInProgress = true,
+                showOfflineAction = true,
+                expectRail = false,
+            ),
+            ShellCase(
+                "shell_390x844_dynamic_invalid_fallback_light",
+                darkTheme = false,
+                dynamicPalette = "invalidLowContrast",
+                expectRail = false,
+            ),
+        ),
+    )
+
+    @Test
+    @Config(qualifiers = "w390dp-h720dp-mdpi")
+    fun compact390x720AdditionalShellSize() = runCases(
+        listOf(
+            ShellCase(
+                "shell_390x720_brand_light",
+                darkTheme = false,
+                selectedTab = CompanionTab.Footprints,
+                expectRail = false,
+            ),
+            ShellCase(
+                "shell_390x720_brand_dark",
+                darkTheme = true,
+                selectedTab = CompanionTab.Account,
+                recordingInProgress = true,
+                expectRail = false,
+            ),
+        ),
+    )
+
+    @Test
+    @Config(qualifiers = "w768dp-h1024dp-mdpi")
+    fun medium768x1024Matrix() = runCases(
+        listOf(
+            ShellCase("shell_768x1024_brand_light", darkTheme = false, expectRail = true),
+            ShellCase("shell_768x1024_brand_dark", darkTheme = true, expectRail = true),
+            ShellCase(
+                "shell_768x1024_dynamic_purple_light",
+                darkTheme = false,
+                dynamicPalette = "purple",
+                selectedTab = CompanionTab.Activities,
+                expectRail = true,
+            ),
+            ShellCase(
+                "shell_768x1024_dynamic_monochrome_dark_recording",
+                darkTheme = true,
+                dynamicPalette = "monochrome",
+                selectedTab = CompanionTab.Footprints,
+                recordingInProgress = true,
+                expectRail = true,
+            ),
+        ),
+    )
+
+    @Test
+    @Config(qualifiers = "w1440dp-h900dp-mdpi")
+    fun expanded1440x900Matrix() = runCases(
+        listOf(
+            ShellCase("shell_1440x900_brand_light", darkTheme = false, expectRail = true),
+            ShellCase("shell_1440x900_brand_dark", darkTheme = true, expectRail = true),
+            ShellCase(
+                "shell_1440x900_dynamic_orange_dark",
+                darkTheme = true,
+                dynamicPalette = "orange",
+                selectedTab = CompanionTab.Account,
+                expectRail = true,
+            ),
+            ShellCase(
+                "shell_1440x900_dynamic_blue_light_recording",
+                darkTheme = false,
+                dynamicPalette = "blue",
+                selectedTab = CompanionTab.Activities,
+                recordingInProgress = true,
+                expectRail = true,
+            ),
+        ),
+    )
+
+    @Test
+    @Config(qualifiers = "w390dp-h844dp-mdpi")
+    fun compact390x844SystemInsetsAndPushedRoute() {
+        val topLevelCase = ShellCase("shell_390x844_brand_light_insets", darkTheme = false, expectRail = false)
+        val pushedCase = ShellCase(
+            "shell_390x844_brand_dark_pushed_insets",
+            darkTheme = true,
+            pushedDetailRoute = true,
+            expectRail = false,
+        )
+        var activeCase by mutableStateOf(topLevelCase)
+        composeRule.setContent {
+            key(activeCase) {
+                RenderShellCase(activeCase)
+            }
+        }
+        composeRule.runOnUiThread {
+            val contentView = composeRule.activity.findViewById<android.view.ViewGroup>(android.R.id.content)
+            val rootView = contentView.getChildAt(0) ?: contentView
+            val statusPx = with(composeRule.density) { 24.dp.roundToPx() }
+            val navPx = with(composeRule.density) { 48.dp.roundToPx() }
+            val compat = WindowInsetsCompat.Builder()
+                .setInsets(WindowInsetsCompat.Type.statusBars(), AndroidXInsets.of(0, statusPx, 0, 0))
+                .setInsets(WindowInsetsCompat.Type.navigationBars(), AndroidXInsets.of(0, 0, 0, navPx))
+                .build()
+            ViewCompat.dispatchApplyWindowInsets(rootView, compat)
+        }
+        composeRule.waitForIdle()
+        assertShellAssertions(topLevelCase)
+        val topBarBounds = composeRule.onNodeWithTag("shell_top_bar").getBoundsInRoot()
+        assertTrue("TopAppBar should absorb 24dp status bar inset", topBarBounds.bottom >= 80.dp)
+        val lightBmp = ScreenshotBaselineSupport.captureComposeBitmap(composeRule)
+        try {
+            ScreenshotBaselineSupport.assertMatchesBaseline("shell/${topLevelCase.fileName}.png", lightBmp)
+        } finally {
+            lightBmp.recycle()
+        }
+
+        composeRule.runOnIdle { activeCase = pushedCase }
+        composeRule.waitForIdle()
+        assertShellAssertions(pushedCase)
+        val pushedBmp = ScreenshotBaselineSupport.captureComposeBitmap(composeRule)
+        try {
+            ScreenshotBaselineSupport.assertMatchesBaseline("shell/${pushedCase.fileName}.png", pushedBmp)
+        } finally {
+            pushedBmp.recycle()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w768dp-h1024dp-mdpi")
+    fun medium768x1024SystemInsetsWithRail() {
+        val case = ShellCase("shell_768x1024_brand_light_insets", darkTheme = false, expectRail = true)
+        composeRule.setContent {
+            RenderShellCase(case)
+        }
+        composeRule.runOnUiThread {
+            val contentView = composeRule.activity.findViewById<android.view.ViewGroup>(android.R.id.content)
+            val rootView = contentView.getChildAt(0) ?: contentView
+            val statusPx = with(composeRule.density) { 24.dp.roundToPx() }
+            val navPx = with(composeRule.density) { 24.dp.roundToPx() }
+            val cutoutLeftPx = with(composeRule.density) { 16.dp.roundToPx() }
+            val compat = WindowInsetsCompat.Builder()
+                .setInsets(WindowInsetsCompat.Type.statusBars(), AndroidXInsets.of(0, statusPx, 0, 0))
+                .setInsets(WindowInsetsCompat.Type.navigationBars(), AndroidXInsets.of(0, 0, 0, navPx))
+                .setInsets(WindowInsetsCompat.Type.displayCutout(), AndroidXInsets.of(cutoutLeftPx, 0, 0, 0))
+                .build()
+            ViewCompat.dispatchApplyWindowInsets(rootView, compat)
+        }
+        composeRule.waitForIdle()
+        assertShellAssertions(case)
+        val bmp = ScreenshotBaselineSupport.captureComposeBitmap(composeRule)
+        try {
+            ScreenshotBaselineSupport.assertMatchesBaseline("shell/${case.fileName}.png", bmp)
+        } finally {
+            bmp.recycle()
+        }
+    }
+}

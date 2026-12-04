@@ -143,12 +143,17 @@ android {
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
+            val updateScreenshotsProp = providers.gradleProperty("runnote.updateScreenshots")
+                .orElse(providers.systemProperty("runnote.updateScreenshots"))
             all {
                 it.dependsOn(prepareRobolectricSdk)
                 it.systemProperty("runnote.repoRoot", repoRootDir.absolutePath)
                 it.systemProperty("runnote.roomSchemas", "$projectDir/schemas")
                 it.systemProperty("robolectric.offline", "true")
                 it.systemProperty("robolectric.dependency.dir", robolectricDepsDir.get().asFile.absolutePath)
+                updateScreenshotsProp.orNull?.let { flag ->
+                    it.systemProperty("runnote.updateScreenshots", flag)
+                }
             }
         }
     }
