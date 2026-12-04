@@ -579,6 +579,26 @@ class RunNoteBaseComponentsTest {
         composeRule.onNodeWithTag("scaled_btn").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         composeRule.onNodeWithTag("scaled_seg_a").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
 
+        val valueLayouts = mutableListOf<TextLayoutResult>()
+        composeRule.onNodeWithText("1,234.5", useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action ->
+                action(valueLayouts)
+            }
+        assertEquals(1, valueLayouts.size)
+        assertEquals(
+            RunNoteTheme.androidTypography.METRIC_MAX_FONT_SCALE,
+            valueLayouts.single().layoutInput.density.fontScale,
+            0.01f,
+        )
+
+        val unitLayouts = mutableListOf<TextLayoutResult>()
+        composeRule.onNodeWithText("km", useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action ->
+                action(unitLayouts)
+            }
+        assertEquals(1, unitLayouts.size)
+        assertEquals(2.0f, unitLayouts.single().layoutInput.density.fontScale, 0.01f)
+
         val kvBounds = composeRule.onNodeWithTag("scaled_kv").getBoundsInRoot()
         val bannerBounds = composeRule.onNodeWithTag("scaled_banner").getBoundsInRoot()
         assertTrue("Key-value row and banner must not overlap", kvBounds.bottom <= bannerBounds.top + 1.dp)

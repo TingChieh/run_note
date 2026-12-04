@@ -187,11 +187,11 @@ fun RunNoteKeyValueRow(
             color = scheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),
         )
-        CompositionLocalProvider(LocalDensity provides cappedMetricDensity) {
-            Row(
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
-            ) {
+        Row(
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
+        ) {
+            CompositionLocalProvider(LocalDensity provides cappedMetricDensity) {
                 Text(
                     text = value,
                     style = RunNoteTheme.androidTypography.metricSmall,
@@ -199,13 +199,13 @@ fun RunNoteKeyValueRow(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (unit.isNotBlank() && value != CompanionFormatters.MISSING_VALUE) {
-                    Text(
-                        text = unit,
-                        style = RunNoteTheme.androidTypography.unit,
-                        color = scheme.onSurfaceVariant,
-                    )
-                }
+            }
+            if (unit.isNotBlank() && value != CompanionFormatters.MISSING_VALUE) {
+                Text(
+                    text = unit,
+                    style = RunNoteTheme.androidTypography.unit,
+                    color = scheme.onSurfaceVariant,
+                )
             }
         }
     }
