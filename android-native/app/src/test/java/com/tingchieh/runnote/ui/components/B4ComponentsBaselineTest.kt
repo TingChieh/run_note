@@ -28,8 +28,10 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.tingchieh.runnote.R
 import com.tingchieh.runnote.data.CompanionFormatters
+import com.tingchieh.runnote.testing.PixelComparisonConfig
 import com.tingchieh.runnote.testing.ScreenshotBaselineSupport
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -519,21 +521,42 @@ class B4ComponentsBaselineTest {
         )
     }
 
-    private fun runComponentCases(cases: List<ComponentCase>) {
-        if (!ScreenshotBaselineSupport.isUpdateMode()) {
+    private fun captureComponentCases(
+        cases: List<ComponentCase>,
+        verifyBaseline: Boolean,
+        onCaptured: (ComponentCase, android.graphics.Bitmap) -> Unit = { _, _ -> },
+    ) {
+        if (verifyBaseline && !ScreenshotBaselineSupport.isUpdateMode()) {
             ScreenshotBaselineSupport.verifyDirectoryManifest("components", EXPECTED_BASELINE_PATHS)
         }
-        // Freeze monotonic clock so RunNoteSkeleton (300ms delay) and CircularProgressIndicator render
-        // at an identical frame across runs and machines.
+        // Freeze monotonic clock and mount each case from an empty root with an identical initial
+        // frame before advancing 400ms so InfiniteTransition (CircularProgressIndicator) and
+        // RunNoteSkeleton render the exact same animation phase regardless of list position.
         composeRule.mainClock.autoAdvance = false
-        var activeCase by mutableStateOf(cases.first())
+        var warmup by mutableStateOf(true)
+        var activeCase by mutableStateOf<ComponentCase?>(null)
         composeRule.setContent {
-            key(activeCase) {
-                RenderComponentCase(activeCase)
+            if (warmup) {
+                // Mount and dispose a minimal root node so the first real case enters the exact
+                // same Recomposer / FrameClock lifecycle as subsequent cases.
+                Box(Modifier.width(1.dp))
+            } else {
+                activeCase?.let { current ->
+                    key(current) {
+                        RenderComponentCase(current)
+                    }
+                }
             }
         }
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.waitForIdle()
+        composeRule.runOnUiThread { warmup = false }
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.waitForIdle()
         cases.forEach { case ->
             composeRule.runOnUiThread { activeCase = case }
+            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.waitForIdle()
             composeRule.mainClock.advanceTimeByFrame()
             composeRule.waitForIdle()
             composeRule.mainClock.advanceTimeBy(400)
@@ -545,10 +568,62 @@ class B4ComponentsBaselineTest {
                 cropTag = "baseline_crop_root",
             )
             try {
-                ScreenshotBaselineSupport.assertMatchesBaseline("components/${case.fileName}.png", bitmap)
+                if (verifyBaseline) {
+                    ScreenshotBaselineSupport.assertMatchesBaseline("components/${case.fileName}.png", bitmap)
+                }
+                onCaptured(case, bitmap)
             } finally {
                 bitmap.recycle()
+                composeRule.runOnUiThread { activeCase = null }
+                composeRule.mainClock.advanceTimeByFrame()
+                composeRule.waitForIdle()
             }
+        }
+    }
+
+    private fun runComponentCases(cases: List<ComponentCase>) =
+        captureComponentCases(cases, verifyBaseline = true)
+
+    @Test
+    @Config(qualifiers = "w390dp-h1024dp-mdpi")
+    fun spinnerAndSkeletonFramesAreIndependentOfCaseOrder() {
+        val sampleCases = listOf(
+            PHONE_390_CASES.first { it.fileName == "buttons_390_brand_light" },
+            PHONE_390_CASES.first { it.fileName == "fields_390_brand_light" },
+            PHONE_390_CASES.first { it.fileName == "states_390_brand_light" },
+        )
+        val forwardPass = mutableMapOf<String, android.graphics.Bitmap>()
+        val reversedPass = mutableMapOf<String, android.graphics.Bitmap>()
+        var captureIndex = 0
+        try {
+            // Capture [buttons, fields, states] followed by [states, fields, buttons] in a single
+            // composition host so position 0 vs position 5 (and 2 vs 3) must yield identical pixels.
+            captureComponentCases(sampleCases + sampleCases.reversed(), verifyBaseline = false) { case, bmp ->
+                val target = if (captureIndex < sampleCases.size) forwardPass else reversedPass
+                target[case.fileName] = bmp.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+                captureIndex++
+            }
+            val strictConfig = PixelComparisonConfig(
+                maxChannelDelta = 0,
+                maxDiffPixelFraction = 0.0,
+                maxTileDiffPixels = 0,
+            )
+            sampleCases.forEach { case ->
+                val forwardBmp = forwardPass.getValue(case.fileName)
+                val reversedBmp = reversedPass.getValue(case.fileName)
+                val pairDiff = ScreenshotBaselineSupport.compareBitmaps(forwardBmp, reversedBmp, strictConfig)
+                assertEquals(
+                    "Order changed captured pixels for ${case.fileName}",
+                    0,
+                    pairDiff.diffPixels,
+                )
+                ScreenshotBaselineSupport.assertMatchesBaseline("components/${case.fileName}.png", forwardBmp)
+                ScreenshotBaselineSupport.assertMatchesBaseline("components/${case.fileName}.png", reversedBmp)
+            }
+            assertEquals(sampleCases.size, reversedPass.size)
+        } finally {
+            forwardPass.values.forEach { it.recycle() }
+            reversedPass.values.forEach { it.recycle() }
         }
     }
 

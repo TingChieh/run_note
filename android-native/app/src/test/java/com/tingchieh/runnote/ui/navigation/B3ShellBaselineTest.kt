@@ -20,6 +20,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets as AndroidXInsets
 import androidx.core.view.ViewCompat
@@ -255,6 +256,28 @@ class B3ShellBaselineTest {
     @Config(qualifiers = "w1440dp-h900dp-mdpi")
     fun expanded1440x900Matrix() = runCases(EXPANDED_1440X900_CASES)
 
+    private fun dispatchSystemInsets(
+        statusBarTop: Dp = 24.dp,
+        navBarBottom: Dp = 48.dp,
+        displayCutoutLeft: Dp = 0.dp,
+    ) {
+        composeRule.runOnUiThread {
+            val contentView = composeRule.activity.findViewById<android.view.ViewGroup>(android.R.id.content)
+            val rootView = contentView.getChildAt(0) ?: contentView
+            val statusPx = with(composeRule.density) { statusBarTop.roundToPx() }
+            val navPx = with(composeRule.density) { navBarBottom.roundToPx() }
+            val cutoutLeftPx = with(composeRule.density) { displayCutoutLeft.roundToPx() }
+            val builder = WindowInsetsCompat.Builder()
+                .setInsets(WindowInsetsCompat.Type.statusBars(), AndroidXInsets.of(0, statusPx, 0, 0))
+                .setInsets(WindowInsetsCompat.Type.navigationBars(), AndroidXInsets.of(0, 0, 0, navPx))
+            if (cutoutLeftPx > 0) {
+                builder.setInsets(WindowInsetsCompat.Type.displayCutout(), AndroidXInsets.of(cutoutLeftPx, 0, 0, 0))
+            }
+            ViewCompat.dispatchApplyWindowInsets(rootView, builder.build())
+        }
+        composeRule.waitForIdle()
+    }
+
     @Test
     @Config(qualifiers = "w390dp-h844dp-mdpi")
     fun compact390x844SystemInsetsAndPushedRoute() {
@@ -269,18 +292,7 @@ class B3ShellBaselineTest {
                 RenderShellCase(activeCase)
             }
         }
-        composeRule.runOnUiThread {
-            val contentView = composeRule.activity.findViewById<android.view.ViewGroup>(android.R.id.content)
-            val rootView = contentView.getChildAt(0) ?: contentView
-            val statusPx = with(composeRule.density) { 24.dp.roundToPx() }
-            val navPx = with(composeRule.density) { 48.dp.roundToPx() }
-            val compat = WindowInsetsCompat.Builder()
-                .setInsets(WindowInsetsCompat.Type.statusBars(), AndroidXInsets.of(0, statusPx, 0, 0))
-                .setInsets(WindowInsetsCompat.Type.navigationBars(), AndroidXInsets.of(0, 0, 0, navPx))
-                .build()
-            ViewCompat.dispatchApplyWindowInsets(rootView, compat)
-        }
-        composeRule.waitForIdle()
+        dispatchSystemInsets(statusBarTop = 24.dp, navBarBottom = 48.dp)
         assertShellAssertions(topLevelCase)
         val topBarBounds = composeRule.onNodeWithTag("shell_top_bar").getBoundsInRoot()
         assertTrue("TopAppBar should absorb 24dp status bar inset", topBarBounds.bottom >= 80.dp)
@@ -293,7 +305,11 @@ class B3ShellBaselineTest {
 
         composeRule.runOnIdle { activeCase = pushedCase }
         composeRule.waitForIdle()
+        // Re-dispatch WindowInsets after key(activeCase) remounts the Compose tree under Robolectric.
+        dispatchSystemInsets(statusBarTop = 24.dp, navBarBottom = 48.dp)
         assertShellAssertions(pushedCase)
+        val pushedTopBarBounds = composeRule.onNodeWithTag("shell_top_bar").getBoundsInRoot()
+        assertTrue("Pushed TopAppBar should absorb 24dp status bar inset", pushedTopBarBounds.bottom >= 80.dp)
         val pushedBmp = ScreenshotBaselineSupport.captureComposeBitmap(composeRule)
         try {
             ScreenshotBaselineSupport.assertMatchesBaseline("shell/${pushedCase.fileName}.png", pushedBmp)
@@ -312,20 +328,7 @@ class B3ShellBaselineTest {
         composeRule.setContent {
             RenderShellCase(case)
         }
-        composeRule.runOnUiThread {
-            val contentView = composeRule.activity.findViewById<android.view.ViewGroup>(android.R.id.content)
-            val rootView = contentView.getChildAt(0) ?: contentView
-            val statusPx = with(composeRule.density) { 24.dp.roundToPx() }
-            val navPx = with(composeRule.density) { 24.dp.roundToPx() }
-            val cutoutLeftPx = with(composeRule.density) { 16.dp.roundToPx() }
-            val compat = WindowInsetsCompat.Builder()
-                .setInsets(WindowInsetsCompat.Type.statusBars(), AndroidXInsets.of(0, statusPx, 0, 0))
-                .setInsets(WindowInsetsCompat.Type.navigationBars(), AndroidXInsets.of(0, 0, 0, navPx))
-                .setInsets(WindowInsetsCompat.Type.displayCutout(), AndroidXInsets.of(cutoutLeftPx, 0, 0, 0))
-                .build()
-            ViewCompat.dispatchApplyWindowInsets(rootView, compat)
-        }
-        composeRule.waitForIdle()
+        dispatchSystemInsets(statusBarTop = 24.dp, navBarBottom = 24.dp, displayCutoutLeft = 16.dp)
         assertShellAssertions(case)
         val bmp = ScreenshotBaselineSupport.captureComposeBitmap(composeRule)
         try {

@@ -52,32 +52,118 @@ class ScreenshotComparatorTest {
         assertEquals(4, aaDiff.diffPixels)
     }
 
-    @Test
-    fun smallHighSignalLocalizedRegressionFailsEvenOn1440x900() {
-        val baselineFile = ScreenshotBaselineSupport.baselineSourceFile("shell/shell_1440x900_brand_light.png")
+    private fun decodeBaselineBitmap(relativePath: String): Bitmap {
+        val baselineFile = ScreenshotBaselineSupport.baselineSourceFile(relativePath)
         assertTrue("Expected baseline file $baselineFile to exist", baselineFile.isFile)
-        val expected = BitmapFactory.Options().run {
+        return BitmapFactory.Options().run {
             inScaled = false
             inPreferredConfig = Bitmap.Config.ARGB_8888
             BitmapFactory.decodeFile(baselineFile.absolutePath, this)
         }!!
+    }
+
+    private fun fillRect(bitmap: Bitmap, left: Int, top: Int, rightInclusive: Int, bottomInclusive: Int, color: Int) {
+        for (y in top..bottomInclusive) {
+            for (x in left..rightInclusive) {
+                bitmap.setPixel(x, y, color)
+            }
+        }
+    }
+
+    @Test
+    fun erasingLoadingSpinnerInButtonsBaselineFailsLocalizedTileCheck() {
+        val expected = decodeBaselineBitmap("components/buttons_390_brand_light.png")
         val mutated = expected.copy(Bitmap.Config.ARGB_8888, true)
         try {
-            // Reproduce CRQA P2 finding: fill the selected home icon rect (29,113)-(50,134)
-            // with the active indicator background #e3f3d9 (~441 px out of 1,296,000 px = 0.034%).
-            val indicatorBg = Color.rgb(0xE3, 0xF3, 0xD9)
-            for (y in 113..134) {
-                for (x in 29..50) {
-                    mutated.setPixel(x, y, indicatorBg)
-                }
-            }
-            val result = ScreenshotBaselineSupport.compareBitmaps(expected, mutated)
-            assertFalse("Erasing a 22x22 icon on 1440x900 must fail localized tile check", result.matched)
-            assertTrue("Expected localized tile gate to trigger", result.exceededLocalizedTile)
-            assertFalse("Global 0.2% budget alone would not have caught 0.034% diff", result.exceededGlobalFraction)
-            assertNotNull(result.diffBitmap)
+            // Disabled "提交中" button background beside the spinner on 390x260; erases only the spinner (x=125..144).
+            val buttonBg = expected.getPixel(120, 90)
+            fillRect(mutated, left = 124, top = 88, rightInclusive = 145, bottomInclusive = 110, color = buttonBg)
 
-            // Also verify a smaller 10x10 solid glyph/dot disappearance (100 px) fails on 1440x900
+            val result = ScreenshotBaselineSupport.compareBitmaps(expected, mutated)
+            assertFalse("Erasing loading spinner must fail localized tile check", result.matched)
+            assertTrue("Expected localized 32x32 tile guard to trigger", result.exceededLocalizedTile)
+            assertFalse("Global 0.2% budget alone would miss spinner disappearance", result.exceededGlobalFraction)
+            assertNotNull(result.diffBitmap)
+        } finally {
+            expected.recycle()
+            mutated.recycle()
+        }
+    }
+
+    @Test
+    fun erasingTopBarRefreshIconInCompactAndExpandedShellBaselinesFailsLocalizedTileCheck() {
+        listOf(
+            "shell/shell_390x844_brand_light.png" to (353 to 15),
+            "shell/shell_1440x900_brand_light.png" to (1403 to 15),
+        ).forEach { (path, origin) ->
+            val expected = decodeBaselineBitmap(path)
+            val mutated = expected.copy(Bitmap.Config.ARGB_8888, true)
+            try {
+                val barBg = expected.getPixel(origin.first - 3, origin.second)
+                fillRect(
+                    mutated,
+                    left = origin.first,
+                    top = origin.second,
+                    rightInclusive = origin.first + 17,
+                    bottomInclusive = origin.second + 17,
+                    color = barBg,
+                )
+                val result = ScreenshotBaselineSupport.compareBitmaps(expected, mutated)
+                assertFalse("Erasing top-bar refresh icon in $path must fail", result.matched)
+                assertTrue("Expected localized tile failure for $path", result.exceededLocalizedTile)
+                assertFalse("Global 0.2% fraction alone misses 144px icon in $path", result.exceededGlobalFraction)
+                assertNotNull(result.diffBitmap)
+            } finally {
+                expected.recycle()
+                mutated.recycle()
+            }
+        }
+    }
+
+    @Test
+    fun erasingTrueTextInCompactShellBaselineFailsLocalizedTileCheck() {
+        val expected = decodeBaselineBitmap("shell/shell_390x844_brand_light.png")
+        val mutated = expected.copy(Bitmap.Config.ARGB_8888, true)
+        try {
+            val rowBg = expected.getPixel(324, 240)
+            fillRect(mutated, left = 328, top = 240, rightInclusive = 357, bottomInclusive = 252, color = rowBg)
+
+            val result = ScreenshotBaselineSupport.compareBitmaps(expected, mutated)
+            assertFalse("Erasing key-value text 'true' must fail localized tile check", result.matched)
+            assertTrue("Expected localized tile failure for erased 'true' text", result.exceededLocalizedTile)
+            assertFalse("Global 0.2% fraction alone misses erased 'true' text", result.exceededGlobalFraction)
+            assertNotNull(result.diffBitmap)
+        } finally {
+            expected.recycle()
+            mutated.recycle()
+        }
+    }
+
+    @Test
+    fun smallHighSignalLocalizedRegressionAndSelectedRailItemDisappearanceFailOn1440x900() {
+        val expected = decodeBaselineBitmap("shell/shell_1440x900_brand_light.png")
+        val mutatedIconOnly = expected.copy(Bitmap.Config.ARGB_8888, true)
+        val mutatedWholeSelectedRailItem = expected.copy(Bitmap.Config.ARGB_8888, true)
+        try {
+            // Case A: fill only the selected home icon rect (29,113)-(50,134) (~0.034% of 1440x900).
+            val indicatorBg = Color.rgb(0xE3, 0xF3, 0xD9)
+            fillRect(mutatedIconOnly, left = 29, top = 113, rightInclusive = 50, bottomInclusive = 134, color = indicatorBg)
+            val iconResult = ScreenshotBaselineSupport.compareBitmaps(expected, mutatedIconOnly)
+            assertFalse("Erasing a 22x22 icon on 1440x900 must fail localized tile check", iconResult.matched)
+            assertTrue("Expected localized tile gate to trigger", iconResult.exceededLocalizedTile)
+            assertFalse("Global 0.2% budget alone would not have caught 0.034% diff", iconResult.exceededGlobalFraction)
+            assertNotNull(iconResult.diffBitmap)
+
+            // Case B: erase the entire selected NavigationRailItem (indicator pill + icon + label, ~0.09%-0.13% of 1440x900).
+            val railBg = expected.getPixel(10, 100)
+            fillRect(mutatedWholeSelectedRailItem, left = 12, top = 108, rightInclusive = 67, bottomInclusive = 158, color = railBg)
+            val railItemResult = ScreenshotBaselineSupport.compareBitmaps(expected, mutatedWholeSelectedRailItem)
+            assertFalse("Erasing whole selected 1440 rail item must fail localized tile check", railItemResult.matched)
+            assertTrue("Expected localized tile gate for whole selected rail item", railItemResult.exceededLocalizedTile)
+            assertFalse("Global 0.2% budget alone misses single selected rail item", railItemResult.exceededGlobalFraction)
+            assertNotNull(railItemResult.diffBitmap)
+
+            // Case C: small 10x10 solid glyph/dot disappearance (100 px) fails on 1440x900
             val smallMutated = solidBitmap(1440, 900, Color.WHITE)
             val smallExpected = solidBitmap(1440, 900, Color.WHITE).apply {
                 for (y in 400 until 410) {
@@ -93,26 +179,40 @@ class ScreenshotComparatorTest {
             smallExpected.recycle()
         } finally {
             expected.recycle()
-            mutated.recycle()
+            mutatedIconOnly.recycle()
+            mutatedWholeSelectedRailItem.recycle()
         }
     }
 
     @Test
-    fun sparseGlobalDiffExceedingAbsoluteCapFailsOn1440x900() {
+    fun legitimateWideAntiAliasingPassesWithoutArtificial600PxCap() {
         val expected = solidBitmap(1440, 900, Color.WHITE)
         val mutated = solidBitmap(1440, 900, Color.WHITE).apply {
-            // Scatter 1 pixel every 32px in X and Y across a 44x16 grid = 704 changed pixels (< 0.06%, <= 1 px/tile)
-            for (gy in 0 until 16) {
-                for (gx in 0 until 44) {
-                    setPixel(gx * 32 + 4, gy * 32 + 4, Color.BLACK)
-                }
+            // Simulate a 1px vertical anti-aliasing seam shift across all 900px of height:
+            // 900 changed pixels = 0.0694% (< 0.2%) and <= 32 diff px per 32x32 tile (<= 48).
+            for (y in 0 until 900) {
+                setPixel(500, y, Color.BLACK)
             }
         }
         try {
-            val result = ScreenshotBaselineSupport.compareBitmaps(expected, mutated)
-            assertFalse("Global absolute changed-pixel cap (>600 px) must fail", result.matched)
-            assertTrue(result.exceededGlobalAbsolute)
-            assertFalse(result.exceededLocalizedTile)
+            val defaultResult = ScreenshotBaselineSupport.compareBitmaps(expected, mutated)
+            assertTrue(
+                "Legitimate 1px vertical AA edge (900 px < 0.2%, <= 32 px/tile) must pass without 600px cap",
+                defaultResult.matched,
+            )
+            assertEquals(900, defaultResult.diffPixels)
+            assertFalse(defaultResult.exceededGlobalAbsolute)
+            assertFalse(defaultResult.exceededGlobalFraction)
+            assertFalse(defaultResult.exceededLocalizedTile)
+
+            // Opt-in explicit absolute cap remains functional when requested.
+            val cappedResult = ScreenshotBaselineSupport.compareBitmaps(
+                expected,
+                mutated,
+                config = PixelComparisonConfig(maxAbsoluteDiffPixels = 600),
+            )
+            assertFalse(cappedResult.matched)
+            assertTrue(cappedResult.exceededGlobalAbsolute)
         } finally {
             expected.recycle()
             mutated.recycle()

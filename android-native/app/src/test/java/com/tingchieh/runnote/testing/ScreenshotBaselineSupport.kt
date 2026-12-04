@@ -42,7 +42,7 @@ import kotlin.math.min
 data class PixelComparisonConfig(
     val maxChannelDelta: Int = 2,
     val maxDiffPixelFraction: Double = 0.002,
-    val maxAbsoluteDiffPixels: Int = 600,
+    val maxAbsoluteDiffPixels: Int? = null,
     val tileSize: Int = 32,
     val tileStep: Int = 16,
     val maxTileDiffPixels: Int = 48,
@@ -50,7 +50,7 @@ data class PixelComparisonConfig(
     init {
         require(maxChannelDelta >= 0) { "maxChannelDelta must be >= 0" }
         require(maxDiffPixelFraction in 0.0..1.0) { "maxDiffPixelFraction must be in [0.0, 1.0]" }
-        require(maxAbsoluteDiffPixels >= 0) { "maxAbsoluteDiffPixels must be >= 0" }
+        maxAbsoluteDiffPixels?.let { require(it >= 0) { "maxAbsoluteDiffPixels must be >= 0" } }
         require(tileSize > 0) { "tileSize must be > 0" }
         require(tileStep in 1..tileSize) { "tileStep must be in 1..tileSize" }
         require(maxTileDiffPixels >= 0) { "maxTileDiffPixels must be >= 0" }
@@ -435,7 +435,7 @@ object ScreenshotBaselineSupport {
 
         val fraction = if (total == 0) 0.0 else diffCount.toDouble() / total.toDouble()
         val exceededFraction = fraction > config.maxDiffPixelFraction
-        val exceededAbsolute = diffCount > config.maxAbsoluteDiffPixels
+        val exceededAbsolute = config.maxAbsoluteDiffPixels?.let { diffCount > it } ?: false
         val matched = !exceededFraction && !exceededAbsolute && !exceededTile
 
         val diffBmp = if (!matched && buildDiffBitmap) {

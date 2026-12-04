@@ -28,10 +28,11 @@ Deterministic Robolectric Native Graphics (`@GraphicsMode(GraphicsMode.Mode.NATI
 - **Themes & Color Schemes**:
   - Light and dark
   - `RunNoteBrandScheme` plus deterministic dynamic-color fixtures from `design/tokens/android/dynamic-fixtures.json` (`blue`, `purple`, `orange`, `monochrome`, and `invalidLowContrast` contrast-fallback verification; no real wallpaper dependency)
-- **Shell States**:
+- **Shell States & WindowInsets Behavior**:
   - Selected states across `今天` / `记录` / `足迹` / `我的`
   - `StartRun` FAB vs fixed-yellow `RecordingInProgress` pill (`#F5C519`) in both Compact and Rail modes
   - TopAppBar actions (refresh & offline warning icon), pushed detail back-navigation bar (`showNavigationChrome = false`), and `WindowInsets` (`statusBars`, `navigationBars`, `displayCutout`)
+  - **Zero-inset vs inset-injected baselines**: Default Robolectric viewport matrices (`390×844`, `390×720`, `768×1024`, `1440×900`) run with `0dp` system bars (`WindowInsets` = 0, matching `ShellScreenshotTest`), where unmodified B3 `RunNoteTopAppBar` (`defaultMinSize(minHeight = 64.dp)`) positions its title cleanly inside `0..33dp` and action touch target inside `0..48dp` within the `0..64dp` app bar. Dedicated inset tests (`compact390x844SystemInsetsAndPushedRoute` and `medium768x1024SystemInsetsWithRail`) re-dispatch synthetic `WindowInsetsCompat` (`24dp` status bar, `48dp`/`24dp` navigation bar, `16dp` display cutout) after each route mount so `TopAppBar` absorbs status-bar padding (`bottom >= 80dp`).
 
 ### B4 Components (`components/`)
 
@@ -74,10 +75,11 @@ After updating, inspect `git diff --stat` and review the changed PNGs before com
 
 ## Guardrails & Comparator Limitations
 
-- **Three comparison gates (`PixelComparisonConfig`)**:
+- **Comparison gates (`PixelComparisonConfig`)**:
   - `maxChannelDelta = 2` (out of 255) per ARGB channel.
-  - Global budgets: `maxDiffPixelFraction = 0.002` (0.2%) and `maxAbsoluteDiffPixels = 600`.
-  - Localized tile budget: overlapping `32×32` windows stepped by `16px` (`maxTileDiffPixels = 48` per full tile) so small high-signal regressions (such as a missing icon, badge, or glyph on `1440×900`) fail deterministically while minor anti-aliasing jitter stays tolerated.
-- **CI update-mode guard**: `-Prunnote.updateScreenshots=true` (or `-Drunnote.updateScreenshots=true`) is rejected in both `android-native/app/build.gradle.kts` and `ScreenshotBaselineSupport.requireUpdateAllowed` when `CI` or `GITHUB_ACTIONS` is set.
+  - Global budget: `maxDiffPixelFraction = 0.002` (0.2% of pixels); no default `maxAbsoluteDiffPixels` cap (`null`, opt-in supported) so legitimate wide 1px anti-aliasing seams across `1440×900` pass without false failures.
+  - Localized tile budget: overlapping `32×32` windows stepped by `16px` (`maxTileDiffPixels = 48` per full tile) so small high-signal regressions (such as a missing spinner, top-bar icon, label text, or single selected rail item on `1440×900`) fail deterministically while minor subpixel anti-aliasing stays tolerated.
+- **Animation determinism**: `B4ComponentsBaselineTest` disables auto-advancing `mainClock`, primes a minimal layout root, mounts each case into an isolated empty host, and steps identically (`+2` frames, `+400ms`, `+1` frame) so `CircularProgressIndicator` (`InfiniteTransition`) and `RunNoteSkeleton` capture identical animation phases regardless of case order.
+- **CI update-mode & failure artifacts**: `-Prunnote.updateScreenshots=true` (or `-Drunnote.updateScreenshots=true`) is rejected in both `android-native/app/build.gradle.kts` and `ScreenshotBaselineSupport.requireUpdateAllowed` when `CI` or `GITHUB_ACTIONS` is set; CI uploads `android-native/app/build/outputs/screenshot-diffs/` and `android-native/app/build/reports/tests/testDebugUnitTest/` on failure.
 - **Bidirectional manifest check**: `B3ShellBaselineTest`, `B4ComponentsBaselineTest`, and `ScreenshotComparatorTest` verify bidirectionally that the checked-in `shell/`, `components/`, and root `screenshot-baselines/` directories contain the exact expected 77 PNGs (both missing baselines and extra/orphan files fail).
 - **Limitations**: Uses a minimal in-repo ARGB pixel comparator with no external image-diff library and no perceptual/SSIM metric; requires exact 1:1 `width × height` pixel match; relies on Robolectric's bundled Android 15 system fonts (`15-robolectric-12650502-i7`) and software/Skia native graphics (real device OEM fonts, hardware GPU shaders, live wallpapers, and TalkBack focus rings are outside Robolectric's scope).
