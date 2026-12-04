@@ -90,6 +90,7 @@ Web 端仍是 RunNote 的主要支持体验。仓库同时包含基于 Capacitor
   - **容器与基础适配**：应用身份与品牌资源（`com.tingchieh.runnote`）、构建时 HTTPS 来源校验与导航白名单、系统状态栏明暗同步、返回键/手势导航、原生断网提示与 DocumentsUI 文件导入（GPX / TCX / 小米运动健康）。
   - **只读健康数据、离线缓存与增量同步**：12 项只读 Health Connect 权限（无写入、后台读取、运动轨迹、血压或体温权限），覆盖睡眠分期、HRV、SpO2、VO2 max、体重与体脂；活动页可在本地匹配并预览回填空缺指标，不覆盖已有值或 GPS 距离；基于 IndexedDB 的按账号隔离只读离线缓存（不含身心健康日记、敏感凭据、原始轨迹文件或离线底图瓦片）以及退出/切号清理；基于 `GET /api/v1/activities/sync` 的增量同步与断网重试。[Health Connect 同步](docs/108-health-connect-sync.md)
   - **原生运动记录**：跨平台记录界面（`/activities/record`、`/workspace/activities/record`）、基于 Android 位置前台服务（`foregroundServiceType="location"`，不声明 `ACCESS_BACKGROUND_LOCATION`）的锁屏/后台 GPS 采集与锁屏脱敏通知、暂停/继续分段、崩溃恢复、账号绑定本地上传队列，以及复用 `POST /api/v1/gpx-imports`（`Idempotency-Key`）的幂等上传与退避重试。
+  - **自托管服务器地址（原生客户端）**：在应用内填写并校验自托管 RunNote 地址（普通主机强制 HTTPS，HTTP 仅限调试版回环地址），切换前检查 `/api/v1/health/ready` 并确认；切换会清除本机会话凭据与离线缓存并要求重新登录，无需重新构建 APK。不提供自签名证书绕过。[自托管服务器地址](docs/109-self-hosted-server-url.md)
 - **当前分发与验证状态**：`v2.7.1` 签名 APK 已在 GitHub Releases 发布（仅侧载，未上架应用商店）；该 APK 早于本次 Health Connect 扩展，下一次正式构建仍需完成以下门禁：
   - 下一版本的签名 Release APK 构建与签收；
   - 覆盖 Phase 1–3 的完整真机验收（含 Phase 1 真机视觉检查、Phase 2 Health Connect 真机授权/拒绝/撤销/无数据验收、Phase 3 真机离线记录与恢复闭环）及主流国产 ROM 后台保活/杀进程实测；

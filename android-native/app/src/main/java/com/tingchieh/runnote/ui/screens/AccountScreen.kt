@@ -36,6 +36,7 @@ fun AccountScreen(
     onOpenHealth: (() -> Unit)? = null,
     recordingInProgress: Boolean = false,
     pendingUploadCount: Int? = null,
+    onOpenServerSettings: (() -> Unit)? = null,
 ) {
     val colors = RunNoteTheme.colors
     val user = state.session.user
@@ -114,6 +115,14 @@ fun AccountScreen(
                         text = "健康与恢复（本机只读）",
                         onClick = onOpenHealth,
                         modifier = Modifier.testTag("account_open_health"),
+                    )
+                }
+                if (onOpenServerSettings != null) {
+                    RunNoteSecondaryButton(
+                        text = "服务器设置",
+                        onClick = onOpenServerSettings,
+                        enabled = !busy,
+                        modifier = Modifier.testTag("account_open_server_settings"),
                     )
                 }
                 RunNoteSecondaryButton(

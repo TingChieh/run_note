@@ -6,4 +6,7 @@ interface TokenStore {
     fun clearSession()
     fun readLastServerUrl(): String?
     fun saveLastServerUrl(serverUrl: String)
+
+    /** Forgets everything, including the remembered server URL (used when switching servers). */
+    fun clearAll() = clearSession()
 }

@@ -32,6 +32,14 @@ class CacheGuardingTokenStore(
         delegate.clearSession()
     }
 
+    /** Server switch: both stores are always attempted; a failure of either is rethrown. */
+    @Synchronized
+    override fun clearAll() {
+        val purged = runCatching { cache.purgeOrThrow() }
+        delegate.clearAll()
+        purged.getOrThrow()
+    }
+
     override fun readLastServerUrl(): String? = delegate.readLastServerUrl()
 
     override fun saveLastServerUrl(serverUrl: String) = delegate.saveLastServerUrl(serverUrl)

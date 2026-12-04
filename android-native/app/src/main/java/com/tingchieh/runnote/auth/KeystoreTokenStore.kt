@@ -150,6 +150,12 @@ class KeystoreTokenStore(
     }
 
     @Synchronized
+    override fun clearAll() {
+        deleteVaultQuietly()
+        if (vaultFile.exists()) throw SecureStorageException("无法清除本机安全存储", IOException("vault not deleted"))
+    }
+
+    @Synchronized
     override fun readLastServerUrl(): String? = readRecord().lastServerUrl
 
     @Synchronized

@@ -3,18 +3,24 @@ package com.tingchieh.runnote.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tingchieh.runnote.auth.AuthUiState
 import com.tingchieh.runnote.auth.AuthViewModel
 import com.tingchieh.runnote.data.CompanionRepository
 import com.tingchieh.runnote.health.HealthDataSource
+import com.tingchieh.runnote.recording.RecordingPhase
 import com.tingchieh.runnote.ui.companion.OfflineSupport
 import com.tingchieh.runnote.ui.recording.RecordingSupport
 import com.tingchieh.runnote.ui.screens.CompanionShell
 import com.tingchieh.runnote.ui.screens.LoginScreen
 import com.tingchieh.runnote.ui.screens.RestoringSessionScreen
 import com.tingchieh.runnote.ui.screens.SignedInPlaceholderScreen
+import com.tingchieh.runnote.ui.server.ServerSettingsRoute
+import com.tingchieh.runnote.ui.server.ServerSettingsSupport
 
 @Composable
 fun RunNoteApp(
@@ -24,13 +30,13 @@ fun RunNoteApp(
     healthDataSource: HealthDataSource? = null,
     recordingSupport: RecordingSupport? = null,
     openRecordingRequest: Int = 0,
+    serverSettings: ServerSettingsSupport? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     RunNoteAppContent(
         uiState = uiState,
         companionRepository = companionRepository,
         sessionViewModelStoreOwner = viewModel.companionViewModelStoreOwner,
-        onServerUrlChange = viewModel::onServerUrlChange,
         onEmailChange = viewModel::onEmailChange,
         onPasswordChange = viewModel::onPasswordChange,
         onTogglePasswordVisibility = viewModel::onTogglePasswordVisibility,
@@ -44,13 +50,14 @@ fun RunNoteApp(
         openRecordingRequest = openRecordingRequest,
         onRefreshSession = viewModel::refreshSession,
         onLogout = viewModel::logout,
+        serverSettings = serverSettings,
+        onSwitchServer = viewModel::switchServer,
     )
 }
 
 @Composable
 fun RunNoteAppContent(
     uiState: AuthUiState,
-    onServerUrlChange: (String) -> Unit,
     onEmailChange: (String) -> Unit,
     onPasswordChange: (String) -> Unit,
     onTogglePasswordVisibility: () -> Unit,
@@ -66,6 +73,8 @@ fun RunNoteAppContent(
     healthDataSource: HealthDataSource? = null,
     recordingSupport: RecordingSupport? = null,
     openRecordingRequest: Int = 0,
+    serverSettings: ServerSettingsSupport? = null,
+    onSwitchServer: (String?) -> Boolean = { false },
 ) {
     when (uiState) {
         is AuthUiState.Restoring -> {
@@ -77,14 +86,32 @@ fun RunNoteAppContent(
             )
         }
         is AuthUiState.Unauthenticated -> {
-            LoginScreen(
-                state = uiState,
-                onServerUrlChange = onServerUrlChange,
-                onEmailChange = onEmailChange,
-                onPasswordChange = onPasswordChange,
-                onTogglePasswordVisibility = onTogglePasswordVisibility,
-                onSubmit = onSubmitLogin,
-            )
+            var showServerSettings by rememberSaveable { mutableStateOf(false) }
+            if (serverSettings != null && showServerSettings) {
+                // A sign-in can expire while a run is being recorded; the recording (keyed to the
+                // previous server and account) keeps going, so switching is refused as it is when
+                // signed in. A RECOVERED session (interrupted, no GPS running) does not block.
+                val recordingSnapshot = recordingSupport?.controller?.state?.collectAsStateWithLifecycle()?.value
+                val recordingRunning = recordingSnapshot?.session
+                    ?.let { it.isActive && it.phase != RecordingPhase.RECOVERED } == true
+                ServerSettingsRoute(
+                    support = serverSettings,
+                    switchServer = onSwitchServer,
+                    onClose = { showServerSettings = false },
+                    viewModelKey = "server_settings_login",
+                    recordingInProgress = recordingRunning,
+                    standalone = true,
+                )
+            } else {
+                LoginScreen(
+                    state = uiState,
+                    onEmailChange = onEmailChange,
+                    onPasswordChange = onPasswordChange,
+                    onTogglePasswordVisibility = onTogglePasswordVisibility,
+                    onSubmit = onSubmitLogin,
+                    onChangeServer = serverSettings?.let { { showServerSettings = true } },
+                )
+            }
         }
         is AuthUiState.Authenticated -> {
             if (companionRepository != null) {
@@ -99,6 +126,8 @@ fun RunNoteAppContent(
                         healthDataSource = healthDataSource,
                         recordingSupport = recordingSupport,
                         openRecordingRequest = openRecordingRequest,
+                        serverSettings = serverSettings,
+                        onSwitchServer = onSwitchServer,
                     )
                 }
             } else {

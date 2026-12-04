@@ -41,6 +41,12 @@ class MobileAuthRepository(
     private val clientVersion: String,
     private val allowDebugLoopbackHttp: Boolean,
     private val now: () -> Instant = Instant::now,
+    /**
+     * The effective server ([com.tingchieh.runnote.server.ServerConfigStore]). When set, a stored
+     * session for any other server is never restored, refreshed or used offline, and login only
+     * goes to this server. Null keeps the per-session URL alone (tests of the token lifecycle).
+     */
+    private val effectiveServerUrl: (() -> String)? = null,
 ) {
     // Serialize token refreshes so rotated refresh tokens are never replayed concurrently.
     private val refreshMutex = Mutex()
@@ -86,10 +92,16 @@ class MobileAuthRepository(
         data class Ready(val accessToken: String) : RetryTokenOutcome
     }
 
-    fun defaultServerUrl(buildDefaultUrl: String): String =
-        synchronized(storeLock) {
-            tokenStore.readLastServerUrl()?.takeIf { it.isNotBlank() } ?: buildDefaultUrl
-        }
+    /** The stored session's normalized server, or null if it is invalid or not the effective server. */
+    private fun usableServerUrl(session: StoredAuthSession): String? {
+        val normalized = ServerUrlPolicy.normalizeOrNull(session.serverUrl, allowDebugLoopbackHttp) ?: return null
+        return normalized.takeIf { isEffectiveServer(it) }
+    }
+
+    private fun isEffectiveServer(normalizedUrl: String): Boolean {
+        val provider = effectiveServerUrl ?: return true
+        return ServerUrlPolicy.normalizeOrNull(provider(), allowDebugLoopbackHttp) == normalizedUrl
+    }
 
     fun currentSessionEpoch(): Long = sessionEpoch.get()
 
@@ -110,7 +122,7 @@ class MobileAuthRepository(
      */
     fun offlineSessionWithEpoch(): Pair<Long, StoredAuthSession>? {
         val (epoch, session) = currentSessionWithEpoch()
-        if (session == null) return null
+        if (session == null || usableServerUrl(session) == null) return null
         val expiresAt = runCatching { OffsetDateTime.parse(session.refreshExpiresAt).toInstant() }
             .getOrNull() ?: return null
         return if (expiresAt.isAfter(now())) epoch to session else null
@@ -132,9 +144,8 @@ class MobileAuthRepository(
         if (stored.accessToken != failedAccessToken) {
             return RefreshResult.Success(stored)
         }
-        val validated = ServerUrlPolicy.validate(stored.serverUrl, allowDebugLoopbackHttp)
-        val serverUrl = validated.normalizedUrl
-        if (!validated.valid || serverUrl == null) {
+        val serverUrl = usableServerUrl(stored)
+        if (serverUrl == null) {
             val matched = clearSessionIfEpochMatches(startEpoch)
             return RefreshResult.SessionExpired("服务器地址无效，请重新登录", superseded = !matched)
         }
@@ -155,6 +166,12 @@ class MobileAuthRepository(
         if (!validatedUrl.valid || validatedUrl.normalizedUrl == null) {
             clearSessionIfEpochMatches(startEpoch)
             return RestoreResult.SessionExpired("已保存的服务器地址无效，请重新登录", null)
+        }
+        if (!isEffectiveServer(validatedUrl.normalizedUrl)) {
+            // Signed in to a server that is no longer the configured one (e.g. a switch that was
+            // interrupted): never reuse those credentials.
+            clearSessionIfEpochMatches(startEpoch)
+            return RestoreResult.Unauthenticated(null)
         }
 
         return when (val refreshed = refreshInternal(stored, validatedUrl.normalizedUrl, startEpoch)) {
@@ -178,6 +195,9 @@ class MobileAuthRepository(
         val urlCheck = ServerUrlPolicy.validate(rawServerUrl, allowDebugLoopbackHttp)
         if (!urlCheck.valid || urlCheck.normalizedUrl == null) {
             return LoginResult.Failure(urlCheck.reason ?: "服务器地址无效")
+        }
+        if (!isEffectiveServer(urlCheck.normalizedUrl)) {
+            return LoginResult.Failure("服务器设置已变更，请重新登录")
         }
         val normalizedEmail = email.trim()
         if (normalizedEmail.isEmpty() || !EMAIL_PATTERN.matches(normalizedEmail)) {
@@ -205,12 +225,15 @@ class MobileAuthRepository(
                 refreshExpiresAt = data.refreshExpiresAt,
                 user = data.user,
             )
-            synchronized(storeLock) {
+            val saved = synchronized(storeLock) {
+                // The server was switched while this login was in flight: drop its credentials.
+                if (!isEffectiveServer(serverUrl)) return@synchronized false
                 sessionEpoch.incrementAndGet()
                 tokenStore.saveSession(session)
                 logoutState = null
+                true
             }
-            LoginResult.Success(session)
+            if (saved) LoginResult.Success(session) else LoginResult.Failure("服务器设置已变更，请重新登录")
         } catch (ex: AuthApiException.Unauthorized) {
             LoginResult.Failure(ex.message, isUnauthorized = true)
         } catch (ex: AuthApiException) {
@@ -227,9 +250,8 @@ class MobileAuthRepository(
         if (stored == null) {
             return RefreshResult.SessionExpired("登录已过期，请重新登录")
         }
-        val validated = ServerUrlPolicy.validate(stored.serverUrl, allowDebugLoopbackHttp)
-        val serverUrl = validated.normalizedUrl
-        if (!validated.valid || serverUrl == null) {
+        val serverUrl = usableServerUrl(stored)
+        if (serverUrl == null) {
             val matched = clearSessionIfEpochMatches(startEpoch)
             return RefreshResult.SessionExpired("服务器地址无效，请重新登录", superseded = !matched)
         }
@@ -553,6 +575,18 @@ class MobileAuthRepository(
                     )
                 }
             }
+        }
+    }
+
+    /**
+     * Server switch: fences every in-flight refresh/logout like [clearLocalSession] and deletes the
+     * whole credential vault (and, through the cache-guarding store, the offline cache).
+     */
+    fun clearAllLocalData() {
+        synchronized(storeLock) {
+            sessionEpoch.incrementAndGet()
+            logoutState = null
+            tokenStore.clearAll()
         }
     }
 

@@ -12,6 +12,12 @@ import com.tingchieh.runnote.recording.OkHttpRecordingUploadApi
 import com.tingchieh.runnote.recording.RecordingController
 import com.tingchieh.runnote.recording.RecordingStateDatabase
 import com.tingchieh.runnote.recording.RecordingStore
+import com.tingchieh.runnote.server.OkHttpServerHealthChecker
+import com.tingchieh.runnote.server.ServerConfigStore
+import com.tingchieh.runnote.server.ServerHealthChecker
+import com.tingchieh.runnote.server.ServerSwitcher
+import com.tingchieh.runnote.server.SharedPreferencesServerConfigStore
+import com.tingchieh.runnote.server.runNoteHttpClient
 import com.tingchieh.runnote.ui.theme.AppearancePreferenceStore
 import com.tingchieh.runnote.ui.theme.SharedPreferencesAppearanceStore
 
@@ -25,8 +31,53 @@ class RunNoteApplication : Application() {
         SharedPreferencesAppearanceStore(this)
     }
 
+    override fun onCreate() {
+        super.onCreate()
+        // A server switch interrupted by a process kill, or whose clean-up failed, is retried before
+        // any credentials or cached rows can be read for the wrong server. Clearing everything is
+        // safe here: login is refused while the marker is set (AuthViewModel.submitLogin), so the
+        // only data on the device is the previous server's.
+        serverSwitcher.finishPendingSwitch()
+    }
+
+    private val tokenVault: KeystoreTokenStore by lazy { KeystoreTokenStore(this) }
+
+    /**
+     * The effective server URL: the official one compiled into this build unless the user set a
+     * self-hosted one in server settings. Every RunNote request is checked against it.
+     */
+    val serverConfigStore: ServerConfigStore by lazy {
+        SharedPreferencesServerConfigStore(
+            context = this,
+            officialUrl = BuildConfig.RUNNOTE_SERVER_URL,
+            allowLoopbackHttp = BuildConfig.DEBUG,
+            legacyServerUrl = { tokenVault.readLastServerUrl() },
+        )
+    }
+
+    /** The one HTTP client for RunNote API traffic; it refuses any origin but the effective server. */
     private val sharedHttpClient by lazy {
-        OkHttpMobileAuthApi.defaultHttpClient()
+        runNoteHttpClient { serverConfigStore.config.value.url }
+    }
+
+    val serverHealthChecker: ServerHealthChecker by lazy {
+        OkHttpServerHealthChecker(sharedHttpClient)
+    }
+
+    /**
+     * Clears what one server leaves on this device: credentials (whole vault) and, through the
+     * cache-guarding token store, the offline cache. Local recordings and their upload queue are
+     * kept on purpose: they are the user's unsent runs, already keyed to (server, account) so no
+     * other server's account can see or upload them (see RecordingStore and docs/109).
+     */
+    val serverSwitcher: ServerSwitcher by lazy {
+        ServerSwitcher(
+            store = serverConfigStore,
+            localDataClearers = listOf(
+                { authRepository.clearAllLocalData() },
+                { cacheStore.purgeOrThrow() },
+            ),
+        )
     }
 
     /** Account-scoped offline cache; its lifetime is bound to the token vault. */
@@ -41,10 +92,11 @@ class RunNoteApplication : Application() {
             .ifBlank { "Android" }
         MobileAuthRepository(
             api = OkHttpMobileAuthApi(httpClient = sharedHttpClient),
-            tokenStore = CacheGuardingTokenStore(KeystoreTokenStore(this), cacheStore),
+            tokenStore = CacheGuardingTokenStore(tokenVault, cacheStore),
             deviceLabel = deviceLabel,
             clientVersion = BuildConfig.VERSION_NAME,
             allowDebugLoopbackHttp = BuildConfig.DEBUG,
+            effectiveServerUrl = { serverConfigStore.config.value.url },
         )
     }
 
