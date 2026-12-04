@@ -1,5 +1,6 @@
 package com.tingchieh.runnote.ui.components
 
+import android.view.View
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -16,11 +17,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
@@ -48,11 +50,15 @@ enum class RunNoteSurfaceLevel {
     }
 }
 
-internal val LocalInsideRunNoteCard = staticCompositionLocalOf { false }
+internal val LocalRunNoteCardHostView = compositionLocalOf<View?> { null }
+internal val LocalRunNoteCardDepth = compositionLocalOf { 0 }
 
 /**
  * Flat tonal card primitive using `surfaceContainer*` roles and zero shadow elevation.
- * Disallows nesting another [RunNoteCard] inside itself per `design-system.md` §3.
+ *
+ * Tracks the host [View] and card nesting depth via [CompositionLocalProvider] so popups,
+ * dialogs, and bottom sheets (which render in their own window/view) reset to top-level card
+ * context automatically while direct same-window nesting adapts softly without crashing.
  */
 @Composable
 fun RunNoteCard(
@@ -64,11 +70,12 @@ fun RunNoteCard(
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    check(!LocalInsideRunNoteCard.current) {
-        "Nested RunNoteCard is disallowed by RunNote Android design system (design-system.md §3)."
-    }
+    val currentHostView = LocalView.current
+    val insideSameWindowCard = LocalRunNoteCardHostView.current === currentHostView &&
+        LocalRunNoteCardDepth.current > 0
+    val nextDepth = if (insideSameWindowCard) LocalRunNoteCardDepth.current + 1 else 1
 
-    val border = if (bordered) {
+    val border = if (bordered || insideSameWindowCard) {
         BorderStroke(RunNoteTheme.borders.hairline, MaterialTheme.colorScheme.outlineVariant)
     } else {
         null
@@ -76,7 +83,10 @@ fun RunNoteCard(
     val containerColor = level.containerColor()
     val contentColor = MaterialTheme.colorScheme.onSurface
     val cardContent: @Composable () -> Unit = {
-        CompositionLocalProvider(LocalInsideRunNoteCard provides true) {
+        CompositionLocalProvider(
+            LocalRunNoteCardHostView provides currentHostView,
+            LocalRunNoteCardDepth provides nextDepth,
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -161,7 +171,9 @@ fun RunNoteDivider(
         modifier = modifier.let { base ->
             if (insetStart) {
                 base.padding(
-                    start = RunNoteTheme.dimens.activityRowLeading + RunNoteTheme.androidSpacing.space4,
+                    start = RunNoteTheme.androidSpacing.space4 +
+                        RunNoteTheme.dimens.avatarVisualSize +
+                        RunNoteTheme.androidSpacing.space4,
                 )
             } else {
                 base

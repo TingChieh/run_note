@@ -38,8 +38,9 @@ import com.tingchieh.runnote.R
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 
 /**
- * Material 3 filter chip enforcing a 48dp touch target, `secondaryContainer` selection fill,
- * and a leading checkmark icon + weight bump so selection stays legible on monochrome wallpapers.
+ * Material 3 filter chip relying on M3 `minimumInteractiveComponentSize` for a 48dp touch target
+ * while keeping the 32dp visible chip height, `secondaryContainer` selection fill, and a leading
+ * checkmark icon + weight bump so selection stays legible on monochrome wallpapers.
  */
 @Composable
 fun RunNoteFilterChip(
@@ -66,7 +67,7 @@ fun RunNoteFilterChip(
                 Icon(
                     painter = painterResource(id = R.drawable.ic_rn_check),
                     contentDescription = null,
-                    modifier = Modifier.size(RunNoteTheme.iconSizes.stepper),
+                    modifier = Modifier.size(FilterChipDefaults.IconSize),
                 )
             }
         } else {
@@ -85,10 +86,7 @@ fun RunNoteFilterChip(
             borderColor = scheme.outline,
             selectedBorderColor = Color.Transparent,
         ),
-        modifier = modifier.defaultMinSize(
-            minWidth = RunNoteTheme.dimens.touchMin,
-            minHeight = RunNoteTheme.dimens.touchMin,
-        ),
+        modifier = modifier,
     )
 }
 
@@ -126,9 +124,10 @@ fun <T> RunNoteSegmentedSelector(
 
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val chromePerSegmentPx = with(density) {
-            (RunNoteTheme.androidSpacing.space6 +
-                RunNoteTheme.iconSizes.control +
-                RunNoteTheme.dimens.touchGapMin).toPx()
+            (RunNoteTheme.androidSpacing.space3 +
+                RunNoteTheme.androidSpacing.space3 +
+                SegmentedButtonDefaults.IconSize +
+                RunNoteTheme.androidSpacing.space2).toPx()
         }
         val estimatedMinCharWidthPx = with(density) {
             selectedLabelStyle.fontSize.toPx() * 0.5f

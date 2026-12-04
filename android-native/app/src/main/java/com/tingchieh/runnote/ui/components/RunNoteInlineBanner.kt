@@ -119,9 +119,7 @@ fun RunNoteInlineBanner(
                 painter = painterResource(id = style.iconRes),
                 contentDescription = null,
                 tint = style.iconColor,
-                modifier = Modifier
-                    .padding(top = RunNoteTheme.borders.rule)
-                    .size(RunNoteTheme.iconSizes.control),
+                modifier = Modifier.size(RunNoteTheme.iconSizes.control),
             )
             Column(
                 modifier = Modifier.weight(1f),

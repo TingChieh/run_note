@@ -4,7 +4,6 @@ import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -59,10 +58,6 @@ fun RunNoteButton(
     val interactiveEnabled = enabled && !loading
     val sizingModifier = modifier
         .let { if (fullWidth) it.fillMaxWidth() else it }
-        .defaultMinSize(
-            minWidth = RunNoteTheme.dimens.touchMin,
-            minHeight = RunNoteTheme.dimens.touchMin,
-        )
     val contentPadding = PaddingValues(
         horizontal = RunNoteTheme.androidSpacing.space4,
         vertical = RunNoteTheme.androidSpacing.space2,
@@ -79,8 +74,8 @@ fun RunNoteButton(
     val buttonContent: @Composable () -> Unit = {
         if (loading) {
             CircularProgressIndicator(
-                modifier = Modifier.size(RunNoteTheme.iconSizes.stepper),
-                strokeWidth = RunNoteTheme.borders.rule,
+                modifier = Modifier.size(ButtonDefaults.IconSize),
+                strokeWidth = RunNoteTheme.borders.hairline,
                 color = LocalContentColor.current,
             )
             Spacer(modifier = Modifier.width(RunNoteTheme.androidSpacing.space2))
@@ -88,7 +83,7 @@ fun RunNoteButton(
             Icon(
                 painter = painterResource(id = leadingIconRes),
                 contentDescription = null,
-                modifier = Modifier.size(RunNoteTheme.iconSizes.control),
+                modifier = Modifier.size(ButtonDefaults.IconSize),
             )
             Spacer(modifier = Modifier.width(RunNoteTheme.androidSpacing.space2))
         }
@@ -150,7 +145,7 @@ fun RunNoteButton(
             border = BorderStroke(
                 width = RunNoteTheme.borders.hairline,
                 color = when {
-                    !interactiveEnabled -> scheme.onSurface.copy(alpha = RunNoteTheme.opacity.glass)
+                    !interactiveEnabled -> scheme.outlineVariant
                     danger -> fixed.errorBorder
                     else -> scheme.outline
                 },
@@ -183,7 +178,8 @@ fun RunNoteButton(
 }
 
 /**
- * Accessible icon action enforcing the 48dp minimum touch target and 24dp icon size.
+ * Accessible icon action relying on M3 `minimumInteractiveComponentSize` for a 48dp touch target
+ * while keeping the visible 40dp icon container and 24dp icon glyph.
  */
 @Composable
 fun RunNoteIconAction(
@@ -197,10 +193,6 @@ fun RunNoteIconAction(
     liveRegion: LiveRegionMode? = null,
 ) {
     val actionModifier = modifier
-        .defaultMinSize(
-            minWidth = RunNoteTheme.dimens.touchMin,
-            minHeight = RunNoteTheme.dimens.touchMin,
-        )
         .let { base ->
             if (liveRegion != null) {
                 base.semantics { this.liveRegion = liveRegion }

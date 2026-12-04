@@ -35,13 +35,13 @@ import kotlinx.coroutines.delay
 
 /**
  * Static loading skeleton using `surfaceContainerHigh` (no shimmer animation).
- * Set [delayMs] to [RunNoteTheme.motion.skeletonDelayMs] (300ms) when avoiding flash on fast loads.
+ * Defaults [delayMs] to [RunNoteTheme.motion.skeletonDelayMs] (300ms) to avoid flash on fast loads.
  */
 @Composable
 fun RunNoteSkeleton(
     modifier: Modifier = Modifier,
     lineCount: Int = 3,
-    delayMs: Int = 0,
+    delayMs: Int = RunNoteTheme.motion.skeletonDelayMs,
     contentDescription: String = "正在加载内容",
 ) {
     var visible by remember(delayMs) { mutableStateOf(delayMs <= 0) }

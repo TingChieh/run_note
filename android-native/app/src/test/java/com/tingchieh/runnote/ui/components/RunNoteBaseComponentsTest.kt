@@ -1,5 +1,11 @@
 package com.tingchieh.runnote.ui.components
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
+import android.view.ViewGroup
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,10 +14,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
@@ -35,7 +48,7 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.getBoundsInRoot
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -53,7 +66,6 @@ import com.tingchieh.runnote.ui.theme.generated.RunNoteBrandScheme
 import com.tingchieh.runnote.ui.theme.generated.RunNoteFixedColorSchemes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -67,7 +79,80 @@ import org.robolectric.annotation.GraphicsMode
 class RunNoteBaseComponentsTest {
 
     @get:Rule
-    val composeRule = createComposeRule()
+    val composeRule = createAndroidComposeRule<ComponentActivity>()
+
+    private fun colorsMatch(a: Color, b: Color, tolerance: Float = 0.04f): Boolean =
+        abs(a.red - b.red) <= tolerance &&
+            abs(a.green - b.green) <= tolerance &&
+            abs(a.blue - b.blue) <= tolerance
+
+    private fun captureRootView(): View =
+        composeRule.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+
+    private fun captureViewBitmap(hostView: View): Bitmap {
+        var captured: Bitmap? = null
+        composeRule.runOnUiThread {
+            val width = hostView.width.coerceAtLeast(1)
+            val height = hostView.height.coerceAtLeast(1)
+            val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            hostView.draw(Canvas(bmp))
+            captured = bmp
+        }
+        return requireNotNull(captured) { "Failed to draw hostView into bitmap" }
+    }
+
+    private fun assertTouchTargetAtLeast48dp(
+        node: SemanticsNodeInteraction,
+        label: String,
+        density: Float,
+    ) {
+        val touchBounds = node.fetchSemanticsNode().touchBoundsInRoot
+        val touchWidthDp = (touchBounds.right - touchBounds.left) / density
+        val touchHeightDp = (touchBounds.bottom - touchBounds.top) / density
+        assertTrue("$label touch width expected >= 48dp, got $touchWidthDp", touchWidthDp >= 48f - 0.5f)
+        assertTrue("$label touch height expected >= 48dp, got $touchHeightDp", touchHeightDp >= 48f - 0.5f)
+    }
+
+    private fun assertVisibleHeightDp(
+        node: SemanticsNodeInteraction,
+        expectedDp: Float,
+        label: String,
+        toleranceDp: Float = 1.5f,
+    ) {
+        val bounds = node.getBoundsInRoot()
+        val heightDp = (bounds.bottom - bounds.top).value
+        assertTrue(
+            "Visible height of $label should match ${expectedDp}dp, got ${heightDp}dp",
+            abs(heightDp - expectedDp) <= toleranceDp,
+        )
+    }
+
+    private fun assertRenderedColorPresent(
+        node: SemanticsNodeInteraction,
+        expectedColor: Color,
+        label: String,
+        hostView: View = captureRootView(),
+        tolerance: Float = 0.04f,
+    ) {
+        val bmp = captureViewBitmap(hostView)
+        val rect = node.fetchSemanticsNode().boundsInRoot
+        val left = rect.left.toInt().coerceIn(0, bmp.width - 1)
+        val top = rect.top.toInt().coerceIn(0, bmp.height - 1)
+        val right = rect.right.toInt().coerceIn(left + 1, bmp.width)
+        val bottom = rect.bottom.toInt().coerceIn(top + 1, bmp.height)
+        var found = false
+        outer@ for (y in top until bottom) {
+            for (x in left until right) {
+                val argb = bmp.getPixel(x, y)
+                val c = Color(argb)
+                if (c.alpha >= 0.9f && colorsMatch(c, expectedColor, tolerance)) {
+                    found = true
+                    break@outer
+                }
+            }
+        }
+        assertTrue("Expected rendered pixel matching $expectedColor in $label", found)
+    }
 
     private fun blueDynamicLightScheme() = lightColorScheme(
         primary = Color(0xFF2855B8),
@@ -93,73 +178,82 @@ class RunNoteBaseComponentsTest {
     )
 
     @Test
-    fun actionButtonsAndIconActionsEnforce48dpTouchTargetsAndLoadingState() {
+    fun actionButtonsAndIconActionsKeepTokenVisibleHeightsAnd48dpTouchTargets() {
         var clicks = 0
         var iconClicks = 0
+        val testBg = RunNoteBrandScheme.Light.background
+        var capturedDensity = 0f
         composeRule.setContent {
+            capturedDensity = LocalDensity.current.density
             RunNoteTheme(darkTheme = false, useSystemColor = false) {
-                Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2)) {
-                    RunNoteButtonEmphasis.entries.forEach { emphasis ->
+                Box(modifier = Modifier.background(testBg)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2)) {
+                        RunNoteButtonEmphasis.entries.forEach { emphasis ->
+                            RunNoteButton(
+                                text = emphasis.name,
+                                onClick = { clicks++ },
+                                emphasis = emphasis,
+                                modifier = Modifier.testTag("btn_${emphasis.name}"),
+                            )
+                        }
                         RunNoteButton(
-                            text = emphasis.name,
+                            text = "提交中",
                             onClick = { clicks++ },
-                            emphasis = emphasis,
-                            modifier = Modifier.testTag("btn_${emphasis.name}"),
+                            loading = true,
+                            modifier = Modifier.testTag("btn_loading"),
                         )
-                    }
-                    RunNoteButton(
-                        text = "提交中",
-                        onClick = { clicks++ },
-                        loading = true,
-                        modifier = Modifier.testTag("btn_loading"),
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.dimens.touchGapMin)) {
-                        RunNoteIconAction(
-                            iconRes = R.drawable.ic_rn_refresh,
-                            contentDescription = "刷新",
-                            onClick = { iconClicks++ },
-                            modifier = Modifier.testTag("icon_std"),
-                        )
-                        RunNoteIconAction(
-                            iconRes = R.drawable.ic_rn_layers,
-                            contentDescription = "图层",
-                            onClick = { iconClicks++ },
-                            tonal = true,
-                            liveRegion = LiveRegionMode.Polite,
-                            modifier = Modifier.testTag("icon_tonal"),
-                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.dimens.touchGapMin)) {
+                            RunNoteIconAction(
+                                iconRes = R.drawable.ic_rn_refresh,
+                                contentDescription = "刷新",
+                                onClick = { iconClicks++ },
+                                modifier = Modifier.testTag("icon_std"),
+                            )
+                            RunNoteIconAction(
+                                iconRes = R.drawable.ic_rn_layers,
+                                contentDescription = "图层",
+                                onClick = { iconClicks++ },
+                                tonal = true,
+                                liveRegion = LiveRegionMode.Polite,
+                                modifier = Modifier.testTag("icon_tonal"),
+                            )
+                        }
                     }
                 }
             }
         }
 
         RunNoteButtonEmphasis.entries.forEach { emphasis ->
-            composeRule.onNodeWithTag("btn_${emphasis.name}")
+            val node = composeRule.onNodeWithTag("btn_${emphasis.name}")
                 .assertIsDisplayed()
-                .assertWidthIsAtLeast(48.dp)
-                .assertHeightIsAtLeast(48.dp)
-                .performClick()
+            assertTouchTargetAtLeast48dp(node, "btn_${emphasis.name}", capturedDensity)
+            assertVisibleHeightDp(node, RunNoteTheme.dimens.buttonHeight.value, "btn_${emphasis.name}")
+            node.performClick()
         }
         assertEquals(RunNoteButtonEmphasis.entries.size, clicks)
+        assertRenderedColorPresent(composeRule.onNodeWithTag("btn_Filled"), RunNoteBrandScheme.Light.primary, "btn_Filled")
+        assertRenderedColorPresent(composeRule.onNodeWithTag("btn_Tonal"), RunNoteBrandScheme.Light.secondaryContainer, "btn_Tonal")
 
-        composeRule.onNodeWithTag("btn_loading")
+        val loadingNode = composeRule.onNodeWithTag("btn_loading")
             .assertIsDisplayed()
             .assertIsNotEnabled()
-            .assertHeightIsAtLeast(48.dp)
+        assertTouchTargetAtLeast48dp(loadingNode, "btn_loading", capturedDensity)
+        assertVisibleHeightDp(loadingNode, RunNoteTheme.dimens.buttonHeight.value, "btn_loading")
 
-        composeRule.onNodeWithTag("icon_std")
+        val stdIconNode = composeRule.onNodeWithTag("icon_std")
             .assertIsDisplayed()
-            .assertWidthIsAtLeast(48.dp)
-            .assertHeightIsAtLeast(48.dp)
             .assertContentDescriptionEquals("刷新")
-            .performClick()
+        assertTouchTargetAtLeast48dp(stdIconNode, "icon_std", capturedDensity)
+        assertVisibleHeightDp(stdIconNode, RunNoteTheme.dimens.buttonHeight.value, "icon_std")
+        stdIconNode.performClick()
 
-        composeRule.onNodeWithTag("icon_tonal")
+        val tonalIconNode = composeRule.onNodeWithTag("icon_tonal")
             .assertIsDisplayed()
-            .assertWidthIsAtLeast(48.dp)
-            .assertHeightIsAtLeast(48.dp)
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
-            .performClick()
+        assertTouchTargetAtLeast48dp(tonalIconNode, "icon_tonal", capturedDensity)
+        assertVisibleHeightDp(tonalIconNode, RunNoteTheme.dimens.buttonHeight.value, "icon_tonal")
+        assertRenderedColorPresent(tonalIconNode, RunNoteBrandScheme.Light.secondaryContainer, "icon_tonal")
+        tonalIconNode.performClick()
 
         assertEquals(2, iconClicks)
     }
@@ -214,11 +308,18 @@ class RunNoteBaseComponentsTest {
     }
 
     @Test
-    fun surfacesExposeDistinctTonalHierarchyAndRejectNestedCards() {
+    fun surfacesExposeDistinctTonalHierarchyAndSoftNestedCards() {
         val capturedColors = mutableMapOf<RunNoteSurfaceLevel, Color>()
+        var nestedClicked = false
+        var innerDepthInSameWindow = -1
+        var capturedDensity = 0f
         composeRule.setContent {
+            capturedDensity = LocalDensity.current.density
             RunNoteTheme(darkTheme = true, useSystemColor = false) {
-                Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
+                ) {
                     RunNoteSectionHeader(
                         title = "训练概况",
                         actionLabel = "查看全部",
@@ -231,6 +332,20 @@ class RunNoteBaseComponentsTest {
                             Text(level.name, style = MaterialTheme.typography.bodyMedium)
                         }
                     }
+                    RunNoteCard(
+                        level = RunNoteSurfaceLevel.Low,
+                        modifier = Modifier.testTag("outer_card"),
+                    ) {
+                        Text("外层卡片")
+                        RunNoteCard(
+                            level = RunNoteSurfaceLevel.High,
+                            onClick = { nestedClicked = true },
+                            modifier = Modifier.testTag("nested_card"),
+                        ) {
+                            innerDepthInSameWindow = LocalRunNoteCardDepth.current
+                            Text("内层嵌套卡片")
+                        }
+                    }
                     RunNoteDivider(insetStart = true, modifier = Modifier.testTag("inset_divider"))
                 }
             }
@@ -239,30 +354,130 @@ class RunNoteBaseComponentsTest {
         composeRule.onNodeWithText("训练概况")
             .assertIsDisplayed()
             .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
-        composeRule.onNodeWithText("查看全部")
-            .assertHeightIsAtLeast(48.dp)
+        val headerAction = composeRule.onNodeWithText("查看全部")
+        assertTouchTargetAtLeast48dp(headerAction, "header_action", capturedDensity)
+        assertVisibleHeightDp(headerAction, RunNoteTheme.dimens.buttonHeight.value, "header_action")
         assertEquals(5, capturedColors.values.distinct().size)
-        assertEquals(RunNoteBrandScheme.Dark.surfaceContainerLow, capturedColors[RunNoteSurfaceLevel.Low])
-        assertEquals(RunNoteBrandScheme.Dark.surfaceContainerHigh, capturedColors[RunNoteSurfaceLevel.High])
+        RunNoteSurfaceLevel.entries.forEach { level ->
+            val cardNode = composeRule.onNodeWithTag("card_${level.name}").performScrollTo()
+            assertRenderedColorPresent(cardNode, capturedColors.getValue(level), "card_${level.name}")
+        }
+
+        composeRule.onNodeWithTag("nested_card").performScrollTo().assertIsDisplayed().performClick()
+        assertTrue(nestedClicked)
+        assertEquals(2, innerDepthInSameWindow)
     }
 
+    @OptIn(ExperimentalMaterial3Api::class)
     @Test
-    fun nestedRunNoteCardThrowsIllegalStateException() {
-        try {
-            composeRule.setContent {
-                RunNoteTheme(darkTheme = false, useSystemColor = false) {
-                    RunNoteCard {
-                        RunNoteCard {
-                            Text("nested")
+    fun dialogBottomSheetAndMenuInsideRunNoteCardResetCardContext() {
+        var showDialog by mutableStateOf(true)
+        var showSheet by mutableStateOf(false)
+        var showMenu by mutableStateOf(false)
+        var dialogInnerDepth = -1
+        var sheetInnerDepth = -1
+        var menuInnerDepth = -1
+        var cardViewMatchesDialogView: Boolean? = null
+        var cardViewMatchesSheetView: Boolean? = null
+        var cardViewMatchesMenuView: Boolean? = null
+        var dialogView: View? = null
+        var sheetView: View? = null
+        var menuView: View? = null
+
+        composeRule.setContent {
+            RunNoteTheme(darkTheme = false, useSystemColor = false) {
+                RunNoteCard(modifier = Modifier.testTag("host_card")) {
+                    val cardHostView = LocalRunNoteCardHostView.current
+                    Text("宿主卡片")
+                    if (showDialog) {
+                        AlertDialog(
+                            onDismissRequest = { showDialog = false },
+                            confirmButton = {},
+                            text = {
+                                val currentView = LocalView.current
+                                dialogView = currentView
+                                cardViewMatchesDialogView = (cardHostView === currentView)
+                                RunNoteCard(
+                                    level = RunNoteSurfaceLevel.Standard,
+                                    modifier = Modifier.testTag("dialog_card"),
+                                ) {
+                                    dialogInnerDepth = LocalRunNoteCardDepth.current
+                                    Text("对话框卡片内容")
+                                }
+                            },
+                        )
+                    }
+                    if (showSheet) {
+                        ModalBottomSheet(
+                            onDismissRequest = { showSheet = false },
+                            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                        ) {
+                            val currentView = LocalView.current
+                            sheetView = currentView
+                            cardViewMatchesSheetView = (cardHostView === currentView)
+                            RunNoteCard(
+                                level = RunNoteSurfaceLevel.High,
+                                modifier = Modifier.testTag("sheet_card"),
+                            ) {
+                                sheetInnerDepth = LocalRunNoteCardDepth.current
+                                Text("底栏卡片内容")
+                            }
+                        }
+                    }
+                    DropdownMenu(
+                        expanded = showMenu,
+                        onDismissRequest = { showMenu = false },
+                    ) {
+                        val currentView = LocalView.current
+                        menuView = currentView
+                        cardViewMatchesMenuView = (cardHostView === currentView)
+                        RunNoteCard(
+                            level = RunNoteSurfaceLevel.Low,
+                            modifier = Modifier.testTag("menu_card"),
+                        ) {
+                            menuInnerDepth = LocalRunNoteCardDepth.current
+                            Text("菜单卡片内容")
                         }
                     }
                 }
             }
-            composeRule.waitForIdle()
-            fail("Expected nested RunNoteCard to throw IllegalStateException")
-        } catch (expected: IllegalStateException) {
-            assertTrue(expected.message.orEmpty().contains("Nested RunNoteCard"))
         }
+
+        val dialogCard = composeRule.onNodeWithTag("dialog_card").assertIsDisplayed()
+        assertEquals(false, cardViewMatchesDialogView)
+        assertEquals(1, dialogInnerDepth)
+        assertRenderedColorPresent(
+            dialogCard,
+            RunNoteBrandScheme.Light.surfaceContainer,
+            "dialog_card",
+            hostView = requireNotNull(dialogView),
+        )
+
+        showDialog = false
+        showSheet = true
+        composeRule.waitForIdle()
+        val sheetCard = composeRule.onNodeWithTag("sheet_card").assertIsDisplayed()
+        assertEquals(false, cardViewMatchesSheetView)
+        assertEquals(1, sheetInnerDepth)
+        assertRenderedColorPresent(
+            sheetCard,
+            RunNoteBrandScheme.Light.surfaceContainerHigh,
+            "sheet_card",
+            hostView = requireNotNull(sheetView),
+        )
+
+        showSheet = false
+        showMenu = true
+        composeRule.waitForIdle()
+        val menuCard = composeRule.onNodeWithTag("menu_card").assertIsDisplayed()
+        assertEquals(false, cardViewMatchesMenuView)
+        assertEquals(1, menuInnerDepth)
+        assertRenderedColorPresent(
+            menuCard,
+            RunNoteBrandScheme.Light.surfaceContainerLow,
+            "menu_card",
+            hostView = requireNotNull(menuView),
+        )
     }
 
     @Test
@@ -274,7 +489,6 @@ class RunNoteBaseComponentsTest {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     RunNoteSkeleton(
                         lineCount = 3,
-                        delayMs = RunNoteTheme.motion.skeletonDelayMs,
                         modifier = Modifier.testTag("delayed_skeleton"),
                     )
                     RunNoteEmptyState(
@@ -301,9 +515,10 @@ class RunNoteBaseComponentsTest {
 
         // After 300ms delay, static surfaceContainerHigh skeleton renders with Polite liveRegion
         composeRule.mainClock.advanceTimeBy(250)
-        composeRule.onNodeWithTag("delayed_skeleton")
+        val skeletonNode = composeRule.onNodeWithTag("delayed_skeleton")
             .assertIsDisplayed()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        assertRenderedColorPresent(skeletonNode, RunNoteBrandScheme.Light.surfaceContainerHigh, "delayed_skeleton")
 
         composeRule.onNodeWithTag("empty_state")
             .performScrollTo()
@@ -374,18 +589,39 @@ class RunNoteBaseComponentsTest {
         assertEquals(RunNoteFixedColorSchemes.Light.error, capturedFixedError)
         assertEquals(RunNoteFixedColorSchemes.Light.warning, capturedFixedWarning)
 
-        composeRule.onNodeWithTag("banner_error")
-            .assertIsDisplayed()
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Assertive))
-        composeRule.onNodeWithTag("banner_warning")
-            .assertIsDisplayed()
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
-        composeRule.onNodeWithTag("banner_success")
-            .assertIsDisplayed()
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
-        composeRule.onNodeWithTag("banner_info")
-            .assertIsDisplayed()
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        assertRenderedColorPresent(
+            composeRule.onNodeWithTag("dynamic_primary_btn"),
+            Color(0xFF2855B8),
+            "dynamic_primary_btn",
+        )
+        assertRenderedColorPresent(
+            composeRule.onNodeWithTag("banner_error")
+                .assertIsDisplayed()
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Assertive)),
+            RunNoteFixedColorSchemes.Light.errorContainer,
+            "banner_error",
+        )
+        assertRenderedColorPresent(
+            composeRule.onNodeWithTag("banner_warning")
+                .assertIsDisplayed()
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)),
+            RunNoteFixedColorSchemes.Light.warningContainer,
+            "banner_warning",
+        )
+        assertRenderedColorPresent(
+            composeRule.onNodeWithTag("banner_success")
+                .assertIsDisplayed()
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)),
+            RunNoteFixedColorSchemes.Light.successContainer,
+            "banner_success",
+        )
+        assertRenderedColorPresent(
+            composeRule.onNodeWithTag("banner_info")
+                .assertIsDisplayed()
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)),
+            blueDynamicLightScheme().surfaceContainerHigh,
+            "banner_info",
+        )
 
         composeRule.onNodeWithText("重试").performClick()
         assertTrue(actionFired)
@@ -452,60 +688,70 @@ class RunNoteBaseComponentsTest {
     }
 
     @Test
-    fun filterChipAndSegmentedSelectorExposeSelectionSemanticsAnd48dpTargets() {
+    fun filterChipAndSegmentedSelectorKeepTokenHeightsAnd48dpTargets() {
         var selectedFilter by mutableStateOf("全部")
         var selectedMode by mutableStateOf("tracks")
+        val testBg = RunNoteBrandScheme.Light.background
+        var capturedDensity = 0f
 
         composeRule.setContent {
+            capturedDensity = LocalDensity.current.density
             RunNoteTheme(darkTheme = false, useSystemColor = false) {
-                Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.dimens.touchGapMin)) {
-                        RunNoteFilterChip(
-                            label = "全部",
-                            selected = selectedFilter == "全部",
-                            onClick = { selectedFilter = "全部" },
-                            modifier = Modifier.testTag("chip_all"),
-                        )
-                        RunNoteFilterChip(
-                            label = "长距离",
-                            selected = selectedFilter == "长距离",
-                            onClick = { selectedFilter = "长距离" },
-                            modifier = Modifier.testTag("chip_long"),
+                Box(modifier = Modifier.background(testBg)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.dimens.touchGapMin)) {
+                            RunNoteFilterChip(
+                                label = "全部",
+                                selected = selectedFilter == "全部",
+                                onClick = { selectedFilter = "全部" },
+                                modifier = Modifier.testTag("chip_all"),
+                            )
+                            RunNoteFilterChip(
+                                label = "长距离",
+                                selected = selectedFilter == "长距离",
+                                onClick = { selectedFilter = "长距离" },
+                                modifier = Modifier.testTag("chip_long"),
+                            )
+                        }
+                        RunNoteSegmentedSelector(
+                            options = listOf(
+                                RunNoteSegmentOption("tracks", "轨迹叠加", testTag = "seg_tracks"),
+                                RunNoteSegmentOption("heatmap", "运动热力图", testTag = "seg_heatmap"),
+                            ),
+                            selectedValue = selectedMode,
+                            onSelect = { selectedMode = it },
                         )
                     }
-                    RunNoteSegmentedSelector(
-                        options = listOf(
-                            RunNoteSegmentOption("tracks", "轨迹叠加", testTag = "seg_tracks"),
-                            RunNoteSegmentOption("heatmap", "运动热力图", testTag = "seg_heatmap"),
-                        ),
-                        selectedValue = selectedMode,
-                        onSelect = { selectedMode = it },
-                    )
                 }
             }
         }
 
-        composeRule.onNodeWithTag("chip_all")
+        val chipAll = composeRule.onNodeWithTag("chip_all")
             .assertIsSelected()
-            .assertWidthIsAtLeast(48.dp)
-            .assertHeightIsAtLeast(48.dp)
-        composeRule.onNodeWithTag("chip_long")
+        assertTouchTargetAtLeast48dp(chipAll, "chip_all", capturedDensity)
+        assertVisibleHeightDp(chipAll, FilterChipDefaults.Height.value, "chip_all")
+        assertRenderedColorPresent(chipAll, RunNoteBrandScheme.Light.secondaryContainer, "chip_all_selected")
+
+        val chipLong = composeRule.onNodeWithTag("chip_long")
             .assertIsNotSelected()
-            .assertWidthIsAtLeast(48.dp)
-            .assertHeightIsAtLeast(48.dp)
-            .performClick()
+        assertTouchTargetAtLeast48dp(chipLong, "chip_long", capturedDensity)
+        assertVisibleHeightDp(chipLong, FilterChipDefaults.Height.value, "chip_long")
+        assertRenderedColorPresent(chipLong, RunNoteBrandScheme.Light.surfaceContainerLow, "chip_long_unselected")
+
+        chipLong.performClick()
         assertEquals("长距离", selectedFilter)
         composeRule.onNodeWithTag("chip_long").assertIsSelected()
+        assertRenderedColorPresent(composeRule.onNodeWithTag("chip_long"), RunNoteBrandScheme.Light.secondaryContainer, "chip_long_selected")
 
-        composeRule.onNodeWithTag("seg_tracks")
+        val segTracks = composeRule.onNodeWithTag("seg_tracks")
             .assertIsSelected()
-            .assertWidthIsAtLeast(48.dp)
-            .assertHeightIsAtLeast(RunNoteTheme.dimens.buttonHeight)
-        composeRule.onNodeWithTag("seg_heatmap")
+        assertTouchTargetAtLeast48dp(segTracks, "seg_tracks", capturedDensity)
+        assertVisibleHeightDp(segTracks, RunNoteTheme.dimens.buttonHeight.value, "seg_tracks")
+        val segHeatmap = composeRule.onNodeWithTag("seg_heatmap")
             .assertIsNotSelected()
-            .assertWidthIsAtLeast(48.dp)
-            .assertHeightIsAtLeast(RunNoteTheme.dimens.buttonHeight)
-            .performClick()
+        assertTouchTargetAtLeast48dp(segHeatmap, "seg_heatmap", capturedDensity)
+        assertVisibleHeightDp(segHeatmap, RunNoteTheme.dimens.buttonHeight.value, "seg_heatmap")
+        segHeatmap.performClick()
         assertEquals("heatmap", selectedMode)
         composeRule.onNodeWithTag("seg_heatmap").assertIsSelected()
     }
@@ -673,13 +919,17 @@ class RunNoteBaseComponentsTest {
         composeRule.onNodeWithTag("clickable_card")
             .assertIsDisplayed()
             .assertHeightIsAtLeast(48.dp)
+            .also { assertRenderedColorPresent(it, Color(0xFF1E1F25), "clickable_card_dark_dynamic") }
             .performClick()
         assertTrue(cardClicked)
 
-        composeRule.onNodeWithTag("danger_outlined_btn")
+        val dangerBtn = composeRule.onNodeWithTag("danger_outlined_btn")
             .assertIsDisplayed()
-            .assertHeightIsAtLeast(48.dp)
-            .performClick()
+            .also {
+                assertVisibleHeightDp(it, RunNoteTheme.dimens.buttonHeight.value, "danger_outlined_btn")
+                assertRenderedColorPresent(it, RunNoteFixedColorSchemes.Dark.error, "danger_outlined_btn_dark")
+            }
+        dangerBtn.performClick()
         assertTrue(dangerClicked)
     }
 
@@ -842,40 +1092,53 @@ class RunNoteBaseComponentsTest {
     fun listRowAppliesCallerModifierToRootInWeightedRowAndAlignsDivider() {
         var rowClicked = false
         var iconClicked = false
+        val testBg = RunNoteBrandScheme.Light.background
+        var capturedDensity = 0f
         composeRule.setContent {
+            capturedDensity = LocalDensity.current.density
             RunNoteTheme(darkTheme = false, useSystemColor = false) {
-                Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3)) {
-                    Row(modifier = Modifier.width(320.dp)) {
+                Box(modifier = Modifier.background(testBg)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3)) {
+                        Row(modifier = Modifier.width(320.dp)) {
+                            RunNoteListRow(
+                                headline = "跑步记录列表项",
+                                supportingText = "包含分隔线与权重修饰符",
+                                onClick = { rowClicked = true },
+                                showDivider = true,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("weighted_list_row"),
+                            )
+                            RunNoteIconAction(
+                                iconRes = R.drawable.ic_rn_refresh,
+                                contentDescription = "刷新条目",
+                                onClick = { iconClicked = true },
+                                modifier = Modifier.testTag("neighbor_icon_action"),
+                            )
+                        }
                         RunNoteListRow(
-                            headline = "跑步记录列表项",
-                            supportingText = "包含分隔线与权重修饰符",
-                            onClick = { rowClicked = true },
+                            headline = "固定宽度条目",
                             showDivider = true,
                             modifier = Modifier
-                                .weight(1f)
-                                .testTag("weighted_list_row"),
+                                .width(200.dp)
+                                .testTag("fixed_width_list_row"),
                         )
-                        RunNoteIconAction(
-                            iconRes = R.drawable.ic_rn_refresh,
-                            contentDescription = "刷新条目",
-                            onClick = { iconClicked = true },
-                            modifier = Modifier.testTag("neighbor_icon_action"),
+                        RunNoteListRow(
+                            headline = "固定宽度条目",
+                            showDivider = false,
+                            modifier = Modifier
+                                .width(200.dp)
+                                .testTag("fixed_width_no_divider_row"),
+                        )
+                        RunNoteListRow(
+                            headline = "带图标对齐标题",
+                            leadingIconRes = R.drawable.ic_rn_route,
+                            showDivider = true,
+                            modifier = Modifier
+                                .width(320.dp)
+                                .testTag("leading_inset_row"),
                         )
                     }
-                    RunNoteListRow(
-                        headline = "固定宽度条目",
-                        showDivider = true,
-                        modifier = Modifier
-                            .width(200.dp)
-                            .testTag("fixed_width_list_row"),
-                    )
-                    RunNoteListRow(
-                        headline = "固定宽度条目",
-                        showDivider = false,
-                        modifier = Modifier
-                            .width(200.dp)
-                            .testTag("fixed_width_no_divider_row"),
-                    )
                 }
             }
         }
@@ -884,15 +1147,15 @@ class RunNoteBaseComponentsTest {
             .assertIsDisplayed()
             .assertHeightIsAtLeast(72.dp)
             .getBoundsInRoot()
-        val neighborBounds = composeRule.onNodeWithTag("neighbor_icon_action")
+        val neighborNode = composeRule.onNodeWithTag("neighbor_icon_action")
             .assertIsDisplayed()
-            .assertWidthIsAtLeast(48.dp)
-            .assertHeightIsAtLeast(48.dp)
-            .getBoundsInRoot()
+        assertTouchTargetAtLeast48dp(neighborNode, "neighbor_icon_action", capturedDensity)
+        assertVisibleHeightDp(neighborNode, RunNoteTheme.dimens.buttonHeight.value, "neighbor_icon_action")
+        val neighborBounds = neighborNode.getBoundsInRoot()
 
         val weightedWidth = weightedBounds.right - weightedBounds.left
         val neighborWidth = neighborBounds.right - neighborBounds.left
-        assertTrue("48dp neighbor must not collapse (got $neighborWidth)", neighborWidth >= 48.dp - 0.5.dp)
+        assertTrue("40dp neighbor visible width expected (got $neighborWidth)", abs(neighborWidth.value - RunNoteTheme.dimens.buttonHeight.value) <= 1f)
         assertTrue("Weighted row should receive remaining ~272dp (got $weightedWidth)", abs(weightedWidth.value - 272f) <= 1f)
         assertTrue("Weighted row must not overlap neighbor", weightedBounds.right <= neighborBounds.left + 1.dp)
 
@@ -913,5 +1176,36 @@ class RunNoteBaseComponentsTest {
         composeRule.onNodeWithTag("neighbor_icon_action").performClick()
         assertTrue(rowClicked)
         assertTrue(iconClicked)
+
+        // Verify 72dp inset divider starts cleanly at headline text start (space4 + avatarVisualSize + space4)
+        val leadingRowNode = composeRule.onNodeWithTag("leading_inset_row").assertIsDisplayed()
+        val leadingHeadlineLeft = composeRule.onNodeWithText("带图标对齐标题", useUnmergedTree = true)
+            .getBoundsInRoot()
+            .left
+        assertTrue(
+            "Leading ListItem headline should start at ~72dp (got $leadingHeadlineLeft)",
+            abs(leadingHeadlineLeft.value - 72f) <= 2f,
+        )
+        val rootBmp = captureViewBitmap(captureRootView())
+        val rowRect = leadingRowNode.fetchSemanticsNode().boundsInRoot
+        val rowLeft = rowRect.left.toInt().coerceIn(0, rootBmp.width - 1)
+        val rowRight = rowRect.right.toInt().coerceIn(rowLeft + 1, rootBmp.width)
+        val rowBottom = rowRect.bottom.toInt().coerceIn(1, rootBmp.height)
+        val bottomScanStartY = (rowBottom - (2f * capturedDensity).toInt()).coerceAtLeast(rowRect.top.toInt())
+        var dividerStartX = rowRight
+        for (y in bottomScanStartY until rowBottom) {
+            for (x in rowLeft until rowRight) {
+                val c = Color(rootBmp.getPixel(x, y))
+                if (c.alpha > 0.05f && !colorsMatch(c, testBg, tolerance = 0.02f)) {
+                    if (x < dividerStartX) dividerStartX = x
+                    break
+                }
+            }
+        }
+        val dividerStartDp = (dividerStartX - rowLeft) / capturedDensity
+        assertTrue(
+            "Inset divider start ($dividerStartDp dp) should align with headline text start ($leadingHeadlineLeft)",
+            abs(dividerStartDp - leadingHeadlineLeft.value) <= 2f,
+        )
     }
 }
