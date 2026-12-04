@@ -23,6 +23,7 @@ import com.tingchieh.runnote.ui.components.RunNoteBrandBar
 import com.tingchieh.runnote.ui.components.RunNoteSecondaryButton
 import com.tingchieh.runnote.ui.components.RunNoteStatusStrip
 import com.tingchieh.runnote.ui.components.StatusStripTone
+import com.tingchieh.runnote.ui.navigation.runNoteScrollBottomPadding
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 
 @Composable
@@ -47,8 +48,10 @@ fun AccountScreen(
             .background(colors.surfaceBackground)
             .verticalScroll(rememberScrollState())
             .padding(
-                horizontal = RunNoteTheme.layout.appPageMarginPhone,
-                vertical = RunNoteTheme.spacing.space4,
+                start = RunNoteTheme.layout.appPageMarginPhone,
+                top = RunNoteTheme.spacing.space4,
+                end = RunNoteTheme.layout.appPageMarginPhone,
+                bottom = runNoteScrollBottomPadding(),
             ),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space4),

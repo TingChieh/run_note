@@ -4,5 +4,12 @@
 
     <application
         android:networkSecurityConfig="@xml/debug_network_security_config"
-        tools:replace="android:networkSecurityConfig" />
+        tools:replace="android:networkSecurityConfig">
+        <!-- Debug-only QA harness for in-shell IME inset and predictive-back gesture verification. -->
+        <activity
+            android:name=".debug.ShellQaActivity"
+            android:exported="true"
+            android:label="RunNote Shell QA"
+            android:windowSoftInputMode="adjustResize" />
+    </application>
 </manifest>

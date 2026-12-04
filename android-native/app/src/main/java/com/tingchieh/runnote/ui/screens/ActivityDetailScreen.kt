@@ -64,6 +64,7 @@ fun ActivityDetailScreen(
     onRetryRoute: () -> Unit,
     modifier: Modifier = Modifier,
     initialMapBasemapStatus: BasemapStatus = BasemapStatus.Loading,
+    showTopBar: Boolean = true,
 ) {
     val colors = RunNoteTheme.colors
 
@@ -71,40 +72,42 @@ fun ActivityDetailScreen(
         modifier = modifier
             .fillMaxSize()
             .background(colors.surfaceBackground)
-            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .let { base -> if (showTopBar) base.windowInsetsPadding(WindowInsets.safeDrawing) else base }
             .testTag("activity_detail_screen"),
     ) {
-        // Top navigation bar with >=48dp back target
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(RunNoteTheme.layout.topNavigationHeight)
-                .padding(horizontal = RunNoteTheme.spacing.space2),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2),
-        ) {
-            IconButton(
-                onClick = onBack,
+        if (showTopBar) {
+            // Standalone top navigation bar with >=48dp back target (shell provides TopAppBar when hosted).
+            Row(
                 modifier = Modifier
-                    .defaultMinSize(
-                        minWidth = RunNoteTheme.touchTargets.minAndroid,
-                        minHeight = RunNoteTheme.touchTargets.minAndroid,
-                    )
-                    .testTag("activity_detail_back_button"),
+                    .fillMaxWidth()
+                    .height(RunNoteTheme.layout.topNavigationHeight)
+                    .padding(horizontal = RunNoteTheme.spacing.space2),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2),
             ) {
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_rn_chevron_left),
-                    contentDescription = "返回",
-                    tint = colors.textDefault,
-                    modifier = Modifier.size(RunNoteTheme.iconSizes.nav),
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier
+                        .defaultMinSize(
+                            minWidth = RunNoteTheme.touchTargets.minAndroid,
+                            minHeight = RunNoteTheme.touchTargets.minAndroid,
+                        )
+                        .testTag("activity_detail_back_button"),
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_rn_chevron_left),
+                        contentDescription = "返回",
+                        tint = colors.textDefault,
+                        modifier = Modifier.size(RunNoteTheme.iconSizes.nav),
+                    )
+                }
+                Text(
+                    text = "活动详情",
+                    style = RunNoteTheme.typography.sectionTitle,
+                    color = colors.textDefault,
+                    modifier = Modifier.semantics { heading() },
                 )
             }
-            Text(
-                text = "活动详情",
-                style = RunNoteTheme.typography.sectionTitle,
-                color = colors.textDefault,
-                modifier = Modifier.semantics { heading() },
-            )
         }
 
         Column(

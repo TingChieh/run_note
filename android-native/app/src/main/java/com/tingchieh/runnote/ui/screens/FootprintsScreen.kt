@@ -55,6 +55,7 @@ import com.tingchieh.runnote.ui.components.RunNoteStatusStrip
 import com.tingchieh.runnote.ui.components.StatusStripTone
 import com.tingchieh.runnote.ui.components.UnderlineTabStrip
 import com.tingchieh.runnote.ui.components.YearStepper
+import com.tingchieh.runnote.ui.navigation.runNoteScrollBottomPadding
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -102,8 +103,10 @@ fun FootprintsScreen(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(
-                    horizontal = RunNoteTheme.layout.appPageMarginPhone,
-                    vertical = RunNoteTheme.spacing.space4,
+                    start = RunNoteTheme.layout.appPageMarginPhone,
+                    top = RunNoteTheme.spacing.space4,
+                    end = RunNoteTheme.layout.appPageMarginPhone,
+                    bottom = runNoteScrollBottomPadding(),
                 ),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space4),
