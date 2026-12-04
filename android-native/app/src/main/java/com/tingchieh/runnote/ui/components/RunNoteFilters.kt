@@ -154,6 +154,11 @@ fun <T> RunNoteSegmentedSelector(
             }
         }
 
+        val disabledContentColor = scheme.onSurface.copy(alpha = RunNoteTheme.opacity.disabled)
+        val disabledBorderColor = scheme.outlineVariant
+        val disabledActiveContainer = scheme.surfaceContainerHigh
+        val disabledInactiveContainer = scheme.surface
+
         if (singleLineFits) {
             SingleChoiceSegmentedButtonRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -175,6 +180,12 @@ fun <T> RunNoteSegmentedSelector(
                             inactiveContainerColor = scheme.surfaceContainerLow,
                             inactiveContentColor = scheme.onSurface,
                             inactiveBorderColor = scheme.outline,
+                            disabledActiveContainerColor = disabledActiveContainer,
+                            disabledActiveContentColor = disabledContentColor,
+                            disabledActiveBorderColor = disabledBorderColor,
+                            disabledInactiveContainerColor = disabledInactiveContainer,
+                            disabledInactiveContentColor = disabledContentColor,
+                            disabledInactiveBorderColor = disabledBorderColor,
                         ),
                         icon = {
                             SegmentedButtonDefaults.Icon(
@@ -209,16 +220,28 @@ fun <T> RunNoteSegmentedSelector(
             ) {
                 options.forEach { option ->
                     val selected = option.value == selectedValue
+                    val containerColor = when {
+                        enabled && selected -> scheme.secondaryContainer
+                        enabled && !selected -> scheme.surfaceContainerLow
+                        selected -> disabledActiveContainer
+                        else -> disabledInactiveContainer
+                    }
+                    val contentColor = when {
+                        !enabled -> disabledContentColor
+                        selected -> scheme.onSecondaryContainer
+                        else -> scheme.onSurface
+                    }
+                    val borderColor = if (enabled) scheme.outline else disabledBorderColor
                     Surface(
                         selected = selected,
                         onClick = { onSelect(option.value) },
                         enabled = enabled,
                         shape = RunNoteTheme.androidShapes.medium,
-                        color = if (selected) scheme.secondaryContainer else scheme.surfaceContainerLow,
-                        contentColor = if (selected) scheme.onSecondaryContainer else scheme.onSurface,
+                        color = containerColor,
+                        contentColor = contentColor,
                         tonalElevation = RunNoteTheme.androidElevation.level0,
                         shadowElevation = RunNoteTheme.androidElevation.level0,
-                        border = BorderStroke(RunNoteTheme.borders.hairline, scheme.outline),
+                        border = BorderStroke(RunNoteTheme.borders.hairline, borderColor),
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = RunNoteTheme.dimens.touchMin)

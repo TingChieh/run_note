@@ -34,6 +34,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -42,6 +43,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
@@ -127,6 +129,29 @@ class RunNoteBaseComponentsTest {
         )
     }
 
+    private fun hasRenderedColor(
+        node: SemanticsNodeInteraction,
+        expectedColor: Color,
+        hostView: View = captureRootView(),
+        tolerance: Float = 0.04f,
+    ): Boolean {
+        val bmp = captureViewBitmap(hostView)
+        val rect = node.fetchSemanticsNode().boundsInRoot
+        val left = rect.left.toInt().coerceIn(0, bmp.width - 1)
+        val top = rect.top.toInt().coerceIn(0, bmp.height - 1)
+        val right = rect.right.toInt().coerceIn(left + 1, bmp.width)
+        val bottom = rect.bottom.toInt().coerceIn(top + 1, bmp.height)
+        for (y in top until bottom) {
+            for (x in left until right) {
+                val c = Color(bmp.getPixel(x, y))
+                if (c.alpha >= 0.9f && colorsMatch(c, expectedColor, tolerance)) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
     private fun assertRenderedColorPresent(
         node: SemanticsNodeInteraction,
         expectedColor: Color,
@@ -134,24 +159,50 @@ class RunNoteBaseComponentsTest {
         hostView: View = captureRootView(),
         tolerance: Float = 0.04f,
     ) {
+        assertTrue(
+            "Expected rendered pixel matching $expectedColor in $label",
+            hasRenderedColor(node, expectedColor, hostView, tolerance),
+        )
+    }
+
+    private fun assertRenderedColorAbsent(
+        node: SemanticsNodeInteraction,
+        forbiddenColor: Color,
+        label: String,
+        hostView: View = captureRootView(),
+        tolerance: Float = 0.02f,
+    ) {
+        assertTrue(
+            "Did not expect rendered pixel matching $forbiddenColor in $label",
+            !hasRenderedColor(node, forbiddenColor, hostView, tolerance),
+        )
+    }
+
+    private fun pixelDifferenceFraction(
+        first: SemanticsNodeInteraction,
+        second: SemanticsNodeInteraction,
+        hostView: View = captureRootView(),
+    ): Float {
         val bmp = captureViewBitmap(hostView)
-        val rect = node.fetchSemanticsNode().boundsInRoot
-        val left = rect.left.toInt().coerceIn(0, bmp.width - 1)
-        val top = rect.top.toInt().coerceIn(0, bmp.height - 1)
-        val right = rect.right.toInt().coerceIn(left + 1, bmp.width)
-        val bottom = rect.bottom.toInt().coerceIn(top + 1, bmp.height)
-        var found = false
-        outer@ for (y in top until bottom) {
-            for (x in left until right) {
-                val argb = bmp.getPixel(x, y)
-                val c = Color(argb)
-                if (c.alpha >= 0.9f && colorsMatch(c, expectedColor, tolerance)) {
-                    found = true
-                    break@outer
+        val r1 = first.fetchSemanticsNode().boundsInRoot
+        val r2 = second.fetchSemanticsNode().boundsInRoot
+        val width = minOf((r1.right - r1.left).toInt(), (r2.right - r2.left).toInt())
+        val height = minOf((r1.bottom - r1.top).toInt(), (r2.bottom - r2.top).toInt())
+        assertTrue("Expected positive shared pixel bounds, got ${width}x$height", width > 0 && height > 0)
+        val l1 = r1.left.toInt().coerceIn(0, bmp.width - width)
+        val t1 = r1.top.toInt().coerceIn(0, bmp.height - height)
+        val l2 = r2.left.toInt().coerceIn(0, bmp.width - width)
+        val t2 = r2.top.toInt().coerceIn(0, bmp.height - height)
+        var diffs = 0
+        val total = width * height
+        for (dy in 0 until height) {
+            for (dx in 0 until width) {
+                if (bmp.getPixel(l1 + dx, t1 + dy) != bmp.getPixel(l2 + dx, t2 + dy)) {
+                    diffs++
                 }
             }
         }
-        assertTrue("Expected rendered pixel matching $expectedColor in $label", found)
+        return diffs.toFloat() / total.toFloat()
     }
 
     private fun blueDynamicLightScheme() = lightColorScheme(
@@ -1040,6 +1091,113 @@ class RunNoteBaseComponentsTest {
         assertEquals("light", selectedTheme)
         composeRule.onNodeWithTag("p2_seg_light").assertIsSelected()
         assertNoTextOverflow(composeRule.onNodeWithTag("p2_seg_light"), "p2_seg_light_selected")
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w320dp-h640dp-mdpi")
+    fun segmentedSelectorFallbackDistinguishesSelectedUnselectedEnabledDisabledStates() {
+        var enabledSelected by mutableStateOf("system")
+        var disabledSelected by mutableStateOf("system")
+        composeRule.setContent {
+            val baseDensity = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(density = baseDensity.density, fontScale = 2.0f),
+            ) {
+                RunNoteTheme(darkTheme = false, useSystemColor = false) {
+                    Column(
+                        modifier = Modifier
+                            .width(320.dp)
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = RunNoteTheme.dimens.pageMarginCompact),
+                        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
+                    ) {
+                        RunNoteSegmentedSelector(
+                            options = listOf(
+                                RunNoteSegmentOption("system", "跟随系统", testTag = "en_seg_system"),
+                                RunNoteSegmentOption("light", "浅色", testTag = "en_seg_light"),
+                                RunNoteSegmentOption("dark", "深色", testTag = "en_seg_dark"),
+                            ),
+                            selectedValue = enabledSelected,
+                            onSelect = { enabledSelected = it },
+                            enabled = true,
+                        )
+                        RunNoteSegmentedSelector(
+                            options = listOf(
+                                RunNoteSegmentOption("system", "跟随系统", testTag = "dis_seg_system"),
+                                RunNoteSegmentOption("light", "浅色", testTag = "dis_seg_light"),
+                                RunNoteSegmentOption("dark", "深色", testTag = "dis_seg_dark"),
+                            ),
+                            selectedValue = disabledSelected,
+                            onSelect = { disabledSelected = it },
+                            enabled = false,
+                        )
+                    }
+                }
+            }
+        }
+
+        val enabledSystem = composeRule.onNodeWithTag("en_seg_system")
+            .assertIsDisplayed()
+            .assertIsEnabled()
+            .assertIsSelected()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+        val enabledLight = composeRule.onNodeWithTag("en_seg_light")
+            .assertIsDisplayed()
+            .assertIsEnabled()
+            .assertIsNotSelected()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+
+        val disabledSystem = composeRule.onNodeWithTag("dis_seg_system")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertIsNotEnabled()
+            .assertIsSelected()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+        val disabledLight = composeRule.onNodeWithTag("dis_seg_light")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertIsNotEnabled()
+            .assertIsNotSelected()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+
+        // Rendered interior fill and top border cleanly distinguish all 4 (selected/unselected x enabled/disabled) states
+        val rootBmp = captureViewBitmap(captureRootView())
+        fun sampleTopBorderColor(node: SemanticsNodeInteraction): Color {
+            val r = node.fetchSemanticsNode().boundsInRoot
+            val cx = ((r.left + r.right) / 2f).toInt().coerceIn(0, rootBmp.width - 1)
+            val y = r.top.toInt().coerceIn(0, rootBmp.height - 1)
+            return Color(rootBmp.getPixel(cx, y))
+        }
+        fun sampleInteriorFillColor(node: SemanticsNodeInteraction): Color {
+            val r = node.fetchSemanticsNode().boundsInRoot
+            val x = (r.left + 6f).toInt().coerceIn(0, rootBmp.width - 1)
+            val y = ((r.top + r.bottom) / 2f).toInt().coerceIn(0, rootBmp.height - 1)
+            return Color(rootBmp.getPixel(x, y))
+        }
+
+        assertTrue(colorsMatch(sampleInteriorFillColor(enabledSystem), RunNoteBrandScheme.Light.secondaryContainer, 0.02f))
+        assertTrue(colorsMatch(sampleTopBorderColor(enabledSystem), RunNoteBrandScheme.Light.outline, 0.02f))
+        assertTrue(colorsMatch(sampleInteriorFillColor(enabledLight), RunNoteBrandScheme.Light.surfaceContainerLow, 0.02f))
+        assertTrue(colorsMatch(sampleTopBorderColor(enabledLight), RunNoteBrandScheme.Light.outline, 0.02f))
+
+        assertTrue(colorsMatch(sampleInteriorFillColor(disabledSystem), RunNoteBrandScheme.Light.surfaceContainerHigh, 0.02f))
+        assertTrue(colorsMatch(sampleTopBorderColor(disabledSystem), RunNoteBrandScheme.Light.outlineVariant, 0.02f))
+        assertRenderedColorAbsent(disabledSystem, RunNoteBrandScheme.Light.secondaryContainer, "dis_seg_system_no_active_fill")
+
+        assertTrue(colorsMatch(sampleInteriorFillColor(disabledLight), RunNoteBrandScheme.Light.surface, 0.02f))
+        assertTrue(colorsMatch(sampleTopBorderColor(disabledLight), RunNoteBrandScheme.Light.outlineVariant, 0.02f))
+        assertRenderedColorAbsent(disabledLight, RunNoteBrandScheme.Light.surfaceContainerLow, "dis_seg_light_no_enabled_fill")
+
+        val selectedDiff = pixelDifferenceFraction(enabledSystem, disabledSystem)
+        val unselectedDiff = pixelDifferenceFraction(enabledLight, disabledLight)
+        assertTrue("Selected enabled vs disabled must differ visually (got $selectedDiff)", selectedDiff > 0.50f)
+        assertTrue("Unselected enabled vs disabled must differ visually (got $unselectedDiff)", unselectedDiff > 0.50f)
+
+        // Disabled option ignores clicks
+        disabledLight.performClick()
+        assertEquals("system", disabledSelected)
+        disabledSystem.assertIsSelected()
+        disabledLight.assertIsNotSelected()
     }
 
     @Test
