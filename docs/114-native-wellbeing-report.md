@@ -6,7 +6,7 @@
 
 ## 1. 范围与入口
 
-- **路由**：从“健康与身心”每日页（`DailyHealthScreen`）的“总结”操作按钮或“趋势”页（`WellbeingTrendsScreen`）顶栏“总结”按钮进入二级推送页 `health/report`，顶栏标题为“总结”，支持返回导航。
+- **路由**：从“健康与身心”每日页（`DailyHealthScreen`）的“总结”操作按钮，或“趋势”页（`WellbeingTrendsScreen`）范围选择器下方的 tonal 正文按钮（“查看总结与导出 CSV”，`trends_open_report`）进入二级推送页 `health/report`，顶栏标题为“总结”，支持返回导航。
 - **权限边界**：仅站主账号可用。请求发起前均校验已绑定账号与规范化后的同源服务器配置（`AuthorizedCompanionRepository.forAccount`）；账号或服务器不一致时直接拒绝请求，不发往网络；登出后所有状态仅存在于内存，退出页面后自动销毁。
 
 ---
@@ -15,14 +15,14 @@
 
 1. **总结接口**：`GET /api/v1/me/wellbeing/report?from=YYYY-MM-DD&to=YYYY-MM-DD`
    - 后端路由 `backend/app/modules/wellbeing/router.py` 定义的查询参数名为 `from` 与 `to`（返回体字段为 `start` 与 `end`），原生客户端严格发送 `from` / `to` 以与现有后端及 OpenAPI 契约保持一致。
-   - 客户端在发起请求前阻止 `from > to`、结束日期晚于设备当前本地日期（用于自定义范围校验）或跨度超过 `366` 天的查询。
+   - 客户端按账号时区（`session.user.timezone`，缺失或非法时回退至设备时区）计算初始日期，并在首次成功加载总结后改以服务端 `generated_on` 作为当前 `today`；在发起请求前阻止 `from > to`、自定义结束日期晚于 `today` 或跨度超过 `366` 天的查询。
    - 严格解析全部使用字段：`start`、`end`、`timezone`、`generated_on`、`coverage`、`series`、`ratings`、`weekly`、`sleep`、`medications`、`doses`、`symptoms`、`symptom_events`、`notes`。
    - 校验要点：响应 `start`/`end` 必须与请求范围完全一致；范围不得超过 366 天；`series` 日期必须覆盖 `[start, end]` 且严格按日连续递增；拒绝缺字段、非法空值、非法评分键名、越界评分、非有限数值、负的 `minutes_before`、不合法的时间字符串等；绝不把缺失值强转为 `0`。
    - 与 Web 行为对齐，同时请求紧邻前一段等长日期范围的数据用于对比差值。若当前范围成功但前一段请求失败，仍正常展示当前总结并隐藏对比涨跌。
-   - 401 经 `OwnerJsonClient` 仅刷新令牌一次；404 / 422 / 超时与网络故障映射为可读中文状态。
+   - 401 经 `AuthorizedCompanionRepository.forAccount` 仅刷新令牌一次；404 / 422 / 超时与网络故障映射为可读中文状态。
 
 2. **CSV 导出接口**：`GET /api/v1/me/wellbeing/report.csv?from=YYYY-MM-DD&to=YYYY-MM-DD&kind=entries|doses|symptoms`
-   - 仅使用站主 Bearer 鉴权与 `X-RunNote-Server-Origin` 请求头，不携带 Cookie 或 CSRF 头；401 同样刷新一次。
+   - 仅发送 `Accept`、`Cache-Control` 与 `Authorization`（Bearer 鉴权）请求头，不携带 Cookie 或 CSRF 头；遇到 401 时同样经 `AuthorizedCompanionRepository.forAccount` 刷新令牌一次。
    - 要求状态码为 `200` 且 `Content-Type` 媒体类型为 `text/csv`（支持 `; charset=utf-8`）；强制单次请求超时（`15s`）与字节上限（`10 MiB`）。
    - 响应体在内存写入应用私有缓存目录 `cacheDir/wellbeing-exports/`，文件名清洗后遵循 `wellbeing-<kind>-<start>_<end>.csv`，写入前清理过期临时文件；随后通过 `FileProvider`（`exported="false"`、`grantUriPermissions="true"`）与 `ACTION_SEND`（`text/csv`）调起系统分享面板，**不记录 CSV 内容到日志、不上传外部目录、不静默后台发送**。
 
@@ -35,10 +35,10 @@
 - **信息分层与克制**：
   - 范围摘要与数据覆盖提示（明确“没有记录不代表情况好或不好”“服药后出现不能等同因果关系”“总结仅整理个人记录，不构成医疗诊断或调药建议”）。
   - 概览指标卡（记录天数、服药次数、副作用条数与天数）。
-  - 五项评分汇总（情绪低落、焦虑紧张、思维速度、精力与专注、日常功能影响），展示均值 / 最低 / 最高 / 首日 / 末日、有效天数、方向标签（“越高越严重” / “越高越好”）与前段对比；睡眠单独展示平均/最短/最长时长、平均睡眠质量、平均醒来次数与有效夜晚数，并附按日可折叠数据表。
+  - 五项评分汇总（开心程度、焦虑、精力、注意力、日常功能），展示均值 / 最低 / 最高 / 首日 / 末日、有效天数、方向标签（“越高越严重” / “越高越好”）与前段对比；睡眠质量展示于睡眠卡内，与平均/最短/最长睡眠时长、平均醒来次数及有效夜晚数一并呈现，并附按日可折叠数据表。
   - 药物与剂量调整时间线、症状统计与前序服药关联（若存在）、以及支持长文本展开/收起的备注列表。
   - 三项 CSV 导出操作在任一项导出进行中互斥禁用，避免重复点击，并通过无障碍状态提示与重试入口反馈结果。
-- **响应式与主题**：沿用 `RunNoteTheme`、固定语义色值与组件；支持 390×844（单列）、768×1024 与 1440×900（双列）明暗双主题无溢出展示。
+- **响应式与主题**：沿用 `RunNoteTheme`、固定语义色值与组件；支持 390×844 与 768×1024（单列居中）以及 1440×900（双列）明暗双主题无溢出展示。
 - **隐私存储边界**：受 `OwnerHealthBoundaryTest` 静态扫描守护，`ui/report` 与相关调用路径禁止使用 `HealthConnectClient`、`WorkManager`、`SharedPreferences`、`FileOutputStream`、`openFileOutput`、`Log`、`println` 与 `rememberSaveable`。
 
 ---
