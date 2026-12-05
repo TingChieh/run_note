@@ -154,6 +154,28 @@ class Classify(unittest.TestCase):
         for path in (".github/workflows/ci.yml", ".github/scripts/changed_areas.py"):
             self.assertEqual(changed_areas.classify([path]), ALL, path)
 
+        for path in ("versions/web",):
+            self.assertEqual(
+                changed_areas.classify([path]),
+                {
+                    "backend": True,
+                    "frontend": False,
+                    "infra": True,
+                    "android_native": False,
+                },
+                path,
+            )
+        self.assertEqual(
+            changed_areas.classify(["versions/app"]),
+            {
+                "backend": True,
+                "frontend": False,
+                "infra": True,
+                "android_native": True,
+            },
+        )
+        self.assertEqual(changed_areas.classify(["versions/other"]), ALL)
+
     def test_unknown_paths_run_everything(self):
         for path in (".gitignore", "VERSION", "pyproject.toml", "backend.command", "Makefile"):
             self.assertEqual(changed_areas.classify([path, "docs/a.md"]), ALL, path)

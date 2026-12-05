@@ -48,6 +48,7 @@ KNOWN_PREFIXES = (
     "design/",
     "infra/",
     "scripts/",
+    "versions/",
     ".github/",
 )
 
@@ -63,6 +64,17 @@ def classify(files: list[str]) -> dict[str, bool]:
             return dict.fromkeys(AREAS, True)
         if path.startswith(".github/"):  # the CI definition itself
             return dict.fromkeys(AREAS, True)
+        if path.startswith("versions/"):
+            if path == "versions/web":
+                result["backend"] = True
+                result["infra"] = True
+            elif path == "versions/app":
+                result["android_native"] = True
+                result["backend"] = True
+                result["infra"] = True
+            else:
+                return dict.fromkeys(AREAS, True)
+            continue
         if path.startswith(("backend/", "scripts/")) or path in CAPACITOR_VERSION_FILES:
             result["backend"] = True
         if path.startswith("frontend/"):
