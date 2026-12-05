@@ -250,6 +250,15 @@ class MedicationsScreenUiTest {
     }
 
     @Test
+    fun aLinkedDoseKeepsItsMedicineWhileTheListIsUnavailable() {
+        val form = DoseForm(medicationId = recordId(1), name = "合成药A", pills = "1.5", time = "08:30")
+        show(readyState(medications = MedicationListState.Failed("无法连接服务器", offline = true), editor = MedicationEditor.EditDose(fixtureDose, form)))
+        compose.onNodeWithTag("dose_form_linked_name").assertTextContains("药物：合成药A")
+        compose.onNodeWithText("药物清单暂未加载，保存时保持原来关联的药物").assertExists()
+        compose.onNodeWithTag("dose_form_name").assertDoesNotExist()
+    }
+
+    @Test
     fun theStockFormShowsWhatIsOnHandAndTheBoxRule() {
         show(readyState(editor = MedicationEditor.Stock(fixtureMedB, StockAction.RESTOCK, StockForm(boxes = "1"), errors = mapOf(StockField.BOXES to "按盒数计算需要先在“编辑”里填写每盒几片"))))
         compose.onNodeWithText("${fixtureMedB.name} · 补货").assertExists()

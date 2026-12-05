@@ -9,7 +9,7 @@
   - 从「我的药物」里选，或选「其他药物」手填药名；
   - 数量二选一：「按颗数」或「按剂量」（两者只会提交一种）；有规格时显示「约合 X mg」；
   - 时间填 `HH:mm`（也接受全角冒号、`8.30`，或只输入数字 `0830`，方便只有数字键盘时输入），按账号时区解释，不能晚于现在；
-  - 已保存的记录保持原来的数量形式（服务器不允许把颗数改为空，所以「按颗数」的记录不能改成「按剂量」）。编辑时只比较到分钟，原记录的秒数不会被改动。
+  - 已保存的记录保持原来的数量形式（服务器不允许把颗数改为空，所以「按颗数」的记录不能改成「按剂量」）。编辑时只比较到分钟，原记录的秒数不会被改动；已关联药物的记录始终保持关联（药物清单未加载时只读显示药名），只有选「其他药物」才会解除关联。
 - **我的药物**：每种药显示
   - 库存（有每盒颗数时显示「X 盒 Y 颗（共 Z 颗）」），即将用完时用警示色并在读屏文字里说明「即将用完」；
   - 「约可吃几天」与平均用量；「查看这 7 天每天颗数」展开计算依据；
@@ -56,8 +56,8 @@
 
 ## 5. 验证记录
 
-- `./gradlew verifyDesignTokens testDebugUnitTest lintDebug assembleDebug` 通过（单元 + Compose/Robolectric 测试共 611 项，0 失败；lint 0 错误），`build_tokens.py --check` 与 `build_android_tokens.py --check` 通过。
-- 新增 79 项测试：
+- `./gradlew verifyDesignTokens testDebugUnitTest lintDebug assembleDebug` 通过（单元 + Compose/Robolectric 测试共 613 项，0 失败；lint 0 错误），`build_tokens.py --check` 与 `build_android_tokens.py --check` 通过。
+- 新增 81 项测试：
   - DTO 编码与严格解析（MockWebServer）、本地校验
   - ViewModel：加载、快速记录与撤销、编辑、库存、补录、离线、401/404/409/422/超时与「无法确认是否已保存」
   - 账号隔离（401 只刷新一次，其他账号的请求在发出前被拒绝）、隐私边界扫描

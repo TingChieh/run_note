@@ -187,6 +187,31 @@ class MedicationsViewModelTest {
     }
 
     @Test
+    fun aLinkedDoseStaysLinkedWhenTheMedicineListCannotLoad() = runTest(dispatcher) {
+        remote.add(medA, BigDecimal(10))
+        remote.doses += dose(50, pills = "1")
+        remote.listFailure = CompanionApiException.NetworkError("无法连接服务器，请检查网络后重试")
+        val vm = viewModel()
+        advanceUntilIdle()
+        assertTrue(vm.state.medications is MedicationListState.Failed)
+
+        vm.openEditDose(recordId(50))
+        val editor = vm.state.editor as MedicationEditor.EditDose
+        assertFalse(editor.form.custom)
+        assertEquals(medA.id, editor.form.medicationId)
+        vm.updateDoseForm(editor.form.copy(note = "饭后"))
+        vm.submitDose()
+        advanceUntilIdle()
+
+        assertNull(vm.state.editor)
+        val saved = remote.doses.single()
+        assertEquals(medA.id, saved.medicationId)
+        assertEquals("饭后", saved.note)
+        // Still counted against the medicine's stock: 10 - 1.
+        assertEquals(0, BigDecimal(9).compareTo(remote.view(medA.id).stock!!.pills))
+    }
+
+    @Test
     fun aNewDoseIsWrittenForTheShownDayInTheAccountZone() = runTest(dispatcher) {
         remote.add(medA, BigDecimal(10))
         val vm = viewModel()

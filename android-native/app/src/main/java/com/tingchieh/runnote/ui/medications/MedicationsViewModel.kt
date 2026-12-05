@@ -521,11 +521,12 @@ class MedicationsViewModel(
     fun openEditDose(id: String) {
         if (state.busy) return
         val dose = (state.doses as? DoseListState.Ready)?.doses?.firstOrNull { it.id == id } ?: return
-        val listed = dose.medicationId != null && state.items.any { it.id == dose.medicationId }
+        // A linked dose stays linked even when the medicine list is not (yet) loaded: only an
+        // explicit "其他药物" unlinks it, or a note-only edit would silently send medication_id: null.
         val form = DoseForm(
             medicationId = dose.medicationId,
             name = dose.medicationName,
-            custom = !listed,
+            custom = dose.medicationId == null,
             mode = if (dose.pills != null) QuantityMode.PILLS else QuantityMode.AMOUNT,
             pills = dose.pills?.let { MedicationText.number(it, 2) }.orEmpty(),
             amount = dose.doseAmount?.takeIf { dose.pills == null }?.let { MedicationText.number(it) }.orEmpty(),

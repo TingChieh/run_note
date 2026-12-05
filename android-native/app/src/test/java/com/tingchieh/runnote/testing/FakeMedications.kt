@@ -66,6 +66,8 @@ class FakeMedicationRemote(var signedIn: String = ACCOUNT_A) : MedicationRemote 
     val failures = ArrayDeque<Exception>()
     /** Applied after the next write is stored, simulating an answer lost on the way back. */
     var loseNextResponse: Exception? = null
+    /** Thrown by every medicine-list read while set (the day's doses still load). */
+    var listFailure: Exception? = null
     val calls = mutableListOf<String>()
     var today: LocalDate = LocalDate.parse("2026-12-03")
     var timezone = "Asia/Shanghai"
@@ -122,6 +124,7 @@ class FakeMedicationRemote(var signedIn: String = ACCOUNT_A) : MedicationRemote 
 
     override suspend fun listMedications(accountKey: String): List<Medication> {
         check(accountKey, "list")
+        listFailure?.let { throw it }
         return meds.keys.map(::view)
     }
 

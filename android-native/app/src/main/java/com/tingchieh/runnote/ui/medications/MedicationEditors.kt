@@ -343,7 +343,17 @@ private fun DoseEditor(state: MedicationsUiState, editor: MedicationEditor.EditD
                 )
             }
         }
-        if (form.custom || state.items.isEmpty()) {
+        if (!form.custom && form.medicationId != null && med == null) {
+            // Linked to a medicine the list does not show (not loaded, or removed meanwhile): keep the link as is.
+            Text(
+                text = "药物：${form.name}",
+                style = RunNoteTheme.typography.label,
+                color = RunNoteTheme.colors.textDefault,
+                modifier = Modifier.testTag("dose_form_linked_name"),
+            )
+            Caption("药物清单暂未加载，保存时保持原来关联的药物")
+            FieldError(editor.errors[DoseField.MEDICATION], "dose_form_medication_error")
+        } else if (form.custom || state.items.isEmpty()) {
             RunNoteTextField(
                 value = form.name,
                 onValueChange = { actions.onDoseForm(form.copy(name = it)) },
