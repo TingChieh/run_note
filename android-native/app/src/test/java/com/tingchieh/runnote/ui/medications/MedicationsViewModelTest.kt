@@ -75,6 +75,56 @@ class MedicationsViewModelTest {
         note = null,
     )
 
+    /** A clock the test can move; [withZone] views share its time. */
+    private class MovingClock(private val time: Array<Instant>, private val zone: ZoneId = ZoneOffset.UTC) : Clock() {
+        constructor(start: Instant) : this(arrayOf(start))
+        override fun getZone(): ZoneId = zone
+        override fun withZone(zone: ZoneId): Clock = MovingClock(time, zone)
+        override fun instant(): Instant = time[0]
+        fun moveTo(instant: Instant) {
+            time[0] = instant
+        }
+    }
+
+    @Test
+    fun theDayTurnsAtTheAccountMidnightWithoutLeavingTheScreen() = runTest(dispatcher) {
+        val moving = MovingClock(Instant.parse("2026-12-03T15:30:00Z")) // 23:30 in Shanghai
+        val vm = MedicationsViewModel(ACCOUNT_A, LocalDate.parse("2026-12-03"), "Asia/Shanghai", remote, { online }, moving)
+        advanceUntilIdle()
+        assertTrue(vm.state.isToday)
+
+        moving.moveTo(Instant.parse("2026-12-03T16:10:00Z")) // 00:10 on 12/4
+        remote.today = LocalDate.parse("2026-12-04")
+        vm.reconcileToday()
+        advanceUntilIdle()
+        assertEquals(LocalDate.parse("2026-12-04"), vm.state.today)
+        assertEquals(LocalDate.parse("2026-12-04"), vm.state.date)
+        assertTrue(remote.calls.contains("day:2026-12-04"))
+        vm.openAddDose()
+        assertEquals("00:10", (vm.state.editor as MedicationEditor.EditDose).form.time)
+    }
+
+    @Test
+    fun aChosenEarlierDayStaysWhenTheDayTurns() = runTest(dispatcher) {
+        val moving = MovingClock(Instant.parse("2026-12-03T15:30:00Z"))
+        val vm = MedicationsViewModel(ACCOUNT_A, LocalDate.parse("2026-12-03"), "Asia/Shanghai", remote, { online }, moving)
+        advanceUntilIdle()
+        vm.previousDay()
+        advanceUntilIdle()
+
+        moving.moveTo(Instant.parse("2026-12-03T16:10:00Z"))
+        vm.openAddDose()
+        assertEquals(LocalDate.parse("2026-12-04"), vm.state.today)
+        assertEquals(LocalDate.parse("2026-12-02"), vm.state.date)
+        // Not today, so a new dose does not borrow the current clock time.
+        assertEquals("08:00", (vm.state.editor as MedicationEditor.EditDose).form.time)
+        vm.closeEditor()
+        vm.nextDay()
+        vm.nextDay()
+        advanceUntilIdle()
+        assertEquals(LocalDate.parse("2026-12-04"), vm.state.date)
+    }
+
     @Test
     fun loadsTheListAndTheDayInTheAccountZone() = runTest(dispatcher) {
         remote.add(medA, BigDecimal(30))

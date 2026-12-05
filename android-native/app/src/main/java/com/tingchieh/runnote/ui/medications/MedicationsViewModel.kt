@@ -159,7 +159,27 @@ class MedicationsViewModel(
 
     fun previousDay() = selectDate(state.date.minusDays(1))
 
-    fun nextDay() = selectDate(state.date.plusDays(1))
+    fun nextDay() {
+        reconcileToday()
+        selectDate(state.date.plusDays(1))
+    }
+
+    /**
+     * Moves "today" forward when the account-local day has turned since it was last read (the
+     * screen stayed open, or came back from the background, across midnight). Someone looking at
+     * the old today with no editor open follows to the new day; an explicitly chosen earlier date
+     * stays. Called on resume and before a new dose takes its default time from the shown day.
+     */
+    fun reconcileToday() {
+        val current = state
+        val actual = LocalDate.now(clock.withZone(current.zone))
+        if (!actual.isAfter(current.today)) return
+        val follow = current.date == current.today && current.editor == null && !current.busy
+        _uiState.update {
+            if (follow) it.copy(today = actual, date = actual, doses = DoseListState.Loading, confirm = null) else it.copy(today = actual)
+        }
+        if (follow) loadDoses()
+    }
 
     fun selectDate(target: LocalDate) {
         val current = state
@@ -514,6 +534,7 @@ class MedicationsViewModel(
 
     fun openAddDose() {
         if (state.busy) return
+        reconcileToday()
         val form = DoseForm(custom = state.items.isEmpty(), time = defaultTime())
         _uiState.update { it.copy(editor = MedicationEditor.EditDose(null, form), notice = null, error = null, undo = null) }
     }
