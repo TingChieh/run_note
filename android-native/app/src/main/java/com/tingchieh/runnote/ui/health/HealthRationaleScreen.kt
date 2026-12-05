@@ -49,6 +49,7 @@ fun HealthRationaleScreen(onClose: () -> Unit) {
                     HealthMetric.entries.joinToString("、") { it.label } + "。",
                 HEALTH_PRIVACY_SUMMARY,
                 "不向 Health Connect 写入或修改任何数据，不在后台读取，不读取运动 GPS 路线。",
+                "云端健康汇总默认关闭；开启后也只上传当天的汇总数值，不上传原始记录或路线，可随时关闭并删除已上传的汇总。",
                 "你可以随时在系统 Health Connect 设置中撤销全部或部分授权。",
             ).forEach {
                 Text(text = it, style = RunNoteTheme.typography.body, color = colors.textDefault)

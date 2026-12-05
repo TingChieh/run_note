@@ -1,0 +1,429 @@
+package com.tingchieh.runnote.ui.daily
+
+import com.tingchieh.runnote.cache.WellbeingDraft
+import com.tingchieh.runnote.data.CompanionApiException
+import com.tingchieh.runnote.healthsync.CloudHealthDay
+import com.tingchieh.runnote.health.HealthReading
+import com.tingchieh.runnote.testing.ACCOUNT_A
+import com.tingchieh.runnote.testing.ACCOUNT_B
+import com.tingchieh.runnote.testing.FakeHealthSyncRemote
+import com.tingchieh.runnote.testing.FakeWellbeingRemote
+import com.tingchieh.runnote.testing.MemoryPrivateHealthStore
+import com.tingchieh.runnote.wellbeing.WellbeingBase
+import com.tingchieh.runnote.wellbeing.WellbeingField
+import com.tingchieh.runnote.wellbeing.WellbeingForm
+import com.tingchieh.runnote.wellbeing.WellbeingPayload
+import com.tingchieh.runnote.wellbeing.WellbeingRating
+import com.tingchieh.runnote.wellbeing.WellbeingSaver
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZoneOffset
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class DailyHealthViewModelTest {
+
+    private val dispatcher = StandardTestDispatcher()
+    private val today = LocalDate.parse("2026-12-03")
+    private val clock = Clock.fixed(Instant.parse("2026-12-03T02:00:00Z"), ZoneId.of("Asia/Shanghai"))
+    private val wellbeing = FakeWellbeingRemote()
+    private val healthSync = FakeHealthSyncRemote()
+    private val store = MemoryPrivateHealthStore()
+
+    @Before
+    fun setUp() = Dispatchers.setMain(dispatcher)
+
+    @After
+    fun tearDown() = Dispatchers.resetMain()
+
+    private fun support(zoneClock: Clock = clock) = DailyHealthSupport(
+        wellbeing = wellbeing,
+        healthSync = healthSync,
+        saver = WellbeingSaver(wellbeing, store),
+        drafts = store,
+        settingsCache = store,
+        isOnline = { true },
+        networkAvailable = emptyFlow(),
+        clock = zoneClock,
+    )
+
+    private fun TestScope.viewModel(account: String = ACCOUNT_A, zoneClock: Clock = clock): DailyHealthViewModel =
+        DailyHealthViewModel(account, support(zoneClock)).also { advanceUntilIdle() }
+
+    private val DailyHealthViewModel.editing: WellbeingSectionState.Editing
+        get() = uiState.value.wellbeing as WellbeingSectionState.Editing
+
+    private fun payload(note: String, mood: Int = 5) = WellbeingPayload(mapOf(WellbeingRating.MOOD to mood), null, null, note)
+
+    @Test
+    fun opensTodayWithTheServerEntry() = runTest(dispatcher) {
+        wellbeing.store(today, payload("昨天睡得不错"))
+
+        val vm = viewModel()
+
+        val state = vm.uiState.value
+        assertEquals(today, state.date)
+        assertTrue(state.isToday)
+        assertFalse(state.canGoNext)
+        assertEquals("昨天睡得不错", vm.editing.form.note)
+        assertEquals(WellbeingStatus.Synced, vm.editing.status)
+        assertFalse(vm.editing.dirty)
+    }
+
+    @Test
+    fun dateNavigationStaysInsideTheThirtyDayWindow() = runTest(dispatcher) {
+        val vm = viewModel()
+        vm.nextDay()
+        assertEquals(today, vm.uiState.value.date)
+        repeat(40) {
+            vm.previousDay()
+            advanceUntilIdle()
+        }
+        assertEquals(today.minusDays(29), vm.uiState.value.date)
+        assertFalse(vm.uiState.value.canGoPrevious)
+        assertTrue(vm.editing.form.isBlank)
+    }
+
+    @Test
+    fun editsAreKeptOnThisDeviceAndRestoredAfterAProcessKill() = runTest(dispatcher) {
+        val vm = viewModel()
+        vm.setRating(WellbeingRating.ANXIETY, 3)
+        vm.setNote("还没保存的想法")
+        assertEquals(WellbeingStatus.Unsaved, vm.editing.status)
+        advanceTimeBy(DailyHealthViewModel.PERSIST_DEBOUNCE_MS + 1)
+        advanceUntilIdle()
+
+        val draft = store.read(ACCOUNT_A, today)!!
+        assertEquals("还没保存的想法", draft.form.note)
+        assertFalse(draft.pendingSave)
+        assertTrue("an unsaved draft is never sent by itself", wellbeing.saves.isEmpty())
+
+        val restored = viewModel()
+        assertEquals("还没保存的想法", restored.editing.form.note)
+        assertTrue(restored.editing.restoredDraft)
+        assertEquals(WellbeingStatus.Unsaved, restored.editing.status)
+    }
+
+    @Test
+    fun hidingTheScreenWritesTheDraftImmediately() = runTest(dispatcher) {
+        val vm = viewModel()
+        vm.setNote("切到后台前")
+        vm.onHidden()
+        advanceUntilIdle()
+        assertEquals("切到后台前", store.read(ACCOUNT_A, today)!!.form.note)
+    }
+
+    @Test
+    fun undoingAnEditDropsTheDraft() = runTest(dispatcher) {
+        wellbeing.store(today, payload("原文"))
+        val vm = viewModel()
+        vm.setNote("改了")
+        vm.onHidden()
+        advanceUntilIdle()
+        vm.discardChanges()
+        advanceUntilIdle()
+        assertEquals("原文", vm.editing.form.note)
+        assertNull(store.read(ACCOUNT_A, today))
+    }
+
+    @Test
+    fun saveSendsTheWriteGuardAndShowsSaved() = runTest(dispatcher) {
+        wellbeing.store(today, payload("原文"))
+        val loadedVersion = wellbeing.entries.getValue(today).updatedAt
+        val vm = viewModel()
+        vm.setNote("更新后的备注")
+
+        vm.save()
+        assertEquals(WellbeingStatus.Saving, vm.editing.status)
+        advanceUntilIdle()
+
+        assertEquals(WellbeingStatus.JustSaved, vm.editing.status)
+        assertEquals(WellbeingBase.Version(loadedVersion), wellbeing.saves.single().second)
+        assertEquals("更新后的备注", wellbeing.entries.getValue(today).note)
+        assertNull(store.read(ACCOUNT_A, today))
+        assertFalse(vm.editing.dirty)
+    }
+
+    @Test
+    fun invalidInputIsShownPerFieldAndNotSent() = runTest(dispatcher) {
+        val vm = viewModel()
+        vm.setSleepHours("25")
+        vm.save()
+        advanceUntilIdle()
+
+        assertTrue(WellbeingField.SLEEP_HOURS in vm.editing.fieldErrors)
+        assertTrue(vm.editing.status is WellbeingStatus.Error)
+        assertTrue(wellbeing.saves.isEmpty())
+
+        vm.setSleepHours("")
+        vm.save()
+        advanceUntilIdle()
+        assertTrue(WellbeingField.FORM in vm.editing.fieldErrors)
+    }
+
+    @Test
+    fun offlineSaveIsQueuedThenConfirmedByTheForegroundRetry() = runTest(dispatcher) {
+        val support = support()
+        val vm = DailyHealthViewModel(ACCOUNT_A, support)
+        advanceUntilIdle()
+        vm.setRating(WellbeingRating.ENERGY, 7)
+        wellbeing.failures += CompanionApiException.NetworkError("无法连接服务器，请检查网络后重试")
+
+        vm.save()
+        advanceUntilIdle()
+        assertTrue(vm.editing.status is WellbeingStatus.Queued)
+        assertTrue(store.read(ACCOUNT_A, today)!!.pendingSave)
+
+        support.saver.flushPending(ACCOUNT_A)
+        advanceUntilIdle()
+        assertEquals(WellbeingStatus.JustSaved, vm.editing.status)
+        assertEquals(7, wellbeing.entries.getValue(today).ratings[WellbeingRating.ENERGY])
+    }
+
+    @Test
+    fun aDraftOlderThanTheServerVersionIsShownAsAConflict() = runTest(dispatcher) {
+        wellbeing.store(today, payload("其他设备的新版本"))
+        store.write(
+            ACCOUNT_A,
+            today,
+            WellbeingDraft(form = WellbeingForm(note = "本机旧草稿"), base = WellbeingBase.EmptyDay, editedAtMs = 1),
+        )
+
+        val vm = viewModel()
+
+        assertEquals("本机旧草稿", vm.editing.form.note)
+        assertTrue(vm.editing.status is WellbeingStatus.Conflict)
+
+        vm.useServerVersion()
+        advanceUntilIdle()
+        assertEquals("其他设备的新版本", vm.editing.form.note)
+        assertNull(store.read(ACCOUNT_A, today))
+    }
+
+    @Test
+    fun conflictOnSaveOffersOverwrite() = runTest(dispatcher) {
+        val vm = viewModel()
+        vm.setNote("我的版本")
+        wellbeing.store(today, payload("别处刚保存"))
+
+        vm.save()
+        advanceUntilIdle()
+        assertTrue(vm.editing.status is WellbeingStatus.Conflict)
+        assertEquals("别处刚保存", wellbeing.entries.getValue(today).note)
+
+        vm.overwrite()
+        advanceUntilIdle()
+        assertEquals(WellbeingStatus.JustSaved, vm.editing.status)
+        assertEquals("我的版本", wellbeing.entries.getValue(today).note)
+    }
+
+    @Test
+    fun offlineWithoutADraftShowsARetryableError() = runTest(dispatcher) {
+        wellbeing.failures += CompanionApiException.NetworkError("无法连接服务器，请检查网络后重试")
+        val vm = viewModel()
+        val failed = vm.uiState.value.wellbeing as WellbeingSectionState.LoadFailed
+        assertTrue(failed.offline)
+        vm.retryWellbeing()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.wellbeing is WellbeingSectionState.Editing)
+    }
+
+    @Test
+    fun offlineWithADraftKeepsEditing() = runTest(dispatcher) {
+        store.write(ACCOUNT_A, today, WellbeingDraft(form = WellbeingForm(note = "离线草稿"), base = WellbeingBase.EmptyDay))
+        wellbeing.failures += CompanionApiException.NetworkError("无法连接服务器，请检查网络后重试")
+        val vm = viewModel()
+        assertTrue(vm.editing.offline)
+        assertEquals("离线草稿", vm.editing.form.note)
+    }
+
+    @Test
+    fun journalSwitchedOffShowsUnavailable() = runTest(dispatcher) {
+        wellbeing.failures += CompanionApiException.NotFound(message = "资源不存在")
+        val vm = viewModel()
+        assertTrue(vm.uiState.value.wellbeing is WellbeingSectionState.Unavailable)
+    }
+
+    @Test
+    fun deleteAsksFirstThenClearsTheDay() = runTest(dispatcher) {
+        wellbeing.store(today, payload("要删除"))
+        val vm = viewModel()
+        vm.requestDelete()
+        assertTrue(vm.editing.confirmingDelete)
+        assertTrue(wellbeing.entries.isNotEmpty())
+
+        vm.confirmDelete()
+        advanceUntilIdle()
+        assertEquals(WellbeingStatus.JustDeleted, vm.editing.status)
+        assertTrue(vm.editing.form.isBlank)
+        assertTrue(wellbeing.entries.isEmpty())
+    }
+
+    @Test
+    fun draftsAreIsolatedPerAccount() = runTest(dispatcher) {
+        val a = viewModel(ACCOUNT_A)
+        a.setNote("A 的私人备注")
+        a.onHidden()
+        advanceUntilIdle()
+
+        wellbeing.signedIn = ACCOUNT_B
+        healthSync.signedIn = ACCOUNT_B
+        val b = viewModel(ACCOUNT_B)
+        assertTrue(b.editing.form.isBlank)
+        assertNull(store.read(ACCOUNT_B, today))
+    }
+
+    // region Cloud summary
+
+    private val readings = listOf(HealthReading.Steps(8_000), HealthReading.RestingHeartRate(55))
+
+    @Test
+    fun uploadIsOffByDefaultAndNeedsExplicitConfirmation() = runTest(dispatcher) {
+        val vm = viewModel()
+        assertFalse(vm.uiState.value.cloud.enabled)
+        assertFalse(vm.uiState.value.cloud.loading)
+
+        vm.upload(readings)
+        advanceUntilIdle()
+        assertTrue("nothing is sent while off", healthSync.uploads.isEmpty())
+
+        vm.requestEnable()
+        assertEquals(CloudConfirm.ENABLE, vm.uiState.value.cloud.confirm)
+        assertFalse(healthSync.settings.enabled)
+        vm.confirmEnable()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.cloud.enabled)
+        assertTrue("enabling never uploads by itself", healthSync.uploads.isEmpty())
+        assertEquals(true, store.settings[ACCOUNT_A]?.enabled)
+    }
+
+    @Test
+    fun uploadSendsOnlyTheDailyAggregateInTheDeviceZone() = runTest(dispatcher) {
+        healthSync.settings = healthSync.settings.copy(enabled = true)
+        val vm = viewModel()
+
+        vm.upload(readings + HealthReading.Exercise(emptyList()))
+        advanceUntilIdle()
+
+        val sent = healthSync.uploads.single()
+        assertEquals(today, sent.date)
+        assertEquals("Asia/Shanghai", sent.timezone)
+        assertEquals(listOf("steps" to 8_000L, "resting_heart_rate_bpm" to 55L), sent.fields())
+        assertTrue(vm.uiState.value.cloud.day is CloudDayState.Stored)
+        assertEquals(1, vm.uiState.value.cloud.settings!!.storedDays)
+    }
+
+    @Test
+    fun uploadWithoutReadingsOrWithAnOffsetZoneExplainsWhy() = runTest(dispatcher) {
+        healthSync.settings = healthSync.settings.copy(enabled = true)
+        val vm = viewModel()
+        vm.upload(emptyList())
+        assertTrue(vm.uiState.value.cloud.error!!.contains("没有可上传"))
+
+        val offset = viewModel(zoneClock = Clock.fixed(clock.instant(), ZoneOffset.ofHours(8)))
+        offset.upload(readings)
+        assertTrue(offset.uiState.value.cloud.error!!.contains("时区"))
+        assertTrue(healthSync.uploads.isEmpty())
+    }
+
+    @Test
+    fun timezoneConflictPointsToDeletingTheDay() = runTest(dispatcher) {
+        healthSync.settings = healthSync.settings.copy(enabled = true)
+        healthSync.days[today] = CloudHealthDay("00000000-0000-4000-8000-000000000009", today, "Europe/London", "2026-12-03T01:00:00Z")
+        val vm = viewModel()
+        assertTrue(vm.uiState.value.cloud.day is CloudDayState.Stored)
+
+        vm.upload(readings)
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.cloud.timezoneConflict)
+        assertTrue(vm.uiState.value.cloud.error!!.contains("时区"))
+
+        vm.requestDeleteDay()
+        vm.confirmDeleteDay()
+        advanceUntilIdle()
+        assertEquals(CloudDayState.None, vm.uiState.value.cloud.day)
+        vm.upload(readings)
+        advanceUntilIdle()
+        assertEquals("Asia/Shanghai", healthSync.days.getValue(today).timezone)
+    }
+
+    @Test
+    fun disabledElsewhereRefreshesTheToggle() = runTest(dispatcher) {
+        healthSync.settings = healthSync.settings.copy(enabled = true)
+        val vm = viewModel()
+        healthSync.settings = healthSync.settings.copy(enabled = false)
+
+        vm.upload(readings)
+        advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.cloud.enabled)
+        assertTrue(vm.uiState.value.cloud.error!!.contains("重新开启"))
+    }
+
+    @Test
+    fun staleDeleteRereadsTheDay() = runTest(dispatcher) {
+        healthSync.settings = healthSync.settings.copy(enabled = true)
+        healthSync.days[today] = CloudHealthDay("00000000-0000-4000-8000-000000000001", today, "Asia/Shanghai", "2026-12-03T01:00:00Z")
+        val vm = viewModel()
+        healthSync.days[today] = CloudHealthDay("00000000-0000-4000-8000-000000000002", today, "Asia/Shanghai", "2026-12-03T03:00:00Z")
+
+        vm.requestDeleteDay()
+        vm.confirmDeleteDay()
+        advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.cloud.error!!.contains("刚刚发生变化"))
+        assertEquals("00000000-0000-4000-8000-000000000002", (vm.uiState.value.cloud.day as CloudDayState.Stored).day.id)
+        assertTrue(healthSync.days.containsKey(today))
+    }
+
+    @Test
+    fun deleteAllAlsoSwitchesUploadOff() = runTest(dispatcher) {
+        healthSync.settings = healthSync.settings.copy(enabled = true)
+        healthSync.days[today] = CloudHealthDay("00000000-0000-4000-8000-000000000001", today, "Asia/Shanghai", "2026-12-03T01:00:00Z")
+        healthSync.days[today.minusDays(1)] = CloudHealthDay("00000000-0000-4000-8000-000000000003", today.minusDays(1), "Asia/Shanghai", "2026-12-02T01:00:00Z")
+        val vm = viewModel()
+
+        vm.requestDeleteAll()
+        assertEquals(CloudConfirm.DELETE_ALL, vm.uiState.value.cloud.confirm)
+        vm.confirmDeleteAll()
+        advanceUntilIdle()
+
+        assertEquals(listOf(true), healthSync.deleteAllCalls)
+        assertTrue(healthSync.days.isEmpty())
+        assertFalse(vm.uiState.value.cloud.enabled)
+        assertEquals(0, vm.uiState.value.cloud.settings!!.storedDays)
+        assertTrue(vm.uiState.value.cloud.message!!.contains("2 天"))
+        assertEquals(false, store.settings[ACCOUNT_A]?.enabled)
+    }
+
+    @Test
+    fun cachedSettingsShowWhileOffline() = runTest(dispatcher) {
+        store.settings[ACCOUNT_A] = healthSync.settings.copy(enabled = true, storedDays = 4)
+        healthSync.failures += CompanionApiException.NetworkError("无法连接服务器，请检查网络后重试")
+        val vm = viewModel()
+        val cloud = vm.uiState.value.cloud
+        assertTrue(cloud.enabled)
+        assertEquals(4, cloud.settings!!.storedDays)
+        assertTrue(cloud.loadError!!.contains("无法连接"))
+    }
+
+    // endregion
+}

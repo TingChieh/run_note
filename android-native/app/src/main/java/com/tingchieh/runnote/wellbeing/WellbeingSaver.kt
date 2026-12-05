@@ -1,0 +1,199 @@
+package com.tingchieh.runnote.wellbeing
+
+import com.tingchieh.runnote.cache.WellbeingDraft
+import com.tingchieh.runnote.cache.WellbeingDraftStore
+import com.tingchieh.runnote.data.CompanionApiException
+import com.tingchieh.runnote.data.OwnerAccountMismatchException
+import com.tingchieh.runnote.data.WellbeingRemote
+import com.tingchieh.runnote.data.conflictCode
+import com.tingchieh.runnote.data.isTransient
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.time.LocalDate
+
+sealed interface WellbeingSaveOutcome {
+    data class Saved(val entry: WellbeingEntry) : WellbeingSaveOutcome
+
+    /** Could not reach the server; the draft stays queued and is retried when the app is next in front. */
+    data class Queued(val message: String) : WellbeingSaveOutcome
+
+    /** Another device saved this day after the edit began; nothing was overwritten. */
+    data class Conflict(val message: String, val server: WellbeingEntry?) : WellbeingSaveOutcome
+
+    /** The server refused the content or date; sending it again would fail the same way. */
+    data class Rejected(val message: String) : WellbeingSaveOutcome
+
+    data class Failed(val message: String) : WellbeingSaveOutcome
+}
+
+sealed interface WellbeingDeleteOutcome {
+    data object Deleted : WellbeingDeleteOutcome
+    data class Failed(val message: String) : WellbeingDeleteOutcome
+}
+
+/** A day whose saved entry changed underneath an open screen (a foreground retry went through). */
+data class WellbeingSavedEvent(val accountKey: String, val date: LocalDate, val entry: WellbeingEntry)
+
+/**
+ * Saves and deletes daily entries, one at a time per process. A save first records the draft as
+ * pending, so a process kill during the request loses nothing; the next foreground retry sends the
+ * same full replacement again.
+ *
+ * Retrying is idempotent: the server keys entries by (account, day) and every save carries
+ * `based_on`. If a retried save meets ENTRY_CHANGED because its own earlier attempt already
+ * landed, the server copy matches the draft and counts as saved; a real conflict never overwrites.
+ * Automatic retries stop after [MAX_AUTOMATIC_ATTEMPTS] transient failures, and only run when
+ * [flushPending] is called (foreground start or network back), never on a timer.
+ */
+class WellbeingSaver(
+    private val remote: WellbeingRemote,
+    private val drafts: WellbeingDraftStore,
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
+    private val mutex = Mutex()
+    private val _savedEvents = MutableSharedFlow<WellbeingSavedEvent>(extraBufferCapacity = 8)
+    val savedEvents: SharedFlow<WellbeingSavedEvent> = _savedEvents.asSharedFlow()
+
+    /**
+     * [overwrite] drops the write guard: only for the owner's explicit "keep my version" after a
+     * conflict was shown.
+     */
+    suspend fun save(
+        accountKey: String,
+        date: LocalDate,
+        form: WellbeingForm,
+        payload: WellbeingPayload,
+        base: WellbeingBase,
+        overwrite: Boolean = false,
+    ): WellbeingSaveOutcome = mutex.withLock {
+        val draft = WellbeingDraft(form = form, base = base, pendingSave = true, editedAtMs = clock())
+        saveLocked(accountKey, date, draft, payload, overwrite, automatic = false)
+    }
+
+    /**
+     * Sends every queued save for [accountKey]. Skips the round if a save is already running and
+     * stops at the first failure that would affect the rest (offline, signed out, other account).
+     */
+    suspend fun flushPending(accountKey: String): Int {
+        if (!mutex.tryLock()) return 0
+        try {
+            var saved = 0
+            for ((date, draft) in drafts.retryable(accountKey).toSortedMap()) {
+                when (val valid = WellbeingValidation.validate(draft.form)) {
+                    is WellbeingValidationResult.Invalid -> drafts.write(
+                        accountKey,
+                        date,
+                        draft.copy(blockedReason = valid.errors.values.first()),
+                    )
+                    is WellbeingValidationResult.Valid -> {
+                        when (val outcome = saveLocked(accountKey, date, draft, valid.payload, overwrite = false, automatic = true)) {
+                            is WellbeingSaveOutcome.Saved -> {
+                                saved++
+                                _savedEvents.tryEmit(WellbeingSavedEvent(accountKey, date, outcome.entry))
+                            }
+                            is WellbeingSaveOutcome.Queued, is WellbeingSaveOutcome.Failed -> return saved
+                            is WellbeingSaveOutcome.Conflict, is WellbeingSaveOutcome.Rejected -> Unit
+                        }
+                    }
+                }
+            }
+            return saved
+        } finally {
+            mutex.unlock()
+        }
+    }
+
+    suspend fun delete(accountKey: String, date: LocalDate): WellbeingDeleteOutcome = mutex.withLock {
+        try {
+            remote.deleteWellbeingEntry(accountKey, date)
+            drafts.remove(accountKey, date)
+            WellbeingDeleteOutcome.Deleted
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (notFound: CompanionApiException.NotFound) {
+            // Already gone (deleted elsewhere, or a retry after a lost response): the goal is met.
+            drafts.remove(accountKey, date)
+            WellbeingDeleteOutcome.Deleted
+        } catch (error: Exception) {
+            WellbeingDeleteOutcome.Failed(messageFor(error))
+        }
+    }
+
+    private suspend fun saveLocked(
+        accountKey: String,
+        date: LocalDate,
+        draft: WellbeingDraft,
+        payload: WellbeingPayload,
+        overwrite: Boolean,
+        automatic: Boolean,
+    ): WellbeingSaveOutcome {
+        val pending = draft.copy(pendingSave = true, blockedReason = null, conflict = false)
+        drafts.write(accountKey, date, pending)
+        return try {
+            val entry = remote.saveWellbeingEntry(accountKey, date, payload, if (overwrite) null else draft.base)
+            drafts.remove(accountKey, date)
+            WellbeingSaveOutcome.Saved(entry)
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (error: CompanionApiException) {
+            onApiError(accountKey, date, pending, payload, error, automatic)
+        } catch (mismatch: OwnerAccountMismatchException) {
+            // The draft belongs to an account that is no longer signed in; it is left for that account.
+            WellbeingSaveOutcome.Failed(mismatch.message.orEmpty())
+        }
+    }
+
+    private suspend fun onApiError(
+        accountKey: String,
+        date: LocalDate,
+        pending: WellbeingDraft,
+        payload: WellbeingPayload,
+        error: CompanionApiException,
+        automatic: Boolean,
+    ): WellbeingSaveOutcome {
+        if (error.conflictCode() == ENTRY_CHANGED) {
+            val server = runCatching { remote.getWellbeingDay(accountKey, date).entry }.getOrNull()
+            if (server != null && server.matches(payload)) {
+                drafts.remove(accountKey, date)
+                return WellbeingSaveOutcome.Saved(server)
+            }
+            drafts.write(accountKey, date, pending.copy(blockedReason = CONFLICT_MESSAGE, conflict = true))
+            return WellbeingSaveOutcome.Conflict(CONFLICT_MESSAGE, server)
+        }
+        if (error is CompanionApiException.Unauthorized) {
+            return WellbeingSaveOutcome.Failed(error.message)
+        }
+        if (error.isTransient || error is CompanionApiException.InvalidResponse) {
+            val attempts = pending.attempts + if (automatic) 1 else 0
+            if (attempts >= MAX_AUTOMATIC_ATTEMPTS) {
+                drafts.write(accountKey, date, pending.copy(attempts = attempts, blockedReason = GAVE_UP_MESSAGE))
+                return WellbeingSaveOutcome.Failed(GAVE_UP_MESSAGE)
+            }
+            drafts.write(accountKey, date, pending.copy(attempts = attempts))
+            return WellbeingSaveOutcome.Queued("${messageFor(error)}。内容已保存在本机，回到前台且联网时会自动重试")
+        }
+        val message = messageFor(error)
+        drafts.write(accountKey, date, pending.copy(blockedReason = message))
+        return WellbeingSaveOutcome.Rejected(message)
+    }
+
+    companion object {
+        const val ENTRY_CHANGED = "ENTRY_CHANGED"
+        const val MAX_AUTOMATIC_ATTEMPTS = 5
+        const val CONFLICT_MESSAGE = "这一天的记录已在其他页面或设备更新，为避免覆盖，没有保存"
+        const val GAVE_UP_MESSAGE = "多次自动重试仍未成功，已停止重试。内容保留在本机，请稍后手动保存"
+
+        fun messageFor(error: Throwable): String = when (error) {
+            is CompanionApiException.NotFound -> UNAVAILABLE_MESSAGE
+            is CompanionApiException -> error.message
+            is OwnerAccountMismatchException -> error.message.orEmpty()
+            else -> "操作失败，请稍后重试"
+        }
+
+        const val UNAVAILABLE_MESSAGE = "身心记录未开启或服务器不支持。请在网页版“设置”中开启身心记录后再试"
+    }
+}

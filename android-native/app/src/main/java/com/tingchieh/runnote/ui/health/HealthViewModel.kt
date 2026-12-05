@@ -80,6 +80,18 @@ class HealthViewModel(
         refresh()
     }
 
+    /**
+     * Follows a date chosen elsewhere (the daily screen's shared navigation). Dates outside the
+     * readable window are ignored, as are repeats of the date already shown.
+     */
+    fun showDate(date: LocalDate) {
+        val today = LocalDate.now(clock)
+        if (date == (selectedDate ?: today)) return
+        if (date.isAfter(today) || date.isBefore(today.minusDays(HealthPolicy.HISTORY_DAYS))) return
+        selectedDate = date
+        refresh()
+    }
+
     fun previousDay() = moveDay(-1)
 
     fun nextDay() = moveDay(1)

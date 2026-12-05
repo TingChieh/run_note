@@ -85,7 +85,7 @@ fun DashboardScreen(
         ) {
             if (onOpenHealth != null) {
                 RunNoteSecondaryButton(
-                    text = "健康与恢复 · 本机只读",
+                    text = "健康与身心 · 每日记录",
                     onClick = onOpenHealth,
                     modifier = Modifier
                         .widthIn(max = RunNoteTheme.layout.mobileTabbarMaxWidth)

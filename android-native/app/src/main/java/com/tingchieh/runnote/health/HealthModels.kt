@@ -79,10 +79,13 @@ data class SleepDaySummary(
 )
 
 data class SleepStageMinutes(
+    /** All awake stages, including [awakeInBed]. */
     val awake: Long,
     val light: Long,
     val deep: Long,
     val rem: Long,
+    /** The part of [awake] the provider marked "awake in bed"; uploaded as its own aggregate field. */
+    val awakeInBed: Long = 0,
 )
 
 enum class ExerciseKind(val label: String) {

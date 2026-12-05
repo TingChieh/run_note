@@ -4,11 +4,22 @@ import com.tingchieh.runnote.auth.MobileAuthRepository
 import com.tingchieh.runnote.auth.RefreshResult
 import com.tingchieh.runnote.auth.StoredAuthSession
 import com.tingchieh.runnote.cache.accountKeyOf
+import com.tingchieh.runnote.healthsync.CloudHealthDay
+import com.tingchieh.runnote.healthsync.HealthDailyAggregate
+import com.tingchieh.runnote.healthsync.HealthSyncApi
+import com.tingchieh.runnote.healthsync.HealthSyncSettings
+import com.tingchieh.runnote.healthsync.HealthSyncUploadResult
 import com.tingchieh.runnote.recording.RecordingUploadApi
 import com.tingchieh.runnote.recording.RecordingUploadException
 import com.tingchieh.runnote.recording.RecordingUploadRequest
 import com.tingchieh.runnote.recording.RecordingUploadResult
 import com.tingchieh.runnote.recording.RecordingUploadSource
+import com.tingchieh.runnote.wellbeing.WellbeingApi
+import com.tingchieh.runnote.wellbeing.WellbeingBase
+import com.tingchieh.runnote.wellbeing.WellbeingDay
+import com.tingchieh.runnote.wellbeing.WellbeingEntry
+import com.tingchieh.runnote.wellbeing.WellbeingPayload
+import java.time.LocalDate
 
 interface CompanionRepository {
     suspend fun getSummary(dateFrom: String? = null, dateTo: String? = null): SummaryData
@@ -34,7 +45,9 @@ class AuthorizedCompanionRepository(
     private val onSessionExpired: (Long, String) -> Unit = { _, _ -> },
     private val syncApi: ActivitySyncApi? = api as? ActivitySyncApi,
     private val uploadApi: RecordingUploadApi? = null,
-) : CompanionRepository, ActivitySyncSource, RecordingUploadSource {
+    private val wellbeingApi: WellbeingApi? = null,
+    private val healthSyncApi: HealthSyncApi? = null,
+) : CompanionRepository, ActivitySyncSource, RecordingUploadSource, WellbeingRemote, HealthSyncRemote {
 
     /**
      * The one write this client makes. The session is checked against the recording's account on
@@ -56,6 +69,52 @@ class AuthorizedCompanionRepository(
             )
         }
     }
+
+    override suspend fun getWellbeingDay(accountKey: String, day: LocalDate): WellbeingDay =
+        forAccount(accountKey) { session -> wellbeing().getDay(session.serverUrl, session.accessToken, day) }
+
+    override suspend fun saveWellbeingEntry(
+        accountKey: String,
+        day: LocalDate,
+        payload: WellbeingPayload,
+        base: WellbeingBase?,
+    ): WellbeingEntry = forAccount(accountKey) { session ->
+        wellbeing().putEntry(session.serverUrl, session.accessToken, day, payload, base)
+    }
+
+    override suspend fun deleteWellbeingEntry(accountKey: String, day: LocalDate) =
+        forAccount(accountKey) { session -> wellbeing().deleteEntry(session.serverUrl, session.accessToken, day) }
+
+    override suspend fun getHealthSyncSettings(accountKey: String): HealthSyncSettings =
+        forAccount(accountKey) { session -> healthSync().getSettings(session.serverUrl, session.accessToken) }
+
+    override suspend fun setHealthSyncEnabled(accountKey: String, enabled: Boolean): HealthSyncSettings =
+        forAccount(accountKey) { session -> healthSync().setEnabled(session.serverUrl, session.accessToken, enabled) }
+
+    override suspend fun getCloudHealthDay(accountKey: String, day: LocalDate): CloudHealthDay? =
+        forAccount(accountKey) { session -> healthSync().getDay(session.serverUrl, session.accessToken, day) }
+
+    override suspend fun uploadHealthDay(accountKey: String, aggregate: HealthDailyAggregate): HealthSyncUploadResult =
+        forAccount(accountKey) { session -> healthSync().uploadDay(session.serverUrl, session.accessToken, aggregate) }
+
+    override suspend fun deleteCloudHealthDay(accountKey: String, day: LocalDate, expectedId: String) =
+        forAccount(accountKey) { session ->
+            healthSync().deleteDay(session.serverUrl, session.accessToken, day, expectedId)
+        }
+
+    override suspend fun deleteAllCloudHealth(accountKey: String, disable: Boolean): Int =
+        forAccount(accountKey) { session -> healthSync().deleteAll(session.serverUrl, session.accessToken, disable) }
+
+    private fun wellbeing(): WellbeingApi = requireNotNull(wellbeingApi) { "This repository has no wellbeing client" }
+
+    private fun healthSync(): HealthSyncApi = requireNotNull(healthSyncApi) { "This repository has no health sync client" }
+
+    /** Like [uploadRecording]: the session is re-checked against [accountKey] on every attempt, refresh included. */
+    private suspend fun <T> forAccount(accountKey: String, block: suspend (StoredAuthSession) -> T): T =
+        withAuthorizedSession { session ->
+            if (accountKeyOf(session) != accountKey) throw OwnerAccountMismatchException()
+            block(session)
+        }
 
     override suspend fun fetchSyncPage(
         limit: Int,

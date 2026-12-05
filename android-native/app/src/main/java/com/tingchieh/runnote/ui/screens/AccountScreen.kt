@@ -112,7 +112,7 @@ fun AccountScreen(
             Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space3)) {
                 if (onOpenHealth != null) {
                     RunNoteSecondaryButton(
-                        text = "健康与恢复（本机只读）",
+                        text = "健康与身心",
                         onClick = onOpenHealth,
                         modifier = Modifier.testTag("account_open_health"),
                     )
