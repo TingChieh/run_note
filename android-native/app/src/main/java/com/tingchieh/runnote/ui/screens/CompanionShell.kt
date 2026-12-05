@@ -57,6 +57,7 @@ import com.tingchieh.runnote.ui.companion.SyncViewModel
 import com.tingchieh.runnote.ui.components.formatSyncTime
 import com.tingchieh.runnote.ui.daily.DailyHealthRoute
 import com.tingchieh.runnote.ui.daily.DailyHealthSupport
+import com.tingchieh.runnote.ui.daily.WellbeingRetryEffects
 import com.tingchieh.runnote.ui.health.HealthRoute
 import com.tingchieh.runnote.ui.navigation.RunNoteNavDestination
 import com.tingchieh.runnote.ui.navigation.RunNotePrimaryFabState
@@ -636,26 +637,6 @@ private fun RecordingUploadEffects(support: RecordingSupport, accountKey: String
             // Offline, an overdue deadline would re-arm this effect at once on every flush; the
             // network-available event starts the next flush instead.
             if (support.isOnline()) requestFlush()
-        }
-    }
-}
-
-/**
- * Sends wellbeing entries the owner saved while offline: when the app comes to the front and when a
- * network appears, only while signed in (this shell exists only then) and never in the background.
- * Health Connect data is never queued.
- */
-@Composable
-private fun WellbeingRetryEffects(support: DailyHealthSupport, accountKey: String) {
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val flushScope = rememberCoroutineScope()
-    val requestFlush: () -> Unit = {
-        if (support.isOnline()) flushScope.launch { support.saver.flushPending(accountKey) }
-    }
-    LaunchedEffect(support, accountKey, lifecycle) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            requestFlush()
-            support.networkAvailable.collect { requestFlush() }
         }
     }
 }

@@ -28,7 +28,7 @@ object WellbeingValidation {
         if (sleepHours is SleepHours.Invalid) errors[WellbeingField.SLEEP_HOURS] = sleepHours.message
         val wakeups = form.sleepWakeups
         if (wakeups != null && wakeups !in WellbeingLimits.WAKEUPS_MIN..WellbeingLimits.WAKEUPS_MAX) {
-            errors[WellbeingField.SLEEP_WAKEUPS] = "夜醒次数需在 0 到 10 之间"
+            errors[WellbeingField.SLEEP_WAKEUPS] = "夜间醒来次数需在 0 到 10 之间"
         }
         val note = form.note.trim()
         when {

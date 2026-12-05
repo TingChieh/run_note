@@ -28,7 +28,9 @@ import com.tingchieh.runnote.wellbeing.WellbeingValidation
 import com.tingchieh.runnote.wellbeing.WellbeingValidationResult
 import com.tingchieh.runnote.wellbeing.toBase
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,8 +38,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.Clock
 import java.time.LocalDate
+import java.time.ZoneId
 
 /** What the daily health screen needs from the app graph, shared by every screen of one session. */
 class DailyHealthSupport(
@@ -48,7 +52,11 @@ class DailyHealthSupport(
     val settingsCache: HealthSyncSettingsCache,
     val isOnline: () -> Boolean,
     val networkAvailable: Flow<Unit>,
-    val clock: Clock = Clock.systemDefaultZone(),
+    /**
+     * Fixed clock for tests. Null in the app: the device's current time zone is read on every use, so
+     * "today" and the day bounds follow a time-zone change without recreating the screen.
+     */
+    val clock: Clock? = null,
 )
 
 /**
@@ -64,7 +72,7 @@ class DailyHealthViewModel(
     private val support: DailyHealthSupport,
 ) : ViewModel() {
 
-    private val clock = support.clock
+    private val clock: Clock get() = support.clock ?: Clock.systemDefaultZone()
     private val _uiState = MutableStateFlow(initialState())
     val uiState: StateFlow<DailyUiState> = _uiState.asStateFlow()
 
@@ -101,7 +109,17 @@ class DailyHealthViewModel(
 
     fun onHidden() {
         persistJob?.cancel()
-        viewModelScope.launch { persistDraft() }
+        persistSurvivingClear(_uiState.value)
+    }
+
+    /**
+     * Writes the draft even if the screen is popped right now: the write starts although the
+     * ViewModel may be cleared before it is dispatched, and is not cancelled with it.
+     */
+    private fun persistSurvivingClear(snapshot: DailyUiState) {
+        viewModelScope.launch(start = CoroutineStart.ATOMIC) {
+            withContext(NonCancellable) { persistDraft(snapshot) }
+        }
     }
 
     fun previousDay() = selectDate(_uiState.value.date.minusDays(1))
@@ -113,8 +131,7 @@ class DailyHealthViewModel(
         if (target == current.date || target.isAfter(current.today) || target.isBefore(current.earliest)) return
         if ((current.wellbeing as? WellbeingSectionState.Editing)?.busy == true) return
         persistJob?.cancel()
-        val leaving = current
-        viewModelScope.launch { persistDraft(leaving) }
+        persistSurvivingClear(current)
         _uiState.update {
             it.copy(
                 date = target,
@@ -160,7 +177,7 @@ class DailyHealthViewModel(
 
     private suspend fun fromServer(date: LocalDate, entry: WellbeingEntry?, draft: WellbeingDraft?): WellbeingSectionState.Editing {
         val serverForm = entry?.toForm() ?: WellbeingForm()
-        if (draft == null || draft.form == serverForm) {
+        if (draft == null || sameContent(draft.form, entry)) {
             if (draft != null) support.drafts.remove(accountKey, date)
             return WellbeingSectionState.Editing(form = serverForm, saved = entry, base = entry.toBase(), status = WellbeingStatus.Synced)
         }
@@ -169,6 +186,16 @@ class DailyHealthViewModel(
             return fromDraft(draft, entry).copy(status = WellbeingStatus.Conflict(STALE_DRAFT_MESSAGE, entry))
         }
         return fromDraft(draft, entry)
+    }
+
+    /**
+     * Whether [form] would store exactly [entry] (or nothing, for an empty day), comparing what the
+     * server keeps rather than raw text: "7.50" equals 7.5 and surrounding spaces in the note do not count.
+     */
+    private fun sameContent(form: WellbeingForm, entry: WellbeingEntry?): Boolean {
+        if (entry == null) return form.isBlank
+        val valid = WellbeingValidation.validate(form) as? WellbeingValidationResult.Valid ?: return false
+        return entry.matches(valid.payload)
     }
 
     private fun notYetMessage(day: WellbeingDay): String? =
@@ -284,6 +311,7 @@ class DailyHealthViewModel(
                         status = WellbeingStatus.Conflict(outcome.message, outcome.server),
                     )
                     is WellbeingSaveOutcome.Rejected -> current.copy(status = WellbeingStatus.Error(outcome.message))
+                    is WellbeingSaveOutcome.GaveUp -> current.copy(status = WellbeingStatus.Error(outcome.message))
                     is WellbeingSaveOutcome.Failed -> current.copy(status = WellbeingStatus.Error(outcome.message))
                 }
             }
@@ -294,10 +322,11 @@ class DailyHealthViewModel(
     private fun onRetried(event: WellbeingRetryEvent) {
         updateEditing(event.date) { current ->
             if (current.busy) return@updateEditing current
-            val sameContent = current.form == event.form
+            val showsSentForm = current.form == event.form
             when (val outcome = event.outcome) {
-                is WellbeingSaveOutcome.Saved -> if (sameContent && current.form == outcome.entry.toForm()) {
+                is WellbeingSaveOutcome.Saved -> if (showsSentForm && sameContent(current.form, outcome.entry)) {
                     current.copy(
+                        form = outcome.entry.toForm(),
                         saved = outcome.entry,
                         base = outcome.entry.toBase(),
                         status = WellbeingStatus.JustSaved,
@@ -309,13 +338,14 @@ class DailyHealthViewModel(
                     current.copy(saved = outcome.entry, base = outcome.entry.toBase(), status = WellbeingStatus.Unsaved)
                 }
                 // Edited since the retry was sent: the newer edit keeps its own state.
-                else -> if (!sameContent) current else when (outcome) {
+                else -> if (!showsSentForm) current else when (outcome) {
                     is WellbeingSaveOutcome.Queued -> current.copy(status = WellbeingStatus.Queued(outcome.message))
                     is WellbeingSaveOutcome.Conflict -> current.copy(
                         saved = outcome.server ?: current.saved,
                         status = WellbeingStatus.Conflict(outcome.message, outcome.server),
                     )
                     is WellbeingSaveOutcome.Rejected -> current.copy(status = WellbeingStatus.Error(outcome.message))
+                    is WellbeingSaveOutcome.GaveUp -> current.copy(status = WellbeingStatus.Error(outcome.message))
                     is WellbeingSaveOutcome.Failed -> current.copy(status = WellbeingStatus.Error(outcome.message))
                     is WellbeingSaveOutcome.Saved -> current
                 }
@@ -479,17 +509,19 @@ class DailyHealthViewModel(
 
     /**
      * Uploads one daily aggregate built from [readings] (the Health Connect values on screen, read for
-     * [readingsDate]). Only called from the owner's tap while the screen is in front; there is no
-     * queue and no retry. Readings of any other day than the one selected are refused.
+     * the local day [readingsDate] in [readingsZone]). Only called from the owner's tap while the
+     * screen is in front; there is no queue and no retry. Readings of any other day than the one
+     * selected are refused, and the summary is labelled with the zone the readings were taken in,
+     * so a time-zone change since the screen opened cannot mislabel it.
      */
-    fun upload(readingsDate: LocalDate, readings: Collection<HealthReading>) {
+    fun upload(readingsDate: LocalDate, readingsZone: ZoneId, readings: Collection<HealthReading>) {
         val date = _uiState.value.date
         if (!_uiState.value.cloud.enabled) return
         if (readingsDate != date) {
             updateCloud { it.copy(error = "健康数据还在读取这一天，请稍候再上传") }
             return
         }
-        val timezone = HealthDailyAggregate.uploadTimezone(clock.zone)
+        val timezone = HealthDailyAggregate.uploadTimezone(readingsZone)
         if (timezone == null) {
             updateCloud { it.copy(error = "设备时区不是标准地区时区（如 Asia/Shanghai），无法按日上传。请在系统设置中选择地区时区") }
             return
@@ -499,7 +531,7 @@ class DailyHealthViewModel(
             updateCloud { it.copy(error = "这一天没有可上传的健康汇总。请先在上方授权并读取 Health Connect 数据") }
             return
         }
-        cloudAction(CloudAction.UPLOAD) {
+        cloudAction(CloudAction.UPLOAD, date) {
             val result = support.healthSync.uploadHealthDay(accountKey, aggregate)
             val stored = result.days.first { it.date == date }
             updateCloudFor(date) {
@@ -516,7 +548,7 @@ class DailyHealthViewModel(
     fun confirmDeleteDay() {
         val date = _uiState.value.date
         val stored = (_uiState.value.cloud.day as? CloudDayState.Stored)?.day ?: return
-        cloudAction(CloudAction.DELETE_DAY) {
+        cloudAction(CloudAction.DELETE_DAY, date) {
             try {
                 support.healthSync.deleteCloudHealthDay(accountKey, date, stored.id)
             } catch (_: CompanionApiException.NotFound) {
@@ -544,7 +576,12 @@ class DailyHealthViewModel(
         _uiState.value.cloud.settings?.let { support.settingsCache.writeSettings(accountKey, it) }
     }
 
-    private fun cloudAction(action: CloudAction, block: suspend () -> Unit) {
+    /**
+     * Runs one cloud action at a time. [day] is the day the action is about (upload or delete of that
+     * day): its outcome and errors are shown only on that day, never on another day selected while
+     * the request was running. Account-wide actions pass null.
+     */
+    private fun cloudAction(action: CloudAction, day: LocalDate? = null, block: suspend () -> Unit) {
         if (_uiState.value.cloud.busy != null) return
         updateCloud { it.copy(busy = action, confirm = null, message = null, error = null) }
         viewModelScope.launch {
@@ -553,31 +590,33 @@ class DailyHealthViewModel(
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (error: Exception) {
-                onCloudError(error)
+                onCloudError(error, day)
             } finally {
                 updateCloud { it.copy(busy = null) }
             }
         }
     }
 
-    private suspend fun onCloudError(error: Exception) {
+    private suspend fun onCloudError(error: Exception, day: LocalDate?) {
+        val show: (change: (CloudSectionState) -> CloudSectionState) -> Unit =
+            if (day == null) ::updateCloud else { change -> updateCloudFor(day, change) }
         val code = (error as? CompanionApiException)?.conflictCode()
         when (code) {
             HEALTH_SYNC_DISABLED -> {
-                updateCloud { it.copy(error = "云端保存已在其他设备或网页关闭，请重新开启后再上传") }
+                show { it.copy(error = "云端保存已在其他设备或网页关闭，请重新开启后再上传") }
                 refreshSettings(showError = false)
             }
-            HEALTH_SYNC_TIMEZONE_CONFLICT -> updateCloud {
+            HEALTH_SYNC_TIMEZONE_CONFLICT -> show {
                 it.copy(
                     timezoneConflict = true,
                     error = "这一天已按其他时区上传过，不能跨时区合并。可先删除这一天的云端汇总，再按当前时区上传",
                 )
             }
             HEALTH_SYNC_DAY_STALE -> {
-                updateCloud { it.copy(error = "这一天的云端汇总刚刚发生变化，已重新读取，请确认后再删除") }
-                loadCloudDay()
+                show { it.copy(error = "这一天的云端汇总刚刚发生变化，已重新读取，请确认后再删除") }
+                if (day == null || day == _uiState.value.date) loadCloudDay()
             }
-            else -> updateCloud { it.copy(error = messageFor(error)) }
+            else -> show { it.copy(error = messageFor(error)) }
         }
     }
 

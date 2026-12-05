@@ -58,7 +58,7 @@ internal fun WellbeingCard(state: DailyUiState, sleepHint: HealthReading.Sleep?,
                 onAction = actions.onRetryWellbeing,
                 modifier = Modifier.testTag("wellbeing_load_failed"),
             )
-            is WellbeingSectionState.Editing -> WellbeingForm(section, state.isToday, sleepHint, actions)
+            is WellbeingSectionState.Editing -> WellbeingForm(section, state.isToday, dailyDateLabel(state.date, state.today), sleepHint, actions)
         }
     }
 }
@@ -67,6 +67,7 @@ internal fun WellbeingCard(state: DailyUiState, sleepHint: HealthReading.Sleep?,
 private fun WellbeingForm(
     state: WellbeingSectionState.Editing,
     isToday: Boolean,
+    dateLabel: String,
     sleepHint: HealthReading.Sleep?,
     actions: DailyHealthActions,
 ) {
@@ -133,9 +134,10 @@ private fun WellbeingForm(
         tag = "wellbeing_sleep_quality",
     )
     ScaleField(
-        label = "夜醒次数",
-        low = "没有醒来",
-        high = "${WellbeingLimits.WAKEUPS_MAX} 次及以上",
+        // Same wording as the Web journal (WellbeingWakeups.svelte); the server range is 0–10.
+        label = "夜间醒来",
+        low = "整晚没醒",
+        high = "醒来很多次",
         value = state.form.sleepWakeups,
         enabled = enabled,
         onChange = actions.onSleepWakeups,
@@ -214,7 +216,7 @@ private fun WellbeingForm(
     if (state.confirmingDelete) {
         DailyConfirmDialog(
             title = "删除这一天的身心记录？",
-            text = "将从你的账号中删除这一天的评分、睡眠与备注。此操作无法撤销。",
+            text = "将从你的账号中删除 $dateLabel 的评分、睡眠与备注。此操作无法撤销。",
             confirmLabel = "删除",
             danger = true,
             onConfirm = actions.onConfirmDelete,

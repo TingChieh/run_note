@@ -172,6 +172,7 @@ class DailyHealthScreenUiTest {
         val editing = dailyState().wellbeing as WellbeingSectionState.Editing
         show(dailyState(wellbeing = editing.copy(confirmingDelete = true)))
         compose.onNodeWithTag("wellbeing_delete_dialog_text").assertTextContains("无法撤销", substring = true)
+        compose.onNodeWithTag("wellbeing_delete_dialog_text").assertTextContains("12月3日", substring = true)
         compose.onNodeWithTag("wellbeing_delete_dialog_confirm").performClick()
         assertEquals(listOf("delete_confirmed"), calls)
     }
@@ -287,7 +288,7 @@ class DailyHealthScreenUiTest {
         compose.onNodeWithTag("wellbeing_mood_7").performScrollTo()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("开心程度 7 分，已选，再点一次清除")))
         compose.onNodeWithTag("wellbeing_sleep_wakeups_1").performScrollTo()
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("夜醒次数 1次，已选，再点一次清除")))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("夜间醒来 1次，已选，再点一次清除")))
     }
 
     @Test

@@ -27,6 +27,10 @@ sealed interface WellbeingSaveOutcome {
     /** The server refused the content or date; sending it again would fail the same way. */
     data class Rejected(val message: String) : WellbeingSaveOutcome
 
+    /** Automatic retries of this draft reached [WellbeingSaver.MAX_AUTOMATIC_ATTEMPTS]; it waits for a manual save. */
+    data class GaveUp(val message: String) : WellbeingSaveOutcome
+
+    /** Signed out, another account, or similar: nothing else can be sent until that changes. */
     data class Failed(val message: String) : WellbeingSaveOutcome
 }
 
@@ -84,7 +88,8 @@ class WellbeingSaver(
 
     /**
      * Sends every queued save for [accountKey]. Skips the round if a save is already running and
-     * stops at the first failure that would affect the rest (offline, signed out, other account).
+     * stops at the first failure that would affect the rest (offline, signed out, other account); a
+     * day that is refused, conflicting or out of retries does not hold back the days after it.
      */
     suspend fun flushPending(accountKey: String): Int {
         if (!mutex.tryLock()) return 0
@@ -103,7 +108,7 @@ class WellbeingSaver(
                         when (outcome) {
                             is WellbeingSaveOutcome.Saved -> saved++
                             is WellbeingSaveOutcome.Queued, is WellbeingSaveOutcome.Failed -> return saved
-                            is WellbeingSaveOutcome.Conflict, is WellbeingSaveOutcome.Rejected -> Unit
+                            is WellbeingSaveOutcome.Conflict, is WellbeingSaveOutcome.Rejected, is WellbeingSaveOutcome.GaveUp -> Unit
                         }
                     }
                 }
@@ -178,7 +183,7 @@ class WellbeingSaver(
             val attempts = pending.attempts + if (automatic) 1 else 0
             if (attempts >= MAX_AUTOMATIC_ATTEMPTS) {
                 keepIfUnchanged(accountKey, date, pending, pending.copy(attempts = attempts, blockedReason = GAVE_UP_MESSAGE))
-                return WellbeingSaveOutcome.Failed(GAVE_UP_MESSAGE)
+                return WellbeingSaveOutcome.GaveUp(GAVE_UP_MESSAGE)
             }
             keepIfUnchanged(accountKey, date, pending, pending.copy(attempts = attempts))
             return WellbeingSaveOutcome.Queued("${messageFor(error)}。内容已保存在本机，回到前台且联网时会自动重试")

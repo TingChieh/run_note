@@ -1,14 +1,22 @@
 package com.tingchieh.runnote.ui.daily
 
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
 import com.tingchieh.runnote.cache.WellbeingDraft
 import com.tingchieh.runnote.data.CompanionApiException
-import com.tingchieh.runnote.healthsync.CloudHealthDay
+import com.tingchieh.runnote.health.FakeHealthSource
+import com.tingchieh.runnote.health.HealthMetric
+import com.tingchieh.runnote.health.HealthPolicy
 import com.tingchieh.runnote.health.HealthReading
+import com.tingchieh.runnote.healthsync.CloudHealthDay
 import com.tingchieh.runnote.testing.ACCOUNT_A
 import com.tingchieh.runnote.testing.ACCOUNT_B
 import com.tingchieh.runnote.testing.FakeHealthSyncRemote
 import com.tingchieh.runnote.testing.FakeWellbeingRemote
 import com.tingchieh.runnote.testing.MemoryPrivateHealthStore
+import com.tingchieh.runnote.testing.MutableZoneClock
+import com.tingchieh.runnote.ui.health.HealthUiState
+import com.tingchieh.runnote.ui.health.HealthViewModel
 import com.tingchieh.runnote.wellbeing.WellbeingBase
 import com.tingchieh.runnote.wellbeing.WellbeingField
 import com.tingchieh.runnote.wellbeing.WellbeingForm
@@ -32,6 +40,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -43,7 +52,8 @@ class DailyHealthViewModelTest {
 
     private val dispatcher = StandardTestDispatcher()
     private val today = LocalDate.parse("2026-12-03")
-    private val clock = Clock.fixed(Instant.parse("2026-12-03T02:00:00Z"), ZoneId.of("Asia/Shanghai"))
+    private val shanghai: ZoneId = ZoneId.of("Asia/Shanghai")
+    private val clock = Clock.fixed(Instant.parse("2026-12-03T02:00:00Z"), shanghai)
     private val wellbeing = FakeWellbeingRemote()
     private val healthSync = FakeHealthSyncRemote()
     private val store = MemoryPrivateHealthStore()
@@ -301,7 +311,7 @@ class DailyHealthViewModelTest {
         assertFalse(vm.uiState.value.cloud.enabled)
         assertFalse(vm.uiState.value.cloud.loading)
 
-        vm.upload(today, readings)
+        vm.upload(today, shanghai, readings)
         advanceUntilIdle()
         assertTrue("nothing is sent while off", healthSync.uploads.isEmpty())
 
@@ -320,7 +330,7 @@ class DailyHealthViewModelTest {
         healthSync.settings = healthSync.settings.copy(enabled = true)
         val vm = viewModel()
 
-        vm.upload(today, readings + HealthReading.Exercise(emptyList()))
+        vm.upload(today, shanghai, readings + HealthReading.Exercise(emptyList()))
         advanceUntilIdle()
 
         val sent = healthSync.uploads.single()
@@ -335,12 +345,12 @@ class DailyHealthViewModelTest {
     fun uploadWithoutReadingsOrWithAnOffsetZoneExplainsWhy() = runTest(dispatcher) {
         healthSync.settings = healthSync.settings.copy(enabled = true)
         val vm = viewModel()
-        vm.upload(today, emptyList())
+        vm.upload(today, shanghai, emptyList())
         assertTrue(vm.uiState.value.cloud.error!!.contains("没有可上传"))
 
-        val offset = viewModel(zoneClock = Clock.fixed(clock.instant(), ZoneOffset.ofHours(8)))
-        offset.upload(today, readings)
-        assertTrue(offset.uiState.value.cloud.error!!.contains("时区"))
+        // Health Connect read the day in an offset-only zone: no IANA name to label the summary with.
+        vm.upload(today, ZoneOffset.ofHours(8), readings)
+        assertTrue(vm.uiState.value.cloud.error!!.contains("时区"))
         assertTrue(healthSync.uploads.isEmpty())
     }
 
@@ -351,7 +361,7 @@ class DailyHealthViewModelTest {
         val vm = viewModel()
         assertTrue(vm.uiState.value.cloud.day is CloudDayState.Stored)
 
-        vm.upload(today, readings)
+        vm.upload(today, shanghai, readings)
         advanceUntilIdle()
         assertTrue(vm.uiState.value.cloud.timezoneConflict)
         assertTrue(vm.uiState.value.cloud.error!!.contains("时区"))
@@ -360,7 +370,7 @@ class DailyHealthViewModelTest {
         vm.confirmDeleteDay()
         advanceUntilIdle()
         assertEquals(CloudDayState.None, vm.uiState.value.cloud.day)
-        vm.upload(today, readings)
+        vm.upload(today, shanghai, readings)
         advanceUntilIdle()
         assertEquals("Asia/Shanghai", healthSync.days.getValue(today).timezone)
     }
@@ -371,7 +381,7 @@ class DailyHealthViewModelTest {
         val vm = viewModel()
         healthSync.settings = healthSync.settings.copy(enabled = false)
 
-        vm.upload(today, readings)
+        vm.upload(today, shanghai, readings)
         advanceUntilIdle()
 
         assertFalse(vm.uiState.value.cloud.enabled)
@@ -437,7 +447,7 @@ class DailyHealthViewModelTest {
         advanceUntilIdle()
 
         // Health Connect still shows today while yesterday is selected.
-        vm.upload(today, readings)
+        vm.upload(today, shanghai, readings)
         advanceUntilIdle()
 
         assertTrue(healthSync.uploads.isEmpty())
@@ -508,5 +518,100 @@ class DailyHealthViewModelTest {
         vm.previousDay()
         advanceUntilIdle()
         assertNull(vm.editing.notYet)
+    }
+
+    // Regressions from the independent review of PR #220 (34789d8).
+
+    @Test
+    fun aFailedUploadAfterADateSwitchStaysOnItsOwnDay() = runTest(dispatcher) {
+        healthSync.settings = healthSync.settings.copy(enabled = true)
+        healthSync.days[today] = CloudHealthDay("00000000-0000-4000-8000-000000000009", today, "Europe/London", "2026-12-03T01:00:00Z")
+        val yesterday = today.minusDays(1)
+        healthSync.days[yesterday] = CloudHealthDay("00000000-0000-4000-8000-000000000008", yesterday, "Asia/Shanghai", "2026-12-02T01:00:00Z")
+        val vm = viewModel()
+
+        vm.upload(today, shanghai, readings) // will meet HEALTH_SYNC_TIMEZONE_CONFLICT
+        vm.previousDay()
+        advanceUntilIdle()
+
+        val cloud = vm.uiState.value.cloud
+        assertEquals(yesterday, vm.uiState.value.date)
+        assertNull(cloud.error)
+        assertFalse(cloud.timezoneConflict)
+        assertNull(cloud.busy)
+        assertEquals(yesterday, (cloud.day as CloudDayState.Stored).day.date)
+        assertTrue(healthSync.days.containsKey(yesterday))
+    }
+
+    @Test
+    fun theUploadIsLabelledWithTheZoneHealthConnectReadIn() = runTest(dispatcher) {
+        // The screen opened in Shanghai (support clock); the device then moved to London and Health
+        // Connect read the day window there.
+        healthSync.settings = healthSync.settings.copy(enabled = true)
+        val daily = viewModel()
+        val source = FakeHealthSource().apply {
+            grant(HealthMetric.STEPS)
+            readings[HealthMetric.STEPS] = HealthReading.Steps(4_321)
+        }
+        val london = ZoneId.of("Europe/London")
+        val health = HealthViewModel(source, MutableZoneClock(clock.instant(), london))
+        health.onVisible()
+        advanceUntilIdle()
+        val ready = health.uiState.value as HealthUiState.Ready
+        assertEquals(london, ready.zone)
+        assertEquals(london, source.windows.last().zone)
+
+        daily.upload(ready.date, ready.zone, readingsOnScreen(ready, ready.date))
+        advanceUntilIdle()
+
+        assertEquals("Europe/London", healthSync.uploads.single().timezone)
+    }
+
+    @Test
+    fun dayBoundsFollowATimeZoneChange() = runTest(dispatcher) {
+        val zoneClock = MutableZoneClock(clock.instant(), shanghai) // 2026-12-03 10:00 in Shanghai
+        val vm = viewModel(zoneClock = zoneClock)
+        assertEquals(today, vm.uiState.value.today)
+
+        zoneClock.zoneId = ZoneId.of("America/Los_Angeles") // 2026-12-02 18:00 there
+        vm.onVisible()
+
+        assertEquals(today.minusDays(1), vm.uiState.value.today)
+        assertEquals(today.minusDays(1 + HealthPolicy.HISTORY_DAYS), vm.uiState.value.earliest)
+    }
+
+    @Test
+    fun aDraftIsWrittenEvenWhenTheScreenIsClearedRightAfterHiding() = runTest(dispatcher) {
+        val owner = ViewModelStore()
+        val vm = ViewModelProvider(owner, DailyHealthViewModel.factory(ACCOUNT_A, support()))[DailyHealthViewModel::class.java]
+        advanceUntilIdle()
+        vm.setNote("返回前刚输入")
+
+        vm.onHidden()
+        owner.clear()
+        advanceUntilIdle()
+
+        assertEquals("返回前刚输入", store.read(ACCOUNT_A, today)!!.form.note)
+    }
+
+    @Test
+    fun aQueuedSaveThatLandedIsNotMistakenForAConflictOverFormatting() = runTest(dispatcher) {
+        // The server stored "7.5" and the trimmed note; the draft still holds what was typed.
+        wellbeing.store(today, WellbeingPayload(mapOf(WellbeingRating.MOOD to 5), BigDecimal("7.5"), null, "睡得还行"))
+        store.write(
+            ACCOUNT_A,
+            today,
+            WellbeingDraft(
+                form = WellbeingForm(sleepHours = "7.50", note = "  睡得还行 ").withRating(WellbeingRating.MOOD, 5),
+                base = WellbeingBase.EmptyDay,
+                pendingSave = true,
+            ),
+        )
+
+        val vm = viewModel()
+
+        assertEquals(WellbeingStatus.Synced, vm.editing.status)
+        assertEquals("7.5", vm.editing.form.sleepHours)
+        assertNull(store.read(ACCOUNT_A, today))
     }
 }

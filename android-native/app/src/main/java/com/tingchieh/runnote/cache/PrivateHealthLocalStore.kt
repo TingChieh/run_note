@@ -122,7 +122,11 @@ class PrivateHealthLocalStore(
         }
     }
 
-    /** Keeps every draft waiting to be saved, and only the most recently edited of the others. */
+    /**
+     * Keeps at most [MAX_DRAFTS] drafts: those waiting to be saved first, then the most recently
+     * edited of the others. Pending drafts beyond the limit (not reachable within the 30-day
+     * window) would be dropped oldest first.
+     */
     private fun bounded(drafts: Map<String, WellbeingDraft>): Map<String, WellbeingDraft> {
         if (drafts.size <= MAX_DRAFTS) return drafts
         val keep = drafts.entries

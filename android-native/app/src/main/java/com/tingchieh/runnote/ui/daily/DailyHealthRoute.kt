@@ -79,7 +79,7 @@ fun DailyHealthRoute(
             onConfirmEnableUpload = dailyViewModel::confirmEnable,
             onDisableUpload = dailyViewModel::disableUpload,
             onUpload = {
-                (health as? HealthUiState.Ready)?.let { ready -> dailyViewModel.upload(ready.date, readingsOnScreen(ready, ready.date)) }
+                (health as? HealthUiState.Ready)?.let { ready -> dailyViewModel.upload(ready.date, ready.zone, readingsOnScreen(ready, ready.date)) }
             },
             onRequestDeleteCloudDay = dailyViewModel::requestDeleteDay,
             onConfirmDeleteCloudDay = dailyViewModel::confirmDeleteDay,

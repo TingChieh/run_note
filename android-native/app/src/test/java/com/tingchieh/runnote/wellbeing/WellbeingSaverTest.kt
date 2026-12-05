@@ -1,6 +1,5 @@
 package com.tingchieh.runnote.wellbeing
 
-import org.junit.Assert.assertFalse
 import com.tingchieh.runnote.cache.WellbeingDraft
 import com.tingchieh.runnote.data.CompanionApiException
 import com.tingchieh.runnote.testing.ACCOUNT_A
@@ -11,6 +10,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -204,5 +204,23 @@ class WellbeingSaverTest {
         saver.flushPending(ACCOUNT_A)
 
         assertNull(store.read(ACCOUNT_A, day))
+    }
+
+    @Test
+    fun aDayOutOfRetriesDoesNotHoldBackLaterDays() = runTest {
+        val earlier = day.minusDays(1)
+        store.write(
+            ACCOUNT_A,
+            earlier,
+            WellbeingDraft(form = form, base = WellbeingBase.EmptyDay, pendingSave = true, attempts = WellbeingSaver.MAX_AUTOMATIC_ATTEMPTS - 1),
+        )
+        store.write(ACCOUNT_A, day, WellbeingDraft(form = form, base = WellbeingBase.EmptyDay, pendingSave = true))
+        remote.failures += CompanionApiException.ServerError(503, null, "服务器暂时无法处理请求（HTTP 503）")
+
+        assertEquals(1, saver.flushPending(ACCOUNT_A))
+
+        assertEquals(WellbeingSaver.GAVE_UP_MESSAGE, store.read(ACCOUNT_A, earlier)!!.blockedReason)
+        assertNull(store.read(ACCOUNT_A, day))
+        assertEquals("合成备注", remote.entries.getValue(day).note)
     }
 }
