@@ -257,4 +257,15 @@ class WellbeingTrendsScreenUiTest {
             .performScrollTo()
             .assertIsDisplayed()
     }
+
+    @Test
+    fun showsReportEntryWhenOffered() {
+        var opened = 0
+        show(
+            state = WellbeingTrendsUiState(loading = false, trends = sampleTrends(), sideEffectDay = end, sideEffectNames = emptyList()),
+            actions = WellbeingTrendsActions(onOpenReport = { opened++ }),
+        )
+        compose.onNodeWithTag("trends_open_report").performScrollTo().performClick()
+        assertEquals(1, opened)
+    }
 }

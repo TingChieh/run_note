@@ -15,6 +15,7 @@ fun WellbeingTrendsRoute(
     remote: WellbeingRemote,
     isOnline: () -> Boolean,
     accountKey: String,
+    onOpenReport: (() -> Unit)? = null,
 ) {
     val viewModel: WellbeingTrendsViewModel = viewModel(
         key = "wellbeing_trends_$accountKey",
@@ -28,6 +29,7 @@ fun WellbeingTrendsRoute(
             onRetry = viewModel::retry,
             onSelectSideEffectDay = viewModel::selectSideEffectDay,
             onRetrySideEffectDay = viewModel::retrySideEffectDay,
+            onOpenReport = onOpenReport,
         ),
     )
 }

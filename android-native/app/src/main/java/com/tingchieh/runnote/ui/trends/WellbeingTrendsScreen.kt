@@ -23,6 +23,8 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import com.tingchieh.runnote.ui.components.FeedbackTone
+import com.tingchieh.runnote.ui.components.RunNoteButton
+import com.tingchieh.runnote.ui.components.RunNoteButtonEmphasis
 import com.tingchieh.runnote.ui.components.RunNoteFeedbackState
 import com.tingchieh.runnote.ui.components.RunNoteSegmentOption
 import com.tingchieh.runnote.ui.components.RunNoteSegmentedSelector
@@ -42,6 +44,7 @@ data class WellbeingTrendsActions(
     val onRetry: () -> Unit = {},
     val onSelectSideEffectDay: (LocalDate) -> Unit = {},
     val onRetrySideEffectDay: () -> Unit = {},
+    val onOpenReport: (() -> Unit)? = null,
 )
 
 @Composable
@@ -100,6 +103,16 @@ fun WellbeingTrendsScreen(
                 onSelect = actions.onSelectRange,
                 modifier = column.testTag("trends_range_selector"),
             )
+
+            actions.onOpenReport?.let { openReport ->
+                RunNoteButton(
+                    text = "查看总结与导出 CSV",
+                    onClick = openReport,
+                    emphasis = RunNoteButtonEmphasis.Tonal,
+                    fullWidth = true,
+                    modifier = column.testTag("trends_open_report"),
+                )
+            }
 
             Text(
                 text = TRENDS_HINT,
