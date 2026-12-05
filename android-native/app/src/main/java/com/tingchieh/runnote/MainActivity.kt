@@ -87,6 +87,7 @@ class MainActivity : ComponentActivity() {
                     uploadApi = app.recordingUploadApi,
                     wellbeingApi = app.wellbeingApi,
                     healthSyncApi = app.healthSyncApi,
+                    medicationApi = app.medicationApi,
                 )
                 val repository = CachingCompanionRepository(remote, app.cacheStore)
                 val offline = OfflineSupport(
@@ -109,6 +110,7 @@ class MainActivity : ComponentActivity() {
                 val daily = DailyHealthSupport(
                     wellbeing = remote,
                     healthSync = remote,
+                    medications = remote,
                     saver = WellbeingSaver(remote, app.privateHealthStore),
                     drafts = app.privateHealthStore,
                     settingsCache = app.privateHealthStore,

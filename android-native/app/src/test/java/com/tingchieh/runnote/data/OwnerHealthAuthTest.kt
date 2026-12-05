@@ -12,6 +12,17 @@ import com.tingchieh.runnote.healthsync.HealthSyncApi
 import com.tingchieh.runnote.healthsync.HealthSyncSettings
 import com.tingchieh.runnote.healthsync.HealthSyncUploadResult
 import com.tingchieh.runnote.testing.session
+import com.tingchieh.runnote.wellbeing.BatchDosePayload
+import com.tingchieh.runnote.wellbeing.BatchDoseResult
+import com.tingchieh.runnote.wellbeing.Dose
+import com.tingchieh.runnote.wellbeing.DosePatch
+import com.tingchieh.runnote.wellbeing.DosePayload
+import com.tingchieh.runnote.wellbeing.Medication
+import com.tingchieh.runnote.wellbeing.MedicationApi
+import com.tingchieh.runnote.wellbeing.MedicationPatch
+import com.tingchieh.runnote.wellbeing.MedicationPayload
+import com.tingchieh.runnote.wellbeing.StockAction
+import com.tingchieh.runnote.wellbeing.StockPayload
 import com.tingchieh.runnote.wellbeing.WellbeingApi
 import com.tingchieh.runnote.wellbeing.WellbeingBase
 import com.tingchieh.runnote.wellbeing.WellbeingDay
@@ -22,6 +33,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import java.math.BigDecimal
 import java.time.LocalDate
 
 /** Wellbeing and health-sync calls use the Bearer session, refresh once on 401, and check the account. */
@@ -88,6 +100,27 @@ class OwnerHealthAuthTest {
         override suspend fun deleteAll(serverUrl: String, accessToken: String, disable: Boolean): Int = error("unused")
     }
 
+    private class RecordingMedicationApi : MedicationApi {
+        val calls = mutableListOf<String>()
+        private fun record(name: String, token: String) {
+            calls += "$name:$token"
+            if (token != "access-fresh") throw CompanionApiException.Unauthorized()
+        }
+        override suspend fun listMedications(serverUrl: String, accessToken: String): List<Medication> {
+            record("list", accessToken)
+            return emptyList()
+        }
+        override suspend fun createMedication(serverUrl: String, accessToken: String, payload: MedicationPayload): Medication = error("unused")
+        override suspend fun updateMedication(serverUrl: String, accessToken: String, id: String, patch: MedicationPatch): Medication = error("unused")
+        override suspend fun deleteMedication(serverUrl: String, accessToken: String, id: String) = record("delete", accessToken)
+        override suspend fun changeStock(serverUrl: String, accessToken: String, id: String, action: StockAction, payload: StockPayload): Medication =
+            error("unused")
+        override suspend fun createDose(serverUrl: String, accessToken: String, payload: DosePayload): Dose = error("unused")
+        override suspend fun batchDoses(serverUrl: String, accessToken: String, payload: BatchDosePayload): BatchDoseResult = error("unused")
+        override suspend fun updateDose(serverUrl: String, accessToken: String, id: String, patch: DosePatch): Dose = error("unused")
+        override suspend fun deleteDose(serverUrl: String, accessToken: String, id: String) = record("delete_dose", accessToken)
+    }
+
     private val unusedReads = object : CompanionApi {
         override suspend fun getSummary(serverUrl: String, accessToken: String, dateFrom: String?, dateTo: String?) = error("unused")
         override suspend fun getTrends(serverUrl: String, accessToken: String, dateFrom: String, dateTo: String, period: String) = error("unused")
@@ -100,13 +133,53 @@ class OwnerHealthAuthTest {
         override suspend fun getFootprintProvinces(serverUrl: String, accessToken: String, year: Int?) = error("unused")
     }
 
-    private fun repository(signedIn: StoredAuthSession, auth: RotatingAuthApi, wellbeing: WellbeingApi, healthSync: HealthSyncApi) =
-        AuthorizedCompanionRepository(
-            api = unusedReads,
-            authRepository = MobileAuthRepository(auth, MemoryTokenStore(signedIn), "Test", "2.7.4", allowDebugLoopbackHttp = false),
-            wellbeingApi = wellbeing,
-            healthSyncApi = healthSync,
-        )
+    private fun repository(
+        signedIn: StoredAuthSession,
+        auth: RotatingAuthApi,
+        wellbeing: WellbeingApi,
+        healthSync: HealthSyncApi,
+        medications: MedicationApi = RecordingMedicationApi(),
+    ) = AuthorizedCompanionRepository(
+        api = unusedReads,
+        authRepository = MobileAuthRepository(auth, MemoryTokenStore(signedIn), "Test", "2.7.4", allowDebugLoopbackHttp = false),
+        wellbeingApi = wellbeing,
+        healthSyncApi = healthSync,
+        medicationApi = medications,
+    )
+
+    @Test
+    fun medicationCallsRefreshOnceOn401() = runTest {
+        val a = session("user-a", access = "access-expired")
+        val auth = RotatingAuthApi(a)
+        val medications = RecordingMedicationApi()
+        val repo = repository(a, auth, RecordingWellbeingApi(), RecordingHealthSyncApi(), medications)
+
+        repo.listMedications(accountKeyOf(a))
+
+        assertEquals(1, auth.refreshCalls)
+        assertEquals(listOf("list:access-expired", "list:access-fresh"), medications.calls)
+    }
+
+    @Test
+    fun anotherAccountsMedicationRequestIsRefusedBeforeAnythingIsSent() = runTest {
+        val a = session("user-a")
+        val b = session("user-b")
+        val sameUserOtherServer = session("user-a", server = "https://other.example.test")
+        val medications = RecordingMedicationApi()
+        val wellbeing = RecordingWellbeingApi()
+        val repo = repository(b, RotatingAuthApi(b), wellbeing, RecordingHealthSyncApi(), medications)
+        val id = "0b7b7c3e-6a1f-4d2c-9a65-8f1d2a7c0e11"
+
+        listOf(accountKeyOf(a), accountKeyOf(sameUserOtherServer)).forEach { key ->
+            expectMismatch { repo.listMedications(key) }
+            expectMismatch { repo.deleteMedication(key, id) }
+            expectMismatch { repo.deleteDose(key, id) }
+            expectMismatch { repo.changeStock(key, id, StockAction.COUNT, StockPayload(0, BigDecimal.ZERO)) }
+            expectMismatch { repo.getDoseDay(key, LocalDate.parse("2026-12-03")) }
+        }
+        assertTrue(medications.calls.isEmpty())
+        assertTrue(wellbeing.tokens.isEmpty())
+    }
 
     @Test
     fun refreshesOnceOn401() = runTest {

@@ -4,6 +4,16 @@ import com.tingchieh.runnote.healthsync.CloudHealthDay
 import com.tingchieh.runnote.healthsync.HealthDailyAggregate
 import com.tingchieh.runnote.healthsync.HealthSyncSettings
 import com.tingchieh.runnote.healthsync.HealthSyncUploadResult
+import com.tingchieh.runnote.wellbeing.BatchDosePayload
+import com.tingchieh.runnote.wellbeing.BatchDoseResult
+import com.tingchieh.runnote.wellbeing.Dose
+import com.tingchieh.runnote.wellbeing.DosePatch
+import com.tingchieh.runnote.wellbeing.DosePayload
+import com.tingchieh.runnote.wellbeing.Medication
+import com.tingchieh.runnote.wellbeing.MedicationPatch
+import com.tingchieh.runnote.wellbeing.MedicationPayload
+import com.tingchieh.runnote.wellbeing.StockAction
+import com.tingchieh.runnote.wellbeing.StockPayload
 import com.tingchieh.runnote.wellbeing.WellbeingBase
 import com.tingchieh.runnote.wellbeing.WellbeingDay
 import com.tingchieh.runnote.wellbeing.WellbeingEntry
@@ -31,6 +41,33 @@ interface WellbeingRemote {
     ): WellbeingEntry
 
     suspend fun deleteWellbeingEntry(accountKey: String, day: LocalDate)
+}
+
+/**
+ * The owner's medicines, doses and stock, with the same per-call account check as [WellbeingRemote].
+ * Nothing is cached or queued: every change needs the server, which keeps the stock ledger.
+ */
+interface MedicationRemote {
+    suspend fun listMedications(accountKey: String): List<Medication>
+
+    suspend fun createMedication(accountKey: String, payload: MedicationPayload): Medication
+
+    suspend fun updateMedication(accountKey: String, id: String, patch: MedicationPatch): Medication
+
+    suspend fun deleteMedication(accountKey: String, id: String)
+
+    suspend fun changeStock(accountKey: String, id: String, action: StockAction, payload: StockPayload): Medication
+
+    /** The day's doses (and the account's today and time zone) from `GET /days/{day}`. */
+    suspend fun getDoseDay(accountKey: String, day: LocalDate): WellbeingDay
+
+    suspend fun createDose(accountKey: String, payload: DosePayload): Dose
+
+    suspend fun batchDoses(accountKey: String, payload: BatchDosePayload): BatchDoseResult
+
+    suspend fun updateDose(accountKey: String, id: String, patch: DosePatch): Dose
+
+    suspend fun deleteDose(accountKey: String, id: String)
 }
 
 /** Opt-in cloud daily health summaries, with the same account check as [WellbeingRemote]. */

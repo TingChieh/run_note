@@ -8,6 +8,7 @@ import com.tingchieh.runnote.cache.WellbeingDraft
 import com.tingchieh.runnote.cache.WellbeingDraftStore
 import com.tingchieh.runnote.data.CompanionApiException
 import com.tingchieh.runnote.data.HealthSyncRemote
+import com.tingchieh.runnote.data.MedicationRemote
 import com.tingchieh.runnote.data.OwnerAccountMismatchException
 import com.tingchieh.runnote.data.WellbeingRemote
 import com.tingchieh.runnote.data.conflictCode
@@ -52,6 +53,8 @@ class DailyHealthSupport(
     val settingsCache: HealthSyncSettingsCache,
     val isOnline: () -> Boolean,
     val networkAvailable: Flow<Unit>,
+    /** Medicines, doses and stock; null where the medications screen is not offered. */
+    val medications: MedicationRemote? = null,
     /**
      * Fixed clock for tests. Null in the app: the device's current time zone is read on every use, so
      * "today" and the day bounds follow a time-zone change without recreating the screen.

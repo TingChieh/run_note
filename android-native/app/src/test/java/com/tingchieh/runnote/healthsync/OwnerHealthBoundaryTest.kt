@@ -9,8 +9,9 @@ import java.io.File
  * Privacy boundaries for the daily screen (item 272 P1):
  * - the upload and journal code never reads or writes Health Connect itself, never runs in the
  *   background, and never logs; Health Connect values reach it only as the explicit daily aggregate;
- * - wellbeing and cloud-health code is reachable only from the owner-only daily screen and its
- *   wiring, so it cannot drift into sharing, showcase, together or AI features.
+ * - wellbeing (including medicines, doses and stock, item 272 P2A) and cloud-health code is reachable
+ *   only from the owner-only daily screen and its wiring, so it cannot drift into sharing, showcase,
+ *   together or AI features.
  */
 class OwnerHealthBoundaryTest {
 
@@ -34,7 +35,7 @@ class OwnerHealthBoundaryTest {
 
     @Test
     fun uploadAndJournalCodeCannotTouchHealthConnectBackgroundWorkOrLogs() {
-        val files = sources("healthsync", "wellbeing", "ui/daily")
+        val files = sources("healthsync", "wellbeing", "ui/daily", "ui/medications")
         assertTrue(files.size >= 8)
         val forbidden = listOf(
             "HealthConnectClient", "insertRecords", "updateRecords", "deleteRecords", "readRecords",
@@ -50,8 +51,11 @@ class OwnerHealthBoundaryTest {
     }
 
     @Test
-    fun wellbeingAndCloudHealthAreOnlyReachableFromTheDailyScreen() {
-        val owned = listOf("runnote.wellbeing", "runnote.healthsync", "runnote.ui.daily", "WellbeingRemote", "HealthSyncRemote")
+    fun wellbeingMedicationsAndCloudHealthAreOnlyReachableFromTheDailyScreen() {
+        val owned = listOf(
+            "runnote.wellbeing", "runnote.healthsync", "runnote.ui.daily", "runnote.ui.medications",
+            "WellbeingRemote", "HealthSyncRemote", "MedicationRemote",
+        )
         val allowed = setOf(
             "data/AuthorizedCompanionRepository.kt",
             "data/OwnerHealthRemote.kt",
@@ -61,7 +65,7 @@ class OwnerHealthBoundaryTest {
             "ui/RunNoteApp.kt",
             "ui/screens/CompanionShell.kt",
         )
-        val ownDirs = listOf("wellbeing/", "healthsync/", "ui/daily/")
+        val ownDirs = listOf("wellbeing/", "healthsync/", "ui/daily/", "ui/medications/")
         val referencing = main.walkTopDown()
             .filter { it.extension == "kt" }
             .map { it.relativeTo(main).invariantSeparatorsPath to it.readText() }

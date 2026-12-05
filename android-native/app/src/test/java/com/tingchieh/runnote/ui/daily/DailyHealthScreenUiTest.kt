@@ -328,4 +328,28 @@ class DailyHealthScreenUiTest {
         compose.onNodeWithTag("wellbeing_not_yet").performScrollTo().assertShows("还没到")
         compose.onNodeWithTag("wellbeing_save").performScrollTo().assertIsNotEnabled()
     }
+
+    @Test
+    fun medicationsAreOneTapFromTheDayOnlyWhenOffered() {
+        show(dailyState())
+        compose.onNodeWithTag("daily_medications_card").assertDoesNotExist()
+    }
+
+    @Test
+    fun theMedicationsEntryOpensTheMedicationsScreen() {
+        var opened = 0
+        compose.setContent {
+            RunNoteTheme {
+                DailyHealthScreen(
+                    state = dailyState(),
+                    health = fixtureHealth,
+                    actions = actions.copy(onOpenMedications = { opened++ }),
+                    zone = ZoneId.of("Asia/Shanghai"),
+                )
+            }
+        }
+        compose.onNodeWithTag("daily_medications_card").performScrollTo().assertShows("用药")
+        compose.onNodeWithTag("daily_open_medications").performScrollTo().performClick()
+        assertEquals(1, opened)
+    }
 }

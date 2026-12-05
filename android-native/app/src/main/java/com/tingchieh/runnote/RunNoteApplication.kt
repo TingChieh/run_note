@@ -22,6 +22,7 @@ import com.tingchieh.runnote.server.SharedPreferencesServerConfigStore
 import com.tingchieh.runnote.server.runNoteHttpClient
 import com.tingchieh.runnote.ui.theme.AppearancePreferenceStore
 import com.tingchieh.runnote.ui.theme.SharedPreferencesAppearanceStore
+import com.tingchieh.runnote.wellbeing.OkHttpMedicationApi
 import com.tingchieh.runnote.wellbeing.OkHttpWellbeingApi
 
 class RunNoteApplication : Application() {
@@ -122,6 +123,8 @@ class RunNoteApplication : Application() {
     }
 
     val wellbeingApi: OkHttpWellbeingApi by lazy { OkHttpWellbeingApi(httpClient = sharedHttpClient) }
+
+    val medicationApi: OkHttpMedicationApi by lazy { OkHttpMedicationApi(httpClient = sharedHttpClient) }
 
     val healthSyncApi: OkHttpHealthSyncApi by lazy { OkHttpHealthSyncApi(httpClient = sharedHttpClient) }
 

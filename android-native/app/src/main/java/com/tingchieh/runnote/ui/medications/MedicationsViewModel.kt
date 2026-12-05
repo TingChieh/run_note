@@ -1,0 +1,639 @@
+package com.tingchieh.runnote.ui.medications
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.tingchieh.runnote.data.CompanionApiException
+import com.tingchieh.runnote.data.MedicationRemote
+import com.tingchieh.runnote.data.OwnerAccountMismatchException
+import com.tingchieh.runnote.data.conflictCode
+import com.tingchieh.runnote.data.isTransient
+import com.tingchieh.runnote.wellbeing.BatchForm
+import com.tingchieh.runnote.wellbeing.Dose
+import com.tingchieh.runnote.wellbeing.DoseForm
+import com.tingchieh.runnote.wellbeing.DosePayload
+import com.tingchieh.runnote.wellbeing.DoseQuantity
+import com.tingchieh.runnote.wellbeing.FormCheck
+import com.tingchieh.runnote.wellbeing.Medication
+import com.tingchieh.runnote.wellbeing.MedicationField
+import com.tingchieh.runnote.wellbeing.MedicationForm
+import com.tingchieh.runnote.wellbeing.MedicationLimits
+import com.tingchieh.runnote.wellbeing.MedicationText
+import com.tingchieh.runnote.wellbeing.MedicationValidation
+import com.tingchieh.runnote.wellbeing.QuantityMode
+import com.tingchieh.runnote.wellbeing.StockAction
+import com.tingchieh.runnote.wellbeing.StockForm
+import com.tingchieh.runnote.wellbeing.WellbeingSaver
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.math.BigDecimal
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
+
+/**
+ * Medicines, their stock, and the doses of one account-local day.
+ *
+ * The server is the only source of truth: nothing here is cached or queued, every change needs a
+ * reachable server, and stock is always the server's figure after the change (a dose edit or delete
+ * corrects it through the server's ledger). A change that fails keeps the editor and what was typed;
+ * nothing is retried automatically.
+ */
+class MedicationsViewModel(
+    private val accountKey: String,
+    initialDate: LocalDate,
+    accountTimezone: String?,
+    private val remote: MedicationRemote,
+    private val isOnline: () -> Boolean,
+    private val fixedClock: Clock? = null,
+) : ViewModel() {
+
+    private val clock: Clock get() = fixedClock ?: Clock.systemUTC()
+
+    private val _uiState = MutableStateFlow(initialState(initialDate, accountTimezone))
+    val uiState: StateFlow<MedicationsUiState> = _uiState.asStateFlow()
+
+    private var medicationsJob: Job? = null
+    private var dosesJob: Job? = null
+
+    init {
+        loadMedications()
+        loadDoses()
+    }
+
+    private fun initialState(initialDate: LocalDate, timezone: String?): MedicationsUiState {
+        val zone = zoneOf(timezone) ?: ZoneId.systemDefault()
+        val today = LocalDate.now(clock.withZone(zone))
+        val date = if (initialDate.isAfter(today)) today else initialDate
+        return MedicationsUiState(date = date, today = today, zone = zone)
+    }
+
+    private fun zoneOf(name: String?): ZoneId? = name?.let { runCatching { ZoneId.of(it) }.getOrNull() }
+
+    private fun now(): Instant = clock.instant()
+
+    private val state get() = _uiState.value
+
+    // region Loading
+
+    fun retry() {
+        loadMedications()
+        loadDoses()
+    }
+
+    /**
+     * [quiet]: a refresh after a change. If it fails the lists already on screen stay (the change
+     * itself has reported its outcome); only a first load shows the failure in place of the list.
+     */
+    private fun loadMedications(quiet: Boolean = false) {
+        medicationsJob?.cancel()
+        medicationsJob = viewModelScope.launch {
+            if (!quiet || state.medications !is MedicationListState.Ready) {
+                _uiState.update { it.copy(medications = MedicationListState.Loading) }
+            }
+            val next = try {
+                MedicationListState.Ready(remote.listMedications(accountKey))
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: CompanionApiException.NotFound) {
+                MedicationListState.Unavailable(WellbeingSaver.UNAVAILABLE_MESSAGE)
+            } catch (error: Exception) {
+                if (quiet && state.medications is MedicationListState.Ready) return@launch
+                MedicationListState.Failed(loadMessage(error), offline = (error as? CompanionApiException)?.isTransient == true)
+            }
+            _uiState.update { it.copy(medications = next) }
+        }
+    }
+
+    private fun loadDoses(quiet: Boolean = false) {
+        dosesJob?.cancel()
+        val date = state.date
+        dosesJob = viewModelScope.launch {
+            if (!quiet || state.doses !is DoseListState.Ready) {
+                _uiState.update { it.copy(doses = DoseListState.Loading) }
+            }
+            try {
+                val day = remote.getDoseDay(accountKey, date)
+                _uiState.update {
+                    if (it.date != date) return@update it
+                    it.copy(
+                        doses = DoseListState.Ready(day.doses),
+                        today = day.today,
+                        zone = zoneOf(day.timezone) ?: it.zone,
+                    )
+                }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                if (quiet && state.doses is DoseListState.Ready) return@launch
+                val failed = when (error) {
+                    is CompanionApiException.NotFound -> DoseListState.Failed(WellbeingSaver.UNAVAILABLE_MESSAGE, offline = false)
+                    else -> DoseListState.Failed(loadMessage(error), offline = (error as? CompanionApiException)?.isTransient == true)
+                }
+                _uiState.update { if (it.date == date) it.copy(doses = failed) else it }
+            }
+        }
+    }
+
+    private fun refreshAfterChange() {
+        loadMedications(quiet = true)
+        loadDoses(quiet = true)
+    }
+
+    private fun loadMessage(error: Exception): String = when (error) {
+        is CompanionApiException -> error.message
+        is OwnerAccountMismatchException -> error.message.orEmpty()
+        else -> "读取失败，请稍后重试"
+    }
+
+    // endregion
+
+    // region Day
+
+    fun previousDay() = selectDate(state.date.minusDays(1))
+
+    fun nextDay() = selectDate(state.date.plusDays(1))
+
+    fun selectDate(target: LocalDate) {
+        val current = state
+        if (current.busy || current.editor != null) return
+        if (target == current.date || target.isAfter(current.today) || target.isBefore(MedicationLimits.EARLIEST)) return
+        _uiState.update { it.copy(date = target, doses = DoseListState.Loading, confirm = null) }
+        loadDoses()
+    }
+
+    // endregion
+
+    // region Writes
+
+    private class Failure(val message: String, val refresh: Boolean, val nameTaken: Boolean = false)
+
+    /**
+     * [uncertain]: the write is not idempotent (a second send would log twice), so a lost answer
+     * says so and reloads the lists for the owner to check before trying again.
+     */
+    private fun describe(error: Throwable, uncertain: Boolean): Failure = when (error) {
+        is OwnerAccountMismatchException -> Failure(error.message.orEmpty(), refresh = false)
+        is CompanionApiException.NotFound -> Failure(NOT_FOUND_MESSAGE, refresh = true)
+        is CompanionApiException.NetworkError -> if (uncertain) {
+            Failure("${error.message.trimEnd('。')}。无法确认是否已保存，已尝试重新读取，请核对后再重试。", refresh = true)
+        } else {
+            Failure(error.message, refresh = false)
+        }
+        is CompanionApiException -> Failure(
+            error.message,
+            refresh = false,
+            nameTaken = error.conflictCode() == "MEDICATION_EXISTS",
+        )
+        is IllegalArgumentException -> Failure("记录标识无效，请刷新后重试", refresh = true)
+        else -> Failure("保存失败，请重试", refresh = false)
+    }
+
+    private fun write(uncertain: Boolean, block: suspend () -> Unit) {
+        val current = state
+        if (current.busy) return
+        if (!isOnline()) {
+            fail(Failure(OFFLINE_MESSAGE, refresh = false))
+            return
+        }
+        _uiState.update {
+            it.copy(
+                busy = true,
+                notice = null,
+                error = null,
+                editor = when (val editor = it.editor) {
+                    is MedicationEditor.EditMedication -> editor.copy(error = null)
+                    is MedicationEditor.EditDose -> editor.copy(error = null)
+                    is MedicationEditor.Stock -> editor.copy(error = null)
+                    is MedicationEditor.Batch -> editor.copy(error = null)
+                    null -> null
+                },
+            )
+        }
+        viewModelScope.launch {
+            try {
+                block()
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                val failure = describe(error, uncertain)
+                fail(failure)
+                if (failure.refresh) refreshAfterChange()
+            } finally {
+                _uiState.update { it.copy(busy = false) }
+            }
+        }
+    }
+
+    /** The message goes into the open editor (keeping what was typed), else above the lists. */
+    private fun fail(failure: Failure) {
+        _uiState.update { current ->
+            when (val editor = current.editor) {
+                is MedicationEditor.EditMedication -> current.copy(
+                    editor = editor.copy(
+                        error = failure.message,
+                        errors = if (failure.nameTaken) editor.errors + (MedicationField.NAME to failure.message) else editor.errors,
+                    ),
+                )
+                is MedicationEditor.EditDose -> current.copy(editor = editor.copy(error = failure.message))
+                is MedicationEditor.Stock -> current.copy(editor = editor.copy(error = failure.message))
+                is MedicationEditor.Batch -> current.copy(editor = editor.copy(error = failure.message))
+                null -> current.copy(error = failure.message, confirm = null)
+            }
+        }
+    }
+
+    private fun replace(saved: Medication) {
+        _uiState.update { current ->
+            val items = current.items
+            val next = if (items.any { it.id == saved.id }) items.map { if (it.id == saved.id) saved else it } else items + saved
+            current.copy(medications = MedicationListState.Ready(next))
+        }
+    }
+
+    private fun finish(notice: String) {
+        _uiState.update { it.copy(editor = null, confirm = null, notice = notice) }
+    }
+
+    fun closeEditor() {
+        if (state.busy) return
+        _uiState.update { it.copy(editor = null) }
+    }
+
+    fun dismissMessage() {
+        _uiState.update { it.copy(notice = null, error = null) }
+    }
+
+    fun cancelConfirm() {
+        if (state.busy) return
+        _uiState.update { it.copy(confirm = null) }
+    }
+
+    fun confirm() {
+        when (val confirm = state.confirm) {
+            is MedicationConfirm.DeleteMedication -> write(uncertain = false) {
+                remote.deleteMedication(accountKey, confirm.medication.id)
+                _uiState.update { current ->
+                    current.copy(medications = MedicationListState.Ready(current.items.filterNot { it.id == confirm.medication.id }))
+                }
+                finish("已移除 ${confirm.medication.name}（已记录的服药保留）")
+                loadDoses(quiet = true)
+            }
+            is MedicationConfirm.DeleteDose -> write(uncertain = false) {
+                remote.deleteDose(accountKey, confirm.dose.id)
+                finish("已删除 ${confirm.dose.medicationName} 的这条服药记录，库存已按服务器记录更新")
+                refreshAfterChange()
+            }
+            null -> Unit
+        }
+    }
+
+    // endregion
+
+    // region Medicines
+
+    private fun medication(id: String): Medication? = state.items.firstOrNull { it.id == id }
+
+    fun openAddMedication() {
+        if (state.busy) return
+        _uiState.update { it.copy(editor = MedicationEditor.EditMedication(null, MedicationForm()), notice = null, error = null, undo = null) }
+    }
+
+    fun openEditMedication(id: String) {
+        if (state.busy) return
+        val med = medication(id) ?: return
+        _uiState.update { it.copy(editor = MedicationEditor.EditMedication(med, MedicationForm.of(med)), notice = null, error = null, undo = null) }
+    }
+
+    fun updateMedicationForm(form: MedicationForm) = updateEditor<MedicationEditor.EditMedication> { it.copy(form = form) }
+
+    fun addSideEffect(name: String? = null) = updateEditor<MedicationEditor.EditMedication> { editor ->
+        val (form, problem) = MedicationValidation.addSideEffect(editor.form, name ?: editor.form.sideEffectText)
+        val errors = if (problem == null) editor.errors - MedicationField.SIDE_EFFECTS else editor.errors + (MedicationField.SIDE_EFFECTS to problem)
+        editor.copy(form = form, errors = errors)
+    }
+
+    fun removeSideEffect(name: String) = updateEditor<MedicationEditor.EditMedication> { editor ->
+        editor.copy(form = editor.form.copy(sideEffects = editor.form.sideEffects - name), errors = editor.errors - MedicationField.SIDE_EFFECTS)
+    }
+
+    fun submitMedication() {
+        val editor = state.editor as? MedicationEditor.EditMedication ?: return
+        if (state.busy) return
+        val original = editor.original
+        if (original == null) {
+            when (val check = MedicationValidation.validateNew(editor.form)) {
+                is FormCheck.Invalid -> setEditor(editor.copy(errors = check.errors, error = null))
+                is FormCheck.Valid -> {
+                    setEditor(editor.copy(errors = emptyMap()))
+                    write(uncertain = true) {
+                        val created = remote.createMedication(accountKey, check.value.payload)
+                        replace(created)
+                        val stock = check.value.initialStock
+                        if (stock == null) {
+                            finish("已添加 ${created.name}")
+                            return@write
+                        }
+                        // "How many do I have now" at set-up time is a first stocktake.
+                        try {
+                            replace(remote.changeStock(accountKey, created.id, StockAction.COUNT, stock))
+                            finish("已添加 ${created.name}")
+                        } catch (cancel: CancellationException) {
+                            throw cancel
+                        } catch (error: Exception) {
+                            finish("已添加 ${created.name}，但库存没有保存（${describe(error, uncertain = false).message}），请稍后用“盘点”填写")
+                        }
+                    }
+                }
+            }
+        } else {
+            when (val check = MedicationValidation.validateEdit(editor.form, original)) {
+                is FormCheck.Invalid -> setEditor(editor.copy(errors = check.errors, error = null))
+                is FormCheck.Valid -> {
+                    if (check.value.isEmpty) {
+                        finish("没有需要保存的修改")
+                        return
+                    }
+                    setEditor(editor.copy(errors = emptyMap()))
+                    write(uncertain = false) {
+                        replace(remote.updateMedication(accountKey, original.id, check.value))
+                        finish("已保存 ${editor.form.name.trim()}")
+                    }
+                }
+            }
+        }
+    }
+
+    fun requestDeleteMedication(id: String) {
+        if (state.busy) return
+        val med = medication(id) ?: return
+        _uiState.update { it.copy(confirm = MedicationConfirm.DeleteMedication(med)) }
+    }
+
+    // endregion
+
+    // region One tap and undo
+
+    /** "Taken now": the medicine's usual pills (1 when none is set), at the current time. */
+    fun quickLog(id: String) {
+        val med = medication(id) ?: return
+        if (state.busy || state.editor != null) return
+        val zone = state.zone
+        val takenAt = now().truncatedTo(ChronoUnit.SECONDS).atZone(zone).toOffsetDateTime()
+        val pills = med.defaultPills ?: BigDecimal.ONE
+        write(uncertain = true) {
+            val dose = remote.createDose(
+                accountKey,
+                DosePayload(
+                    medicationName = med.name,
+                    medicationId = med.id,
+                    quantity = DoseQuantity.Pills(pills),
+                    takenAt = takenAt,
+                    regimen = med.regimen,
+                    note = null,
+                ),
+            )
+            val time = MedicationValidation.clockText(dose.takenAt.atZoneSameInstant(zone).toLocalTime())
+            _uiState.update {
+                it.copy(undo = UndoDose(dose.id, "已记录：${med.name} ${MedicationText.dose(dose, med.countUnit)}（$time）"))
+            }
+            refreshAfterChange()
+        }
+    }
+
+    fun undoQuickLog() {
+        val undo = state.undo ?: return
+        write(uncertain = false) {
+            try {
+                remote.deleteDose(accountKey, undo.doseId)
+            } catch (_: CompanionApiException.NotFound) {
+                // Already gone (deleted elsewhere): the undo has nothing left to do.
+            }
+            _uiState.update { it.copy(undo = null, notice = "已撤销这条记录，库存已恢复") }
+            refreshAfterChange()
+        }
+    }
+
+    fun dismissUndo() {
+        _uiState.update { it.copy(undo = null) }
+    }
+
+    // endregion
+
+    // region Stock
+
+    fun openStock(id: String, action: StockAction) {
+        if (state.busy) return
+        val med = medication(id) ?: return
+        val stock = med.stock
+        val form = if (action == StockAction.COUNT && stock != null) {
+            StockForm(
+                boxes = stock.boxes?.toString().orEmpty(),
+                pills = MedicationText.number(stock.loosePills ?: stock.pills.max(BigDecimal.ZERO), 2),
+            )
+        } else {
+            StockForm()
+        }
+        _uiState.update { it.copy(editor = MedicationEditor.Stock(med, action, form), notice = null, error = null, undo = null) }
+    }
+
+    fun updateStockForm(form: StockForm) = updateEditor<MedicationEditor.Stock> { it.copy(form = form) }
+
+    fun submitStock() {
+        val editor = state.editor as? MedicationEditor.Stock ?: return
+        if (state.busy) return
+        val before = medication(editor.medication.id) ?: editor.medication
+        when (val check = MedicationValidation.validateStock(editor.form, editor.action, before)) {
+            is FormCheck.Invalid -> setEditor(editor.copy(errors = check.errors, error = null))
+            is FormCheck.Valid -> {
+                setEditor(editor.copy(errors = emptyMap()))
+                // A restock adds pills, so a lost answer must not be resent blindly; a count sets an absolute figure.
+                write(uncertain = editor.action == StockAction.RESTOCK) {
+                    val saved = remote.changeStock(accountKey, before.id, editor.action, check.value)
+                    replace(saved)
+                    val verb = if (editor.action == StockAction.RESTOCK) "已补货" else "已盘点"
+                    finish("$verb：${before.name} 原有 ${MedicationText.stock(before)}，现有 ${MedicationText.stock(saved)}")
+                }
+            }
+        }
+    }
+
+    // endregion
+
+    // region Batch back-fill
+
+    fun openBatch(id: String) {
+        if (state.busy) return
+        val med = medication(id) ?: return
+        val today = state.today
+        val form = BatchForm(
+            start = today.minusDays(6).toString(),
+            end = today.toString(),
+            perDose = med.defaultPills?.let { MedicationText.number(it, 2) }.orEmpty(),
+        )
+        _uiState.update { it.copy(editor = MedicationEditor.Batch(med, form), notice = null, error = null, undo = null) }
+    }
+
+    fun updateBatchForm(form: BatchForm) = updateEditor<MedicationEditor.Batch> { it.copy(form = form) }
+
+    fun submitBatch() {
+        val editor = state.editor as? MedicationEditor.Batch ?: return
+        if (state.busy) return
+        when (val check = MedicationValidation.validateBatch(editor.form, editor.medication, state.today)) {
+            is FormCheck.Invalid -> setEditor(editor.copy(errors = check.errors, error = null))
+            is FormCheck.Valid -> {
+                setEditor(editor.copy(errors = emptyMap()))
+                // The server skips times already logged, so resending a batch never doubles it.
+                write(uncertain = false) {
+                    val result = remote.batchDoses(accountKey, check.value)
+                    val parts = buildList {
+                        add("已补录 ${result.created} 条")
+                        if (result.skippedExisting > 0) add("${result.skippedExisting} 条已存在已跳过")
+                        if (result.skippedFuture > 0) add("${result.skippedFuture} 条还没到时间已跳过")
+                    }
+                    finish("${editor.medication.name}：${parts.joinToString("，")}")
+                    refreshAfterChange()
+                }
+            }
+        }
+    }
+
+    // endregion
+
+    // region Doses of the day
+
+    private fun defaultTime(): String =
+        if (state.isToday) MedicationValidation.clockText(now().atZone(state.zone).toLocalTime()) else "08:00"
+
+    fun openAddDose() {
+        if (state.busy) return
+        val form = DoseForm(custom = state.items.isEmpty(), time = defaultTime())
+        _uiState.update { it.copy(editor = MedicationEditor.EditDose(null, form), notice = null, error = null, undo = null) }
+    }
+
+    fun openEditDose(id: String) {
+        if (state.busy) return
+        val dose = (state.doses as? DoseListState.Ready)?.doses?.firstOrNull { it.id == id } ?: return
+        val listed = dose.medicationId != null && state.items.any { it.id == dose.medicationId }
+        val form = DoseForm(
+            medicationId = dose.medicationId,
+            name = dose.medicationName,
+            custom = !listed,
+            mode = if (dose.pills != null) QuantityMode.PILLS else QuantityMode.AMOUNT,
+            pills = dose.pills?.let { MedicationText.number(it, 2) }.orEmpty(),
+            amount = dose.doseAmount?.takeIf { dose.pills == null }?.let { MedicationText.number(it) }.orEmpty(),
+            amountUnit = dose.doseUnit?.takeIf { dose.pills == null } ?: "mg",
+            time = MedicationValidation.clockText(dose.takenAt.atZoneSameInstant(state.zone).toLocalTime()),
+            regimen = dose.regimen,
+            note = dose.note.orEmpty(),
+        )
+        _uiState.update { it.copy(editor = MedicationEditor.EditDose(dose, form), notice = null, error = null, undo = null) }
+    }
+
+    /** Choosing a listed medicine fills in its name, and for a new dose its usual pills and type. */
+    fun pickDoseMedication(id: String?) = updateEditor<MedicationEditor.EditDose> { editor ->
+        if (id == null) return@updateEditor editor.copy(form = editor.form.copy(custom = true, medicationId = null, name = ""))
+        val med = medication(id) ?: return@updateEditor editor
+        val form = editor.form.copy(custom = false, medicationId = med.id, name = med.name)
+        editor.copy(
+            form = if (editor.original == null) {
+                form.copy(
+                    pills = med.defaultPills?.let { MedicationText.number(it, 2) } ?: form.pills,
+                    regimen = med.regimen,
+                )
+            } else {
+                form
+            },
+        )
+    }
+
+    fun updateDoseForm(form: DoseForm) = updateEditor<MedicationEditor.EditDose> { it.copy(form = form) }
+
+    fun submitDose() {
+        val editor = state.editor as? MedicationEditor.EditDose ?: return
+        if (state.busy) return
+        val form = editor.form
+        val unit = if (form.custom) MedicationLimits.DEFAULT_COUNT_UNIT else state.countUnitOf(form.medicationId)
+        val original = editor.original
+        if (original == null) {
+            when (val check = MedicationValidation.validateNewDose(form, state.date, state.zone, now(), unit)) {
+                is FormCheck.Invalid -> setEditor(editor.copy(errors = check.errors, error = null))
+                is FormCheck.Valid -> {
+                    setEditor(editor.copy(errors = emptyMap()))
+                    write(uncertain = true) {
+                        val dose = remote.createDose(accountKey, check.value)
+                        finish("已记录 ${dose.medicationName}")
+                        refreshAfterChange()
+                    }
+                }
+            }
+        } else {
+            when (val check = MedicationValidation.validateDoseEdit(form, original, state.zone, now(), unit)) {
+                is FormCheck.Invalid -> setEditor(editor.copy(errors = check.errors, error = null))
+                is FormCheck.Valid -> {
+                    if (check.value.isEmpty) {
+                        finish("没有需要保存的修改")
+                        return
+                    }
+                    setEditor(editor.copy(errors = emptyMap()))
+                    write(uncertain = false) {
+                        val saved = remote.updateDose(accountKey, original.id, check.value)
+                        finish(
+                            if (saved.entryDate != state.date) {
+                                "已保存，这条记录已移到 ${saved.entryDate}"
+                            } else {
+                                "已保存 ${saved.medicationName} 的服药记录"
+                            },
+                        )
+                        refreshAfterChange()
+                    }
+                }
+            }
+        }
+    }
+
+    fun requestDeleteDose(id: String) {
+        if (state.busy) return
+        val dose = (state.doses as? DoseListState.Ready)?.doses?.firstOrNull { it.id == id } ?: return
+        _uiState.update { it.copy(confirm = MedicationConfirm.DeleteDose(dose)) }
+    }
+
+    // endregion
+
+    private fun setEditor(editor: MedicationEditor) {
+        _uiState.update { it.copy(editor = editor) }
+    }
+
+    private inline fun <reified E : MedicationEditor> updateEditor(crossinline transform: (E) -> E) {
+        if (state.busy) return
+        _uiState.update { current ->
+            val editor = current.editor as? E ?: return@update current
+            current.copy(editor = transform(editor))
+        }
+    }
+
+    companion object {
+        const val OFFLINE_MESSAGE = "当前离线：用药记录需要联网才能保存，填写的内容已保留，联网后再试。"
+        const val NOT_FOUND_MESSAGE = "这条记录已不存在（可能已在其他设备删除），已重新读取。"
+
+        fun factory(
+            accountKey: String,
+            initialDate: LocalDate,
+            accountTimezone: String?,
+            remote: MedicationRemote,
+            isOnline: () -> Boolean,
+            clock: Clock? = null,
+        ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                MedicationsViewModel(accountKey, initialDate, accountTimezone, remote, isOnline, clock) as T
+        }
+    }
+}

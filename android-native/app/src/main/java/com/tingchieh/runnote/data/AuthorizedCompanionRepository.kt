@@ -14,6 +14,17 @@ import com.tingchieh.runnote.recording.RecordingUploadException
 import com.tingchieh.runnote.recording.RecordingUploadRequest
 import com.tingchieh.runnote.recording.RecordingUploadResult
 import com.tingchieh.runnote.recording.RecordingUploadSource
+import com.tingchieh.runnote.wellbeing.BatchDosePayload
+import com.tingchieh.runnote.wellbeing.BatchDoseResult
+import com.tingchieh.runnote.wellbeing.Dose
+import com.tingchieh.runnote.wellbeing.DosePatch
+import com.tingchieh.runnote.wellbeing.DosePayload
+import com.tingchieh.runnote.wellbeing.Medication
+import com.tingchieh.runnote.wellbeing.MedicationApi
+import com.tingchieh.runnote.wellbeing.MedicationPatch
+import com.tingchieh.runnote.wellbeing.MedicationPayload
+import com.tingchieh.runnote.wellbeing.StockAction
+import com.tingchieh.runnote.wellbeing.StockPayload
 import com.tingchieh.runnote.wellbeing.WellbeingApi
 import com.tingchieh.runnote.wellbeing.WellbeingBase
 import com.tingchieh.runnote.wellbeing.WellbeingDay
@@ -47,7 +58,8 @@ class AuthorizedCompanionRepository(
     private val uploadApi: RecordingUploadApi? = null,
     private val wellbeingApi: WellbeingApi? = null,
     private val healthSyncApi: HealthSyncApi? = null,
-) : CompanionRepository, ActivitySyncSource, RecordingUploadSource, WellbeingRemote, HealthSyncRemote {
+    private val medicationApi: MedicationApi? = null,
+) : CompanionRepository, ActivitySyncSource, RecordingUploadSource, WellbeingRemote, HealthSyncRemote, MedicationRemote {
 
     /**
      * The one write this client makes. The session is checked against the recording's account on
@@ -104,6 +116,38 @@ class AuthorizedCompanionRepository(
 
     override suspend fun deleteAllCloudHealth(accountKey: String, disable: Boolean): Int =
         forAccount(accountKey) { session -> healthSync().deleteAll(session.serverUrl, session.accessToken, disable) }
+
+    override suspend fun listMedications(accountKey: String): List<Medication> =
+        forAccount(accountKey) { session -> medications().listMedications(session.serverUrl, session.accessToken) }
+
+    override suspend fun createMedication(accountKey: String, payload: MedicationPayload): Medication =
+        forAccount(accountKey) { session -> medications().createMedication(session.serverUrl, session.accessToken, payload) }
+
+    override suspend fun updateMedication(accountKey: String, id: String, patch: MedicationPatch): Medication =
+        forAccount(accountKey) { session -> medications().updateMedication(session.serverUrl, session.accessToken, id, patch) }
+
+    override suspend fun deleteMedication(accountKey: String, id: String) =
+        forAccount(accountKey) { session -> medications().deleteMedication(session.serverUrl, session.accessToken, id) }
+
+    override suspend fun changeStock(accountKey: String, id: String, action: StockAction, payload: StockPayload): Medication =
+        forAccount(accountKey) { session -> medications().changeStock(session.serverUrl, session.accessToken, id, action, payload) }
+
+    override suspend fun getDoseDay(accountKey: String, day: LocalDate): WellbeingDay =
+        forAccount(accountKey) { session -> wellbeing().getDay(session.serverUrl, session.accessToken, day) }
+
+    override suspend fun createDose(accountKey: String, payload: DosePayload): Dose =
+        forAccount(accountKey) { session -> medications().createDose(session.serverUrl, session.accessToken, payload) }
+
+    override suspend fun batchDoses(accountKey: String, payload: BatchDosePayload): BatchDoseResult =
+        forAccount(accountKey) { session -> medications().batchDoses(session.serverUrl, session.accessToken, payload) }
+
+    override suspend fun updateDose(accountKey: String, id: String, patch: DosePatch): Dose =
+        forAccount(accountKey) { session -> medications().updateDose(session.serverUrl, session.accessToken, id, patch) }
+
+    override suspend fun deleteDose(accountKey: String, id: String) =
+        forAccount(accountKey) { session -> medications().deleteDose(session.serverUrl, session.accessToken, id) }
+
+    private fun medications(): MedicationApi = requireNotNull(medicationApi) { "This repository has no medication client" }
 
     private fun wellbeing(): WellbeingApi = requireNotNull(wellbeingApi) { "This repository has no wellbeing client" }
 
