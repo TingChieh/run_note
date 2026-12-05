@@ -68,30 +68,30 @@ fun escapeJavaString(value: String): String =
 
 val repoRootDir = rootProject.projectDir.parentFile
 
-fun parseUnifiedVersion(versionFile: File): Pair<String, Int> {
+fun parseAppVersion(versionFile: File): Pair<String, Int> {
     if (!versionFile.isFile) {
-        throw GradleException("Missing unified version source: ${versionFile.absolutePath}")
+        throw GradleException("Missing App version source: ${versionFile.absolutePath}")
     }
     val raw = versionFile.readText(Charsets.UTF_8).trim()
     val match = Regex("^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-(alpha|beta|rc)\\.([1-9][0-9]*))?$")
         .matchEntire(raw)
-        ?: throw GradleException("Invalid SemVer in VERSION: '$raw'")
+        ?: throw GradleException("Invalid SemVer in versions/app: '$raw'")
     val major = match.groupValues[1].toInt()
     val minor = match.groupValues[2].toInt()
     val patch = match.groupValues[3].toInt()
     val stage = match.groupValues[4]
     val preNum = match.groupValues[5].toIntOrNull()
     val stageCode = when (stage) {
-        "alpha" -> 100 + (preNum ?: throw GradleException("Missing alpha number in VERSION: '$raw'"))
-        "beta" -> 200 + (preNum ?: throw GradleException("Missing beta number in VERSION: '$raw'"))
-        "rc" -> 300 + (preNum ?: throw GradleException("Missing rc number in VERSION: '$raw'"))
+        "alpha" -> 100 + (preNum ?: throw GradleException("Missing alpha number in versions/app: '$raw'"))
+        "beta" -> 200 + (preNum ?: throw GradleException("Missing beta number in versions/app: '$raw'"))
+        "rc" -> 300 + (preNum ?: throw GradleException("Missing rc number in versions/app: '$raw'"))
         else -> 999
     }
     val code = major * 10_000_000 + minor * 100_000 + patch * 1_000 + stageCode
     return raw to code
 }
 
-val (unifiedVersionName, unifiedVersionCode) = parseUnifiedVersion(repoRootDir.resolve("VERSION"))
+val (appVersionName, appVersionCode) = parseAppVersion(repoRootDir.resolve("versions/app"))
 
 val configuredServerUrl = normalizeServerUrl(resolveOption("runnote.serverUrl", "RUNNOTE_SERVER_URL"))
 val debugServerUrl = configuredServerUrl.ifEmpty { "http://10.0.2.2:8000" }
@@ -124,8 +124,8 @@ android {
         applicationId = "com.tingchieh.runnote"
         minSdk = 29
         targetSdk = 36
-        versionCode = unifiedVersionCode
-        versionName = unifiedVersionName
+        versionCode = appVersionCode
+        versionName = appVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

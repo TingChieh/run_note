@@ -8,11 +8,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Major** increments are reserved for true major/breaking releases.
 - `alpha` / `beta` / `rc` prereleases stay monotonically ordered before their target final release.
 
-> **Release history note**: Prior to establishing the automated `v*` GitHub Release pipeline, RunNote tracked versions in `backend/pyproject.toml` (starting at `1.0.0` in PR #96) and deployed native server tarballs without Git tags or GitHub Releases. Historical entries below reflect real merged commits and PRs; formal Git tags and GitHub Releases begin with the first maintainer-authorized `v*` tag.
+> **Release history note**: Prior to establishing the automated `v*` GitHub Release pipeline, RunNote tracked versions in `backend/pyproject.toml` (starting at `1.0.0` in PR #96) and deployed native server tarballs without Git tags or GitHub Releases. Releases `v2.7.0` through `v2.8.0` were legacy combined releases using unprefixed `v*` tags. Starting after `v2.8.0`, Web (frontend + backend + native server package, driven by `versions/web`, tagged `web-vX.Y.Z`) and Android App (`android-native/`, driven by `versions/app`, tagged `app-vX.Y.Z`) follow **independent** version streams and release entries:
+> - Web releases use `## [Web X.Y.Z] - YYYY-MM-DD` (validated by `scripts/version.py validate-tag web-vX.Y.Z`).
+> - App releases use `## [App X.Y.Z] - YYYY-MM-DD` (validated by `scripts/version.py validate-tag app-vX.Y.Z`).
+> - Each stream's release entry is independent; a Web release does not require an App entry and vice versa.
 
 ## [Unreleased]
 
-## [2.8.0] - 2026-12-05
+## [Web 2.8.0] - 2026-12-05
+
+> Legacy combined `v2.8.0` release baseline (shared with App `2.8.0` prior to splitting Web and App version streams).
+
+### Changed
+- Recorded as the `2.8.0` Web/server baseline with no backend, frontend, or database schema changes from `2.7.4`.
+
+### Upgrade notes
+- No database migration or server-side change is required when upgrading from `2.7.4`.
+
+## [App 2.8.0] - 2026-12-05
+
+> Legacy combined `v2.8.0` release baseline (shared with Web `2.8.0` prior to splitting Web and App version streams).
 
 ### Added
 - Native Android "健康与身心" daily screen (item 272 phase 1): Health Connect sleep/recovery summary with all 12 metrics, the daily wellbeing check-in (load, save, delete, local drafts that survive process death, foreground-only retry, conflict-safe saves), and the optional, default-off cloud daily health summary with explicit upload and delete. No server-side change is required.

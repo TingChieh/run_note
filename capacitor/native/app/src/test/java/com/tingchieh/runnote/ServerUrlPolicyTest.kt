@@ -9,22 +9,22 @@ import org.junit.Test
 
 class ServerUrlPolicyTest {
 
-    private fun readRootVersion(): String {
+    private fun readAppVersion(): String {
         var dir: File? = File(System.getProperty("user.dir") ?: ".").canonicalFile
         while (dir != null) {
-            val candidate = File(dir, "VERSION")
+            val candidate = File(dir, "versions/app")
             if (candidate.isFile) {
                 return candidate.readText(Charsets.UTF_8).trim()
             }
             dir = dir.parentFile
         }
-        throw AssertionError("Repository root VERSION file not found from ${System.getProperty("user.dir")}")
+        throw AssertionError("Repository versions/app file not found from ${System.getProperty("user.dir")}")
     }
 
     private fun expectedVersionCode(version: String): Int {
         val pattern = Regex("""^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-(alpha|beta|rc)\.([1-9][0-9]*))?$""")
         val match = pattern.matchEntire(version)
-        assertNotNull("VERSION must be valid SemVer: $version", match)
+        assertNotNull("versions/app must be valid SemVer: $version", match)
         val major = match!!.groupValues[1].toInt()
         val minor = match.groupValues[2].toInt()
         val patch = match.groupValues[3].toInt()
@@ -42,12 +42,12 @@ class ServerUrlPolicyTest {
 
     @Test
     fun verifiesFinalAppIdentityAndVersion() {
-        val rootVersion = readRootVersion()
+        val appVersion = readAppVersion()
         assertEquals("com.tingchieh.runnote", ServerUrlPolicy.EXPECTED_APP_ID)
         assertEquals("com.tingchieh.runnote", BuildConfig.APPLICATION_ID)
         assertEquals("com.tingchieh.runnote", BuildConfig.RUNNOTE_APP_ID)
-        assertEquals(rootVersion, BuildConfig.VERSION_NAME)
-        assertEquals(expectedVersionCode(rootVersion), BuildConfig.VERSION_CODE)
+        assertEquals(appVersion, BuildConfig.VERSION_NAME)
+        assertEquals(expectedVersionCode(appVersion), BuildConfig.VERSION_CODE)
     }
 
     @Test

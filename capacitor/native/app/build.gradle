@@ -96,7 +96,7 @@ android {
         applicationId "com.tingchieh.runnote"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        // Synced from repo root VERSION via scripts/version.py.
+        // Synced from versions/app via scripts/version.py --target app.
         // Monotonic formula: MAJOR * 10_000_000 + MINOR * 100_000 + PATCH * 1_000 + STAGE_CODE
         // (alpha.N = 100+N, beta.N = 200+N, rc.N = 300+N, final = 999; e.g. 2.7.0 -> 20700999)
         versionCode 20800999

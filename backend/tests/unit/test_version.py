@@ -1,4 +1,4 @@
-"""The version has one source (root VERSION); RELEASE says how a release was built."""
+"""Independent sources: versions/web and versions/app; RELEASE says how a release was built."""
 
 import importlib.util
 import json
@@ -30,48 +30,83 @@ def _load_version_tool():
     return module
 
 
-def test_root_version_is_the_single_source_for_backend():
-    root_version = (REPO / "VERSION").read_text(encoding="utf-8").strip()
-    assert service.app_version() == root_version, (
-        "VERSION is the single source of truth; run `python3 scripts/version.py sync`"
+def test_web_version_is_the_source_for_backend():
+    web_version = (REPO / "versions/web").read_text(encoding="utf-8").strip()
+    assert service.app_version() == web_version, (
+        "versions/web is the source for backend; run `python3 scripts/version.py sync --target web`"
     )
 
 
-def test_the_frontend_package_declares_the_backend_version():
+def test_the_frontend_package_declares_the_web_version():
     declared = json.loads((REPO / "frontend/package.json").read_text(encoding="utf-8"))["version"]
     assert declared == service.app_version(), (
-        "VERSION is the single source of truth; run `python3 scripts/version.py sync`"
+        "versions/web drives frontend; run `python3 scripts/version.py sync --target web`"
     )
 
 
-def test_the_android_package_declares_the_backend_version():
+def test_the_legacy_android_package_declares_the_app_version():
+    app_version = (REPO / "versions/app").read_text(encoding="utf-8").strip()
     declared = json.loads((REPO / "capacitor/package.json").read_text(encoding="utf-8"))["version"]
-    assert declared == service.app_version(), (
-        "VERSION is the single source of truth; run `python3 scripts/version.py sync`"
+    assert declared == app_version, (
+        "versions/app is the source for App; run `python3 scripts/version.py sync --target app`"
     )
 
 
-def test_the_android_app_declares_the_backend_version():
+def test_the_legacy_android_app_declares_the_app_version():
     tool = _load_version_tool()
+    app_version = (REPO / "versions/app").read_text(encoding="utf-8").strip()
     gradle = (REPO / "capacitor/native/app/build.gradle").read_text(encoding="utf-8")
     names = re.findall(r'^\s*versionName\s+"([^"]+)"\s*$', gradle, re.MULTILINE)
     codes = re.findall(r"^\s*versionCode\s+(\d+)\s*$", gradle, re.MULTILINE)
-    expected_name = service.app_version()
-    expected_code = tool.android_version_code(expected_name)
+    expected_code = tool.android_version_code(app_version)
 
-    assert names == [expected_name], (
-        "VERSION is the single source of truth; "
-        f"set capacitor/native/app/build.gradle versionName to {expected_name!r}"
+    assert names == [app_version], (
+        "versions/app is the source of truth; "
+        f"set capacitor/native/app/build.gradle versionName to {app_version!r}"
     )
     assert codes == [str(expected_code)], (
         "capacitor/native/app/build.gradle versionCode must match the monotonic SemVer formula "
-        f"({expected_code}); run `python3 scripts/version.py sync`"
+        f"({expected_code}); run `python3 scripts/version.py sync --target app`"
     )
 
 
 def test_version_tool_reports_no_drift():
     tool = _load_version_tool()
+    assert tool.check_consistency(REPO, target="web") == []
+    assert tool.check_consistency(REPO, target="app") == []
     assert tool.check_consistency(REPO) == []
+
+
+def test_web_and_app_versions_may_diverge_independently(tmp_path):
+    tool = _load_version_tool()
+    (tmp_path / "versions").mkdir()
+    (tmp_path / "backend" / "app" / "modules" / "mobile_auth").mkdir(parents=True)
+    (tmp_path / "frontend").mkdir()
+    (tmp_path / "capacitor" / "native" / "app").mkdir(parents=True)
+
+    (tmp_path / "versions/web").write_text("2.9.0\n", encoding="utf-8")
+    (tmp_path / "backend/pyproject.toml").write_text(
+        '[project]\nname = "run-note-backend"\nversion = "2.9.0"\n', encoding="utf-8"
+    )
+    (tmp_path / "frontend/package.json").write_text('{"version": "2.9.0"}\n', encoding="utf-8")
+
+    (tmp_path / "versions/app").write_text("2.8.0\n", encoding="utf-8")
+    (tmp_path / "capacitor/package.json").write_text('{"version": "2.8.0"}\n', encoding="utf-8")
+    (tmp_path / "capacitor/native/app/build.gradle").write_text(
+        'android {\n  defaultConfig {\n    versionCode 20800999\n    versionName "2.8.0"\n  }\n}\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "backend/app/modules/mobile_auth/service.py").write_text(
+        'MIN_MOBILE_APP_VERSION = "2.8.0"\n', encoding="utf-8"
+    )
+
+    assert tool.check_consistency(tmp_path) == []
+    # Even if Web is older than MIN_MOBILE_APP_VERSION, Web consistency stays green because
+    # MIN_MOBILE_APP_VERSION is tied only to the App stream.
+    tool.sync_versions(tool.parse_semver("2.7.5"), tmp_path, target="web")
+    assert tool.check_consistency(tmp_path, target="web") == []
+    assert tool.check_consistency(tmp_path, target="app") == []
+    assert tool.check_consistency(tmp_path) == []
 
 
 @pytest.mark.parametrize(

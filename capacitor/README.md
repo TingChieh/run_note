@@ -5,7 +5,7 @@ RunNote 的历史 Android Capacitor 容器工程（#132、#133、#134，已从�
 > **Capacitor CLI 平台命名说明**：Capacitor CLI 的平台参数固定为 `android`（`pnpm --dir capacitor sync` 执行 `cap sync android`），且 `capacitor.config.json` 通过 `"android": { "path": "native" }` 将平台目录指向 `capacitor/native`。顶层目录重命名为 `capacitor/` 不影响该相对路径约定。
 
 - **应用标识**：`com.tingchieh.runnote`（应用名 `RunNote`）
-- **版本**：统一由仓库根目录 `VERSION` 驱动并通过 `python3 scripts/version.py sync` 同步至 Web、Backend 与 Android（`versionCode` 采用单调递增规则 `MAJOR * 10_000_000 + MINOR * 100_000 + PATCH * 1_000 + STAGE_CODE`，支持 `alpha`/`beta`/`rc` 预发布到正式版平滑升级；详见 `docs/102-release-pipeline.md`）
+- **版本**：由仓库根目录 `versions/app` 驱动并通过 `python3 scripts/version.py sync --target app` 同步至 Android 清单（`versionCode` 采用单调递增规则 `MAJOR * 10_000_000 + MINOR * 100_000 + PATCH * 1_000 + STAGE_CODE`，支持 `alpha`/`beta`/`rc` 预发布到正式版平滑升级；详见 `docs/102-release-pipeline.md`）
 - **最低系统要求**：Android 10（API 29）、Android System WebView / Chrome **116+**
 - **工具链**：Capacitor 8.6.2、`@capacitor/app` 8.1.2、`androidx.health.connect:connect-client` 1.1.0、Kotlin 2.1.21、JDK 21、Gradle 8.14.3、AGP 8.13.0、Android SDK 36、Build Tools 35.0.0
 

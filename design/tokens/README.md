@@ -87,7 +87,7 @@ Android 12+（API 31+）**默认开启 Material You 系统动态取色**并可�
 
 ## 版本与变更规则
 
-- SemVer，与应用版本（根目录 `VERSION`）**分开**：令牌值变化 → patch；新增令牌 → minor；改名/删除/语义改变 → major，并在 PR 里列出受影响的客户端。
+- SemVer，与应用版本（`versions/web` 与 `versions/app`）**分开**：令牌值变化 → patch；新增令牌 → minor；改名/删除/语义改变 → major，并在 PR 里列出受影响的客户端。
 - 每次变更：改 Web 源码 → `build_tokens.py` → 提交生成物 → 更新本文件计数与 [`../specs/foundations.md`](../specs/foundations.md) 中受影响的表 → Android 视觉回归按 [`../specs/android-acceptance.md`](../specs/android-acceptance.md) 重签。
 - 品牌色、字阶、圆角、阴影语言的改变需要负责人确认（与 Web 相同的流程，见 `docs/design-system/README.md`）。
 

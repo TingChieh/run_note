@@ -1,32 +1,44 @@
-"""Offline unit tests for RunNote's unified version source, CHANGELOG, and release workflow.
+"""Offline unit tests for independent Web/App version sources, CHANGELOG, and release workflow.
 
 backend/.venv/bin/python -m unittest discover -s infra/native/tests -v
 """
 
 import importlib.util
+import io
 import json
 import re
 import sys
 import tempfile
 import textwrap
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
 spec = importlib.util.spec_from_file_location("runnote_version", REPO / "scripts" / "version.py")
 assert spec is not None and spec.loader is not None
 ver = importlib.util.module_from_spec(spec)
-sys.modules[spec.name] = ver
+sys.modules[spec.name] = module = ver
 spec.loader.exec_module(ver)
 
 
-def _make_fake_repo(root: Path, version: str = "2.7.0", min_mobile: str = "2.6.0") -> None:
-    sv = ver.parse_semver(version)
-    (root / "VERSION").write_text(f"{sv}\n", encoding="utf-8")
+def _make_fake_repo(
+    root: Path,
+    *,
+    web_version: str = "2.8.0",
+    app_version: str = "2.8.0",
+    min_mobile: str = "2.6.0",
+) -> None:
+    web_sv = ver.parse_semver(web_version)
+    app_sv = ver.parse_semver(app_version)
 
-    (root / "backend" / "app" / "modules" / "mobile_auth").mkdir(parents=True)
+    (root / "versions").mkdir(parents=True, exist_ok=True)
+    (root / "versions" / "web").write_text(f"{web_sv}\n", encoding="utf-8")
+    (root / "versions" / "app").write_text(f"{app_sv}\n", encoding="utf-8")
+
+    (root / "backend" / "app" / "modules" / "mobile_auth").mkdir(parents=True, exist_ok=True)
     (root / "backend" / "pyproject.toml").write_text(
-        f'[project]\nname = "run-note-backend"\nversion = "{sv}"\n',
+        f'[project]\nname = "run-note-backend"\nversion = "{web_sv}"\n',
         encoding="utf-8",
     )
     (root / "backend" / "app" / "modules" / "mobile_auth" / "service.py").write_text(
@@ -34,15 +46,15 @@ def _make_fake_repo(root: Path, version: str = "2.7.0", min_mobile: str = "2.6.0
         encoding="utf-8",
     )
 
-    (root / "frontend").mkdir(parents=True)
+    (root / "frontend").mkdir(parents=True, exist_ok=True)
     (root / "frontend" / "package.json").write_text(
-        json.dumps({"name": "run-note-frontend", "version": str(sv)}, indent=2) + "\n",
+        json.dumps({"name": "run-note-frontend", "version": str(web_sv)}, indent=2) + "\n",
         encoding="utf-8",
     )
 
-    (root / "capacitor" / "native" / "app").mkdir(parents=True)
+    (root / "capacitor" / "native" / "app").mkdir(parents=True, exist_ok=True)
     (root / "capacitor" / "package.json").write_text(
-        json.dumps({"name": "runnote-android", "version": str(sv)}, indent=2) + "\n",
+        json.dumps({"name": "runnote-android", "version": str(app_sv)}, indent=2) + "\n",
         encoding="utf-8",
     )
     (root / "capacitor" / "native" / "app" / "build.gradle").write_text(
@@ -50,8 +62,8 @@ def _make_fake_repo(root: Path, version: str = "2.7.0", min_mobile: str = "2.6.0
             f"""\
             android {{
                 defaultConfig {{
-                    versionCode {sv.android_version_code}
-                    versionName "{sv}"
+                    versionCode {app_sv.android_version_code}
+                    versionName "{app_sv}"
                 }}
             }}
             """
@@ -196,56 +208,142 @@ class SemVerAndVersionCodeTests(unittest.TestCase):
 
 class ConsistencyAndSyncTests(unittest.TestCase):
     def test_real_repo_has_zero_version_drift(self):
+        self.assertEqual(ver.check_consistency(REPO, target="web"), [])
+        self.assertEqual(ver.check_consistency(REPO, target="app"), [])
         self.assertEqual(ver.check_consistency(REPO), [])
+        self.assertFalse((REPO / "VERSION").exists())
+        self.assertEqual(str(ver.read_web_version(REPO)), "2.8.0")
+        self.assertEqual(str(ver.read_app_version(REPO)), "2.8.0")
 
-    def test_drift_in_every_manifest_is_detected(self):
+    def test_drift_isolation_and_independent_sync(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            _make_fake_repo(root, "2.7.0")
+            _make_fake_repo(root, web_version="2.8.0", app_version="2.8.0")
             self.assertEqual(ver.check_consistency(root), [])
 
-            # Backend pyproject drift
+            # Backend pyproject drift fails only web, not app
             (root / "backend/pyproject.toml").write_text(
                 '[project]\nname = "run-note-backend"\nversion = "2.6.0"\n', encoding="utf-8"
             )
-            self.assertTrue(any("pyproject.toml" in e for e in ver.check_consistency(root)))
-            ver.sync_versions(ver.parse_semver("2.7.0"), root)
+            self.assertTrue(
+                any("pyproject.toml" in e for e in ver.check_consistency(root, target="web"))
+            )
+            self.assertEqual(ver.check_consistency(root, target="app"), [])
+            ver.sync_versions(ver.parse_semver("2.8.0"), root, target="web")
             self.assertEqual(ver.check_consistency(root), [])
 
-            # Frontend package.json drift
+            # Frontend package.json drift fails only web
             (root / "frontend/package.json").write_text('{"version": "2.6.0"}\n', encoding="utf-8")
-            self.assertTrue(any("frontend/package.json" in e for e in ver.check_consistency(root)))
-            ver.sync_versions(ver.parse_semver("2.7.0"), root)
-
-            # Legacy Capacitor package.json drift
-            (root / "capacitor/package.json").write_text('{"version": "2.5.0"}\n', encoding="utf-8")
-            self.assertTrue(any("capacitor/package.json" in e for e in ver.check_consistency(root)))
-            ver.sync_versions(ver.parse_semver("2.7.0"), root)
-
-            # Legacy Capacitor build.gradle versionCode drift
-            gradle = root / "capacitor/native/app/build.gradle"
-            gradle.write_text(gradle.read_text(encoding="utf-8").replace("20700999", "20700"))
-            self.assertTrue(any("versionCode" in e for e in ver.check_consistency(root)))
-            ver.sync_versions(ver.parse_semver("2.7.0"), root)
-
-            # MIN_MOBILE_APP_VERSION higher than VERSION
-            (root / "backend/app/modules/mobile_auth/service.py").write_text(
-                'MIN_MOBILE_APP_VERSION = "2.8.0"\n', encoding="utf-8"
+            self.assertTrue(
+                any("frontend/package.json" in e for e in ver.check_consistency(root, target="web"))
             )
-            self.assertTrue(any("MIN_MOBILE_APP_VERSION" in e for e in ver.check_consistency(root)))
+            self.assertEqual(ver.check_consistency(root, target="app"), [])
+            ver.sync_versions(ver.parse_semver("2.8.0"), root, target="web")
+
+            # Legacy Capacitor package.json drift fails only app
+            (root / "capacitor/package.json").write_text('{"version": "2.5.0"}\n', encoding="utf-8")
+            self.assertTrue(
+                any(
+                    "capacitor/package.json" in e for e in ver.check_consistency(root, target="app")
+                )
+            )
+            self.assertEqual(ver.check_consistency(root, target="web"), [])
+            ver.sync_versions(ver.parse_semver("2.8.0"), root, target="app")
+
+            # Legacy Capacitor build.gradle versionCode drift fails only app
+            gradle = root / "capacitor/native/app/build.gradle"
+            gradle.write_text(gradle.read_text(encoding="utf-8").replace("20800999", "20800"))
+            self.assertTrue(
+                any("versionCode" in e for e in ver.check_consistency(root, target="app"))
+            )
+            self.assertEqual(ver.check_consistency(root, target="web"), [])
+            ver.sync_versions(ver.parse_semver("2.8.0"), root, target="app")
+
+            # MIN_MOBILE_APP_VERSION higher than versions/app fails app, NOT web
+            (root / "backend/app/modules/mobile_auth/service.py").write_text(
+                'MIN_MOBILE_APP_VERSION = "2.9.0"\n', encoding="utf-8"
+            )
+            self.assertTrue(
+                any(
+                    "MIN_MOBILE_APP_VERSION" in e for e in ver.check_consistency(root, target="app")
+                )
+            )
+            self.assertEqual(ver.check_consistency(root, target="web"), [])
+
+    def test_set_and_bump_do_not_cross_streams(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _make_fake_repo(root, web_version="2.8.0", app_version="2.8.0")
+
+            # Bump web minor -> 2.9.0; app remains 2.8.0
+            self.assertEqual(ver.main(["--repo", str(root), "bump", "--target", "web", "minor"]), 0)
+            self.assertEqual(str(ver.read_web_version(root)), "2.9.0")
+            self.assertEqual(str(ver.read_app_version(root)), "2.8.0")
+            self.assertEqual(ver.check_consistency(root), [])
+            self.assertEqual(
+                json.loads((root / "frontend/package.json").read_text(encoding="utf-8"))["version"],
+                "2.9.0",
+            )
+            self.assertEqual(
+                json.loads((root / "capacitor/package.json").read_text(encoding="utf-8"))[
+                    "version"
+                ],
+                "2.8.0",
+            )
+
+            # Set app -> 2.8.1-rc.1; web remains 2.9.0
+            self.assertEqual(
+                ver.main(["--repo", str(root), "set", "--target", "app", "2.8.1-rc.1"]), 0
+            )
+            self.assertEqual(str(ver.read_web_version(root)), "2.9.0")
+            self.assertEqual(str(ver.read_app_version(root)), "2.8.1-rc.1")
+            self.assertEqual(ver.check_consistency(root), [])
+            gradle = (root / "capacitor/native/app/build.gradle").read_text(encoding="utf-8")
+            self.assertIn('versionName "2.8.1-rc.1"', gradle)
+            self.assertIn("versionCode 20801301", gradle)
+            self.assertIn(
+                'version = "2.9.0"', (root / "backend/pyproject.toml").read_text(encoding="utf-8")
+            )
+
+    def test_cli_show_and_require_target_for_mutating_commands(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _make_fake_repo(root, web_version="2.9.0", app_version="2.8.1")
+
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                self.assertEqual(ver.main(["--repo", str(root), "show", "--json"]), 0)
+            both = json.loads(buf.getvalue())
+            self.assertEqual(both["web"]["version"], "2.9.0")
+            self.assertEqual(both["web"]["tag"], "web-v2.9.0")
+            self.assertNotIn("android_version_code", both["web"])
+            self.assertEqual(both["app"]["version"], "2.8.1")
+            self.assertEqual(both["app"]["tag"], "app-v2.8.1")
+            self.assertEqual(both["app"]["android_version_code"], 20801999)
+
+            for bare in (["sync"], ["set", "2.9.0"], ["bump", "patch"]):
+                with self.assertRaises(SystemExit):
+                    ver.main(["--repo", str(root), *bare])
 
     def test_sync_supports_prerelease_and_multidigit_minor_patch_without_normalizing(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            _make_fake_repo(root, "2.7.0")
+            _make_fake_repo(root, web_version="2.8.0", app_version="2.8.0")
             for target, expected_code in (
                 ("2.6.10", 20610999),
                 ("2.8.0-rc.1", 20800301),
                 ("2.10.0", 21000999),
                 ("2.99.0", 29900999),
             ):
-                ver.sync_versions(ver.parse_semver(target), root)
-                self.assertEqual((root / "VERSION").read_text(encoding="utf-8").strip(), target)
+                sv = ver.parse_semver(target)
+                ver.sync_versions(sv, root, target="app")
+                ver.sync_versions(sv, root, target="web")
+                self.assertEqual(
+                    (root / "versions/app").read_text(encoding="utf-8").strip(), target
+                )
+                self.assertEqual(
+                    (root / "versions/web").read_text(encoding="utf-8").strip(), target
+                )
                 self.assertEqual(ver.check_consistency(root), [])
                 gradle = (root / "capacitor/native/app/build.gradle").read_text(encoding="utf-8")
                 self.assertIn(f'versionName "{target}"', gradle)
@@ -253,10 +351,18 @@ class ConsistencyAndSyncTests(unittest.TestCase):
 
 
 class TagAndChangelogValidationTests(unittest.TestCase):
-    def test_validate_release_tag_succeeds_and_extracts_notes(self):
+    def test_tag_mapping_and_historical_v280(self):
+        self.assertEqual(ver.parse_tag("web-v2.9.0"), ("web", ver.parse_semver("2.9.0")))
+        self.assertEqual(ver.parse_tag("app-v2.8.1-rc.1"), ("app", ver.parse_semver("2.8.1-rc.1")))
+        self.assertEqual(ver.parse_tag("v2.8.0"), ("legacy", ver.parse_semver("2.8.0")))
+        for bad in ("v2.7.0", "v2.8.1", "v2.9.0", "v2.8.0-rc.1", "2.8.0", "api-v2.8.0"):
+            with self.assertRaises(ValueError, msg=f"should reject {bad!r}"):
+                ver.parse_tag(bad)
+
+    def test_validate_release_tag_selects_independent_stream_and_notes(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            _make_fake_repo(root, "2.7.0-rc.1")
+            _make_fake_repo(root, web_version="2.9.0", app_version="2.8.1-rc.1")
             changelog = root / "CHANGELOG.md"
             changelog.write_text(
                 textwrap.dedent(
@@ -268,83 +374,130 @@ class TagAndChangelogValidationTests(unittest.TestCase):
                     ### Added
                     - Future item
 
-                    ## [2.7.0-rc.1] - 2026-11-27
+                    ## [Web 2.9.0] - 2026-12-10
 
                     ### Added
-                    - Release candidate verification item.
+                    - Web-only API improvement.
 
-                    ## [2.6.0] - 2026-11-26 (untagged baseline)
-                    - Old baseline.
+                    ## [App 2.8.1-rc.1] - 2026-12-08
+
+                    ### Fixed
+                    - App-only GPS fix.
                     """
                 ),
                 encoding="utf-8",
             )
-            notes_out = root / "notes.md"
-            gh_out = root / "github_output.txt"
-            rc = ver.main(
+
+            # Validate Web independently (no App 2.9.0 entry needed)
+            web_notes = root / "web-notes.md"
+            web_out = root / "web-gh.txt"
+            rc_web = ver.main(
                 [
                     "--repo",
                     str(root),
                     "validate-tag",
-                    "v2.7.0-rc.1",
+                    "web-v2.9.0",
                     "--changelog",
                     str(changelog),
                     "--notes-out",
-                    str(notes_out),
+                    str(web_notes),
                     "--github-output",
-                    str(gh_out),
+                    str(web_out),
                 ]
             )
-            self.assertEqual(rc, 0)
-            self.assertIn(
-                "Release candidate verification item.", notes_out.read_text(encoding="utf-8")
+            self.assertEqual(rc_web, 0)
+            self.assertIn("Web-only API improvement.", web_notes.read_text(encoding="utf-8"))
+            self.assertNotIn("App-only GPS fix.", web_notes.read_text(encoding="utf-8"))
+            web_gh = web_out.read_text(encoding="utf-8")
+            self.assertIn("target=web\n", web_gh)
+            self.assertIn("version=2.9.0\n", web_gh)
+            self.assertIn("prerelease=false\n", web_gh)
+
+            # Validate App independently (no Web 2.8.1-rc.1 entry needed)
+            app_notes = root / "app-notes.md"
+            app_out = root / "app-gh.txt"
+            rc_app = ver.main(
+                [
+                    "--repo",
+                    str(root),
+                    "validate-tag",
+                    "app-v2.8.1-rc.1",
+                    "--changelog",
+                    str(changelog),
+                    "--notes-out",
+                    str(app_notes),
+                    "--github-output",
+                    str(app_out),
+                ]
             )
-            self.assertNotIn("Future item", notes_out.read_text(encoding="utf-8"))
-            out_text = gh_out.read_text(encoding="utf-8")
-            self.assertIn("version=2.7.0-rc.1\n", out_text)
-            self.assertIn("version_code=20700301\n", out_text)
-            self.assertIn("prerelease=true\n", out_text)
-            self.assertIn("apk_name=runnote-android-v2.7.0-rc.1-vc20700301.apk\n", out_text)
+            self.assertEqual(rc_app, 0)
+            self.assertIn("App-only GPS fix.", app_notes.read_text(encoding="utf-8"))
+            self.assertNotIn("Web-only API improvement.", app_notes.read_text(encoding="utf-8"))
+            app_gh = app_out.read_text(encoding="utf-8")
+            self.assertIn("target=app\n", app_gh)
+            self.assertIn("version=2.8.1-rc.1\n", app_gh)
+            self.assertIn("version_code=20801301\n", app_gh)
+            self.assertIn("prerelease=true\n", app_gh)
+            self.assertIn("apk_name=runnote-android-v2.8.1-rc.1-vc20801301.apk\n", app_gh)
+
+            # Drift in the *other* stream does not block validating the clean stream
+            (root / "capacitor/package.json").write_text('{"version": "0.0.1"}\n', encoding="utf-8")
+            info_web = ver.validate_release_tag("web-v2.9.0", repo=root, changelog=changelog)
+            self.assertEqual(info_web["target"], "web")
+            with self.assertRaises(ValueError):
+                ver.validate_release_tag("app-v2.8.1-rc.1", repo=root, changelog=changelog)
 
     def test_validate_release_tag_rejects_mismatches_and_bad_changelog(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            _make_fake_repo(root, "2.7.0")
+            _make_fake_repo(root, web_version="2.8.0", app_version="2.8.0")
             changelog = root / "CHANGELOG.md"
             changelog.write_text(
                 "## [Unreleased]\n- Pending\n\n"
-                "## [2.7.0] - 2026-11-27 (untagged baseline)\n- Bad\n",
+                "## [App 2.8.0] - 2026-12-05\n- App entry only\n\n"
+                "## [Web 2.8.0] - 2026-12-05 (untagged baseline)\n- Bad\n",
                 encoding="utf-8",
             )
-            # Missing leading 'v'
+            # Missing stream prefix / unprefixed new tag
             with self.assertRaises(ValueError):
-                ver.validate_release_tag("2.7.0", repo=root, changelog=changelog)
-            # Tag mismatch against VERSION
+                ver.validate_release_tag("2.8.0", repo=root, changelog=changelog)
             with self.assertRaises(ValueError):
-                ver.validate_release_tag("v2.7.1", repo=root, changelog=changelog)
+                ver.validate_release_tag("v2.8.1", repo=root, changelog=changelog)
+            # Cross-target mismatch
+            with self.assertRaises(ValueError):
+                ver.validate_release_tag("app-v2.8.0", repo=root, changelog=changelog, target="web")
+            # Tag mismatch against versions/web
+            with self.assertRaises(ValueError):
+                ver.validate_release_tag("web-v2.8.1", repo=root, changelog=changelog)
             # Extra suffix on changelog heading is refused for formal tag
             with self.assertRaises(ValueError):
-                ver.validate_release_tag("v2.7.0", repo=root, changelog=changelog)
+                ver.validate_release_tag("web-v2.8.0", repo=root, changelog=changelog)
+            # Missing matching stream entry (only App exists when checking Web)
+            changelog.write_text("## [App 2.8.0] - 2026-12-05\n- App only\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                ver.validate_release_tag("web-v2.8.0", repo=root, changelog=changelog)
             # Empty section refused
-            changelog.write_text("## [2.7.0] - 2026-11-27\n\n### Added\n\n", encoding="utf-8")
+            changelog.write_text("## [Web 2.8.0] - 2026-12-05\n\n### Added\n\n", encoding="utf-8")
             with self.assertRaises(ValueError):
-                ver.validate_release_tag("v2.7.0", repo=root, changelog=changelog)
+                ver.validate_release_tag("web-v2.8.0", repo=root, changelog=changelog)
             # Invalid calendar date refused
-            changelog.write_text("## [2.7.0] - 2026-02-30\n- Bad date\n", encoding="utf-8")
+            changelog.write_text("## [Web 2.8.0] - 2026-02-30\n- Bad date\n", encoding="utf-8")
             with self.assertRaises(ValueError):
-                ver.validate_release_tag("v2.7.0", repo=root, changelog=changelog)
+                ver.validate_release_tag("web-v2.8.0", repo=root, changelog=changelog)
             # Non-ASCII digits in tag or changelog date refused
-            changelog.write_text("## [2.7.0] - 2026-11-2\u0667\n- Bad date\n", encoding="utf-8")
+            changelog.write_text("## [Web 2.8.0] - 2026-11-2\u0667\n- Bad date\n", encoding="utf-8")
             with self.assertRaises(ValueError):
-                ver.validate_release_tag("v2.7.0", repo=root, changelog=changelog)
+                ver.validate_release_tag("web-v2.8.0", repo=root, changelog=changelog)
             with self.assertRaises(ValueError):
-                ver.parse_tag("v2.1\u0660.0")
+                ver.parse_tag("web-v2.1\u0660.0")
             with self.assertRaises(ValueError):
-                ver.parse_tag("v2.7.0-rc.1\u0661")
+                ver.parse_tag("app-v2.8.0-rc.1\u0661")
 
     def test_real_changelog_structure_and_guardrails(self):
         text = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
         self.assertIn("## [Unreleased]", text)
+        self.assertIn("## [Web 2.8.0] - 2026-12-05", text)
+        self.assertIn("## [App 2.8.0] - 2026-12-05", text)
         for section in (
             "### Added",
             "### Changed",
@@ -353,6 +506,18 @@ class TagAndChangelogValidationTests(unittest.TestCase):
             "### Upgrade notes",
         ):
             self.assertIn(section, text)
+
+        web_info = ver.validate_release_tag("web-v2.8.0", repo=REPO)
+        self.assertEqual(web_info["target"], "web")
+        self.assertEqual(web_info["version"], "2.8.0")
+        app_info = ver.validate_release_tag("app-v2.8.0", repo=REPO)
+        self.assertEqual(app_info["target"], "app")
+        self.assertEqual(app_info["version"], "2.8.0")
+        self.assertEqual(app_info["version_code"], 20800999)
+        legacy_info = ver.validate_release_tag("v2.8.0", repo=REPO)
+        self.assertEqual(legacy_info["target"], "legacy")
+        self.assertTrue(legacy_info["historical"])
+
         # 2.6.0 is an untagged baseline, so validate-tag must refuse it as a formal entry.
         with self.assertRaises(ValueError):
             ver.extract_changelog_entry(REPO / "CHANGELOG.md", "2.6.0")
@@ -572,13 +737,30 @@ class WorkflowAndIgnorePolicyTests(unittest.TestCase):
             on_block = parsed.get("on") if "on" in parsed else parsed.get(True)
             self.assertIsInstance(on_block, dict)
             self.assertEqual(set(on_block.keys()), {"push", "workflow_dispatch"})
-            self.assertEqual(on_block["push"], {"tags": ["v*"]})
+            self.assertEqual(on_block["push"], {"tags": ["web-v*", "app-v*"]})
             self.assertEqual(parsed["permissions"], {"contents": "read"})
             jobs = parsed["jobs"]
+            self.assertEqual(jobs["gate-backend"]["if"], "needs.validate.outputs.target == 'web'")
+            self.assertEqual(jobs["gate-frontend"]["if"], "needs.validate.outputs.target == 'web'")
+            self.assertEqual(
+                jobs["gate-infra-and-server-bundle"]["if"],
+                "needs.validate.outputs.target == 'web'",
+            )
+            self.assertEqual(
+                jobs["gate-android-unit"]["if"], "needs.validate.outputs.target == 'app'"
+            )
+            self.assertIn("needs.validate.outputs.target == 'app'", jobs["android-release"]["if"])
             self.assertIn("refs/heads/main", jobs["android-release"]["if"])
-            self.assertEqual(jobs["publish-release"]["permissions"], {"contents": "write"})
-            self.assertIn("refs/tags/v", jobs["publish-release"]["if"])
-            self.assertIn("android-release", jobs["publish-release"]["needs"])
+
+            self.assertEqual(jobs["publish-web-release"]["permissions"], {"contents": "write"})
+            self.assertIn("refs/tags/web-v", jobs["publish-web-release"]["if"])
+            self.assertIn("gate-infra-and-server-bundle", jobs["publish-web-release"]["needs"])
+            self.assertNotIn("android-release", jobs["publish-web-release"]["needs"])
+
+            self.assertEqual(jobs["publish-app-release"]["permissions"], {"contents": "write"})
+            self.assertIn("refs/tags/app-v", jobs["publish-app-release"]["if"])
+            self.assertIn("android-release", jobs["publish-app-release"]["needs"])
+            self.assertNotIn("gate-infra-and-server-bundle", jobs["publish-app-release"]["needs"])
 
         # Every `uses:` action must be pinned to a full 40-char commit SHA.
         uses_lines = re.findall(r"^\s*-?\s*uses:\s*([^\s#]+)", text, re.MULTILINE)
@@ -605,7 +787,9 @@ class WorkflowAndIgnorePolicyTests(unittest.TestCase):
 
     def test_signing_artifacts_are_gitignored(self):
         root_ignore = (REPO / ".gitignore").read_text(encoding="utf-8").splitlines()
-        capacitor_ignore = (REPO / "capacitor" / ".gitignore").read_text(encoding="utf-8").splitlines()
+        capacitor_ignore = (
+            (REPO / "capacitor" / ".gitignore").read_text(encoding="utf-8").splitlines()
+        )
         for pattern in (
             "*.jks",
             "*.keystore",

@@ -5,14 +5,12 @@ import adapter from '@sveltejs/adapter-static';
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 import { defineConfig } from 'vite';
 
-const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as {
-  version: string;
-};
+const appVersion = readFileSync(new URL('../versions/app', import.meta.url), 'utf8').trim();
 
 export default defineConfig({
   define: {
     __RUNNOTE_MOBILE_BUNDLE__: JSON.stringify(true),
-    __RUNNOTE_APP_VERSION__: JSON.stringify(pkg.version),
+    __RUNNOTE_APP_VERSION__: JSON.stringify(appVersion),
   },
   plugins: [
     tailwindcss(),

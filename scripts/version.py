@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Unified SemVer version source, manifest sync, drift detection, and release tag validator.
+"""Independent SemVer version sources, manifest sync, drift detection, and release tag validator.
 
-Single source of truth: repository root ``VERSION`` file.
+Version sources:
+    versions/web  -> Web/API stream (backend/pyproject.toml, frontend/package.json, server RELEASE)
+    versions/app  -> Android App stream (android-native, legacy capacitor/, APK metadata)
 
 Supported SemVer syntax:
     MAJOR.MINOR.PATCH
@@ -10,7 +12,7 @@ Supported SemVer syntax:
 Bounds (to guarantee a strictly monotonic Android versionCode <= 2,100,000,000):
     0 <= MAJOR <= 209, 0 <= MINOR <= 99, 0 <= PATCH <= 99, 1 <= N <= 99
 
-Monotonic Android versionCode formula:
+Monotonic Android versionCode formula (App stream):
     MAJOR * 10_000_000 + MINOR * 100_000 + PATCH * 1_000 + STAGE_CODE
     where STAGE_CODE is:
       alpha.N -> 100 + N  (101..199)
@@ -25,14 +27,16 @@ Examples:
     2.7.0         -> 20700999
 
 Subcommands:
-    scripts/version.py show [--json]
-    scripts/version.py check
-    scripts/version.py sync
-    scripts/version.py set <semver>
-    scripts/version.py bump <major|minor|patch|alpha|beta|rc|final> [--base X.Y.Z]
-    scripts/version.py validate-tag <vX.Y.Z...> [--changelog CHANGELOG.md]
-                                                [--notes-out FILE]
-                                                [--github-output FILE]
+    scripts/version.py show [--target web|app] [--json]
+    scripts/version.py check [--target web|app]
+    scripts/version.py sync --target web|app
+    scripts/version.py set --target web|app <semver>
+    scripts/version.py bump --target web|app <major|minor|patch|alpha|beta|rc|final> [--base X.Y.Z]
+    scripts/version.py validate-tag <web-vX.Y.Z...|app-vX.Y.Z...> [--target web|app]
+                                                                    [--changelog CHANGELOG.md]
+                                                                    [--notes-out FILE]
+                                                                    [--github-output FILE]
+    scripts/version.py verify-cert-pin --expected <sha256> [--input-file FILE]
 """
 
 from __future__ import annotations
@@ -47,6 +51,22 @@ from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+
+TARGETS = ("web", "app")
+VERSION_FILES = {
+    "web": Path("versions/web"),
+    "app": Path("versions/app"),
+}
+TAG_PREFIXES = {
+    "web": "web-v",
+    "app": "app-v",
+}
+CHANGELOG_LABELS = {
+    "web": "Web",
+    "app": "App",
+}
+HISTORICAL_LEGACY_TAG = "v2.8.0"
+HISTORICAL_LEGACY_VERSION = "2.8.0"
 
 SEMVER_RE = re.compile(
     r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-(alpha|beta|rc)\.([1-9][0-9]*))?$",
@@ -153,6 +173,12 @@ class SemVer:
         return self.sort_key >= other.sort_key
 
 
+def _validate_target(target: str) -> str:
+    if target not in TARGETS:
+        raise ValueError(f"unknown version target {target!r}: expected one of {TARGETS}")
+    return target
+
+
 def parse_semver(raw: str) -> SemVer:
     text = raw.strip()
     match = SEMVER_RE.fullmatch(text)
@@ -167,11 +193,29 @@ def parse_semver(raw: str) -> SemVer:
     return SemVer(major, minor, patch, stage, pre_num)
 
 
-def parse_tag(tag: str) -> SemVer:
+def parse_tag(tag: str) -> tuple[str, SemVer]:
+    """Parse a release tag into ``(target, SemVer)``.
+
+    Accepted forms:
+      - ``web-vX.Y.Z...`` -> ``("web", SemVer)``
+      - ``app-vX.Y.Z...`` -> ``("app", SemVer)``
+      - ``v2.8.0``        -> ``("legacy", SemVer(2, 8, 0))`` (historical combined release only)
+    """
     cleaned = tag.strip()
-    if not cleaned.startswith("v"):
-        raise ValueError(f"release tag {tag!r} must start with 'v' (e.g. v2.7.0 or v2.7.0-rc.1)")
-    return parse_semver(cleaned[1:])
+    for target, prefix in TAG_PREFIXES.items():
+        if cleaned.startswith(prefix):
+            return target, parse_semver(cleaned[len(prefix) :])
+    if cleaned == HISTORICAL_LEGACY_TAG:
+        return "legacy", parse_semver(HISTORICAL_LEGACY_VERSION)
+    if cleaned.startswith("v"):
+        raise ValueError(
+            f"unprefixed release tag {tag!r} is no longer allowed; "
+            f"use 'web-vX.Y.Z' or 'app-vX.Y.Z' "
+            f"(only historical {HISTORICAL_LEGACY_TAG} is legacy-valid)"
+        )
+    raise ValueError(
+        f"release tag {tag!r} must start with 'web-v' or 'app-v' (e.g. web-v2.8.0 or app-v2.8.0)"
+    )
 
 
 def android_version_code(version: str | SemVer) -> int:
@@ -185,22 +229,30 @@ def apk_artifact_names(version: str | SemVer) -> tuple[str, str]:
     return apk, f"{apk}.sha256"
 
 
-def read_root_version(repo: Path = ROOT) -> SemVer:
-    version_file = repo / "VERSION"
-    if not version_file.is_file():
-        raise RuntimeError(f"missing unified version source: {version_file}")
-    lines = [
-        line.strip()
-        for line in version_file.read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
+def read_version_file(path: Path, label: str) -> SemVer:
+    if not path.is_file():
+        raise RuntimeError(f"missing {label} version source: {path}")
+    lines = [line.strip() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
     if len(lines) != 1:
-        raise RuntimeError(f"{version_file} must contain exactly one SemVer line")
+        raise RuntimeError(f"{path} must contain exactly one SemVer line")
     return parse_semver(lines[0])
 
 
-def read_declared_versions(repo: Path = ROOT) -> dict[str, object]:
-    root_sv = read_root_version(repo)
+def read_web_version(repo: Path = ROOT) -> SemVer:
+    return read_version_file(repo / VERSION_FILES["web"], "web")
+
+
+def read_app_version(repo: Path = ROOT) -> SemVer:
+    return read_version_file(repo / VERSION_FILES["app"], "app")
+
+
+def read_target_version(target: str, repo: Path = ROOT) -> SemVer:
+    _validate_target(target)
+    return read_version_file(repo / VERSION_FILES[target], target)
+
+
+def read_declared_web_versions(repo: Path = ROOT) -> dict[str, object]:
+    web_sv = read_web_version(repo)
 
     pyproject_path = repo / "backend/pyproject.toml"
     backend_version = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))["project"][
@@ -209,6 +261,17 @@ def read_declared_versions(repo: Path = ROOT) -> dict[str, object]:
 
     frontend_pkg = json.loads((repo / "frontend/package.json").read_text(encoding="utf-8"))
     frontend_version = frontend_pkg.get("version")
+
+    return {
+        "web": str(web_sv),
+        "web_semver": web_sv,
+        "backend_pyproject": backend_version,
+        "frontend_package": frontend_version,
+    }
+
+
+def read_declared_app_versions(repo: Path = ROOT) -> dict[str, object]:
+    app_sv = read_app_version(repo)
 
     android_pkg = json.loads((repo / "capacitor/package.json").read_text(encoding="utf-8"))
     android_pkg_version = android_pkg.get("version")
@@ -225,11 +288,9 @@ def read_declared_versions(repo: Path = ROOT) -> dict[str, object]:
             min_mobile = min_match.group(1)
 
     return {
-        "root": str(root_sv),
-        "root_semver": root_sv,
-        "expected_android_code": root_sv.android_version_code,
-        "backend_pyproject": backend_version,
-        "frontend_package": frontend_version,
+        "app": str(app_sv),
+        "app_semver": app_sv,
+        "expected_android_code": app_sv.android_version_code,
         "android_package": android_pkg_version,
         "android_gradle_names": gradle_names,
         "android_gradle_codes": gradle_codes,
@@ -237,30 +298,57 @@ def read_declared_versions(repo: Path = ROOT) -> dict[str, object]:
     }
 
 
-def check_consistency(repo: Path = ROOT) -> list[str]:
-    """Return a list of drift/consistency errors across all version declarations."""
+def read_declared_versions(repo: Path = ROOT, target: str | None = None) -> dict[str, object]:
+    if target == "web":
+        return read_declared_web_versions(repo)
+    if target == "app":
+        return read_declared_app_versions(repo)
+    if target is None:
+        return {
+            "web": read_declared_web_versions(repo),
+            "app": read_declared_app_versions(repo),
+        }
+    raise ValueError(f"unknown version target {target!r}")
+
+
+def check_web_consistency(repo: Path = ROOT) -> list[str]:
+    """Return drift/consistency errors for the Web stream only."""
     errors: list[str] = []
     try:
-        info = read_declared_versions(repo)
+        info = read_declared_web_versions(repo)
     except Exception as exc:
         return [str(exc)]
 
-    expected = str(info["root"])
-    root_sv: SemVer = info["root_semver"]  # type: ignore[assignment]
-    expected_code = str(info["expected_android_code"])
-
+    expected = str(info["web"])
     if info["backend_pyproject"] != expected:
         errors.append(
             f"backend/pyproject.toml version is {info['backend_pyproject']!r}, "
-            f"expected {expected!r}"
+            f"expected {expected!r} (from versions/web)"
         )
     if info["frontend_package"] != expected:
         errors.append(
-            f"frontend/package.json version is {info['frontend_package']!r}, expected {expected!r}"
+            f"frontend/package.json version is {info['frontend_package']!r}, "
+            f"expected {expected!r} (from versions/web)"
         )
+    return errors
+
+
+def check_app_consistency(repo: Path = ROOT) -> list[str]:
+    """Return drift/consistency errors for the App stream only."""
+    errors: list[str] = []
+    try:
+        info = read_declared_app_versions(repo)
+    except Exception as exc:
+        return [str(exc)]
+
+    expected = str(info["app"])
+    app_sv: SemVer = info["app_semver"]  # type: ignore[assignment]
+    expected_code = str(info["expected_android_code"])
+
     if info["android_package"] != expected:
         errors.append(
-            f"capacitor/package.json version is {info['android_package']!r}, expected {expected!r}"
+            f"capacitor/package.json version is {info['android_package']!r}, "
+            f"expected {expected!r} (from versions/app)"
         )
     if info["android_gradle_names"] != [expected]:
         errors.append(
@@ -280,11 +368,25 @@ def check_consistency(repo: Path = ROOT) -> list[str]:
         except ValueError as exc:
             errors.append(f"MIN_MOBILE_APP_VERSION is invalid: {exc}")
         else:
-            if root_sv < min_sv:
+            if app_sv < min_sv:
                 errors.append(
-                    f"VERSION ({expected}) is older than backend "
+                    f"versions/app ({expected}) is older than backend "
                     f"MIN_MOBILE_APP_VERSION ({min_mobile})"
                 )
+    return errors
+
+
+def check_consistency(repo: Path = ROOT, target: str | None = None) -> list[str]:
+    """Return drift/consistency errors for ``target`` ('web', 'app', or both when None)."""
+    if target == "web":
+        return check_web_consistency(repo)
+    if target == "app":
+        return check_app_consistency(repo)
+    if target is not None:
+        raise ValueError(f"unknown version target {target!r}")
+
+    errors = [f"[web] {err}" for err in check_web_consistency(repo)]
+    errors.extend(f"[app] {err}" for err in check_app_consistency(repo))
     return errors
 
 
@@ -306,11 +408,14 @@ def _update_json_version(path: Path, version: str) -> None:
     path.write_text(updated, encoding="utf-8")
 
 
-def sync_versions(target: SemVer, repo: Path = ROOT) -> None:
-    version_str = str(target)
-    code_str = str(target.android_version_code)
+def _write_version_file(path: Path, version: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"{version}\n", encoding="utf-8")
 
-    (repo / "VERSION").write_text(f"{version_str}\n", encoding="utf-8")
+
+def sync_web_versions(version: SemVer, repo: Path = ROOT) -> None:
+    version_str = str(version)
+    _write_version_file(repo / VERSION_FILES["web"], version_str)
 
     pyproject = repo / "backend/pyproject.toml"
     pyproject.write_text(
@@ -324,6 +429,13 @@ def sync_versions(target: SemVer, repo: Path = ROOT) -> None:
     )
 
     _update_json_version(repo / "frontend/package.json", version_str)
+
+
+def sync_app_versions(version: SemVer, repo: Path = ROOT) -> None:
+    version_str = str(version)
+    code_str = str(version.android_version_code)
+    _write_version_file(repo / VERSION_FILES["app"], version_str)
+
     _update_json_version(repo / "capacitor/package.json", version_str)
 
     gradle = repo / "capacitor/native/app/build.gradle"
@@ -341,6 +453,14 @@ def sync_versions(target: SemVer, repo: Path = ROOT) -> None:
         "versionName in capacitor/native/app/build.gradle",
     )
     gradle.write_text(gradle_text, encoding="utf-8")
+
+
+def sync_versions(version: SemVer, repo: Path = ROOT, *, target: str) -> None:
+    _validate_target(target)
+    if target == "web":
+        sync_web_versions(version, repo)
+    else:
+        sync_app_versions(version, repo)
 
 
 def compute_bump(current: SemVer, part: str, base_override: str | None = None) -> SemVer:
@@ -382,46 +502,32 @@ def compute_bump(current: SemVer, part: str, base_override: str | None = None) -
     raise ValueError(f"unknown bump part: {part!r}")
 
 
-def extract_changelog_entry(changelog_path: Path, version: str) -> tuple[str, str]:
-    """Validate and extract the formal release entry for ``version`` from CHANGELOG.md.
-
-    Requires an exact heading ``## [<version>] - YYYY-MM-DD`` with a real calendar date
-    and non-empty release content. Returns ``(release_date, body_markdown)``.
-    """
-    if not changelog_path.is_file():
-        raise ValueError(f"changelog file not found: {changelog_path}")
-
-    lines = changelog_path.read_text(encoding="utf-8").splitlines()
-    matches: list[tuple[int, str]] = []
-    headings: list[tuple[int, str, str]] = []
-
-    for idx, line in enumerate(lines):
-        m = CHANGELOG_HEADING_RE.match(line)
-        if m:
-            label = m.group(1).strip()
-            rest = (m.group(2) or "").strip()
-            headings.append((idx, label, rest))
-            if label == version:
-                matches.append((idx, rest))
-
+def _extract_heading_entry(
+    lines: list[str],
+    headings: list[tuple[int, str, str]],
+    changelog_name: str,
+    label: str,
+    tag_hint: str,
+) -> tuple[str, str]:
+    matches = [(idx, rest) for idx, h_label, rest in headings if h_label == label]
     if not matches:
         raise ValueError(
-            f"{changelog_path.name} has no entry for [{version}]; "
-            f"add a `## [{version}] - YYYY-MM-DD` section before tagging v{version}"
+            f"{changelog_name} has no entry for [{label}]; "
+            f"add a `## [{label}] - YYYY-MM-DD` section before tagging {tag_hint}"
         )
     if len(matches) > 1:
-        raise ValueError(f"{changelog_path.name} has duplicate entries for [{version}]")
+        raise ValueError(f"{changelog_name} has duplicate entries for [{label}]")
 
     start_idx, date_str = matches[0]
     if not STRICT_DATE_RE.fullmatch(date_str):
         raise ValueError(
-            f"{changelog_path.name} heading for [{version}] must use exact ISO date "
-            f"`## [{version}] - YYYY-MM-DD` (got {date_str!r})"
+            f"{changelog_name} heading for [{label}] must use exact ISO date "
+            f"`## [{label}] - YYYY-MM-DD` (got {date_str!r})"
         )
     try:
         datetime.strptime(date_str, "%Y-%m-%d")
     except ValueError as exc:
-        raise ValueError(f"invalid release date {date_str!r} in {changelog_path.name}") from exc
+        raise ValueError(f"invalid release date {date_str!r} in {changelog_name}") from exc
 
     end_idx = len(lines)
     for h_idx, _, _ in headings:
@@ -437,10 +543,62 @@ def extract_changelog_entry(changelog_path: Path, version: str) -> tuple[str, st
         if ln.strip() and not ln.strip().startswith("#") and not ln.strip().startswith("<!--")
     ]
     if not meaningful:
-        raise ValueError(
-            f"{changelog_path.name} entry for [{version}] has no release notes content"
-        )
+        raise ValueError(f"{changelog_name} entry for [{label}] has no release notes content")
     return date_str, body
+
+
+def extract_changelog_entry(
+    changelog_path: Path,
+    version: str,
+    *,
+    target: str | None = None,
+) -> tuple[str, str]:
+    """Validate and extract the formal release entry from CHANGELOG.md.
+
+    - ``target='web'`` requires ``## [Web <version>] - YYYY-MM-DD``.
+    - ``target='app'`` requires ``## [App <version>] - YYYY-MM-DD``.
+    - ``target='legacy'`` accepts ``## [<version>] - YYYY-MM-DD`` or combined
+      ``## [Web <version>] - YYYY-MM-DD`` + ``## [App <version>] - YYYY-MM-DD``.
+    - ``target=None`` requires ``## [<version>] - YYYY-MM-DD``.
+    """
+    if not changelog_path.is_file():
+        raise ValueError(f"changelog file not found: {changelog_path}")
+
+    lines = changelog_path.read_text(encoding="utf-8").splitlines()
+    headings: list[tuple[int, str, str]] = []
+    for idx, line in enumerate(lines):
+        m = CHANGELOG_HEADING_RE.match(line)
+        if m:
+            headings.append((idx, m.group(1).strip(), (m.group(2) or "").strip()))
+
+    if target in CHANGELOG_LABELS:
+        label = f"{CHANGELOG_LABELS[target]} {version}"
+        tag_hint = f"{TAG_PREFIXES[target]}{version}"
+        return _extract_heading_entry(lines, headings, changelog_path.name, label, tag_hint)
+
+    if target == "legacy":
+        labels_present = {h_label for _, h_label, _ in headings}
+        if version in labels_present:
+            return _extract_heading_entry(
+                lines, headings, changelog_path.name, version, f"v{version}"
+            )
+        web_date, web_body = _extract_heading_entry(
+            lines, headings, changelog_path.name, f"Web {version}", f"v{version}"
+        )
+        app_date, app_body = _extract_heading_entry(
+            lines, headings, changelog_path.name, f"App {version}", f"v{version}"
+        )
+        if web_date != app_date:
+            raise ValueError(
+                f"{changelog_path.name} legacy {version} entries have mismatched dates "
+                f"({web_date!r} vs {app_date!r})"
+            )
+        return web_date, f"## Web {version}\n\n{web_body}\n\n## App {version}\n\n{app_body}"
+
+    if target is not None:
+        raise ValueError(f"unknown changelog target {target!r}")
+
+    return _extract_heading_entry(lines, headings, changelog_path.name, version, f"v{version}")
 
 
 def validate_release_tag(
@@ -448,105 +606,193 @@ def validate_release_tag(
     *,
     repo: Path = ROOT,
     changelog: Path | None = None,
+    target: str | None = None,
 ) -> dict[str, object]:
-    tag_sv = parse_tag(tag)
-    errors = check_consistency(repo)
-    if errors:
-        raise ValueError("version drift detected:\n  - " + "\n  - ".join(errors))
-
-    root_sv = read_root_version(repo)
-    if tag_sv != root_sv:
-        raise ValueError(
-            f"tag {tag!r} ({tag_sv}) does not match VERSION ({root_sv}); "
-            "update VERSION and synced manifests before tagging"
-        )
+    tag_target, tag_sv = parse_tag(tag)
+    if target is not None:
+        _validate_target(target)
+        if tag_target != target:
+            raise ValueError(
+                f"tag {tag!r} targets {tag_target!r}, but --target {target!r} was requested"
+            )
 
     changelog_path = changelog if changelog is not None else (repo / "CHANGELOG.md")
-    release_date, notes = extract_changelog_entry(changelog_path, str(tag_sv))
-    apk_name, sha256_name = apk_artifact_names(tag_sv)
-    return {
+
+    if tag_target == "legacy":
+        errors = check_consistency(repo)
+        if errors:
+            raise ValueError("version drift detected:\n  - " + "\n  - ".join(errors))
+        web_sv = read_web_version(repo)
+        app_sv = read_app_version(repo)
+        if web_sv != tag_sv or app_sv != tag_sv:
+            raise ValueError(
+                f"historical legacy tag {tag!r} ({tag_sv}) requires versions/web ({web_sv}) "
+                f"and versions/app ({app_sv}) to both be {tag_sv}"
+            )
+        release_date, notes = extract_changelog_entry(changelog_path, str(tag_sv), target="legacy")
+        apk_name, sha256_name = apk_artifact_names(tag_sv)
+        return {
+            "target": "legacy",
+            "historical": True,
+            "tag": tag.strip(),
+            "version": str(tag_sv),
+            "version_code": tag_sv.android_version_code,
+            "prerelease": tag_sv.is_prerelease,
+            "release_date": release_date,
+            "apk_name": apk_name,
+            "sha256_name": sha256_name,
+            "notes": notes,
+        }
+
+    errors = check_consistency(repo, target=tag_target)
+    if errors:
+        raise ValueError(f"{tag_target} version drift detected:\n  - " + "\n  - ".join(errors))
+
+    declared_sv = read_target_version(tag_target, repo)
+    if tag_sv != declared_sv:
+        source_path = VERSION_FILES[tag_target]
+        raise ValueError(
+            f"tag {tag!r} ({tag_sv}) does not match {source_path} ({declared_sv}); "
+            f"update {source_path} and synced manifests before tagging"
+        )
+
+    release_date, notes = extract_changelog_entry(changelog_path, str(tag_sv), target=tag_target)
+    result: dict[str, object] = {
+        "target": tag_target,
+        "historical": False,
         "tag": tag.strip(),
         "version": str(tag_sv),
-        "version_code": tag_sv.android_version_code,
         "prerelease": tag_sv.is_prerelease,
         "release_date": release_date,
-        "apk_name": apk_name,
-        "sha256_name": sha256_name,
         "notes": notes,
     }
+    if tag_target == "app":
+        apk_name, sha256_name = apk_artifact_names(tag_sv)
+        result["version_code"] = tag_sv.android_version_code
+        result["apk_name"] = apk_name
+        result["sha256_name"] = sha256_name
+    return result
+
+
+def _show_payload(target: str, repo: Path) -> dict[str, object]:
+    sv = read_target_version(target, repo)
+    payload: dict[str, object] = {
+        "target": target,
+        "source": str(VERSION_FILES[target]),
+        "version": str(sv),
+        "tag": f"{TAG_PREFIXES[target]}{sv}",
+        "prerelease": sv.is_prerelease,
+    }
+    if target == "app":
+        apk_name, sha256_name = apk_artifact_names(sv)
+        payload["android_version_code"] = sv.android_version_code
+        payload["apk_name"] = apk_name
+        payload["sha256_name"] = sha256_name
+    return payload
+
+
+def _print_show_block(payload: dict[str, object]) -> None:
+    print(f"[{payload['target']}]")
+    print(f"  source:               {payload['source']}")
+    print(f"  version:              {payload['version']}")
+    print(f"  tag:                  {payload['tag']}")
+    print(f"  prerelease:           {payload['prerelease']}")
+    if payload["target"] == "app":
+        print(f"  android_version_code: {payload['android_version_code']}")
+        print(f"  apk_name:             {payload['apk_name']}")
 
 
 def _cmd_show(args: argparse.Namespace) -> int:
-    sv = read_root_version(args.repo)
-    apk_name, sha256_name = apk_artifact_names(sv)
-    payload = {
-        "version": str(sv),
-        "tag": f"v{sv}",
-        "prerelease": sv.is_prerelease,
-        "android_version_code": sv.android_version_code,
-        "apk_name": apk_name,
-        "sha256_name": sha256_name,
-    }
+    if args.target:
+        payload = _show_payload(args.target, args.repo)
+        if args.json:
+            print(json.dumps(payload, indent=2))
+        else:
+            _print_show_block(payload)
+        return 0
+
+    both = {t: _show_payload(t, args.repo) for t in TARGETS}
     if args.json:
-        print(json.dumps(payload, indent=2))
+        print(json.dumps(both, indent=2))
     else:
-        print(f"version:              {payload['version']}")
-        print(f"tag:                  {payload['tag']}")
-        print(f"prerelease:           {payload['prerelease']}")
-        print(f"android_version_code: {payload['android_version_code']}")
-        print(f"apk_name:             {payload['apk_name']}")
+        _print_show_block(both["web"])
+        _print_show_block(both["app"])
     return 0
 
 
 def _cmd_check(args: argparse.Namespace) -> int:
-    errors = check_consistency(args.repo)
+    errors = check_consistency(args.repo, target=args.target)
     if errors:
         print("FAIL: version consistency check failed:", file=sys.stderr)
         for err in errors:
             print(f"  - {err}", file=sys.stderr)
         return 1
-    sv = read_root_version(args.repo)
-    print(f"OK: all version sources match {sv} (Android versionCode {sv.android_version_code})")
+    if args.target == "web":
+        sv = read_web_version(args.repo)
+        print(f"OK: [web] all web version sources match {sv}")
+    elif args.target == "app":
+        sv = read_app_version(args.repo)
+        print(
+            f"OK: [app] all app version sources match {sv} "
+            f"(Android versionCode {sv.android_version_code})"
+        )
+    else:
+        web_sv = read_web_version(args.repo)
+        app_sv = read_app_version(args.repo)
+        print(f"OK: [web] all web version sources match {web_sv}")
+        print(
+            f"OK: [app] all app version sources match {app_sv} "
+            f"(Android versionCode {app_sv.android_version_code})"
+        )
     return 0
 
 
 def _cmd_sync(args: argparse.Namespace) -> int:
-    sv = read_root_version(args.repo)
-    sync_versions(sv, args.repo)
-    errors = check_consistency(args.repo)
+    sv = read_target_version(args.target, args.repo)
+    sync_versions(sv, args.repo, target=args.target)
+    errors = check_consistency(args.repo, target=args.target)
     if errors:
         for err in errors:
             print(f"ERROR: {err}", file=sys.stderr)
         return 1
-    print(f"Synced all manifests to {sv} (Android versionCode {sv.android_version_code})")
+    if args.target == "app":
+        print(f"Synced [app] manifests to {sv} (Android versionCode {sv.android_version_code})")
+    else:
+        print(f"Synced [web] manifests to {sv}")
     return 0
 
 
 def _cmd_set(args: argparse.Namespace) -> int:
     sv = parse_semver(args.version)
-    sync_versions(sv, args.repo)
-    errors = check_consistency(args.repo)
+    sync_versions(sv, args.repo, target=args.target)
+    errors = check_consistency(args.repo, target=args.target)
     if errors:
         for err in errors:
             print(f"ERROR: {err}", file=sys.stderr)
         return 1
-    print(f"Set version to {sv} (Android versionCode {sv.android_version_code})")
+    if args.target == "app":
+        print(f"Set [app] version to {sv} (Android versionCode {sv.android_version_code})")
+    else:
+        print(f"Set [web] version to {sv}")
     return 0
 
 
 def _cmd_bump(args: argparse.Namespace) -> int:
-    current = read_root_version(args.repo)
+    current = read_target_version(args.target, args.repo)
     nxt = compute_bump(current, args.part, args.base)
-    sync_versions(nxt, args.repo)
-    errors = check_consistency(args.repo)
+    sync_versions(nxt, args.repo, target=args.target)
+    errors = check_consistency(args.repo, target=args.target)
     if errors:
         for err in errors:
             print(f"ERROR: {err}", file=sys.stderr)
         return 1
-    print(
-        f"Bumped version {current} ({current.android_version_code}) -> "
-        f"{nxt} ({nxt.android_version_code})"
-    )
+    if args.target == "app":
+        print(
+            f"Bumped [app] version {current} ({current.android_version_code}) -> "
+            f"{nxt} ({nxt.android_version_code})"
+        )
+    else:
+        print(f"Bumped [web] version {current} -> {nxt}")
     return 0
 
 
@@ -556,6 +802,7 @@ def _cmd_validate_tag(args: argparse.Namespace) -> int:
             args.tag,
             repo=args.repo,
             changelog=args.changelog,
+            target=args.target,
         )
     except ValueError as exc:
         print(f"FAIL: {exc}", file=sys.stderr)
@@ -567,20 +814,23 @@ def _cmd_validate_tag(args: argparse.Namespace) -> int:
 
     if args.github_output:
         lines = [
+            f"target={info['target']}",
+            f"historical={'true' if info['historical'] else 'false'}",
             f"tag={info['tag']}",
             f"version={info['version']}",
-            f"version_code={info['version_code']}",
             f"prerelease={'true' if info['prerelease'] else 'false'}",
             f"release_date={info['release_date']}",
-            f"apk_name={info['apk_name']}",
-            f"sha256_name={info['sha256_name']}",
+            f"version_code={info.get('version_code', '')}",
+            f"apk_name={info.get('apk_name', '')}",
+            f"sha256_name={info.get('sha256_name', '')}",
         ]
         with args.github_output.open("a", encoding="utf-8") as handle:
             handle.write("\n".join(lines) + "\n")
 
+    extra = f", versionCode={info['version_code']}" if "version_code" in info else ""
     print(
         f"OK: tag {info['tag']} validated "
-        f"(version={info['version']}, versionCode={info['version_code']}, "
+        f"(target={info['target']}, version={info['version']}{extra}, "
         f"prerelease={info['prerelease']}, date={info['release_date']})"
     )
     return 0
@@ -598,14 +848,7 @@ def normalize_cert_sha256(raw: str) -> str:
 
 
 def extract_apksigner_sha256(apksigner_output: str) -> str:
-    """Extract and normalize the signing certificate SHA-256 digest from apksigner output.
-
-    Supports both v1/v2-style (``Signer #N certificate SHA-256 digest: ...``) and
-    v3-style (``V3.x Signer: certificate SHA-256 digest: ...``) lines from
-    ``apksigner verify --print-certs``. Duplicate lines for the same certificate
-    across schemes are accepted as one unique digest; zero digest lines, malformed
-    digests, or multiple distinct certificates raise ``ValueError``.
-    """
+    """Extract and normalize the signing certificate SHA-256 digest from apksigner output."""
     raw_matches = APKSIGNER_SHA256_RE.findall(apksigner_output)
     if not raw_matches:
         raise ValueError(
@@ -646,33 +889,58 @@ def _cmd_verify_cert_pin(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="RunNote unified version and release validator")
+    parser = argparse.ArgumentParser(
+        description="RunNote independent Web/App version and release validator"
+    )
     parser.add_argument("--repo", type=Path, default=ROOT, help="Repository root (default: repo)")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_show = sub.add_parser("show", help="Show current version and Android versionCode")
+    p_show = sub.add_parser("show", help="Show current Web and/or App version info")
+    p_show.add_argument(
+        "--target", choices=TARGETS, default=None, help="Stream to show (default: both)"
+    )
     p_show.add_argument("--json", action="store_true", help="Emit JSON")
     p_show.set_defaults(func=_cmd_show)
 
-    p_check = sub.add_parser("check", help="Fail if any version manifest has drifted from VERSION")
+    p_check = sub.add_parser(
+        "check", help="Fail if version manifests drifted from their stream source"
+    )
+    p_check.add_argument(
+        "--target", choices=TARGETS, default=None, help="Stream to check (default: both)"
+    )
     p_check.set_defaults(func=_cmd_check)
 
-    p_sync = sub.add_parser("sync", help="Sync all manifests to match root VERSION")
+    p_sync = sub.add_parser("sync", help="Sync manifests to match the selected stream source")
+    p_sync.add_argument(
+        "--target", choices=TARGETS, required=True, help="Target stream (web or app)"
+    )
     p_sync.set_defaults(func=_cmd_sync)
 
-    p_set = sub.add_parser("set", help="Set root VERSION and sync all manifests")
-    p_set.add_argument("version", help="Target SemVer (e.g. 2.7.0 or 2.8.0-rc.1)")
+    p_set = sub.add_parser("set", help="Set a stream version source and sync its manifests")
+    p_set.add_argument(
+        "--target", choices=TARGETS, required=True, help="Target stream (web or app)"
+    )
+    p_set.add_argument("version", help="Target SemVer (e.g. 2.8.0 or 2.9.0-rc.1)")
     p_set.set_defaults(func=_cmd_set)
 
-    p_bump = sub.add_parser("bump", help="Bump version and sync all manifests")
+    p_bump = sub.add_parser("bump", help="Bump a stream version and sync its manifests")
+    p_bump.add_argument(
+        "--target", choices=TARGETS, required=True, help="Target stream (web or app)"
+    )
     p_bump.add_argument("part", choices=("major", "minor", "patch", "alpha", "beta", "rc", "final"))
     p_bump.add_argument("--base", help="Base MAJOR.MINOR.PATCH when starting a new prerelease line")
     p_bump.set_defaults(func=_cmd_bump)
 
     p_tag = sub.add_parser(
-        "validate-tag", help="Validate release tag against VERSION and CHANGELOG"
+        "validate-tag", help="Validate release tag against its stream source and CHANGELOG"
     )
-    p_tag.add_argument("tag", help="Git tag name (must start with v)")
+    p_tag.add_argument("tag", help="Git tag name (web-vX.Y.Z or app-vX.Y.Z)")
+    p_tag.add_argument(
+        "--target",
+        choices=TARGETS,
+        default=None,
+        help="Optional expected stream (must match tag prefix)",
+    )
     p_tag.add_argument("--changelog", type=Path, default=None, help="Path to CHANGELOG.md")
     p_tag.add_argument("--notes-out", type=Path, default=None, help="Write extracted notes here")
     p_tag.add_argument(

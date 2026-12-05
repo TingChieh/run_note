@@ -10,11 +10,31 @@ import java.io.File
 
 class ServerUrlPolicyTest {
 
+    private fun expectedVersionCode(version: String): Int {
+        val pattern = Regex("""^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-(alpha|beta|rc)\.([1-9][0-9]*))?$""")
+        val match = pattern.matchEntire(version)
+            ?: throw AssertionError("versions/app must be valid SemVer: $version")
+        val major = match.groupValues[1].toInt()
+        val minor = match.groupValues[2].toInt()
+        val patch = match.groupValues[3].toInt()
+        val stage = match.groupValues[4]
+        val preNum = match.groupValues[5].toIntOrNull()
+        val stageCode = when (stage) {
+            "" -> 999
+            "alpha" -> 100 + preNum!!
+            "beta" -> 200 + preNum!!
+            "rc" -> 300 + preNum!!
+            else -> throw AssertionError("Unsupported prerelease stage: $stage")
+        }
+        return major * 10_000_000 + minor * 100_000 + patch * 1_000 + stageCode
+    }
+
     @Test
-    fun appVersionMatchesUnifiedRootVersionSource() {
+    fun appVersionMatchesAppVersionSource() {
         val repoRoot = File(System.getProperty("runnote.repoRoot") ?: "..")
-        val rootVersion = File(repoRoot, "VERSION").readText().trim()
-        assertEquals(rootVersion, BuildConfig.VERSION_NAME)
+        val appVersion = File(repoRoot, "versions/app").readText().trim()
+        assertEquals(appVersion, BuildConfig.VERSION_NAME)
+        assertEquals(expectedVersionCode(appVersion), BuildConfig.VERSION_CODE)
         assertTrue(BuildConfig.VERSION_CODE > 20_000_000)
     }
 

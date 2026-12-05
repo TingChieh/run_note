@@ -1,18 +1,21 @@
 name: Release
 
 on:
-  # Formal releases are triggered ONLY by maintainer-created SemVer tags (vMAJOR.MINOR.PATCH or
-  # vMAJOR.MINOR.PATCH-(alpha|beta|rc).N). Normal branch pushes and PR merges never trigger this
-  # workflow or create formal releases.
+  # Formal releases are triggered ONLY by maintainer-created stream-prefixed SemVer tags:
+  #   - web-vMAJOR.MINOR.PATCH[-(alpha|beta|rc).N] -> Web / Backend / native server tarball
+  #   - app-vMAJOR.MINOR.PATCH[-(alpha|beta|rc).N] -> Native Android APK
+  # Historical v2.8.0 and normal branch pushes / PR merges never trigger this workflow.
   push:
     tags:
-      - 'v*'
+      - 'web-v*'
+      - 'app-v*'
   # Optional dry-run entry point for maintainers to exercise validation and build gates before
-  # pushing a tag. `publish-release` is strictly gated on refs/tags/v* and NEVER runs on dispatch.
+  # pushing a tag. `publish-web-release` and `publish-app-release` are strictly gated on
+  # refs/tags/web-v* and refs/tags/app-v* and NEVER run on dispatch.
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Dry-run target tag to validate (e.g. v2.7.0); never publishes a GitHub Release'
+        description: 'Dry-run target tag to validate (e.g. web-v2.8.0 or app-v2.8.0); never publishes a GitHub Release'
         required: true
         type: string
 
@@ -27,10 +30,11 @@ permissions:
 # (shared actions match .github/workflows/ci.yml).
 jobs:
   validate:
-    name: validate (SemVer, manifests, changelog, immutability)
+    name: validate (SemVer, stream manifests, changelog, immutability)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
+      target: ${{ steps.check.outputs.target }}
       tag: ${{ steps.check.outputs.tag }}
       version: ${{ steps.check.outputs.version }}
       version_code: ${{ steps.check.outputs.version_code }}
@@ -56,10 +60,17 @@ jobs:
         with:
           python-version: '3.14'
       - id: check
-        name: Validate tag SemVer, unified VERSION agreement, and CHANGELOG entry
+        name: Validate stream tag SemVer, stream version agreement, and CHANGELOG entry
         env:
           TARGET_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
         run: |
+          case "$TARGET_TAG" in
+            web-v*|app-v*) ;;
+            *)
+              echo "::error::Release workflow only runs on web-v* or app-v* tags (got '$TARGET_TAG')."
+              exit 1
+              ;;
+          esac
           python3 scripts/version.py validate-tag "$TARGET_TAG" \
             --changelog CHANGELOG.md \
             --notes-out "$RUNNER_TEMP/release-notes.md" \
@@ -93,6 +104,7 @@ jobs:
   gate-backend:
     name: gate-backend (API contract, migrations, lint, full pytest)
     needs: validate
+    if: needs.validate.outputs.target == 'web'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -147,8 +159,9 @@ jobs:
           fi
 
   gate-frontend:
-    name: gate-frontend (unit, typecheck, stylelint, web & mobile builds)
+    name: gate-frontend (unit, typecheck, stylelint, web build)
     needs: validate
+    if: needs.validate.outputs.target == 'web'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
@@ -167,13 +180,16 @@ jobs:
       - run: pnpm check
       - run: pnpm lint:style
       - run: pnpm build
-      - run: pnpm build:mobile
 
   gate-infra-and-server-bundle:
     name: gate-infra (config/schema compat, ops tests, native tarball check)
     needs: validate
+    if: needs.validate.outputs.target == 'web'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    outputs:
+      tarball_name: ${{ steps.bundle.outputs.tarball_name }}
+      sha256_name: ${{ steps.bundle.outputs.sha256_name }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
@@ -193,7 +209,8 @@ jobs:
           backend/.venv/bin/python -m pip install --require-hashes -r backend/requirements.lock
       - name: Run ops, config, schema, and release tooling unit tests
         run: backend/.venv/bin/python -m unittest discover -s infra/native/tests -v
-      - name: Build and verify self-contained non-Docker server release tarball
+      - id: bundle
+        name: Build and verify self-contained non-Docker server release tarball
         env:
           EXPECTED_VERSION: ${{ needs.validate.outputs.version }}
         run: |
@@ -207,12 +224,109 @@ jobs:
             echo "::error::Server RELEASE version ($recorded) does not match $EXPECTED_VERSION"
             exit 1
           fi
-          echo "OK: native server tarball verified for version $recorded"
+          tarball_name="$(basename "$tarball")"
+          sha256_name="${tarball_name}.sha256"
+          (
+            cd "$RUNNER_TEMP/server-release"
+            sha256sum -c "$sha256_name"
+          )
+          {
+            echo "tarball_name=$tarball_name"
+            echo "sha256_name=$sha256_name"
+          } >> "$GITHUB_OUTPUT"
+          echo "OK: native server tarball verified for Web version $recorded ($tarball_name)"
+      - name: Upload verified server release tarball and checksum for publish job
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-web-bundle
+          path: |
+            ${{ runner.temp }}/server-release/${{ steps.bundle.outputs.tarball_name }}
+            ${{ runner.temp }}/server-release/${{ steps.bundle.outputs.sha256_name }}
+          retention-days: 1
+
+  publish-web-release:
+    name: publish-web-release (atomic draft-to-published Web GitHub Release)
+    needs:
+      - validate
+      - gate-backend
+      - gate-frontend
+      - gate-infra-and-server-bundle
+    # Strictly web-v* tag-triggered only: dry-runs, app-v* tags, branch pushes, and PRs never run.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/web-v') && needs.validate.outputs.target == 'web'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download validated release notes
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/publish
+      - name: Download verified server release tarball and SHA-256 checksum
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-web-bundle
+          path: ${{ runner.temp }}/publish
+      - name: Publish Web GitHub Release atomically without overwriting existing releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.validate.outputs.tag }}
+          PRERELEASE: ${{ needs.validate.outputs.prerelease }}
+          TARBALL_NAME: ${{ needs.gate-infra-and-server-bundle.outputs.tarball_name }}
+          SHA256_NAME: ${{ needs.gate-infra-and-server-bundle.outputs.sha256_name }}
+        run: |
+          cd "$RUNNER_TEMP/publish"
+          test -s release-notes.md
+          test -s "$TARBALL_NAME"
+          test -s "$SHA256_NAME"
+          sha256sum -c "$SHA256_NAME"
+
+          # Re-check with contents:write (also sees drafts) so an existing release is never overwritten.
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::Release $TAG already exists (draft or published). Refusing to overwrite."
+            exit 1
+          fi
+
+          # Create as draft first so an upload failure never exposes a partial formal release.
+          create_flags=(
+            --draft
+            --verify-tag
+            --title "RunNote $TAG"
+            --notes-file release-notes.md
+          )
+          if [ "$PRERELEASE" = "true" ]; then
+            create_flags+=(--prerelease)
+          fi
+
+          gh release create "$TAG" "${create_flags[@]}" "$TARBALL_NAME" "$SHA256_NAME"
+
+          # Verify both assets landed intact before flipping draft -> published.
+          assets_json="$(gh release view "$TAG" --json assets)"
+          python3 - "$TARBALL_NAME" "$SHA256_NAME" "$assets_json" <<'PY'
+          import json, sys
+          expected = {sys.argv[1], sys.argv[2]}
+          data = json.loads(sys.argv[3])
+          present = {a["name"]: a.get("size", 0) for a in data.get("assets", [])}
+          missing = [name for name in sorted(expected) if present.get(name, 0) <= 0]
+          if missing:
+              raise SystemExit(f"release assets incomplete before publish: missing/empty {missing}")
+          print("Verified uploaded Web release assets:", present)
+          PY
+
+          if [ "$PRERELEASE" = "true" ]; then
+            gh release edit "$TAG" --draft=false --prerelease
+          else
+            gh release edit "$TAG" --draft=false --latest
+          fi
+          echo "Published Web GitHub Release $TAG"
 
   # The released Android app is the native Kotlin + Jetpack Compose client (android-native/) since 2.7.4.
   gate-android-unit:
     name: gate-android-unit (design tokens, native Gradle unit tests, debug APK audit)
     needs: validate
+    if: needs.validate.outputs.target == 'app'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -235,12 +349,9 @@ jobs:
     name: android-release (signed APK, verify signature/badge/permissions, SHA-256)
     needs:
       - validate
-      - gate-backend
-      - gate-frontend
-      - gate-infra-and-server-bundle
       - gate-android-unit
-    # Defense-in-depth: production signing secrets are only reachable on tag pushes or main dry-runs.
-    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
+    # Defense-in-depth: production signing secrets are only reachable on app-v* tag pushes or main dry-runs.
+    if: needs.validate.outputs.target == 'app' && (github.event_name == 'push' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -397,17 +508,14 @@ jobs:
             ${{ runner.temp }}/release-assets/${{ needs.validate.outputs.sha256_name }}
           retention-days: 1
 
-  publish-release:
-    name: publish-release (atomic draft-to-published GitHub Release)
+  publish-app-release:
+    name: publish-app-release (atomic draft-to-published App GitHub Release)
     needs:
       - validate
-      - gate-backend
-      - gate-frontend
-      - gate-infra-and-server-bundle
       - gate-android-unit
       - android-release
-    # Strictly tag-triggered only: dry-runs, branch pushes, and PRs can never publish.
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    # Strictly app-v* tag-triggered only: dry-runs, web-v* tags, branch pushes, and PRs never run.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/app-v') && needs.validate.outputs.target == 'app'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -423,7 +531,7 @@ jobs:
         with:
           name: release-apk
           path: ${{ runner.temp }}/publish
-      - name: Publish GitHub Release atomically without overwriting existing releases
+      - name: Publish App GitHub Release atomically without overwriting existing releases
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -467,7 +575,7 @@ jobs:
           missing = [name for name in sorted(expected) if present.get(name, 0) <= 0]
           if missing:
               raise SystemExit(f"release assets incomplete before publish: missing/empty {missing}")
-          print("Verified uploaded release assets:", present)
+          print("Verified uploaded App release assets:", present)
           PY
 
           if [ "$PRERELEASE" = "true" ]; then
@@ -475,4 +583,4 @@ jobs:
           else
             gh release edit "$TAG" --draft=false --latest
           fi
-          echo "Published GitHub Release $TAG"
+          echo "Published App GitHub Release $TAG"
