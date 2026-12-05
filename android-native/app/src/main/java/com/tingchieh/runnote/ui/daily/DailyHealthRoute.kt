@@ -15,6 +15,7 @@ import com.tingchieh.runnote.health.HealthReading
 import com.tingchieh.runnote.ui.health.HealthUiState
 import com.tingchieh.runnote.ui.health.HealthViewModel
 import com.tingchieh.runnote.ui.health.rememberHealthSystemActions
+import java.time.LocalDate
 
 /** Stands in when this build has no Health Connect client: the summary shows "unsupported". */
 private object NoHealthSource : HealthDataSource {
@@ -33,6 +34,7 @@ fun DailyHealthRoute(
     support: DailyHealthSupport,
     accountKey: String,
     healthSource: HealthDataSource?,
+    onOpenMedications: ((LocalDate) -> Unit)? = null,
 ) {
     val healthViewModel: HealthViewModel = viewModel(factory = HealthViewModel.factory(healthSource ?: NoHealthSource))
     val dailyViewModel: DailyHealthViewModel = viewModel(
@@ -87,6 +89,7 @@ fun DailyHealthRoute(
             onConfirmDeleteAllCloud = dailyViewModel::confirmDeleteAll,
             onDismissCloudConfirm = dailyViewModel::dismissConfirm,
             onRetryCloud = dailyViewModel::retryCloud,
+            onOpenMedications = onOpenMedications?.let { open -> { open(state.date) } },
         ),
     )
 }

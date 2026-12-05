@@ -59,6 +59,7 @@ import com.tingchieh.runnote.ui.daily.DailyHealthRoute
 import com.tingchieh.runnote.ui.daily.DailyHealthSupport
 import com.tingchieh.runnote.ui.daily.WellbeingRetryEffects
 import com.tingchieh.runnote.ui.health.HealthRoute
+import com.tingchieh.runnote.ui.medications.MedicationsRoute
 import com.tingchieh.runnote.ui.navigation.RunNoteNavDestination
 import com.tingchieh.runnote.ui.navigation.RunNotePrimaryFabState
 import com.tingchieh.runnote.ui.navigation.RunNoteScaffold
@@ -73,6 +74,7 @@ import com.tingchieh.runnote.ui.server.ServerSettingsSupport
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 
 enum class CompanionTab(
     val route: String,
@@ -89,6 +91,8 @@ enum class CompanionTab(
 private const val ROUTE_ACTIVITY_DETAIL = "activity/{activityId}"
 private const val ARG_ACTIVITY_ID = "activityId"
 private const val ROUTE_HEALTH = "health"
+private const val ARG_MEDICATIONS_DATE = "date"
+private const val ROUTE_MEDICATIONS = "health/medications?$ARG_MEDICATIONS_DATE={$ARG_MEDICATIONS_DATE}"
 private const val ROUTE_RECORD = "record"
 private const val ROUTE_SERVER = "server"
 
@@ -114,7 +118,7 @@ fun CompanionShell(
     val fixed = RunNoteTheme.fixed
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
-    val isPushedRoute = currentRoute == ROUTE_ACTIVITY_DETAIL || currentRoute == ROUTE_HEALTH ||
+    val isPushedRoute = currentRoute == ROUTE_ACTIVITY_DETAIL || currentRoute == ROUTE_HEALTH || currentRoute == ROUTE_MEDICATIONS ||
         currentRoute == ROUTE_RECORD || currentRoute == ROUTE_SERVER
     val isFullScreenRecord = currentRoute == ROUTE_RECORD
 
@@ -390,6 +394,11 @@ fun CompanionShell(
             navigationBackTag = "health_back",
             onNavigateBack = { navController.popBackStack() },
         )
+        ROUTE_MEDICATIONS -> RunNoteTopBarConfig(
+            title = "用药",
+            navigationBackTag = "medications_back",
+            onNavigateBack = { navController.popBackStack() },
+        )
         ROUTE_SERVER -> RunNoteTopBarConfig(
             title = "服务器",
             navigationBackTag = "server_settings_back",
@@ -561,12 +570,39 @@ fun CompanionShell(
                 }
 
                 if (dailyHealthSupport != null) {
+                    val medications = dailyHealthSupport.medications
                     composable(ROUTE_HEALTH) {
                         DailyHealthRoute(
                             support = dailyHealthSupport,
                             accountKey = accountKey,
                             healthSource = healthDataSource,
+                            onOpenMedications = medications?.let {
+                                { day -> navController.navigate("health/medications?$ARG_MEDICATIONS_DATE=$day") { launchSingleTop = true } }
+                            },
                         )
+                    }
+                    if (medications != null) {
+                        composable(
+                            route = ROUTE_MEDICATIONS,
+                            arguments = listOf(
+                                navArgument(ARG_MEDICATIONS_DATE) {
+                                    type = NavType.StringType
+                                    nullable = true
+                                },
+                            ),
+                        ) { entry ->
+                            val day = entry.arguments?.getString(ARG_MEDICATIONS_DATE)
+                                ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                                ?: LocalDate.now()
+                            MedicationsRoute(
+                                remote = medications,
+                                isOnline = dailyHealthSupport.isOnline,
+                                accountKey = accountKey,
+                                initialDate = day,
+                                accountTimezone = authState.session.user.timezone,
+                                clock = dailyHealthSupport.clock,
+                            )
+                        }
                     }
                 } else if (healthDataSource != null) {
                     composable(ROUTE_HEALTH) {

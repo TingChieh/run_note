@@ -83,12 +83,14 @@ data class WellbeingEntry(
         if (a == null || b == null) a == b else a.compareTo(b) == 0
 }
 
-/** `DayView`, reduced to what this slice shows. Doses and symptoms arrive in a later slice. */
+/** `DayView`, reduced to what the native screens show: symptoms arrive in a later slice. */
 data class WellbeingDay(
     val date: LocalDate,
     val today: LocalDate,
     val timezone: String,
     val entry: WellbeingEntry?,
+    /** The day's doses in time order (account-local day). */
+    val doses: List<Dose> = emptyList(),
 )
 
 /**

@@ -88,6 +88,8 @@ data class DailyHealthActions(
     val onConfirmDeleteAllCloud: () -> Unit = {},
     val onDismissCloudConfirm: () -> Unit = {},
     val onRetryCloud: () -> Unit = {},
+    /** Opens the medications screen for the selected day; null where it is not offered. */
+    val onOpenMedications: (() -> Unit)? = null,
 )
 
 /**
@@ -150,18 +152,39 @@ fun DailyHealthScreen(
                         HealthConnectCard(health, actions, zone)
                         CloudHealthCard(state, health, actions)
                     }
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space4),
+                    ) {
                         WellbeingCard(state, sleepHint, actions)
+                        actions.onOpenMedications?.let { MedicationsEntryCard(it) }
                     }
                 }
             } else {
                 Column(modifier = column, verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space4)) {
                     HealthConnectCard(health, actions, zone)
                     WellbeingCard(state, sleepHint, actions)
+                    actions.onOpenMedications?.let { MedicationsEntryCard(it) }
                     CloudHealthCard(state, health, actions)
                 }
             }
         }
+    }
+}
+
+/** The way into the day's doses, the medicine list and stock (item 272 phase 2A). */
+@Composable
+private fun MedicationsEntryCard(onOpen: () -> Unit) {
+    ReceiptSheetSurface(
+        title = "用药",
+        meta = "服药记录 · 药物 · 库存",
+        modifier = Modifier.testTag("daily_medications_card"),
+    ) {
+        RunNoteSecondaryButton(
+            text = "打开用药记录",
+            onClick = onOpen,
+            modifier = Modifier.fillMaxWidth().testTag("daily_open_medications"),
+        )
     }
 }
 

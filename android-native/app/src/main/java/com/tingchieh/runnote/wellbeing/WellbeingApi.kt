@@ -12,6 +12,7 @@ import com.tingchieh.runnote.data.StrictJson.string
 import com.tingchieh.runnote.data.StrictJson.timestamp
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -89,7 +90,11 @@ class OkHttpWellbeingApi(
             val date = obj.date("date")
             if (date != requested) throw CompanionApiException.InvalidResponse()
             val entry = obj["entry"]?.takeIf { it !is JsonNull }?.let { parseEntry(it, requested) }
-            return WellbeingDay(date = date, today = obj.date("today"), timezone = obj.string("timezone"), entry = entry)
+            val doses = obj["doses"]?.let { it as? JsonArray ?: throw CompanionApiException.InvalidResponse() }
+                ?.let { OkHttpMedicationApi.parseDoses(it, requested) }
+                .orEmpty()
+                .sortedBy { it.takenAt.toInstant() }
+            return WellbeingDay(date = date, today = obj.date("today"), timezone = obj.string("timezone"), entry = entry, doses = doses)
         }
 
         fun parseEntry(data: JsonElement, requested: LocalDate): WellbeingEntry {

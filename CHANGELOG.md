@@ -14,6 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 - Native Android "健康与身心" daily screen (item 272 phase 1): Health Connect sleep/recovery summary with all 12 metrics, the daily wellbeing check-in (load, save, delete, local drafts that survive process death, foreground-only retry, conflict-safe saves), and the optional, default-off cloud daily health summary with explicit upload and delete. No server-side change is required.
+- Native Android "用药" screen (item 272 phase 2A), opened from the daily health screen: medications CRUD with server-side stock, average use and days left; per-day doses (quick log with undo, custom dose by pills or amount, edit, delete, multi-day backfill with created/skipped counts); restock and stock count with before/after feedback. Owner-only, online-only writes (no offline queue). No server-side change is required.
 
 ## [2.7.4] - 2026-12-05
 
