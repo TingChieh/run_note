@@ -83,7 +83,7 @@ data class WellbeingEntry(
         if (a == null || b == null) a == b else a.compareTo(b) == 0
 }
 
-/** `DayView`, reduced to what the native screens show: symptoms arrive in a later slice. */
+/** `DayView`: the day's answers, doses and side effects. */
 data class WellbeingDay(
     val date: LocalDate,
     val today: LocalDate,
@@ -91,6 +91,8 @@ data class WellbeingDay(
     val entry: WellbeingEntry?,
     /** The day's doses in time order (account-local day). */
     val doses: List<Dose> = emptyList(),
+    /** The day's side effects in the server's order; each names its dose, or none for old data. */
+    val symptoms: List<Symptom> = emptyList(),
 )
 
 /**

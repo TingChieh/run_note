@@ -25,6 +25,9 @@ import com.tingchieh.runnote.wellbeing.MedicationPatch
 import com.tingchieh.runnote.wellbeing.MedicationPayload
 import com.tingchieh.runnote.wellbeing.StockAction
 import com.tingchieh.runnote.wellbeing.StockPayload
+import com.tingchieh.runnote.wellbeing.Symptom
+import com.tingchieh.runnote.wellbeing.SymptomName
+import com.tingchieh.runnote.wellbeing.SymptomPayload
 import com.tingchieh.runnote.wellbeing.WellbeingApi
 import com.tingchieh.runnote.wellbeing.WellbeingBase
 import com.tingchieh.runnote.wellbeing.WellbeingDay
@@ -146,6 +149,15 @@ class AuthorizedCompanionRepository(
 
     override suspend fun deleteDose(accountKey: String, id: String) =
         forAccount(accountKey) { session -> medications().deleteDose(session.serverUrl, session.accessToken, id) }
+
+    override suspend fun listSymptomNames(accountKey: String): List<SymptomName> =
+        forAccount(accountKey) { session -> medications().listSymptomNames(session.serverUrl, session.accessToken) }
+
+    override suspend fun createSymptom(accountKey: String, payload: SymptomPayload): Symptom =
+        forAccount(accountKey) { session -> medications().createSymptom(session.serverUrl, session.accessToken, payload) }
+
+    override suspend fun deleteSymptom(accountKey: String, id: String) =
+        forAccount(accountKey) { session -> medications().deleteSymptom(session.serverUrl, session.accessToken, id) }
 
     private fun medications(): MedicationApi = requireNotNull(medicationApi) { "This repository has no medication client" }
 

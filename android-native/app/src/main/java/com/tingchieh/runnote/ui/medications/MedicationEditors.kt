@@ -15,6 +15,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import com.tingchieh.runnote.ui.components.ReceiptSheetSurface
 import com.tingchieh.runnote.ui.components.RunNoteFilterChip
@@ -35,8 +36,10 @@ import com.tingchieh.runnote.wellbeing.MedicationText
 import com.tingchieh.runnote.wellbeing.MedicationValidation
 import com.tingchieh.runnote.wellbeing.QuantityMode
 import com.tingchieh.runnote.wellbeing.Regimen
+import com.tingchieh.runnote.wellbeing.SideEffects
 import com.tingchieh.runnote.wellbeing.StockAction
 import com.tingchieh.runnote.wellbeing.StockField
+import com.tingchieh.runnote.wellbeing.SymptomLimits
 
 @Composable
 internal fun MedicationEditorPane(state: MedicationsUiState, editor: MedicationEditor, actions: MedicationsActions) {
@@ -435,6 +438,7 @@ private fun DoseEditor(state: MedicationsUiState, editor: MedicationEditor.EditD
             modifier = Modifier.fillMaxWidth().testTag("dose_form_time"),
         )
         RegimenSelector(form.regimen, enabled, { actions.onDoseForm(form.copy(regimen = it)) }, "dose_form_regimen")
+        DoseEffectsSection(state, editor, actions)
         RunNoteTextField(
             value = form.note,
             onValueChange = { actions.onDoseForm(form.copy(note = it)) },
@@ -455,6 +459,51 @@ private fun DoseEditor(state: MedicationsUiState, editor: MedicationEditor.EditD
             onCancel = actions.onCloseEditor,
         )
     }
+}
+
+/**
+ * "副作用（可选，点选）" as on the Web: the chosen medicine's own side effects first, then the
+ * built-in common ones, the owner's earlier names and anything already ticked, each once. A ticked
+ * choice is filled with a check mark and announced as selected; "其他副作用" adds a typed name.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DoseEffectsSection(state: MedicationsUiState, editor: MedicationEditor.EditDose, actions: MedicationsActions) {
+    val form = editor.form
+    val enabled = !state.busy
+    // A typed name that matches a listed medicine still offers that medicine's side effects.
+    val med = state.items.firstOrNull { !form.custom && it.id == form.medicationId }
+        ?: state.items.firstOrNull { it.name.equals(form.name.trim(), ignoreCase = true) }
+    val choices = SideEffects.choices(med?.sideEffects.orEmpty(), state.symptomNames.map { it.name }, form.effects)
+    Label("副作用（可选，点选）")
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().testTag("dose_form_effects"),
+        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space1),
+    ) {
+        choices.forEach { name ->
+            val chosen = form.effects.any { SideEffects.same(it, name) }
+            RunNoteFilterChip(
+                label = name,
+                selected = chosen,
+                enabled = enabled,
+                onClick = { actions.onToggleDoseEffect(name) },
+                modifier = Modifier
+                    .testTag("dose_form_effect_$name")
+                    .semantics { contentDescription = "副作用 $name" + if (chosen) "，已选" else "" },
+            )
+        }
+    }
+    RunNoteTextField(
+        value = form.otherEffect,
+        onValueChange = { actions.onDoseForm(form.copy(otherEffect = it)) },
+        label = "其他副作用（可选）",
+        supportingText = "最多 ${SymptomLimits.NAME_MAX} 字，保存时一起记下",
+        errorText = editor.errors[DoseField.EFFECTS],
+        enabled = enabled,
+        imeAction = ImeAction.Done,
+        onDone = actions.onAddOtherDoseEffect,
+        modifier = Modifier.fillMaxWidth().testTag("dose_form_other_effect"),
+    )
 }
 
 // endregion

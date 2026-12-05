@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import com.tingchieh.runnote.testing.ScreenshotBaselineSupport
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 import com.tingchieh.runnote.wellbeing.BatchForm
+import com.tingchieh.runnote.wellbeing.DoseField
 import com.tingchieh.runnote.wellbeing.DoseForm
 import com.tingchieh.runnote.wellbeing.MedicationForm
 import com.tingchieh.runnote.wellbeing.StockAction
@@ -156,6 +157,70 @@ class MedicationsLayoutTest {
                 assertTrue(bounds(tag).right - bounds(tag).left <= 390.dp)
             }
         }
+    }
+
+    // Side effects (phase 2B): tags with "+N" under a dose, the unlinked list, and the editor choices.
+
+    private fun assertTagsStayInTheDoseCard() {
+        val card = bounds("medications_doses_card")
+        val line = compose.onNodeWithTag("medications_dose_effects_line", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue("the tag line stays inside the card", line.left >= card.left && line.right <= card.right)
+        compose.onNodeWithTag("medications_loose_symptoms").assertExists()
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w390dp-h1600dp-mdpi")
+    fun phoneSideEffectsFitOneLine() = both(symptomState(), "medications_effects_390") {
+        assertStacked()
+        assertTagsStayInTheDoseCard()
+        compose.onNodeWithTag("medications_dose_effect_more", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w768dp-h1600dp-mdpi")
+    fun tabletSideEffects() = both(symptomState(), "medications_effects_768") {
+        assertStacked()
+        assertTagsStayInTheDoseCard()
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w1440dp-h900dp-mdpi")
+    fun desktopSideEffectsKeepTwoColumns() = both(symptomState(), "medications_effects_1440") {
+        assertTrue("two columns", bounds("medications_list_card").left >= bounds("medications_doses_card").right)
+        assertTagsStayInTheDoseCard()
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w390dp-h2400dp-mdpi")
+    fun phoneDoseEditorWithSideEffects() = both(
+        symptomState(
+            MedicationEditor.EditDose(
+                null,
+                DoseForm(
+                    medicationId = fixtureMedA.id,
+                    name = fixtureMedA.name,
+                    pills = "1.5",
+                    time = "08:30",
+                    effects = listOf("头晕", "一个相当长的自定义副作用名称用来检查折叠"),
+                    otherEffect = "长".repeat(41),
+                ),
+                errors = mapOf(DoseField.EFFECTS to "副作用名称最多 40 字"),
+                error = "服药记录已保存，但副作用没有全部保存（连接服务器超时）。已重新读取这一天，请核对后再点“保存修改”。",
+            ),
+        ),
+        "medications_editor_dose_effects_390",
+    ) {
+        assertTrue(bounds("dose_form").right - bounds("dose_form").left <= 390.dp)
+        assertTrue(bounds("dose_form_effects").right <= bounds("dose_form").right)
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w1440dp-h2400dp-mdpi")
+    fun desktopDoseEditorStaysSingleColumn() = both(
+        symptomState(MedicationEditor.EditDose(null, DoseForm(custom = true, time = "08:30", effects = listOf("头晕")))),
+        "medications_editor_dose_effects_1440",
+    ) {
+        assertTrue(bounds("dose_form").right - bounds("dose_form").left <= 640.dp)
     }
 
     @Test

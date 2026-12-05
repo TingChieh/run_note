@@ -24,6 +24,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import okhttp3.OkHttpClient
 import java.math.BigDecimal
@@ -54,6 +55,14 @@ interface MedicationApi {
     suspend fun updateDose(serverUrl: String, accessToken: String, id: String, patch: DosePatch): Dose
 
     suspend fun deleteDose(serverUrl: String, accessToken: String, id: String)
+
+    /** The owner's earlier side-effect names (one-tap choices only). */
+    suspend fun listSymptomNames(serverUrl: String, accessToken: String): List<SymptomName>
+
+    /** A side effect on one dose; the server also remembers its name as a choice. */
+    suspend fun createSymptom(serverUrl: String, accessToken: String, payload: SymptomPayload): Symptom
+
+    suspend fun deleteSymptom(serverUrl: String, accessToken: String, id: String)
 }
 
 class OkHttpMedicationApi(
@@ -115,9 +124,26 @@ class OkHttpMedicationApi(
     override suspend fun deleteDose(serverUrl: String, accessToken: String, id: String) =
         expectDeleted(client.call(serverUrl, accessToken, "DELETE", "$DOSES/${checkId(id)}"))
 
+    override suspend fun listSymptomNames(serverUrl: String, accessToken: String): List<SymptomName> {
+        val items = client.call(serverUrl, accessToken, "GET", SYMPTOM_NAMES) as? JsonArray ?: invalid()
+        return items.map(::parseSymptomName)
+    }
+
+    override suspend fun createSymptom(serverUrl: String, accessToken: String, payload: SymptomPayload): Symptom {
+        checkId(payload.doseId)
+        val saved = parseSymptom(client.call(serverUrl, accessToken, "POST", SYMPTOMS, body = encodeSymptom(payload)))
+        if (saved.entryDate != payload.entryDate || saved.doseId != payload.doseId) invalid()
+        return saved
+    }
+
+    override suspend fun deleteSymptom(serverUrl: String, accessToken: String, id: String) =
+        expectDeleted(client.call(serverUrl, accessToken, "DELETE", "$SYMPTOMS/${checkId(id)}"))
+
     companion object {
         const val MEDICATIONS = "${OkHttpWellbeingApi.PATH}/medications"
         const val DOSES = "${OkHttpWellbeingApi.PATH}/doses"
+        const val SYMPTOMS = "${OkHttpWellbeingApi.PATH}/symptoms"
+        const val SYMPTOM_NAMES = "${OkHttpWellbeingApi.PATH}/symptom-names"
 
         /** Seconds and offset always written out; `Z` for UTC. The server refuses a time without a zone. */
         private val INSTANT = DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ssXXX")
@@ -195,6 +221,20 @@ class OkHttpMedicationApi(
             patch.takenAt?.let { put("taken_at", JsonPrimitive(formatInstant(it))) }
             patch.regimen?.let { put("regimen", JsonPrimitive(it.wire)) }
             patch.note?.let { put("note", text(it.value)) }
+        }
+
+        /**
+         * Exactly the `SymptomInput` fields, in order. The device records only which side effect and
+         * on which dose; the optional details are always null, never guessed.
+         */
+        fun encodeSymptom(payload: SymptomPayload): JsonObject = buildJsonObject {
+            put("entry_date", JsonPrimitive(payload.entryDate.toString()))
+            put("dose_id", JsonPrimitive(payload.doseId))
+            put("symptom", JsonPrimitive(payload.symptom))
+            put("severity", JsonNull)
+            put("onset_at", JsonNull)
+            put("duration_minutes", JsonNull)
+            put("affects_daily_life", JsonNull)
         }
 
         fun encodeBatch(payload: BatchDosePayload): JsonObject = buildJsonObject {
@@ -320,6 +360,58 @@ class OkHttpMedicationApi(
 
         fun parseDoses(data: JsonArray, day: LocalDate): List<Dose> =
             data.map(::parseDose).onEach { if (it.entryDate != day) invalid() }
+
+        /** Every field of `SymptomView` must be present (null where allowed). */
+        private fun JsonObject.present(vararg keys: String): JsonObject = also { obj -> if (keys.any { it !in obj }) invalid() }
+
+        /** The lower-case hyphenated form the server writes; anything else is not one of its ids. */
+        private fun JsonObject.canonicalUuid(key: String): String =
+            string(key).also { text -> if (runCatching { UUID.fromString(text).toString() }.getOrNull() != text) invalid() }
+
+        private fun JsonObject.optionalCanonicalUuid(key: String): String? =
+            if (optionalString(key) == null) null else canonicalUuid(key)
+
+        /** A single-line name of 1–40 code points without control characters, as `Symptom` in schema.py. */
+        private fun JsonObject.symptomName(key: String): String =
+            string(key).also { if (!MedicationValidation.isSymptomName(it)) invalid() }
+
+        private fun JsonObject.optionalBoolean(key: String): Boolean? {
+            val element = this[key] ?: return null
+            if (element is JsonNull) return null
+            val primitive = element as? JsonPrimitive ?: invalid()
+            if (primitive.isString) invalid()
+            return primitive.booleanOrNull ?: invalid()
+        }
+
+        fun parseSymptom(data: JsonElement): Symptom {
+            val obj = data.obj().present(
+                "id", "entry_date", "dose_id", "symptom", "severity", "onset_at", "duration_minutes", "affects_daily_life",
+            )
+            return Symptom(
+                id = obj.canonicalUuid("id"),
+                entryDate = obj.date("entry_date"),
+                doseId = obj.optionalCanonicalUuid("dose_id"),
+                symptom = obj.symptomName("symptom"),
+                severity = obj.optionalInt("severity", SymptomLimits.SEVERITY),
+                // A time without an explicit offset is not an instant: OffsetDateTime refuses it.
+                onsetAt = obj.optionalTimestamp("onset_at")?.let(OffsetDateTime::parse),
+                durationMinutes = obj.optionalInt("duration_minutes", SymptomLimits.DURATION_MINUTES),
+                affectsDailyLife = obj.optionalBoolean("affects_daily_life"),
+            )
+        }
+
+        /** The day's side effects from `GET days/{day}`: one filed under another day makes the answer invalid. */
+        fun parseSymptoms(data: JsonArray, day: LocalDate): List<Symptom> =
+            data.map(::parseSymptom).onEach { if (it.entryDate != day) invalid() }
+
+        fun parseSymptomName(data: JsonElement): SymptomName {
+            val obj = data.obj().present("id", "name", "event_count")
+            return SymptomName(
+                id = obj.canonicalUuid("id"),
+                name = obj.symptomName("name"),
+                eventCount = obj.long("event_count", 0L..Int.MAX_VALUE).toInt(),
+            )
+        }
 
         // endregion
     }

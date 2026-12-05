@@ -14,6 +14,9 @@ import com.tingchieh.runnote.wellbeing.MedicationPatch
 import com.tingchieh.runnote.wellbeing.MedicationPayload
 import com.tingchieh.runnote.wellbeing.StockAction
 import com.tingchieh.runnote.wellbeing.StockPayload
+import com.tingchieh.runnote.wellbeing.Symptom
+import com.tingchieh.runnote.wellbeing.SymptomName
+import com.tingchieh.runnote.wellbeing.SymptomPayload
 import com.tingchieh.runnote.wellbeing.WellbeingBase
 import com.tingchieh.runnote.wellbeing.WellbeingDay
 import com.tingchieh.runnote.wellbeing.WellbeingEntry
@@ -44,7 +47,8 @@ interface WellbeingRemote {
 }
 
 /**
- * The owner's medicines, doses and stock, with the same per-call account check as [WellbeingRemote].
+ * The owner's medicines, doses (with their side effects) and stock, with the same per-call account
+ * check as [WellbeingRemote].
  * Nothing is cached or queued: every change needs the server, which keeps the stock ledger.
  */
 interface MedicationRemote {
@@ -58,7 +62,7 @@ interface MedicationRemote {
 
     suspend fun changeStock(accountKey: String, id: String, action: StockAction, payload: StockPayload): Medication
 
-    /** The day's doses (and the account's today and time zone) from `GET /days/{day}`. */
+    /** The day's doses and side effects (and the account's today and time zone) from `GET /days/{day}`. */
     suspend fun getDoseDay(accountKey: String, day: LocalDate): WellbeingDay
 
     suspend fun createDose(accountKey: String, payload: DosePayload): Dose
@@ -68,6 +72,13 @@ interface MedicationRemote {
     suspend fun updateDose(accountKey: String, id: String, patch: DosePatch): Dose
 
     suspend fun deleteDose(accountKey: String, id: String)
+
+    /** Earlier side-effect names for one-tap choices; optional, so callers may ignore a failure. */
+    suspend fun listSymptomNames(accountKey: String): List<SymptomName>
+
+    suspend fun createSymptom(accountKey: String, payload: SymptomPayload): Symptom
+
+    suspend fun deleteSymptom(accountKey: String, id: String)
 }
 
 /** Opt-in cloud daily health summaries, with the same account check as [WellbeingRemote]. */

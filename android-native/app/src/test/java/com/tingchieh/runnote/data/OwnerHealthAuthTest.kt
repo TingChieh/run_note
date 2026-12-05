@@ -23,6 +23,9 @@ import com.tingchieh.runnote.wellbeing.MedicationPatch
 import com.tingchieh.runnote.wellbeing.MedicationPayload
 import com.tingchieh.runnote.wellbeing.StockAction
 import com.tingchieh.runnote.wellbeing.StockPayload
+import com.tingchieh.runnote.wellbeing.Symptom
+import com.tingchieh.runnote.wellbeing.SymptomName
+import com.tingchieh.runnote.wellbeing.SymptomPayload
 import com.tingchieh.runnote.wellbeing.WellbeingApi
 import com.tingchieh.runnote.wellbeing.WellbeingBase
 import com.tingchieh.runnote.wellbeing.WellbeingDay
@@ -119,6 +122,15 @@ class OwnerHealthAuthTest {
         override suspend fun batchDoses(serverUrl: String, accessToken: String, payload: BatchDosePayload): BatchDoseResult = error("unused")
         override suspend fun updateDose(serverUrl: String, accessToken: String, id: String, patch: DosePatch): Dose = error("unused")
         override suspend fun deleteDose(serverUrl: String, accessToken: String, id: String) = record("delete_dose", accessToken)
+        override suspend fun listSymptomNames(serverUrl: String, accessToken: String): List<SymptomName> {
+            record("names", accessToken)
+            return emptyList()
+        }
+        override suspend fun createSymptom(serverUrl: String, accessToken: String, payload: SymptomPayload): Symptom {
+            record("symptom", accessToken)
+            return Symptom("0b7b7c3e-6a1f-4d2c-9a65-8f1d2a7c0e12", payload.entryDate, payload.doseId, payload.symptom, null, null, null, null)
+        }
+        override suspend fun deleteSymptom(serverUrl: String, accessToken: String, id: String) = record("delete_symptom", accessToken)
     }
 
     private val unusedReads = object : CompanionApi {
@@ -161,6 +173,25 @@ class OwnerHealthAuthTest {
     }
 
     @Test
+    fun symptomCallsRefreshOnceOn401() = runTest {
+        val a = session("user-a", access = "access-expired")
+        val auth = RotatingAuthApi(a)
+        val medications = RecordingMedicationApi()
+        val repo = repository(a, auth, RecordingWellbeingApi(), RecordingHealthSyncApi(), medications)
+        val doseId = "0b7b7c3e-6a1f-4d2c-9a65-8f1d2a7c0e11"
+
+        val saved = repo.createSymptom(accountKeyOf(a), SymptomPayload(LocalDate.parse("2026-12-03"), doseId, "头晕"))
+        repo.deleteSymptom(accountKeyOf(a), saved.id)
+        repo.listSymptomNames(accountKeyOf(a))
+
+        assertEquals(1, auth.refreshCalls)
+        assertEquals(
+            listOf("symptom:access-expired", "symptom:access-fresh", "delete_symptom:access-fresh", "names:access-fresh"),
+            medications.calls,
+        )
+    }
+
+    @Test
     fun anotherAccountsMedicationRequestIsRefusedBeforeAnythingIsSent() = runTest {
         val a = session("user-a")
         val b = session("user-b")
@@ -176,6 +207,9 @@ class OwnerHealthAuthTest {
             expectMismatch { repo.deleteDose(key, id) }
             expectMismatch { repo.changeStock(key, id, StockAction.COUNT, StockPayload(0, BigDecimal.ZERO)) }
             expectMismatch { repo.getDoseDay(key, LocalDate.parse("2026-12-03")) }
+            expectMismatch { repo.listSymptomNames(key) }
+            expectMismatch { repo.createSymptom(key, SymptomPayload(LocalDate.parse("2026-12-03"), id, "头晕")) }
+            expectMismatch { repo.deleteSymptom(key, id) }
         }
         assertTrue(medications.calls.isEmpty())
         assertTrue(wellbeing.tokens.isEmpty())

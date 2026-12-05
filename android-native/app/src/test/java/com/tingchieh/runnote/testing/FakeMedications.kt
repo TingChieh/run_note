@@ -16,7 +16,11 @@ import com.tingchieh.runnote.wellbeing.MedicationStock
 import com.tingchieh.runnote.wellbeing.Regimen
 import com.tingchieh.runnote.wellbeing.StockAction
 import com.tingchieh.runnote.wellbeing.StockPayload
+import com.tingchieh.runnote.wellbeing.Symptom
+import com.tingchieh.runnote.wellbeing.SymptomName
+import com.tingchieh.runnote.wellbeing.SymptomPayload
 import com.tingchieh.runnote.wellbeing.WellbeingDay
+import com.tingchieh.runnote.wellbeing.WellbeingEntry
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -62,6 +66,20 @@ class FakeMedicationRemote(var signedIn: String = ACCOUNT_A) : MedicationRemote 
     private val meds = LinkedHashMap<String, Medication>()
     val ledger = mutableMapOf<String, BigDecimal>()
     val doses = mutableListOf<Dose>()
+    val symptoms = mutableListOf<Symptom>()
+    val symptomNames = mutableListOf<SymptomName>()
+    /** Thrown, in order, by the next side-effect writes only (dose calls are unaffected). */
+    val symptomFailures = ArrayDeque<Exception>()
+    /** Applied after the next side effect is stored: the server has it, the device never heard. */
+    var loseNextSymptomResponse: Exception? = null
+    /** Thrown by every symptom-name read while set. */
+    var namesFailure: Exception? = null
+    /** Thrown by every day read while set. */
+    var dayFailure: Exception? = null
+    /** Whether the day has state answers (they are not modelled further). */
+    var entryDays = mutableSetOf<LocalDate>()
+    /** Symptom write bodies in order, as the server would receive them. */
+    val symptomPayloads = mutableListOf<SymptomPayload>()
     /** Thrown, in order, by the next calls of any kind. */
     val failures = ArrayDeque<Exception>()
     /** Applied after the next write is stored, simulating an answer lost on the way back. */
@@ -194,7 +212,15 @@ class FakeMedicationRemote(var signedIn: String = ACCOUNT_A) : MedicationRemote 
 
     override suspend fun getDoseDay(accountKey: String, day: LocalDate): WellbeingDay {
         check(accountKey, "day:$day")
-        return WellbeingDay(day, today, timezone, null, doses.filter { it.entryDate == day }.sortedBy { it.takenAt.toInstant() })
+        dayFailure?.let { throw it }
+        return WellbeingDay(
+            day,
+            today,
+            timezone,
+            entry = if (day in entryDays) WellbeingEntry(day, emptyMap(), null, null, "x", "2026-12-03T00:00:00Z") else null,
+            doses = doses.filter { it.entryDate == day }.sortedBy { it.takenAt.toInstant() },
+            symptoms = symptoms.filter { it.entryDate == day },
+        )
     }
 
     override suspend fun createDose(accountKey: String, payload: DosePayload): Dose {
@@ -265,11 +291,51 @@ class FakeMedicationRemote(var signedIn: String = ACCOUNT_A) : MedicationRemote 
             note = if (patch.note != null) patch.note.value else dose.note,
         )
         doses[index] = updated
+        // A dose's side effects move with it to its new day.
+        symptoms.replaceAll { if (it.doseId == id) it.copy(entryDate = updated.entryDate) else it }
         return updated
     }
 
     override suspend fun deleteDose(accountKey: String, id: String) {
         check(accountKey, "delete_dose")
         if (!doses.removeIf { it.id == id }) throw CompanionApiException.NotFound(message = "记录不存在")
+        symptoms.removeIf { it.doseId == id }
+    }
+
+    fun symptom(id: Int, name: String, doseId: String?, day: LocalDate = today) =
+        Symptom(recordId(id), day, doseId, name, null, null, null, null).also { symptoms += it }
+
+    /** Name reads are counted apart from [calls]: they are optional and run alongside every load. */
+    var namesCalls = 0
+
+    override suspend fun listSymptomNames(accountKey: String): List<SymptomName> {
+        if (accountKey != signedIn) throw OwnerAccountMismatchException()
+        namesCalls++
+        namesFailure?.let { throw it }
+        return symptomNames.toList()
+    }
+
+    override suspend fun createSymptom(accountKey: String, payload: SymptomPayload): Symptom {
+        check(accountKey, "symptom:${payload.symptom}")
+        symptomFailures.removeFirstOrNull()?.let { throw it }
+        symptomPayloads += payload
+        val dose = doses.firstOrNull { it.id == payload.doseId } ?: throw CompanionApiException.NotFound(message = "记录不存在")
+        if (dose.entryDate != payload.entryDate) throw CompanionApiException.Validation("SYMPTOM_DOSE_DAY", "副作用需记在对应服药的当天")
+        val row = Symptom(nextId(), payload.entryDate, payload.doseId, payload.symptom, null, null, null, null)
+        symptoms += row
+        if (symptomNames.none { it.name.equals(payload.symptom, ignoreCase = true) }) {
+            symptomNames += SymptomName(nextId(), payload.symptom, 0)
+        }
+        loseNextSymptomResponse?.let {
+            loseNextSymptomResponse = null
+            throw it
+        }
+        return row
+    }
+
+    override suspend fun deleteSymptom(accountKey: String, id: String) {
+        check(accountKey, "delete_symptom")
+        symptomFailures.removeFirstOrNull()?.let { throw it }
+        if (!symptoms.removeIf { it.id == id }) throw CompanionApiException.NotFound(message = "记录不存在")
     }
 }

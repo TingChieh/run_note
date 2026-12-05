@@ -9,9 +9,9 @@ import java.io.File
  * Privacy boundaries for the daily screen (item 272 P1):
  * - the upload and journal code never reads or writes Health Connect itself, never runs in the
  *   background, and never logs; Health Connect values reach it only as the explicit daily aggregate;
- * - wellbeing (including medicines, doses and stock, item 272 P2A) and cloud-health code is reachable
- *   only from the owner-only daily screen and its wiring, so it cannot drift into sharing, showcase,
- *   together or AI features.
+ * - wellbeing (including medicines, doses and stock, item 272 P2A, and side effects, P2B) and
+ *   cloud-health code is reachable only from the owner-only daily screen and its wiring, so it cannot
+ *   drift into sharing, showcase, together or AI features.
  */
 class OwnerHealthBoundaryTest {
 
@@ -41,6 +41,7 @@ class OwnerHealthBoundaryTest {
             "HealthConnectClient", "insertRecords", "updateRecords", "deleteRecords", "readRecords",
             "ExerciseRoute", "WorkManager", "androidx.work", "AlarmManager", "JobScheduler",
             "SharedPreferences", "FileOutputStream", "android.util.Log", "println(",
+            "printStackTrace", "Timber", "androidx.datastore", "androidx.room", "openFileOutput",
         )
         for (file in files) {
             val text = file.readText()
@@ -74,5 +75,27 @@ class OwnerHealthBoundaryTest {
             .map { it.first }
             .toSet()
         assertEquals(allowed, referencing)
+    }
+
+    /**
+     * Side effects and their names (P2B) are written only by the medications screen through the
+     * owner repository: nothing else names their types or routes, and the screen keeps them in memory.
+     */
+    @Test
+    fun sideEffectsStayInsideTheMedicationsScreenAndItsOwnerWiring() {
+        val tokens = listOf("SymptomPayload", "SymptomName", "createSymptom", "deleteSymptom", "/symptoms", "symptom-names")
+        val allowedDirs = listOf("wellbeing/", "ui/medications/")
+        val allowedFiles = setOf("data/AuthorizedCompanionRepository.kt", "data/OwnerHealthRemote.kt")
+        val referencing = main.walkTopDown()
+            .filter { it.extension == "kt" }
+            .map { it.relativeTo(main).invariantSeparatorsPath to it.readText() }
+            .filter { (path, text) -> allowedDirs.none(path::startsWith) && tokens.any(text::contains) }
+            .map { it.first }
+            .toSet()
+        assertEquals(allowedFiles, referencing)
+
+        val screen = sources("ui/medications").joinToString("\n") { it.readText() }
+        // Side-effect names never go into saved instance state: they live only in the view model's memory.
+        assertTrue(!Regex("rememberSaveable[^\\n]*(effects|symptom|otherEffect)", RegexOption.IGNORE_CASE).containsMatchIn(screen))
     }
 }
