@@ -33,6 +33,8 @@ import com.tingchieh.runnote.wellbeing.WellbeingBase
 import com.tingchieh.runnote.wellbeing.WellbeingDay
 import com.tingchieh.runnote.wellbeing.WellbeingEntry
 import com.tingchieh.runnote.wellbeing.WellbeingPayload
+import com.tingchieh.runnote.wellbeing.WellbeingTrends
+import com.tingchieh.runnote.wellbeing.WellbeingTrendsLimits
 import java.time.LocalDate
 
 interface CompanionRepository {
@@ -99,6 +101,11 @@ class AuthorizedCompanionRepository(
 
     override suspend fun deleteWellbeingEntry(accountKey: String, day: LocalDate) =
         forAccount(accountKey) { session -> wellbeing().deleteEntry(session.serverUrl, session.accessToken, day) }
+
+    override suspend fun getWellbeingTrends(accountKey: String, days: Int): WellbeingTrends {
+        require(days in WellbeingTrendsLimits.VALID_DAYS) { "趋势范围只支持 7、14 或 30 天" }
+        return forAccount(accountKey) { session -> wellbeing().getTrends(session.serverUrl, session.accessToken, days) }
+    }
 
     override suspend fun getHealthSyncSettings(accountKey: String): HealthSyncSettings =
         forAccount(accountKey) { session -> healthSync().getSettings(session.serverUrl, session.accessToken) }

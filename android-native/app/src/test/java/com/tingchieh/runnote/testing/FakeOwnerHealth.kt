@@ -11,10 +11,15 @@ import com.tingchieh.runnote.healthsync.CloudHealthDay
 import com.tingchieh.runnote.healthsync.HealthDailyAggregate
 import com.tingchieh.runnote.healthsync.HealthSyncSettings
 import com.tingchieh.runnote.healthsync.HealthSyncUploadResult
+import com.tingchieh.runnote.wellbeing.Symptom
+import com.tingchieh.runnote.wellbeing.SymptomStat
+import com.tingchieh.runnote.wellbeing.TrendDay
 import com.tingchieh.runnote.wellbeing.WellbeingBase
 import com.tingchieh.runnote.wellbeing.WellbeingDay
 import com.tingchieh.runnote.wellbeing.WellbeingEntry
 import com.tingchieh.runnote.wellbeing.WellbeingPayload
+import com.tingchieh.runnote.wellbeing.WellbeingTrends
+import com.tingchieh.runnote.wellbeing.WellbeingTrendsLimits
 import java.time.LocalDate
 
 const val ACCOUNT_A = "account-a"
@@ -25,6 +30,13 @@ fun conflict(code: String) = CompanionApiException.ServerError(409, code, "冲�
 /** An in-memory journal for [signedIn] that mimics the server's `based_on` write guard. */
 class FakeWellbeingRemote(var signedIn: String = ACCOUNT_A) : WellbeingRemote {
     val entries = mutableMapOf<LocalDate, WellbeingEntry>()
+    val symptomsByDay = mutableMapOf<LocalDate, List<Symptom>>()
+    var timezone: String = "Asia/Shanghai"
+    val trendsReads = mutableListOf<Int>()
+    val dayReads = mutableListOf<LocalDate>()
+    val dayFailures = ArrayDeque<Exception>()
+    var onGetTrends: (suspend (Int) -> WellbeingTrends?)? = null
+    var onGetDay: (suspend (LocalDate) -> WellbeingDay?)? = null
     /** Thrown, in order, by the next calls of any kind. */
     val failures = ArrayDeque<Exception>()
     /** Applied after the next save is stored, simulating a response lost on the way back. */
@@ -45,7 +57,16 @@ class FakeWellbeingRemote(var signedIn: String = ACCOUNT_A) : WellbeingRemote {
     override suspend fun getWellbeingDay(accountKey: String, day: LocalDate): WellbeingDay {
         check(accountKey)
         reads++
-        return WellbeingDay(day, today, "Asia/Shanghai", entries[day])
+        dayFailures.removeFirstOrNull()?.let { throw it }
+        dayReads += day
+        onGetDay?.invoke(day)?.let { return it }
+        return WellbeingDay(
+            date = day,
+            today = today,
+            timezone = timezone,
+            entry = entries[day],
+            symptoms = symptomsByDay[day].orEmpty(),
+        )
     }
 
     override suspend fun saveWellbeingEntry(
@@ -92,6 +113,51 @@ class FakeWellbeingRemote(var signedIn: String = ACCOUNT_A) : WellbeingRemote {
     override suspend fun deleteWellbeingEntry(accountKey: String, day: LocalDate) {
         check(accountKey)
         entries.remove(day) ?: throw CompanionApiException.NotFound(message = "记录不存在")
+    }
+
+    override suspend fun getWellbeingTrends(accountKey: String, days: Int): WellbeingTrends {
+        require(days in WellbeingTrendsLimits.VALID_DAYS) { "趋势范围只支持 7、14 或 30 天" }
+        check(accountKey)
+        trendsReads += days
+        onGetTrends?.invoke(days)?.let { return it }
+        val start = today.minusDays((days - 1).toLong())
+        val series = (0 until days).map { offset ->
+            val date = start.plusDays(offset.toLong())
+            val entry = entries[date]
+            val daySymptoms = symptomsByDay[date].orEmpty()
+            val maxSev = daySymptoms.mapNotNull { it.severity }.maxOrNull()
+            TrendDay(
+                date = date,
+                ratings = entry?.ratings ?: emptyMap(),
+                sleepHours = entry?.sleepHours,
+                sleepWakeups = entry?.sleepWakeups,
+                doseCount = 0,
+                symptomCount = daySymptoms.size,
+                symptomMaxSeverity = maxSev,
+            )
+        }
+        val recorded = series.count { entries.containsKey(it.date) }
+        val grouped = series.flatMap { symptomsByDay[it.date].orEmpty() }.groupBy { it.symptom }
+        val stats = grouped.map { (name, items) ->
+            val scores = items.mapNotNull { it.severity }
+            SymptomStat(
+                symptom = name,
+                count = items.size,
+                days = items.mapTo(mutableSetOf()) { it.entryDate }.size,
+                avgSeverity = if (scores.isEmpty()) null else scores.average(),
+                maxSeverity = scores.maxOrNull(),
+                affectsDailyLifeCount = items.count { it.affectsDailyLife == true },
+            )
+        }
+        return WellbeingTrends(
+            days = days,
+            start = start,
+            end = today,
+            timezone = timezone,
+            recordedDays = recorded,
+            series = series,
+            symptoms = stats,
+        )
     }
 }
 

@@ -21,6 +21,7 @@ import com.tingchieh.runnote.wellbeing.WellbeingBase
 import com.tingchieh.runnote.wellbeing.WellbeingDay
 import com.tingchieh.runnote.wellbeing.WellbeingEntry
 import com.tingchieh.runnote.wellbeing.WellbeingPayload
+import com.tingchieh.runnote.wellbeing.WellbeingTrends
 import java.time.LocalDate
 
 /**
@@ -44,6 +45,8 @@ interface WellbeingRemote {
     ): WellbeingEntry
 
     suspend fun deleteWellbeingEntry(accountKey: String, day: LocalDate)
+
+    suspend fun getWellbeingTrends(accountKey: String, days: Int): WellbeingTrends
 }
 
 /**

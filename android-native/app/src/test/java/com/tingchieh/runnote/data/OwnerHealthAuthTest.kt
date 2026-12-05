@@ -31,6 +31,7 @@ import com.tingchieh.runnote.wellbeing.WellbeingBase
 import com.tingchieh.runnote.wellbeing.WellbeingDay
 import com.tingchieh.runnote.wellbeing.WellbeingEntry
 import com.tingchieh.runnote.wellbeing.WellbeingPayload
+import com.tingchieh.runnote.wellbeing.WellbeingTrends
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -84,6 +85,12 @@ class OwnerHealthAuthTest {
         }
         override suspend fun deleteEntry(serverUrl: String, accessToken: String, day: LocalDate) {
             tokens += accessToken
+        }
+        override suspend fun getTrends(serverUrl: String, accessToken: String, days: Int): WellbeingTrends {
+            tokens += accessToken
+            if (accessToken != "access-fresh") throw CompanionApiException.Unauthorized()
+            val end = LocalDate.parse("2026-12-03")
+            return WellbeingTrends(days, end.minusDays((days - 1).toLong()), end, "UTC", 0, emptyList(), emptyList())
         }
     }
 
@@ -226,6 +233,34 @@ class OwnerHealthAuthTest {
 
         assertEquals(1, auth.refreshCalls)
         assertEquals(listOf("access-expired", "access-fresh"), wellbeing.tokens)
+    }
+
+    @Test
+    fun trendsCallsRefreshOnceOn401() = runTest {
+        val a = session("user-a", access = "access-expired")
+        val auth = RotatingAuthApi(a)
+        val wellbeing = RecordingWellbeingApi()
+        val repo = repository(a, auth, wellbeing, RecordingHealthSyncApi())
+
+        val trends = repo.getWellbeingTrends(accountKeyOf(a), 7)
+
+        assertEquals(7, trends.days)
+        assertEquals(1, auth.refreshCalls)
+        assertEquals(listOf("access-expired", "access-fresh"), wellbeing.tokens)
+    }
+
+    @Test
+    fun anotherAccountsTrendsRequestIsRefusedBeforeAnythingIsSent() = runTest {
+        val a = session("user-a")
+        val b = session("user-b")
+        val sameUserOtherServer = session("user-a", server = "https://other.example.test")
+        val wellbeing = RecordingWellbeingApi()
+        val repo = repository(b, RotatingAuthApi(b), wellbeing, RecordingHealthSyncApi())
+
+        listOf(accountKeyOf(a), accountKeyOf(sameUserOtherServer)).forEach { key ->
+            expectMismatch { repo.getWellbeingTrends(key, 7) }
+        }
+        assertTrue(wellbeing.tokens.isEmpty())
     }
 
     @Test

@@ -35,8 +35,8 @@ class OwnerHealthBoundaryTest {
 
     @Test
     fun uploadAndJournalCodeCannotTouchHealthConnectBackgroundWorkOrLogs() {
-        val files = sources("healthsync", "wellbeing", "ui/daily", "ui/medications")
-        assertTrue(files.size >= 8)
+        val files = sources("healthsync", "wellbeing", "ui/daily", "ui/medications", "ui/trends")
+        assertTrue(files.size >= 10)
         val forbidden = listOf(
             "HealthConnectClient", "insertRecords", "updateRecords", "deleteRecords", "readRecords",
             "ExerciseRoute", "WorkManager", "androidx.work", "AlarmManager", "JobScheduler",
@@ -55,7 +55,7 @@ class OwnerHealthBoundaryTest {
     fun wellbeingMedicationsAndCloudHealthAreOnlyReachableFromTheDailyScreen() {
         val owned = listOf(
             "runnote.wellbeing", "runnote.healthsync", "runnote.ui.daily", "runnote.ui.medications",
-            "WellbeingRemote", "HealthSyncRemote", "MedicationRemote",
+            "runnote.ui.trends", "WellbeingRemote", "HealthSyncRemote", "MedicationRemote",
         )
         val allowed = setOf(
             "data/AuthorizedCompanionRepository.kt",
@@ -66,7 +66,7 @@ class OwnerHealthBoundaryTest {
             "ui/RunNoteApp.kt",
             "ui/screens/CompanionShell.kt",
         )
-        val ownDirs = listOf("wellbeing/", "healthsync/", "ui/daily/", "ui/medications/")
+        val ownDirs = listOf("wellbeing/", "healthsync/", "ui/daily/", "ui/medications/", "ui/trends/")
         val referencing = main.walkTopDown()
             .filter { it.extension == "kt" }
             .map { it.relativeTo(main).invariantSeparatorsPath to it.readText() }
@@ -97,5 +97,20 @@ class OwnerHealthBoundaryTest {
         val screen = sources("ui/medications").joinToString("\n") { it.readText() }
         // Side-effect names never go into saved instance state: they live only in the view model's memory.
         assertTrue(!Regex("rememberSaveable[^\\n]*(effects|symptom|otherEffect)", RegexOption.IGNORE_CASE).containsMatchIn(screen))
+    }
+
+    /**
+     * Trends (P3A) stay owner-only through WellbeingRemote: no MedicationRemote writes, no running
+     * CompanionRepository, no saved instance state for private trends or side effects.
+     */
+    @Test
+    fun trendsStayIsolatedFromPublicAndPersistentState() {
+        val trendsSources = sources("ui/trends")
+        assertTrue(trendsSources.size >= 4)
+        val combined = trendsSources.joinToString("\n") { it.readText() }
+        val forbidden = listOf("MedicationRemote", "CompanionRepository", "rememberSaveable", "PrivateHealthLocalStore", "WellbeingDraft")
+        for (token in forbidden) {
+            assertTrue("ui/trends must not reference $token", !combined.contains(token))
+        }
     }
 }
