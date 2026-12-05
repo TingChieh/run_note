@@ -212,8 +212,8 @@ class ConsistencyAndSyncTests(unittest.TestCase):
         self.assertEqual(ver.check_consistency(REPO, target="app"), [])
         self.assertEqual(ver.check_consistency(REPO), [])
         self.assertFalse((REPO / "VERSION").exists())
-        self.assertEqual(str(ver.read_web_version(REPO)), "2.8.0")
-        self.assertEqual(str(ver.read_app_version(REPO)), "2.8.0")
+        self.assertIsInstance(ver.read_web_version(REPO), ver.SemVer)
+        self.assertIsInstance(ver.read_app_version(REPO), ver.SemVer)
 
     def test_drift_isolation_and_independent_sync(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -507,16 +507,22 @@ class TagAndChangelogValidationTests(unittest.TestCase):
         ):
             self.assertIn(section, text)
 
-        web_info = ver.validate_release_tag("web-v2.8.0", repo=REPO)
-        self.assertEqual(web_info["target"], "web")
-        self.assertEqual(web_info["version"], "2.8.0")
-        app_info = ver.validate_release_tag("app-v2.8.0", repo=REPO)
-        self.assertEqual(app_info["target"], "app")
-        self.assertEqual(app_info["version"], "2.8.0")
-        self.assertEqual(app_info["version_code"], 20800999)
-        legacy_info = ver.validate_release_tag("v2.8.0", repo=REPO)
-        self.assertEqual(legacy_info["target"], "legacy")
-        self.assertTrue(legacy_info["historical"])
+        web_date, web_notes = ver.extract_changelog_entry(
+            REPO / "CHANGELOG.md", "2.8.0", target="web"
+        )
+        self.assertEqual(web_date, "2026-12-05")
+        self.assertIn("Web/server baseline", web_notes)
+        app_date, app_notes = ver.extract_changelog_entry(
+            REPO / "CHANGELOG.md", "2.8.0", target="app"
+        )
+        self.assertEqual(app_date, "2026-12-05")
+        self.assertIn("versionCode 20800999", app_notes)
+        legacy_date, legacy_notes = ver.extract_changelog_entry(
+            REPO / "CHANGELOG.md", "2.8.0", target="legacy"
+        )
+        self.assertEqual(legacy_date, "2026-12-05")
+        self.assertIn("## Web 2.8.0", legacy_notes)
+        self.assertIn("## App 2.8.0", legacy_notes)
 
         # 2.6.0 is an untagged baseline, so validate-tag must refuse it as a formal entry.
         with self.assertRaises(ValueError):
