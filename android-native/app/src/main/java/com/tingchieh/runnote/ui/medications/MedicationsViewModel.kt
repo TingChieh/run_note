@@ -704,7 +704,19 @@ class MedicationsViewModel(
             val others = day.doses.filterNot { it.id == dose.id }
             day.copy(doses = (if (dose.entryDate == state.date) others + dose else others).sortedBy { it.takenAt.toInstant() })
         }
-        updateDoseEditor { it.copy(original = dose) }
+        updateDoseEditor { editor ->
+            if (editor.original == null) {
+                // A new dose becomes an edit of the saved one. The server links (or creates) the
+                // medicine and may keep its own spelling, so the form takes that identity: a retry
+                // must not send medication_id: null and silently unlink the dose from its stock.
+                editor.copy(
+                    original = dose,
+                    form = editor.form.copy(medicationId = dose.medicationId, custom = dose.medicationId == null, name = dose.medicationName),
+                )
+            } else {
+                editor.copy(original = dose)
+            }
+        }
         val plan = SideEffects.plan(state.day?.symptomsOf(dose.id).orEmpty(), wanted)
         try {
             plan.remove.forEach { row ->

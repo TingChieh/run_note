@@ -205,6 +205,32 @@ class MedicationSymptomsViewModelTest {
     }
 
     @Test
+    fun aRetryAfterATypedMedicineKeepsTheLinkTheServerMade() = runTest(dispatcher) {
+        val vm = viewModel()
+        remote.symptomFailures += CompanionApiException.NetworkError("无法连接服务器，请检查网络后重试")
+        vm.openAddDose()
+        vm.pickDoseMedication(null)
+        vm.updateDoseForm(vm.editor.form.copy(name = "合成药新", pills = "1"))
+        vm.toggleDoseEffect("头晕")
+        vm.submitDose()
+        advanceUntilIdle()
+
+        val dose = remote.doses.single()
+        assertNotNull("the server linked the typed name to a medicine", dose.medicationId)
+        assertEquals(dose.medicationId, vm.editor.form.medicationId)
+        assertFalse(vm.editor.form.custom)
+
+        remote.calls.clear()
+        vm.submitDose()
+        advanceUntilIdle()
+
+        assertFalse("only the side effects are retried", remote.calls.contains("update_dose"))
+        assertEquals(dose.medicationId, remote.doses.single().medicationId)
+        assertEquals(listOf("头晕"), namesOn(dose.id))
+        assertNull(vm.state.editor)
+    }
+
+    @Test
     fun whenTheDayCannotBeReadTheRetryReadsItFirst() = runTest(dispatcher) {
         val vm = viewModel()
         remote.loseNextSymptomResponse = CompanionApiException.NetworkError("连接服务器超时，请检查网络后重试")
