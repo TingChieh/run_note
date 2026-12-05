@@ -1,0 +1,375 @@
+package com.tingchieh.runnote.ui.report
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import com.tingchieh.runnote.ui.components.FeedbackTone
+import com.tingchieh.runnote.ui.components.RunNoteButton
+import com.tingchieh.runnote.ui.components.RunNoteButtonEmphasis
+import com.tingchieh.runnote.ui.components.RunNoteCard
+import com.tingchieh.runnote.ui.components.RunNoteFeedbackState
+import com.tingchieh.runnote.ui.components.RunNoteSegmentOption
+import com.tingchieh.runnote.ui.components.RunNoteSegmentedSelector
+import com.tingchieh.runnote.ui.components.RunNoteSkeletonBlock
+import com.tingchieh.runnote.ui.components.RunNoteSurfaceLevel
+import com.tingchieh.runnote.ui.components.RunNoteTextField
+import com.tingchieh.runnote.ui.theme.RunNoteTheme
+import com.tingchieh.runnote.wellbeing.WellbeingCsvKind
+import com.tingchieh.runnote.wellbeing.WellbeingReportRangeMode
+
+const val REPORT_PRIVACY_SUMMARY =
+    "总结只汇总你自己的身心记录，仅你可见，不进入分享页、一起跑或 AI 助手；导出文件由你主动分享保存。"
+
+private const val REPORT_CAVEAT =
+    "本报告仅整理你实际记录的内容，不构成医学诊断，也不提供用药或剂量调整建议。没有记录不代表情况良好或不佳。"
+
+data class WellbeingReportActions(
+    val onSelectMode: (WellbeingReportRangeMode) -> Unit = {},
+    val onCustomStartChange: (String) -> Unit = {},
+    val onCustomEndChange: (String) -> Unit = {},
+    val onApplyCustomRange: () -> Unit = {},
+    val onRegenerate: () -> Unit = {},
+    val onRetry: () -> Unit = {},
+    val onExportCsv: (WellbeingCsvKind) -> Unit = {},
+    val onRetryExport: () -> Unit = {},
+)
+
+@Composable
+fun WellbeingReportScreen(
+    state: WellbeingReportUiState,
+    actions: WellbeingReportActions,
+    modifier: Modifier = Modifier,
+) {
+    val colors = RunNoteTheme.colors
+    val modeOptions = WellbeingReportRangeMode.entries.map { mode ->
+        RunNoteSegmentOption(
+            value = mode,
+            label = mode.label,
+            testTag = "report_range_${mode.days?.toString() ?: "custom"}",
+        )
+    }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .background(colors.surfaceBackground)
+            .testTag("wellbeing_report_screen"),
+    ) {
+        val expanded = maxWidth >= RunNoteTheme.dimens.windowWidthExpandedMin
+        val margin = if (maxWidth >= RunNoteTheme.dimens.windowWidthMediumMin) {
+            RunNoteTheme.layout.appPageMarginTablet
+        } else {
+            RunNoteTheme.layout.appPageMarginPhone
+        }
+        val maxContent = if (expanded) {
+            RunNoteTheme.layout.contentMaxWidth
+        } else {
+            RunNoteTheme.dimens.contentMaxWidthSingle
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = margin, vertical = RunNoteTheme.spacing.space4),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space4),
+        ) {
+            val column = Modifier.widthIn(max = maxContent).fillMaxWidth()
+
+            Text(
+                text = REPORT_PRIVACY_SUMMARY,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textMuted,
+                modifier = column.testTag("report_privacy"),
+            )
+
+            RunNoteCard(
+                level = RunNoteSurfaceLevel.Low,
+                bordered = true,
+                modifier = column.testTag("report_controls_card"),
+            ) {
+                RunNoteSegmentedSelector(
+                    options = modeOptions,
+                    selectedValue = state.selectedMode,
+                    onSelect = actions.onSelectMode,
+                    modifier = Modifier.testTag("report_range_selector"),
+                )
+
+                if (state.selectedMode == WellbeingReportRangeMode.CUSTOM) {
+                    if (expanded) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space3),
+                        ) {
+                            CustomDateInput(
+                                value = state.customStartText,
+                                label = "开始日期",
+                                errorText = state.customStartError,
+                                enabled = !state.loading,
+                                onValueChange = actions.onCustomStartChange,
+                                imeAction = ImeAction.Next,
+                                modifier = Modifier.weight(1f).testTag("report_custom_start"),
+                            )
+                            CustomDateInput(
+                                value = state.customEndText,
+                                label = "结束日期",
+                                errorText = state.customEndError,
+                                enabled = !state.loading,
+                                onValueChange = actions.onCustomEndChange,
+                                imeAction = ImeAction.Done,
+                                onDone = actions.onApplyCustomRange,
+                                modifier = Modifier.weight(1f).testTag("report_custom_end"),
+                            )
+                        }
+                    } else {
+                        CustomDateInput(
+                            value = state.customStartText,
+                            label = "开始日期",
+                            errorText = state.customStartError,
+                            enabled = !state.loading,
+                            onValueChange = actions.onCustomStartChange,
+                            imeAction = ImeAction.Next,
+                            modifier = Modifier.fillMaxWidth().testTag("report_custom_start"),
+                        )
+                        CustomDateInput(
+                            value = state.customEndText,
+                            label = "结束日期",
+                            errorText = state.customEndError,
+                            enabled = !state.loading,
+                            onValueChange = actions.onCustomEndChange,
+                            imeAction = ImeAction.Done,
+                            onDone = actions.onApplyCustomRange,
+                            modifier = Modifier.fillMaxWidth().testTag("report_custom_end"),
+                        )
+                    }
+
+                    state.customRangeError?.let { err ->
+                        Text(
+                            text = err,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.statusError,
+                            modifier = Modifier
+                                .semantics { liveRegion = LiveRegionMode.Polite }
+                                .testTag("report_custom_range_error"),
+                        )
+                    }
+
+                    RunNoteButton(
+                        text = if (state.loading) "生成中…" else "查看",
+                        onClick = actions.onApplyCustomRange,
+                        emphasis = RunNoteButtonEmphasis.Filled,
+                        enabled = !state.loading,
+                        loading = state.loading,
+                        fullWidth = true,
+                        modifier = Modifier.testTag("report_custom_apply"),
+                    )
+                }
+
+                RunNoteButton(
+                    text = if (state.loading) "生成中…" else "重新生成",
+                    onClick = actions.onRegenerate,
+                    emphasis = RunNoteButtonEmphasis.Outlined,
+                    enabled = !state.loading,
+                    fullWidth = true,
+                    modifier = Modifier.testTag("report_regenerate"),
+                )
+
+                Text(
+                    text = REPORT_CAVEAT,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textMuted,
+                    modifier = Modifier.testTag("report_caveat_disclaimer"),
+                )
+            }
+
+            if (state.unavailableMessage != null) {
+                RunNoteFeedbackState(
+                    title = "总结不可用",
+                    detail = state.unavailableMessage,
+                    tone = FeedbackTone.Info,
+                    actionLabel = "重新检查",
+                    onAction = actions.onRetry,
+                    modifier = column.testTag("report_unavailable"),
+                )
+                return@Column
+            }
+
+            if (state.report == null && state.loading) {
+                RunNoteSkeletonBlock(
+                    lineCount = 6,
+                    modifier = column.testTag("report_loading"),
+                )
+                return@Column
+            }
+
+            if (state.errorMessage != null) {
+                val detail = buildString {
+                    if (state.failedRangeLabel != null && state.report != null) {
+                        append("无法读取 ${state.failedRangeLabel}：${state.errorMessage}。")
+                        append("当前仍显示 ${state.report.start} 至 ${state.report.end}。")
+                    } else {
+                        append(state.errorMessage)
+                    }
+                }
+                RunNoteFeedbackState(
+                    title = if (state.offline) "暂时无法连接服务器" else "生成总结失败",
+                    detail = detail,
+                    tone = FeedbackTone.Error,
+                    actionLabel = "重试",
+                    onAction = actions.onRetry,
+                    modifier = column.testTag("report_error"),
+                )
+                if (state.report == null) return@Column
+            }
+
+            val report = state.report ?: return@Column
+
+            if (state.loading) {
+                Row(
+                    modifier = column
+                        .semantics { liveRegion = LiveRegionMode.Polite }
+                        .testTag("report_refreshing"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2),
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(RunNoteTheme.iconSizes.stepper),
+                        strokeWidth = RunNoteTheme.borders.rule,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = "正在生成 ${state.requestedStart} 至 ${state.requestedEnd} 的总结…（当前显示 ${report.start} 至 ${report.end}）",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textMuted,
+                    )
+                }
+            }
+
+            Column(
+                modifier = column.testTag("report_summary"),
+                verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space1),
+            ) {
+                Text(
+                    text = "${report.start} 至 ${report.end}（共 ${report.coverage.daysInRange} 天，${report.timezone}）· 生成于 ${report.generatedOn}",
+                    style = RunNoteTheme.typography.labelSemibold,
+                    color = colors.textDefault,
+                )
+                val comparisonText = if (state.previousReport != null) {
+                    "涨跌箭头与紧邻的前 ${report.coverage.daysInRange} 天（${state.previousReport.start} 至 ${state.previousReport.end}）相比。"
+                } else {
+                    "暂无前一段对比数据，以下仅展示当前范围数值。"
+                }
+                Text(
+                    text = "${report.coverage.daysWithEntry} 天填写了状态，${report.coverage.daysWithoutEntry} 天未填写。$comparisonText",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textMuted,
+                )
+            }
+
+            ReportOverviewSection(
+                report = report,
+                previous = state.previousReport,
+                expanded = expanded,
+                modifier = column,
+            )
+
+            ReportMeasuresSection(
+                report = report,
+                previous = state.previousReport,
+                expanded = expanded,
+                modifier = column,
+            )
+
+            ReportDailyDataTableCard(
+                series = report.series,
+                modifier = column,
+            )
+
+            ReportMedicationsCard(
+                report = report,
+                previous = state.previousReport,
+                modifier = column,
+            )
+
+            if (expanded) {
+                Row(
+                    modifier = column,
+                    horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.layout.gridGutterMedium),
+                ) {
+                    ReportSymptomsCard(
+                        report = report,
+                        modifier = Modifier.weight(1.2f),
+                    )
+                    ReportNotesCard(
+                        notes = report.notes,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            } else {
+                ReportSymptomsCard(report = report, modifier = column)
+                ReportNotesCard(notes = report.notes, modifier = column)
+            }
+
+            ReportExportCard(
+                report = report,
+                exportingKind = state.exportingKind,
+                exportStatusMessage = state.exportStatusMessage,
+                exportError = state.exportError,
+                failedExportKind = state.failedExportKind,
+                expanded = expanded,
+                onExport = actions.onExportCsv,
+                onRetryExport = actions.onRetryExport,
+                modifier = column,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CustomDateInput(
+    value: String,
+    label: String,
+    errorText: String?,
+    enabled: Boolean,
+    onValueChange: (String) -> Unit,
+    imeAction: ImeAction,
+    modifier: Modifier = Modifier,
+    onDone: (() -> Unit)? = null,
+) {
+    RunNoteTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = label,
+        placeholder = "YYYY-MM-DD",
+        supportingText = "格式 YYYY-MM-DD，不超过今天且最多 366 天",
+        errorText = errorText,
+        enabled = enabled,
+        keyboardType = KeyboardType.Ascii,
+        imeAction = imeAction,
+        autoCorrectEnabled = false,
+        onDone = onDone,
+        modifier = modifier,
+    )
+}

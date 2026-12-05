@@ -30,9 +30,14 @@ import com.tingchieh.runnote.wellbeing.SymptomName
 import com.tingchieh.runnote.wellbeing.SymptomPayload
 import com.tingchieh.runnote.wellbeing.WellbeingApi
 import com.tingchieh.runnote.wellbeing.WellbeingBase
+import com.tingchieh.runnote.wellbeing.WellbeingCsvExport
+import com.tingchieh.runnote.wellbeing.WellbeingCsvKind
 import com.tingchieh.runnote.wellbeing.WellbeingDay
 import com.tingchieh.runnote.wellbeing.WellbeingEntry
 import com.tingchieh.runnote.wellbeing.WellbeingPayload
+import com.tingchieh.runnote.wellbeing.WellbeingReport
+import com.tingchieh.runnote.wellbeing.WellbeingReportLimits
+import com.tingchieh.runnote.wellbeing.WellbeingReportMath
 import com.tingchieh.runnote.wellbeing.WellbeingTrends
 import com.tingchieh.runnote.wellbeing.WellbeingTrendsLimits
 import java.time.LocalDate
@@ -105,6 +110,29 @@ class AuthorizedCompanionRepository(
     override suspend fun getWellbeingTrends(accountKey: String, days: Int): WellbeingTrends {
         require(days in WellbeingTrendsLimits.VALID_DAYS) { "趋势范围只支持 7、14 或 30 天" }
         return forAccount(accountKey) { session -> wellbeing().getTrends(session.serverUrl, session.accessToken, days) }
+    }
+
+    override suspend fun getWellbeingReport(accountKey: String, start: LocalDate, end: LocalDate): WellbeingReport {
+        requireValidReportRange(start, end)
+        return forAccount(accountKey) { session -> wellbeing().getReport(session.serverUrl, session.accessToken, start, end) }
+    }
+
+    override suspend fun downloadWellbeingReportCsv(
+        accountKey: String,
+        start: LocalDate,
+        end: LocalDate,
+        kind: WellbeingCsvKind,
+    ): WellbeingCsvExport {
+        requireValidReportRange(start, end)
+        return forAccount(accountKey) { session ->
+            wellbeing().downloadReportCsv(session.serverUrl, session.accessToken, start, end, kind)
+        }
+    }
+
+    private fun requireValidReportRange(start: LocalDate, end: LocalDate) {
+        require(!start.isAfter(end)) { "结束日期不能早于开始日期" }
+        val span = WellbeingReportMath.spanDays(start, end)
+        require(span in 1..WellbeingReportLimits.MAX_RANGE_DAYS) { "日期范围最多 ${WellbeingReportLimits.MAX_RANGE_DAYS} 天" }
     }
 
     override suspend fun getHealthSyncSettings(accountKey: String): HealthSyncSettings =

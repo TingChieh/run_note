@@ -54,6 +54,8 @@ object WellbeingValidation {
 
     fun noteLength(note: String): Int = note.codePointCount(0, note.length)
 
+    fun hasDisallowedControlChars(note: String): Boolean = CONTROL.containsMatchIn(note)
+
     private sealed interface SleepHours {
         data object Blank : SleepHours
         data class Value(val hours: BigDecimal) : SleepHours

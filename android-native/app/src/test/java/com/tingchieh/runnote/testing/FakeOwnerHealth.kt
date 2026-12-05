@@ -11,16 +11,36 @@ import com.tingchieh.runnote.healthsync.CloudHealthDay
 import com.tingchieh.runnote.healthsync.HealthDailyAggregate
 import com.tingchieh.runnote.healthsync.HealthSyncSettings
 import com.tingchieh.runnote.healthsync.HealthSyncUploadResult
+import com.tingchieh.runnote.wellbeing.Dose
+import com.tingchieh.runnote.wellbeing.DoseChangeKind
+import com.tingchieh.runnote.wellbeing.PrecedingDose
+import com.tingchieh.runnote.wellbeing.ReportCoverage
+import com.tingchieh.runnote.wellbeing.ReportDoseChange
+import com.tingchieh.runnote.wellbeing.ReportMedicationStat
+import com.tingchieh.runnote.wellbeing.ReportNote
+import com.tingchieh.runnote.wellbeing.ReportRatingStat
+import com.tingchieh.runnote.wellbeing.ReportSleepStat
+import com.tingchieh.runnote.wellbeing.ReportSymptomEvent
+import com.tingchieh.runnote.wellbeing.ReportWeekStat
 import com.tingchieh.runnote.wellbeing.Symptom
 import com.tingchieh.runnote.wellbeing.SymptomStat
 import com.tingchieh.runnote.wellbeing.TrendDay
 import com.tingchieh.runnote.wellbeing.WellbeingBase
+import com.tingchieh.runnote.wellbeing.WellbeingCsvExport
+import com.tingchieh.runnote.wellbeing.WellbeingCsvKind
 import com.tingchieh.runnote.wellbeing.WellbeingDay
 import com.tingchieh.runnote.wellbeing.WellbeingEntry
 import com.tingchieh.runnote.wellbeing.WellbeingPayload
+import com.tingchieh.runnote.wellbeing.WellbeingRating
+import com.tingchieh.runnote.wellbeing.WellbeingReport
+import com.tingchieh.runnote.wellbeing.WellbeingReportMath
 import com.tingchieh.runnote.wellbeing.WellbeingTrends
 import com.tingchieh.runnote.wellbeing.WellbeingTrendsLimits
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 
 const val ACCOUNT_A = "account-a"
 const val ACCOUNT_B = "account-b"
@@ -30,12 +50,17 @@ fun conflict(code: String) = CompanionApiException.ServerError(409, code, "冲�
 /** An in-memory journal for [signedIn] that mimics the server's `based_on` write guard. */
 class FakeWellbeingRemote(var signedIn: String = ACCOUNT_A) : WellbeingRemote {
     val entries = mutableMapOf<LocalDate, WellbeingEntry>()
+    val dosesByDay = mutableMapOf<LocalDate, List<Dose>>()
     val symptomsByDay = mutableMapOf<LocalDate, List<Symptom>>()
     var timezone: String = "Asia/Shanghai"
     val trendsReads = mutableListOf<Int>()
+    val reportReads = mutableListOf<Pair<LocalDate, LocalDate>>()
+    val csvReads = mutableListOf<Triple<LocalDate, LocalDate, WellbeingCsvKind>>()
     val dayReads = mutableListOf<LocalDate>()
     val dayFailures = ArrayDeque<Exception>()
     var onGetTrends: (suspend (Int) -> WellbeingTrends?)? = null
+    var onGetReport: (suspend (LocalDate, LocalDate) -> WellbeingReport?)? = null
+    var onDownloadCsv: (suspend (LocalDate, LocalDate, WellbeingCsvKind) -> WellbeingCsvExport?)? = null
     var onGetDay: (suspend (LocalDate) -> WellbeingDay?)? = null
     /** Thrown, in order, by the next calls of any kind. */
     val failures = ArrayDeque<Exception>()
@@ -157,6 +182,170 @@ class FakeWellbeingRemote(var signedIn: String = ACCOUNT_A) : WellbeingRemote {
             recordedDays = recorded,
             series = series,
             symptoms = stats,
+        )
+    }
+
+    override suspend fun getWellbeingReport(accountKey: String, start: LocalDate, end: LocalDate): WellbeingReport {
+        require(!start.isAfter(end)) { "结束日期不能早于开始日期" }
+        require(WellbeingReportMath.spanDays(start, end) in 1..366) { "日期范围最多 366 天" }
+        check(accountKey)
+        reportReads += start to end
+        onGetReport?.invoke(start, end)?.let { return it }
+
+        val span = WellbeingReportMath.spanDays(start, end).toInt()
+        val series = (0 until span).map { offset ->
+            val date = start.plusDays(offset.toLong())
+            val entry = entries[date]
+            val dayDoses = dosesByDay[date].orEmpty()
+            val daySymptoms = symptomsByDay[date].orEmpty()
+            TrendDay(
+                date = date,
+                ratings = entry?.ratings ?: emptyMap(),
+                sleepHours = entry?.sleepHours,
+                sleepWakeups = entry?.sleepWakeups,
+                doseCount = dayDoses.size,
+                symptomCount = daySymptoms.size,
+                symptomMaxSeverity = daySymptoms.mapNotNull { it.severity }.maxOrNull(),
+            )
+        }
+        val rangeEntries = series.mapNotNull { entries[it.date] }
+        val missing = series.filter { entries[it.date] == null }.map { it.date }
+        val unanswered = buildMap {
+            WellbeingRating.entries.forEach { r -> put(r.wire, rangeEntries.count { it.ratings[r] == null }) }
+            put("sleep_hours", rangeEntries.count { it.sleepHours == null })
+            put("sleep_wakeups", rangeEntries.count { it.sleepWakeups == null })
+        }
+        val ratingStats = WellbeingRating.entries.map { r ->
+            val values = rangeEntries.mapNotNull { it.ratings[r] }
+            ReportRatingStat(
+                key = r,
+                answeredDays = values.size,
+                mean = if (values.isEmpty()) null else BigDecimal.valueOf(values.average()).setScale(1, RoundingMode.HALF_UP).toDouble(),
+                min = values.minOrNull(),
+                max = values.maxOrNull(),
+                first = values.firstOrNull(),
+                last = values.lastOrNull(),
+            )
+        }
+        val hours = rangeEntries.mapNotNull { it.sleepHours?.toDouble() }
+        val qualities = rangeEntries.mapNotNull { it.ratings[WellbeingRating.SLEEP_QUALITY] }
+        val wakeups = rangeEntries.mapNotNull { it.sleepWakeups }
+        val sleepStat = ReportSleepStat(
+            answeredDays = hours.size,
+            meanHours = if (hours.isEmpty()) null else BigDecimal.valueOf(hours.average()).setScale(2, RoundingMode.HALF_UP).toDouble(),
+            minHours = hours.minOrNull(),
+            maxHours = hours.maxOrNull(),
+            qualityAnsweredDays = qualities.size,
+            meanQuality = if (qualities.isEmpty()) null else BigDecimal.valueOf(qualities.average()).setScale(1, RoundingMode.HALF_UP).toDouble(),
+            wakeupsAnsweredDays = wakeups.size,
+            meanWakeups = if (wakeups.isEmpty()) null else BigDecimal.valueOf(wakeups.average()).setScale(1, RoundingMode.HALF_UP).toDouble(),
+        )
+        val rangeDoses = series.flatMap { dosesByDay[it.date].orEmpty() }.sortedBy { it.takenAt.toInstant() }
+        val medStats = rangeDoses.groupBy { it.medicationName }.map { (name, items) ->
+            val timeline = mutableListOf<ReportDoseChange>()
+            var prev: Triple<BigDecimal?, BigDecimal?, String?>? = null
+            items.forEach { d ->
+                val cur = Triple(d.pills, d.doseAmount, d.doseUnit)
+                if (cur != prev) {
+                    timeline += ReportDoseChange(
+                        date = d.entryDate,
+                        takenAt = d.takenAt,
+                        pills = d.pills?.toDouble(),
+                        doseAmount = d.doseAmount?.toDouble(),
+                        doseUnit = d.doseUnit,
+                        kind = if (prev == null) DoseChangeKind.FIRST_IN_RANGE else DoseChangeKind.CHANGED,
+                    )
+                    prev = cur
+                }
+            }
+            ReportMedicationStat(
+                name = name,
+                doseCount = items.size,
+                scheduledCount = items.count { it.regimen.wire == "scheduled" },
+                asNeededCount = items.count { it.regimen.wire == "as_needed" },
+                totalPills = items.sumOf { it.pills?.toDouble() ?: 0.0 },
+                firstTakenAt = items.first().takenAt,
+                lastTakenAt = items.last().takenAt,
+                timeline = timeline,
+            )
+        }
+        val rangeSymptoms = series.flatMap { symptomsByDay[it.date].orEmpty() }
+        val symptomStats = rangeSymptoms.groupBy { it.symptom }.map { (name, items) ->
+            val scores = items.mapNotNull { it.severity }
+            SymptomStat(
+                symptom = name,
+                count = items.size,
+                days = items.mapTo(mutableSetOf()) { it.entryDate }.size,
+                avgSeverity = if (scores.isEmpty()) null else scores.average(),
+                maxSeverity = scores.maxOrNull(),
+                affectsDailyLifeCount = items.count { it.affectsDailyLife == true },
+            )
+        }
+        val events = rangeSymptoms.map { ev ->
+            val onset = ev.onsetAt
+            val preceding = if (onset == null) {
+                null
+            } else {
+                rangeDoses
+                    .filter { !it.takenAt.isAfter(onset) && ChronoUnit.MINUTES.between(it.takenAt, onset) in 0..1440 }
+                    .maxByOrNull { it.takenAt }
+                    ?.let { PrecedingDose(it.medicationName, ChronoUnit.MINUTES.between(it.takenAt, onset).toInt()) }
+            }
+            ReportSymptomEvent(ev, preceding)
+        }
+        val weekly = rangeEntries.groupBy { it.date.minusDays((it.date.dayOfWeek.value - DayOfWeek.MONDAY.value).toLong()) }
+            .entries.sortedBy { it.key }
+            .map { (weekStart, rows) ->
+                val moods = rows.mapNotNull { it.ratings[WellbeingRating.MOOD] }
+                val anxs = rows.mapNotNull { it.ratings[WellbeingRating.ANXIETY] }
+                ReportWeekStat(
+                    weekStart = weekStart,
+                    entries = rows.size,
+                    moodMean = if (moods.isEmpty()) null else moods.average(),
+                    anxietyMean = if (anxs.isEmpty()) null else anxs.average(),
+                )
+            }
+        return WellbeingReport(
+            start = start,
+            end = end,
+            timezone = timezone,
+            generatedOn = today,
+            coverage = ReportCoverage(
+                daysInRange = span,
+                daysWithEntry = rangeEntries.size,
+                daysWithoutEntry = missing.size,
+                missingDates = missing,
+                unanswered = unanswered,
+            ),
+            series = series,
+            ratings = ratingStats,
+            weekly = weekly,
+            sleep = sleepStat,
+            medications = medStats,
+            doses = rangeDoses,
+            symptoms = symptomStats,
+            symptomEvents = events,
+            notes = rangeEntries.mapNotNull { e -> e.note?.let { ReportNote(e.date, it) } },
+        )
+    }
+
+    override suspend fun downloadWellbeingReportCsv(
+        accountKey: String,
+        start: LocalDate,
+        end: LocalDate,
+        kind: WellbeingCsvKind,
+    ): WellbeingCsvExport {
+        require(!start.isAfter(end)) { "结束日期不能早于开始日期" }
+        require(WellbeingReportMath.spanDays(start, end) in 1..366) { "日期范围最多 366 天" }
+        check(accountKey)
+        csvReads += Triple(start, end, kind)
+        onDownloadCsv?.invoke(start, end, kind)?.let { return it }
+        return WellbeingCsvExport(
+            kind = kind,
+            start = start,
+            end = end,
+            suggestedFilename = WellbeingReportMath.sanitizeCsvFilename(kind, start, end),
+            bytes = "\uFEFF日期\r\n$start\r\n".toByteArray(Charsets.UTF_8),
         )
     }
 }

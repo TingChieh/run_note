@@ -12,6 +12,11 @@ enum class WellbeingRating(val wire: String, val label: String, val low: String,
     FOCUS("focus", "注意力", "难以集中", "很容易集中"),
     FUNCTIONING("functioning", "日常功能", "几乎无法应对日常事务", "日常事务都能应对"),
     SLEEP_QUALITY("sleep_quality", "睡眠质量", "很差", "很好"),
+    ;
+
+    companion object {
+        fun fromWire(value: String): WellbeingRating? = entries.firstOrNull { it.wire == value }
+    }
 }
 
 /** Server bounds of `EntryInput` (backend/app/modules/wellbeing/schema.py). */

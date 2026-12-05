@@ -149,31 +149,36 @@ class AccountCacheStoreTest {
     fun guardingTokenStoreClearsCacheOnEverySessionEndAndOnAccountSwitch() {
         val (cache, _) = inMemoryCache()
         val vault = MemoryTokenStore()
-        val store = CacheGuardingTokenStore(vault, cache)
+        var exportClears = 0
+        val store = CacheGuardingTokenStore(vault, cache) { exportClears++ }
 
         store.saveSession(session("a"))
         val leaseA = cache.currentLease()!!
         cache.replaceActivities(leaseA, listOf(synced(1)), 1, "2026-11-01T00:00:00Z")
 
-        // Token rotation for the same account keeps the cache.
+        // Token rotation for the same account keeps the cache and exports.
         store.saveSession(session("a", access = "new", refresh = "new"))
         assertTrue(cache.isCurrent(leaseA))
+        assertEquals(0, exportClears)
 
-        // Another account signs in: A's rows are gone before B's session is even stored.
+        // Another account signs in: A's rows and exports are gone before B's session is stored.
         store.saveSession(session("b"))
         assertFalse(cache.isCurrent(leaseA))
         assertEquals(0, cache.activityCount(cache.currentLease()!!))
+        assertEquals(1, exportClears)
 
-        // Logout / rejected refresh / cancelled restore all clear the vault.
+        // Logout / rejected refresh / cancelled restore all clear the vault and exports.
         cache.replaceActivities(cache.currentLease()!!, listOf(synced(2)), 1, "2026-11-01T00:00:00Z")
         store.clearSession()
         assertNull(cache.currentLease())
+        assertEquals(2, exportClears)
 
         // A vault that became unreadable (Keystore key invalidated) also purges on next read.
         store.saveSession(session("c"))
         vault.stored = null
         assertNull(store.readSession())
         assertNull(cache.currentLease())
+        assertEquals(3, exportClears)
     }
 
     @Test

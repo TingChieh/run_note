@@ -28,9 +28,15 @@ import com.tingchieh.runnote.wellbeing.SymptomName
 import com.tingchieh.runnote.wellbeing.SymptomPayload
 import com.tingchieh.runnote.wellbeing.WellbeingApi
 import com.tingchieh.runnote.wellbeing.WellbeingBase
+import com.tingchieh.runnote.wellbeing.WellbeingCsvExport
+import com.tingchieh.runnote.wellbeing.WellbeingCsvKind
 import com.tingchieh.runnote.wellbeing.WellbeingDay
 import com.tingchieh.runnote.wellbeing.WellbeingEntry
 import com.tingchieh.runnote.wellbeing.WellbeingPayload
+import com.tingchieh.runnote.wellbeing.WellbeingReport
+import com.tingchieh.runnote.wellbeing.ReportCoverage
+import com.tingchieh.runnote.wellbeing.ReportSleepStat
+import com.tingchieh.runnote.wellbeing.WellbeingReportMath
 import com.tingchieh.runnote.wellbeing.WellbeingTrends
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -91,6 +97,44 @@ class OwnerHealthAuthTest {
             if (accessToken != "access-fresh") throw CompanionApiException.Unauthorized()
             val end = LocalDate.parse("2026-12-03")
             return WellbeingTrends(days, end.minusDays((days - 1).toLong()), end, "UTC", 0, emptyList(), emptyList())
+        }
+        override suspend fun getReport(serverUrl: String, accessToken: String, start: LocalDate, end: LocalDate): WellbeingReport {
+            tokens += accessToken
+            if (accessToken != "access-fresh") throw CompanionApiException.Unauthorized()
+            val span = WellbeingReportMath.spanDays(start, end).toInt()
+            return WellbeingReport(
+                start = start,
+                end = end,
+                timezone = "UTC",
+                generatedOn = end,
+                coverage = ReportCoverage(span, 0, span, emptyList(), emptyMap()),
+                series = emptyList(),
+                ratings = emptyList(),
+                weekly = emptyList(),
+                sleep = ReportSleepStat(0, null, null, null, 0, null, 0, null),
+                medications = emptyList(),
+                doses = emptyList(),
+                symptoms = emptyList(),
+                symptomEvents = emptyList(),
+                notes = emptyList(),
+            )
+        }
+        override suspend fun downloadReportCsv(
+            serverUrl: String,
+            accessToken: String,
+            start: LocalDate,
+            end: LocalDate,
+            kind: WellbeingCsvKind,
+        ): WellbeingCsvExport {
+            tokens += accessToken
+            if (accessToken != "access-fresh") throw CompanionApiException.Unauthorized()
+            return WellbeingCsvExport(
+                kind = kind,
+                start = start,
+                end = end,
+                suggestedFilename = WellbeingReportMath.sanitizeCsvFilename(kind, start, end),
+                bytes = "header\n".toByteArray(),
+            )
         }
     }
 
@@ -259,6 +303,41 @@ class OwnerHealthAuthTest {
 
         listOf(accountKeyOf(a), accountKeyOf(sameUserOtherServer)).forEach { key ->
             expectMismatch { repo.getWellbeingTrends(key, 7) }
+        }
+        assertTrue(wellbeing.tokens.isEmpty())
+    }
+
+    @Test
+    fun reportAndCsvCallsRefreshOnceOn401() = runTest {
+        val a = session("user-a", access = "access-expired")
+        val auth = RotatingAuthApi(a)
+        val wellbeing = RecordingWellbeingApi()
+        val repo = repository(a, auth, wellbeing, RecordingHealthSyncApi())
+        val start = LocalDate.parse("2026-11-27")
+        val end = LocalDate.parse("2026-12-03")
+
+        val report = repo.getWellbeingReport(accountKeyOf(a), start, end)
+        val csv = repo.downloadWellbeingReportCsv(accountKeyOf(a), start, end, WellbeingCsvKind.ENTRIES)
+
+        assertEquals(start, report.start)
+        assertEquals(WellbeingCsvKind.ENTRIES, csv.kind)
+        assertEquals(1, auth.refreshCalls)
+        assertEquals(listOf("access-expired", "access-fresh", "access-fresh"), wellbeing.tokens)
+    }
+
+    @Test
+    fun anotherAccountsReportAndCsvRequestsAreRefusedBeforeAnythingIsSent() = runTest {
+        val a = session("user-a")
+        val b = session("user-b")
+        val sameUserOtherServer = session("user-a", server = "https://other.example.test")
+        val wellbeing = RecordingWellbeingApi()
+        val repo = repository(b, RotatingAuthApi(b), wellbeing, RecordingHealthSyncApi())
+        val start = LocalDate.parse("2026-11-27")
+        val end = LocalDate.parse("2026-12-03")
+
+        listOf(accountKeyOf(a), accountKeyOf(sameUserOtherServer)).forEach { key ->
+            expectMismatch { repo.getWellbeingReport(key, start, end) }
+            expectMismatch { repo.downloadWellbeingReportCsv(key, start, end, WellbeingCsvKind.DOSES) }
         }
         assertTrue(wellbeing.tokens.isEmpty())
     }

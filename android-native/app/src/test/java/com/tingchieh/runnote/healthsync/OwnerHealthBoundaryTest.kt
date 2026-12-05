@@ -35,8 +35,8 @@ class OwnerHealthBoundaryTest {
 
     @Test
     fun uploadAndJournalCodeCannotTouchHealthConnectBackgroundWorkOrLogs() {
-        val files = sources("healthsync", "wellbeing", "ui/daily", "ui/medications", "ui/trends")
-        assertTrue(files.size >= 10)
+        val files = sources("healthsync", "wellbeing", "ui/daily", "ui/medications", "ui/trends", "ui/report")
+        assertTrue(files.size >= 14)
         val forbidden = listOf(
             "HealthConnectClient", "insertRecords", "updateRecords", "deleteRecords", "readRecords",
             "ExerciseRoute", "WorkManager", "androidx.work", "AlarmManager", "JobScheduler",
@@ -55,7 +55,7 @@ class OwnerHealthBoundaryTest {
     fun wellbeingMedicationsAndCloudHealthAreOnlyReachableFromTheDailyScreen() {
         val owned = listOf(
             "runnote.wellbeing", "runnote.healthsync", "runnote.ui.daily", "runnote.ui.medications",
-            "runnote.ui.trends", "WellbeingRemote", "HealthSyncRemote", "MedicationRemote",
+            "runnote.ui.trends", "runnote.ui.report", "WellbeingRemote", "HealthSyncRemote", "MedicationRemote",
         )
         val allowed = setOf(
             "data/AuthorizedCompanionRepository.kt",
@@ -66,7 +66,7 @@ class OwnerHealthBoundaryTest {
             "ui/RunNoteApp.kt",
             "ui/screens/CompanionShell.kt",
         )
-        val ownDirs = listOf("wellbeing/", "healthsync/", "ui/daily/", "ui/medications/", "ui/trends/")
+        val ownDirs = listOf("wellbeing/", "healthsync/", "ui/daily/", "ui/medications/", "ui/trends/", "ui/report/")
         val referencing = main.walkTopDown()
             .filter { it.extension == "kt" }
             .map { it.relativeTo(main).invariantSeparatorsPath to it.readText() }
@@ -111,6 +111,28 @@ class OwnerHealthBoundaryTest {
         val forbidden = listOf("MedicationRemote", "CompanionRepository", "rememberSaveable", "PrivateHealthLocalStore", "WellbeingDraft")
         for (token in forbidden) {
             assertTrue("ui/trends must not reference $token", !combined.contains(token))
+        }
+    }
+
+    /**
+     * Report & CSV export (P3B) stay owner-only through WellbeingRemote: no MedicationRemote writes,
+     * no CompanionRepository, no saved instance state or persistent storage outside app cache.
+     */
+    @Test
+    fun reportAndCsvStayIsolatedFromPublicAndPersistentState() {
+        val reportSources = sources("ui/report")
+        assertTrue(reportSources.size >= 4)
+        val combined = reportSources.joinToString("\n") { it.readText() }
+        val forbidden = listOf(
+            "MedicationRemote",
+            "CompanionRepository",
+            "rememberSaveable",
+            "PrivateHealthLocalStore",
+            "WellbeingDraft",
+            "getExternalStorage",
+        )
+        for (token in forbidden) {
+            assertTrue("ui/report must not reference $token", !combined.contains(token))
         }
     }
 }

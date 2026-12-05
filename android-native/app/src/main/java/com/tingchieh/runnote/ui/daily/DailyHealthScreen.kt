@@ -92,6 +92,8 @@ data class DailyHealthActions(
     val onOpenMedications: (() -> Unit)? = null,
     /** Opens the wellbeing trends screen; null where it is not offered. */
     val onOpenTrends: (() -> Unit)? = null,
+    /** Opens the wellbeing report & CSV export screen; null where it is not offered. */
+    val onOpenReport: (() -> Unit)? = null,
 )
 
 /**
@@ -161,6 +163,7 @@ fun DailyHealthScreen(
                         WellbeingCard(state, sleepHint, actions)
                         actions.onOpenMedications?.let { MedicationsEntryCard(it) }
                         actions.onOpenTrends?.let { TrendsEntryCard(it) }
+                        actions.onOpenReport?.let { ReportEntryCard(it) }
                     }
                 }
             } else {
@@ -169,6 +172,7 @@ fun DailyHealthScreen(
                     WellbeingCard(state, sleepHint, actions)
                     actions.onOpenMedications?.let { MedicationsEntryCard(it) }
                     actions.onOpenTrends?.let { TrendsEntryCard(it) }
+                    actions.onOpenReport?.let { ReportEntryCard(it) }
                     CloudHealthCard(state, health, actions)
                 }
             }
@@ -204,6 +208,22 @@ private fun TrendsEntryCard(onOpen: () -> Unit) {
             text = "查看趋势",
             onClick = onOpen,
             modifier = Modifier.fillMaxWidth().testTag("daily_open_trends"),
+        )
+    }
+}
+
+/** The way into the wellbeing summary report & CSV export (item 272 phase 3B). */
+@Composable
+private fun ReportEntryCard(onOpen: () -> Unit) {
+    ReceiptSheetSurface(
+        title = "总结",
+        meta = "阶段总结 · 对比上一段 · 导出 CSV",
+        modifier = Modifier.testTag("daily_report_card"),
+    ) {
+        RunNoteSecondaryButton(
+            text = "查看总结",
+            onClick = onOpen,
+            modifier = Modifier.fillMaxWidth().testTag("daily_open_report"),
         )
     }
 }

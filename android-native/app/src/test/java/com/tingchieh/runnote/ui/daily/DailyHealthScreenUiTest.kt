@@ -391,4 +391,24 @@ class DailyHealthScreenUiTest {
         compose.onNodeWithTag("daily_open_trends").performScrollTo().performClick()
         assertEquals(1, opened)
     }
+
+    @Test
+    fun reportEntryIsPlacedAfterTrendsAndWorksWithoutMedications() {
+        var opened = 0
+        compose.setContent {
+            RunNoteTheme {
+                DailyHealthScreen(
+                    state = dailyState(),
+                    health = fixtureHealth,
+                    actions = actions.copy(onOpenMedications = null, onOpenTrends = {}, onOpenReport = { opened++ }),
+                    zone = ZoneId.of("Asia/Shanghai"),
+                )
+            }
+        }
+        val trendsBounds = compose.onNodeWithTag("daily_trends_card").getUnclippedBoundsInRoot()
+        val reportBounds = compose.onNodeWithTag("daily_report_card").getUnclippedBoundsInRoot()
+        assertTrue("report card (${reportBounds.top}) sits after trends card (${trendsBounds.bottom})", reportBounds.top >= trendsBounds.bottom)
+        compose.onNodeWithTag("daily_open_report").performScrollTo().performClick()
+        assertEquals(1, opened)
+    }
 }

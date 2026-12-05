@@ -69,6 +69,7 @@ import com.tingchieh.runnote.ui.recording.RecordRoute
 import com.tingchieh.runnote.ui.recording.RecordingSupport
 import com.tingchieh.runnote.ui.recording.activeSessionFor
 import com.tingchieh.runnote.ui.recording.formatKm
+import com.tingchieh.runnote.ui.report.WellbeingReportRoute
 import com.tingchieh.runnote.ui.server.ServerSettingsRoute
 import com.tingchieh.runnote.ui.server.ServerSettingsSupport
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
@@ -95,6 +96,7 @@ private const val ROUTE_HEALTH = "health"
 private const val ARG_MEDICATIONS_DATE = "date"
 private const val ROUTE_MEDICATIONS = "health/medications?$ARG_MEDICATIONS_DATE={$ARG_MEDICATIONS_DATE}"
 private const val ROUTE_TRENDS = "health/trends"
+private const val ROUTE_REPORT = "health/report"
 private const val ROUTE_RECORD = "record"
 private const val ROUTE_SERVER = "server"
 
@@ -121,7 +123,7 @@ fun CompanionShell(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val isPushedRoute = currentRoute == ROUTE_ACTIVITY_DETAIL || currentRoute == ROUTE_HEALTH || currentRoute == ROUTE_MEDICATIONS ||
-        currentRoute == ROUTE_TRENDS || currentRoute == ROUTE_RECORD || currentRoute == ROUTE_SERVER
+        currentRoute == ROUTE_TRENDS || currentRoute == ROUTE_REPORT || currentRoute == ROUTE_RECORD || currentRoute == ROUTE_SERVER
     val isFullScreenRecord = currentRoute == ROUTE_RECORD
 
     // Scope all companion ViewModels to the authenticated session store (owned by AuthViewModel
@@ -406,6 +408,11 @@ fun CompanionShell(
             navigationBackTag = "trends_back",
             onNavigateBack = { navController.popBackStack() },
         )
+        ROUTE_REPORT -> RunNoteTopBarConfig(
+            title = "总结",
+            navigationBackTag = "report_back",
+            onNavigateBack = { navController.popBackStack() },
+        )
         ROUTE_SERVER -> RunNoteTopBarConfig(
             title = "服务器",
             navigationBackTag = "server_settings_back",
@@ -578,6 +585,9 @@ fun CompanionShell(
 
                 if (dailyHealthSupport != null) {
                     val medications = dailyHealthSupport.medications
+                    val openReport: () -> Unit = {
+                        navController.navigate(ROUTE_REPORT) { launchSingleTop = true }
+                    }
                     composable(ROUTE_HEALTH) {
                         DailyHealthRoute(
                             support = dailyHealthSupport,
@@ -589,6 +599,7 @@ fun CompanionShell(
                             onOpenTrends = {
                                 navController.navigate(ROUTE_TRENDS) { launchSingleTop = true }
                             },
+                            onOpenReport = openReport,
                         )
                     }
                     composable(ROUTE_TRENDS) {
@@ -596,6 +607,16 @@ fun CompanionShell(
                             remote = dailyHealthSupport.wellbeing,
                             isOnline = dailyHealthSupport.isOnline,
                             accountKey = accountKey,
+                            onOpenReport = openReport,
+                        )
+                    }
+                    composable(ROUTE_REPORT) {
+                        WellbeingReportRoute(
+                            remote = dailyHealthSupport.wellbeing,
+                            isOnline = dailyHealthSupport.isOnline,
+                            accountKey = accountKey,
+                            accountTimezone = authState.session.user.timezone,
+                            clock = dailyHealthSupport.clock,
                         )
                     }
                     if (medications != null) {

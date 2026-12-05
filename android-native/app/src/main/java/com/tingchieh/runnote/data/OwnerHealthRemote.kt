@@ -18,9 +18,12 @@ import com.tingchieh.runnote.wellbeing.Symptom
 import com.tingchieh.runnote.wellbeing.SymptomName
 import com.tingchieh.runnote.wellbeing.SymptomPayload
 import com.tingchieh.runnote.wellbeing.WellbeingBase
+import com.tingchieh.runnote.wellbeing.WellbeingCsvExport
+import com.tingchieh.runnote.wellbeing.WellbeingCsvKind
 import com.tingchieh.runnote.wellbeing.WellbeingDay
 import com.tingchieh.runnote.wellbeing.WellbeingEntry
 import com.tingchieh.runnote.wellbeing.WellbeingPayload
+import com.tingchieh.runnote.wellbeing.WellbeingReport
 import com.tingchieh.runnote.wellbeing.WellbeingTrends
 import java.time.LocalDate
 
@@ -47,6 +50,15 @@ interface WellbeingRemote {
     suspend fun deleteWellbeingEntry(accountKey: String, day: LocalDate)
 
     suspend fun getWellbeingTrends(accountKey: String, days: Int): WellbeingTrends
+
+    suspend fun getWellbeingReport(accountKey: String, start: LocalDate, end: LocalDate): WellbeingReport
+
+    suspend fun downloadWellbeingReportCsv(
+        accountKey: String,
+        start: LocalDate,
+        end: LocalDate,
+        kind: WellbeingCsvKind,
+    ): WellbeingCsvExport
 }
 
 /**

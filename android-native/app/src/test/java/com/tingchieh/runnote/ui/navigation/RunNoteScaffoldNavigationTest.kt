@@ -982,4 +982,64 @@ class RunNoteScaffoldNavigationTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("daily_health_screen").assertIsDisplayed()
     }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
+    fun wellbeingReportRouteOpensFromDailyAndTrendsAndReturns() {
+        val store = MemoryPrivateHealthStore()
+        val wellbeing = FakeWellbeingRemote()
+        val dailySupport = DailyHealthSupport(
+            wellbeing = wellbeing,
+            healthSync = FakeHealthSyncRemote(),
+            saver = WellbeingSaver(wellbeing, store),
+            drafts = store,
+            settingsCache = store,
+            isOnline = { true },
+            networkAvailable = emptyFlow(),
+            medications = null,
+        )
+        composeRule.setContent {
+            CompositionLocalProvider(LocalMapRendererMode provides MapRendererMode.LocalCanvasFallback) {
+                RunNoteTheme(darkTheme = false) {
+                    CompanionShell(
+                        authState = AuthUiState.Authenticated(session("11111111-1111-4111-8111-111111111111")),
+                        repository = fakeRepository(),
+                        onRefreshSession = {},
+                        onLogout = {},
+                        dailyHealthSupport = dailySupport,
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        // 1. Open from daily screen
+        composeRule.onNodeWithTag("dashboard_open_health").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("daily_open_report").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("shell_top_bar_title").assertTextEquals("总结")
+        composeRule.onNodeWithTag("wellbeing_report_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("companion_bottom_nav").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("report_back").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("daily_health_screen").assertIsDisplayed()
+
+        // 2. Open from trends screen and return via system back
+        composeRule.onNodeWithTag("daily_open_trends").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("trends_open_report").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("shell_top_bar_title").assertTextEquals("总结")
+        composeRule.onNodeWithTag("wellbeing_report_screen").assertIsDisplayed()
+
+        composeRule.runOnUiThread {
+            composeRule.activity.onBackPressedDispatcher.onBackPressed()
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("wellbeing_trends_screen").assertIsDisplayed()
+    }
 }
