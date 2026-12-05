@@ -16,10 +16,12 @@ import com.tingchieh.runnote.healthsync.HealthDailyAggregate
 import com.tingchieh.runnote.health.HealthPolicy
 import com.tingchieh.runnote.health.HealthReading
 import com.tingchieh.runnote.wellbeing.WellbeingBase
+import com.tingchieh.runnote.wellbeing.WellbeingDay
 import com.tingchieh.runnote.wellbeing.WellbeingDeleteOutcome
 import com.tingchieh.runnote.wellbeing.WellbeingEntry
 import com.tingchieh.runnote.wellbeing.WellbeingForm
 import com.tingchieh.runnote.wellbeing.WellbeingRating
+import com.tingchieh.runnote.wellbeing.WellbeingRetryEvent
 import com.tingchieh.runnote.wellbeing.WellbeingSaveOutcome
 import com.tingchieh.runnote.wellbeing.WellbeingSaver
 import com.tingchieh.runnote.wellbeing.WellbeingValidation
@@ -74,8 +76,8 @@ class DailyHealthViewModel(
         loadWellbeing()
         loadSettings()
         viewModelScope.launch {
-            support.saver.savedEvents.collect { event ->
-                if (event.accountKey == accountKey && event.date == _uiState.value.date) onSavedInBackground(event.entry)
+            support.saver.retryEvents.collect { event ->
+                if (event.accountKey == accountKey && event.date == _uiState.value.date) onRetried(event)
             }
         }
     }
@@ -137,7 +139,8 @@ class DailyHealthViewModel(
             setWellbeing(date, WellbeingSectionState.Loading)
             val draft = support.drafts.read(accountKey, date)
             val section = try {
-                fromServer(date, support.wellbeing.getWellbeingDay(accountKey, date).entry, draft)
+                val day = support.wellbeing.getWellbeingDay(accountKey, date)
+                fromServer(date, day.entry, draft).copy(notYet = notYetMessage(day))
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (_: CompanionApiException.NotFound) {
@@ -167,6 +170,14 @@ class DailyHealthViewModel(
         }
         return fromDraft(draft, entry)
     }
+
+    private fun notYetMessage(day: WellbeingDay): String? =
+        if (day.date.isAfter(day.today)) {
+            "按账号时区（${day.timezone}），这一天还没到（账号的今天是 ${day.today}），暂时不能保存。" +
+                "内容会保留在本机；也可以在网页版设置中调整账号时区"
+        } else {
+            null
+        }
 
     private fun fromDraft(draft: WellbeingDraft, saved: WellbeingEntry?) = WellbeingSectionState.Editing(
         form = draft.form,
@@ -219,18 +230,20 @@ class DailyHealthViewModel(
             support.drafts.remove(accountKey, snapshot.date)
             return
         }
-        support.drafts.write(
-            accountKey,
-            snapshot.date,
-            WellbeingDraft(
-                form = state.form,
-                base = state.base,
-                pendingSave = state.status is WellbeingStatus.Queued,
-                blockedReason = (state.status as? WellbeingStatus.Conflict)?.message,
-                conflict = state.status is WellbeingStatus.Conflict,
-                editedAtMs = clock.millis(),
-            ),
+        val fresh = WellbeingDraft(
+            form = state.form,
+            base = state.base,
+            pendingSave = state.status is WellbeingStatus.Queued,
+            blockedReason = (state.status as? WellbeingStatus.Conflict)?.message,
+            conflict = state.status is WellbeingStatus.Conflict,
+            editedAtMs = clock.millis(),
         )
+        support.drafts.update(accountKey, snapshot.date) { current ->
+            // Unchanged content keeps what the saver recorded (attempt count, stop reason), so
+            // leaving and reopening the screen never resets the retry limit or revives a refused save.
+            val unchanged = current != null && current.form == state.form && current.base == state.base
+            if (unchanged && state.status !is WellbeingStatus.Unsaved) current else fresh
+        }
     }
 
     fun save() = submit(overwrite = false)
@@ -241,7 +254,7 @@ class DailyHealthViewModel(
     private fun submit(overwrite: Boolean) {
         val date = _uiState.value.date
         val state = _uiState.value.wellbeing as? WellbeingSectionState.Editing ?: return
-        if (state.busy) return
+        if (state.busy || state.notYet != null) return
         val payload = when (val result = WellbeingValidation.validate(state.form)) {
             is WellbeingValidationResult.Invalid -> {
                 updateEditing(date) {
@@ -277,15 +290,35 @@ class DailyHealthViewModel(
         }
     }
 
-    /** A queued save went through from the foreground retry while this day was open. */
-    private fun onSavedInBackground(entry: WellbeingEntry) {
-        updateEditing(entry.date) { current ->
+    /** A foreground retry of a queued save for the open day finished. */
+    private fun onRetried(event: WellbeingRetryEvent) {
+        updateEditing(event.date) { current ->
             if (current.busy) return@updateEditing current
-            if (current.form == entry.toForm()) {
-                current.copy(saved = entry, base = entry.toBase(), status = WellbeingStatus.JustSaved, restoredDraft = false, offline = false)
-            } else {
-                // Edited further meanwhile: those edits now build on the version just saved.
-                current.copy(saved = entry, base = entry.toBase(), status = WellbeingStatus.Unsaved)
+            val sameContent = current.form == event.form
+            when (val outcome = event.outcome) {
+                is WellbeingSaveOutcome.Saved -> if (sameContent && current.form == outcome.entry.toForm()) {
+                    current.copy(
+                        saved = outcome.entry,
+                        base = outcome.entry.toBase(),
+                        status = WellbeingStatus.JustSaved,
+                        restoredDraft = false,
+                        offline = false,
+                    )
+                } else {
+                    // Edited further meanwhile: those edits now build on the version just saved.
+                    current.copy(saved = outcome.entry, base = outcome.entry.toBase(), status = WellbeingStatus.Unsaved)
+                }
+                // Edited since the retry was sent: the newer edit keeps its own state.
+                else -> if (!sameContent) current else when (outcome) {
+                    is WellbeingSaveOutcome.Queued -> current.copy(status = WellbeingStatus.Queued(outcome.message))
+                    is WellbeingSaveOutcome.Conflict -> current.copy(
+                        saved = outcome.server ?: current.saved,
+                        status = WellbeingStatus.Conflict(outcome.message, outcome.server),
+                    )
+                    is WellbeingSaveOutcome.Rejected -> current.copy(status = WellbeingStatus.Error(outcome.message))
+                    is WellbeingSaveOutcome.Failed -> current.copy(status = WellbeingStatus.Error(outcome.message))
+                    is WellbeingSaveOutcome.Saved -> current
+                }
             }
         }
     }
@@ -445,12 +478,17 @@ class DailyHealthViewModel(
     }
 
     /**
-     * Uploads one daily aggregate built from [readings] (the Health Connect values on screen). Only
-     * called from the owner's tap while the screen is in front; there is no queue and no retry.
+     * Uploads one daily aggregate built from [readings] (the Health Connect values on screen, read for
+     * [readingsDate]). Only called from the owner's tap while the screen is in front; there is no
+     * queue and no retry. Readings of any other day than the one selected are refused.
      */
-    fun upload(readings: Collection<HealthReading>) {
+    fun upload(readingsDate: LocalDate, readings: Collection<HealthReading>) {
         val date = _uiState.value.date
         if (!_uiState.value.cloud.enabled) return
+        if (readingsDate != date) {
+            updateCloud { it.copy(error = "健康数据还在读取这一天，请稍候再上传") }
+            return
+        }
         val timezone = HealthDailyAggregate.uploadTimezone(clock.zone)
         if (timezone == null) {
             updateCloud { it.copy(error = "设备时区不是标准地区时区（如 Asia/Shanghai），无法按日上传。请在系统设置中选择地区时区") }

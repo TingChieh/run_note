@@ -72,6 +72,9 @@ private fun WellbeingForm(
 ) {
     val colors = RunNoteTheme.colors
     val enabled = !state.busy
+    state.notYet?.let { message ->
+        RunNoteStatusStrip(message = message, tone = StatusStripTone.Warning, modifier = Modifier.testTag("wellbeing_not_yet"))
+    }
     if (state.offline) {
         RunNoteStatusStrip(
             message = "离线：显示的是本机草稿，联网后再保存。",
@@ -183,7 +186,7 @@ private fun WellbeingForm(
         RunNotePrimaryButton(
             text = if (isToday) "保存今日状态" else "保存这一天",
             onClick = actions.onSave,
-            enabled = enabled && canSave,
+            enabled = enabled && canSave && state.notYet == null,
             loading = state.status == WellbeingStatus.Saving,
             modifier = Modifier.fillMaxWidth().testTag("wellbeing_save"),
         )

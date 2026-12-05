@@ -1,5 +1,7 @@
 package com.tingchieh.runnote.wellbeing
 
+import org.junit.Assert.assertFalse
+import com.tingchieh.runnote.cache.WellbeingDraft
 import com.tingchieh.runnote.data.CompanionApiException
 import com.tingchieh.runnote.testing.ACCOUNT_A
 import com.tingchieh.runnote.testing.ACCOUNT_B
@@ -48,13 +50,15 @@ class WellbeingSaverTest {
         assertEquals(form, draft.form)
         assertTrue(remote.entries.isEmpty())
 
-        val events = mutableListOf<WellbeingSavedEvent>()
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { saver.savedEvents.collect { events += it } }
+        val events = mutableListOf<WellbeingRetryEvent>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { saver.retryEvents.collect { events += it } }
         assertEquals(1, saver.flushPending(ACCOUNT_A))
         testScheduler.advanceUntilIdle()
         assertNull(store.read(ACCOUNT_A, day))
         assertEquals("合成备注", remote.entries.getValue(day).note)
         assertEquals(day, events.single().date)
+        assertEquals(form, events.single().form)
+        assertTrue(events.single().outcome is WellbeingSaveOutcome.Saved)
     }
 
     @Test
@@ -157,5 +161,48 @@ class WellbeingSaverTest {
         assertEquals(WellbeingSaveOutcome.Failed("登录已过期，请重新登录"), outcome)
         assertTrue(store.read(ACCOUNT_A, day)!!.pendingSave)
     }
-}
 
+    // Regressions from review of PR #220: a retry in flight never clobbers newer local state.
+
+    @Test
+    fun editsMadeWhileARetryIsInFlightAreKeptAndNotSent() = runTest {
+        remote.failures += CompanionApiException.NetworkError("无法连接服务器，请检查网络后重试")
+        saver.save(ACCOUNT_A, day, form, payload, WellbeingBase.EmptyDay)
+        val newer = form.copy(note = "重试途中又改了")
+        remote.duringNextSave = { store.write(ACCOUNT_A, day, WellbeingDraft(form = newer, base = WellbeingBase.EmptyDay, editedAtMs = 50)) }
+
+        assertEquals(1, saver.flushPending(ACCOUNT_A))
+
+        val kept = store.read(ACCOUNT_A, day)!!
+        assertEquals(newer, kept.form)
+        assertFalse("an unconfirmed edit is never queued", kept.pendingSave)
+        assertEquals("it now builds on the version just saved", WellbeingBase.Version(remote.entries.getValue(day).updatedAt), kept.base)
+        assertEquals(0, saver.flushPending(ACCOUNT_A))
+        assertEquals("合成备注", remote.entries.getValue(day).note)
+    }
+
+    @Test
+    fun aFailedRetryDoesNotOverwriteAnEditMadeMeanwhile() = runTest {
+        remote.failures += CompanionApiException.NetworkError("无法连接服务器，请检查网络后重试")
+        saver.save(ACCOUNT_A, day, form, payload, WellbeingBase.EmptyDay)
+        val newer = WellbeingDraft(form = form.copy(note = "新的内容"), base = WellbeingBase.EmptyDay, editedAtMs = 50)
+        remote.duringNextSave = { store.write(ACCOUNT_A, day, newer) }
+        remote.loseNextResponse = CompanionApiException.NetworkError("读取服务器响应失败，请重试")
+
+        assertEquals(0, saver.flushPending(ACCOUNT_A))
+
+        assertEquals(newer, store.read(ACCOUNT_A, day))
+    }
+
+    @Test
+    fun aDraftDiscardedDuringARetryIsNotRevived() = runTest {
+        remote.failures += CompanionApiException.NetworkError("无法连接服务器，请检查网络后重试")
+        saver.save(ACCOUNT_A, day, form, payload, WellbeingBase.EmptyDay)
+        remote.duringNextSave = { store.remove(ACCOUNT_A, day) }
+        remote.loseNextResponse = CompanionApiException.NetworkError("读取服务器响应失败，请重试")
+
+        saver.flushPending(ACCOUNT_A)
+
+        assertNull(store.read(ACCOUNT_A, day))
+    }
+}

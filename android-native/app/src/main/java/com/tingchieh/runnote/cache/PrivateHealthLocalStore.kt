@@ -40,6 +40,12 @@ interface WellbeingDraftStore {
 
     suspend fun remove(accountKey: String, date: LocalDate)
 
+    /**
+     * Atomically replaces the draft of [date] with [transform] of the one stored now (null removes
+     * it), so the saver and the editor never overwrite each other's newer state.
+     */
+    suspend fun update(accountKey: String, date: LocalDate, transform: (WellbeingDraft?) -> WellbeingDraft?)
+
     /** Drafts the owner asked to save and that may still be retried automatically. */
     suspend fun retryable(accountKey: String): Map<LocalDate, WellbeingDraft>
 }
@@ -76,6 +82,15 @@ class PrivateHealthLocalStore(
 
     override suspend fun remove(accountKey: String, date: LocalDate) =
         update(accountKey) { drafts -> drafts - date.toString() }
+
+    override suspend fun update(accountKey: String, date: LocalDate, transform: (WellbeingDraft?) -> WellbeingDraft?) =
+        update(accountKey) { drafts ->
+            val key = date.toString()
+            when (val next = transform(drafts[key])) {
+                null -> drafts - key
+                else -> drafts + (key to next)
+            }
+        }
 
     override suspend fun retryable(accountKey: String): Map<LocalDate, WellbeingDraft> = withContext(io) {
         book(accountKey)?.drafts.orEmpty()

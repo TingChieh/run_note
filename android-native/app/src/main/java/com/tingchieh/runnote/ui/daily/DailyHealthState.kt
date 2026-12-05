@@ -47,6 +47,11 @@ sealed interface WellbeingSectionState {
         /** The server could not be reached; the form shows the local draft. */
         val offline: Boolean = false,
         val confirmingDelete: Boolean = false,
+        /**
+         * Set when the selected (device-local) day is still in the future in the account's timezone:
+         * the server would refuse it, so saving waits until that day arrives there.
+         */
+        val notYet: String? = null,
     ) : WellbeingSectionState {
         val dirty: Boolean get() = form != (saved?.toForm() ?: WellbeingForm())
         val busy: Boolean get() = status == WellbeingStatus.Saving || status == WellbeingStatus.Deleting

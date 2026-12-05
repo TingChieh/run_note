@@ -301,7 +301,7 @@ class DailyHealthViewModelTest {
         assertFalse(vm.uiState.value.cloud.enabled)
         assertFalse(vm.uiState.value.cloud.loading)
 
-        vm.upload(readings)
+        vm.upload(today, readings)
         advanceUntilIdle()
         assertTrue("nothing is sent while off", healthSync.uploads.isEmpty())
 
@@ -320,7 +320,7 @@ class DailyHealthViewModelTest {
         healthSync.settings = healthSync.settings.copy(enabled = true)
         val vm = viewModel()
 
-        vm.upload(readings + HealthReading.Exercise(emptyList()))
+        vm.upload(today, readings + HealthReading.Exercise(emptyList()))
         advanceUntilIdle()
 
         val sent = healthSync.uploads.single()
@@ -335,11 +335,11 @@ class DailyHealthViewModelTest {
     fun uploadWithoutReadingsOrWithAnOffsetZoneExplainsWhy() = runTest(dispatcher) {
         healthSync.settings = healthSync.settings.copy(enabled = true)
         val vm = viewModel()
-        vm.upload(emptyList())
+        vm.upload(today, emptyList())
         assertTrue(vm.uiState.value.cloud.error!!.contains("没有可上传"))
 
         val offset = viewModel(zoneClock = Clock.fixed(clock.instant(), ZoneOffset.ofHours(8)))
-        offset.upload(readings)
+        offset.upload(today, readings)
         assertTrue(offset.uiState.value.cloud.error!!.contains("时区"))
         assertTrue(healthSync.uploads.isEmpty())
     }
@@ -351,7 +351,7 @@ class DailyHealthViewModelTest {
         val vm = viewModel()
         assertTrue(vm.uiState.value.cloud.day is CloudDayState.Stored)
 
-        vm.upload(readings)
+        vm.upload(today, readings)
         advanceUntilIdle()
         assertTrue(vm.uiState.value.cloud.timezoneConflict)
         assertTrue(vm.uiState.value.cloud.error!!.contains("时区"))
@@ -360,7 +360,7 @@ class DailyHealthViewModelTest {
         vm.confirmDeleteDay()
         advanceUntilIdle()
         assertEquals(CloudDayState.None, vm.uiState.value.cloud.day)
-        vm.upload(readings)
+        vm.upload(today, readings)
         advanceUntilIdle()
         assertEquals("Asia/Shanghai", healthSync.days.getValue(today).timezone)
     }
@@ -371,7 +371,7 @@ class DailyHealthViewModelTest {
         val vm = viewModel()
         healthSync.settings = healthSync.settings.copy(enabled = false)
 
-        vm.upload(readings)
+        vm.upload(today, readings)
         advanceUntilIdle()
 
         assertFalse(vm.uiState.value.cloud.enabled)
@@ -426,4 +426,87 @@ class DailyHealthViewModelTest {
     }
 
     // endregion
+
+    // Regressions from review of PR #220.
+
+    @Test
+    fun readingsOfAnotherDayAreNeverUploaded() = runTest(dispatcher) {
+        healthSync.settings = healthSync.settings.copy(enabled = true)
+        val vm = viewModel()
+        vm.previousDay()
+        advanceUntilIdle()
+
+        // Health Connect still shows today while yesterday is selected.
+        vm.upload(today, readings)
+        advanceUntilIdle()
+
+        assertTrue(healthSync.uploads.isEmpty())
+        assertTrue(vm.uiState.value.cloud.error!!.contains("还在读取"))
+    }
+
+    @Test
+    fun reopeningKeepsTheRetryLimitAndStopReason() = runTest(dispatcher) {
+        store.write(
+            ACCOUNT_A,
+            today,
+            WellbeingDraft(form = WellbeingForm(note = "排队中"), base = WellbeingBase.EmptyDay, pendingSave = true, attempts = 3),
+        )
+        val queued = viewModel()
+        assertTrue(queued.editing.status is WellbeingStatus.Queued)
+        queued.onHidden()
+        advanceUntilIdle()
+        assertEquals(3, store.read(ACCOUNT_A, today)!!.attempts)
+
+        store.write(
+            ACCOUNT_A,
+            today,
+            WellbeingDraft(
+                form = WellbeingForm(note = "排队中"),
+                base = WellbeingBase.EmptyDay,
+                pendingSave = true,
+                attempts = WellbeingSaver.MAX_AUTOMATIC_ATTEMPTS,
+                blockedReason = WellbeingSaver.GAVE_UP_MESSAGE,
+            ),
+        )
+        val stopped = viewModel()
+        assertEquals(WellbeingStatus.Error(WellbeingSaver.GAVE_UP_MESSAGE), stopped.editing.status)
+        stopped.onHidden()
+        advanceUntilIdle()
+        assertEquals(WellbeingSaver.GAVE_UP_MESSAGE, store.read(ACCOUNT_A, today)!!.blockedReason)
+        assertTrue("a stopped save is not revived by leaving the screen", store.retryable(ACCOUNT_A).isEmpty())
+    }
+
+    @Test
+    fun aRetryRefusedInTheForegroundShowsOnTheOpenDay() = runTest(dispatcher) {
+        val support = support()
+        val vm = DailyHealthViewModel(ACCOUNT_A, support)
+        advanceUntilIdle()
+        vm.setNote("要保存")
+        wellbeing.failures += CompanionApiException.NetworkError("无法连接服务器，请检查网络后重试")
+        vm.save()
+        advanceUntilIdle()
+        assertTrue(vm.editing.status is WellbeingStatus.Queued)
+
+        wellbeing.failures += CompanionApiException.Validation("FUTURE_DATE", "不能记录未来的日期")
+        support.saver.flushPending(ACCOUNT_A)
+        advanceUntilIdle()
+
+        assertEquals(WellbeingStatus.Error("不能记录未来的日期"), vm.editing.status)
+    }
+
+    @Test
+    fun aDayStillAheadInTheAccountTimezoneCannotBeSaved() = runTest(dispatcher) {
+        wellbeing.today = today.minusDays(1)
+        val vm = viewModel()
+        assertTrue(vm.editing.notYet!!.contains("Asia/Shanghai"))
+
+        vm.setNote("想先记下来")
+        vm.save()
+        advanceUntilIdle()
+        assertTrue(wellbeing.saves.isEmpty())
+
+        vm.previousDay()
+        advanceUntilIdle()
+        assertNull(vm.editing.notYet)
+    }
 }

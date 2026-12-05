@@ -312,4 +312,19 @@ class DailyHealthScreenUiTest {
         // Stored summaries can still be deleted after switching off.
         compose.onNodeWithTag("cloud_delete_all").performScrollTo().assertIsDisplayed()
     }
+
+    @Test
+    fun healthConnectValuesOfAnotherDayAreNeitherShownNorUploadable() {
+        show(editedState(), health = (fixtureHealth as HealthUiState.Ready).copy(date = FIXTURE_DAY.minusDays(1)))
+        compose.onNodeWithTag("wellbeing_sleep_hint").assertDoesNotExist()
+        compose.onNodeWithTag("cloud_upload").performScrollTo().assertIsNotEnabled()
+    }
+
+    @Test
+    fun aDayAheadInTheAccountTimezoneExplainsWhySavingIsOff() {
+        val editing = editedState().wellbeing as WellbeingSectionState.Editing
+        show(dailyState(wellbeing = editing.copy(notYet = "按账号时区（Asia/Shanghai），这一天还没到（账号的今天是 2026-12-02），暂时不能保存。")))
+        compose.onNodeWithTag("wellbeing_not_yet").performScrollTo().assertShows("还没到")
+        compose.onNodeWithTag("wellbeing_save").performScrollTo().assertIsNotEnabled()
+    }
 }

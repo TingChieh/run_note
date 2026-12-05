@@ -31,6 +31,10 @@ class FakeWellbeingRemote(var signedIn: String = ACCOUNT_A) : WellbeingRemote {
     var loseNextResponse: Exception? = null
     val saves = mutableListOf<Pair<LocalDate, WellbeingBase?>>()
     var reads = 0
+    /** "Today" in the account's timezone, as the server reports it. */
+    var today: LocalDate = LocalDate.parse("2026-12-03")
+    /** Runs while the next save is on the wire, before the server stores it. */
+    var duringNextSave: (suspend () -> Unit)? = null
     private var version = 0
 
     private fun check(accountKey: String) {
@@ -41,7 +45,7 @@ class FakeWellbeingRemote(var signedIn: String = ACCOUNT_A) : WellbeingRemote {
     override suspend fun getWellbeingDay(accountKey: String, day: LocalDate): WellbeingDay {
         check(accountKey)
         reads++
-        return WellbeingDay(day, LocalDate.parse("2026-12-03"), "Asia/Shanghai", entries[day])
+        return WellbeingDay(day, today, "Asia/Shanghai", entries[day])
     }
 
     override suspend fun saveWellbeingEntry(
@@ -52,6 +56,10 @@ class FakeWellbeingRemote(var signedIn: String = ACCOUNT_A) : WellbeingRemote {
     ): WellbeingEntry {
         check(accountKey)
         saves += day to base
+        duringNextSave?.let {
+            duringNextSave = null
+            it()
+        }
         val current = entries[day]
         val allowed = when (base) {
             null -> true
@@ -168,6 +176,14 @@ class MemoryPrivateHealthStore : WellbeingDraftStore, HealthSyncSettingsCache {
 
     override suspend fun remove(accountKey: String, date: LocalDate) {
         drafts[accountKey]?.remove(date)
+    }
+
+    override suspend fun update(accountKey: String, date: LocalDate, transform: (WellbeingDraft?) -> WellbeingDraft?) {
+        val book = drafts.getOrPut(accountKey) { mutableMapOf() }
+        when (val next = transform(book[date])) {
+            null -> book.remove(date)
+            else -> book[date] = next
+        }
     }
 
     override suspend fun retryable(accountKey: String) =

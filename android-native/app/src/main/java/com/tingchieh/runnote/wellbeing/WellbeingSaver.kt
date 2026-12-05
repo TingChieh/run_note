@@ -35,8 +35,16 @@ sealed interface WellbeingDeleteOutcome {
     data class Failed(val message: String) : WellbeingDeleteOutcome
 }
 
-/** A day whose saved entry changed underneath an open screen (a foreground retry went through). */
-data class WellbeingSavedEvent(val accountKey: String, val date: LocalDate, val entry: WellbeingEntry)
+/**
+ * How a foreground retry of [form] for [date] ended, so a screen showing that day can follow it.
+ * A screen whose form differs (edited since) keeps its own state.
+ */
+data class WellbeingRetryEvent(
+    val accountKey: String,
+    val date: LocalDate,
+    val form: WellbeingForm,
+    val outcome: WellbeingSaveOutcome,
+)
 
 /**
  * Saves and deletes daily entries, one at a time per process. A save first records the draft as
@@ -55,8 +63,8 @@ class WellbeingSaver(
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val mutex = Mutex()
-    private val _savedEvents = MutableSharedFlow<WellbeingSavedEvent>(extraBufferCapacity = 8)
-    val savedEvents: SharedFlow<WellbeingSavedEvent> = _savedEvents.asSharedFlow()
+    private val _retryEvents = MutableSharedFlow<WellbeingRetryEvent>(extraBufferCapacity = 8)
+    val retryEvents: SharedFlow<WellbeingRetryEvent> = _retryEvents.asSharedFlow()
 
     /**
      * [overwrite] drops the write guard: only for the owner's explicit "keep my version" after a
@@ -82,19 +90,18 @@ class WellbeingSaver(
         if (!mutex.tryLock()) return 0
         try {
             var saved = 0
-            for ((date, draft) in drafts.retryable(accountKey).toSortedMap()) {
+            for (date in drafts.retryable(accountKey).keys.sorted()) {
+                // Read again right before sending: the editor may have changed or dropped it since.
+                val draft = drafts.read(accountKey, date)?.takeIf { it.pendingSave && it.blockedReason == null } ?: continue
                 when (val valid = WellbeingValidation.validate(draft.form)) {
-                    is WellbeingValidationResult.Invalid -> drafts.write(
-                        accountKey,
-                        date,
-                        draft.copy(blockedReason = valid.errors.values.first()),
-                    )
+                    is WellbeingValidationResult.Invalid -> drafts.update(accountKey, date) { current ->
+                        if (current.holds(draft)) draft.copy(blockedReason = valid.errors.values.first()) else current
+                    }
                     is WellbeingValidationResult.Valid -> {
-                        when (val outcome = saveLocked(accountKey, date, draft, valid.payload, overwrite = false, automatic = true)) {
-                            is WellbeingSaveOutcome.Saved -> {
-                                saved++
-                                _savedEvents.tryEmit(WellbeingSavedEvent(accountKey, date, outcome.entry))
-                            }
+                        val outcome = saveLocked(accountKey, date, draft, valid.payload, overwrite = false, automatic = true)
+                        _retryEvents.tryEmit(WellbeingRetryEvent(accountKey, date, draft.form, outcome))
+                        when (outcome) {
+                            is WellbeingSaveOutcome.Saved -> saved++
                             is WellbeingSaveOutcome.Queued, is WellbeingSaveOutcome.Failed -> return saved
                             is WellbeingSaveOutcome.Conflict, is WellbeingSaveOutcome.Rejected -> Unit
                         }
@@ -135,7 +142,7 @@ class WellbeingSaver(
         drafts.write(accountKey, date, pending)
         return try {
             val entry = remote.saveWellbeingEntry(accountKey, date, payload, if (overwrite) null else draft.base)
-            drafts.remove(accountKey, date)
+            markSaved(accountKey, date, pending, entry)
             WellbeingSaveOutcome.Saved(entry)
         } catch (cancel: CancellationException) {
             throw cancel
@@ -158,10 +165,10 @@ class WellbeingSaver(
         if (error.conflictCode() == ENTRY_CHANGED) {
             val server = runCatching { remote.getWellbeingDay(accountKey, date).entry }.getOrNull()
             if (server != null && server.matches(payload)) {
-                drafts.remove(accountKey, date)
+                markSaved(accountKey, date, pending, server)
                 return WellbeingSaveOutcome.Saved(server)
             }
-            drafts.write(accountKey, date, pending.copy(blockedReason = CONFLICT_MESSAGE, conflict = true))
+            keepIfUnchanged(accountKey, date, pending, pending.copy(blockedReason = CONFLICT_MESSAGE, conflict = true))
             return WellbeingSaveOutcome.Conflict(CONFLICT_MESSAGE, server)
         }
         if (error is CompanionApiException.Unauthorized) {
@@ -170,16 +177,37 @@ class WellbeingSaver(
         if (error.isTransient || error is CompanionApiException.InvalidResponse) {
             val attempts = pending.attempts + if (automatic) 1 else 0
             if (attempts >= MAX_AUTOMATIC_ATTEMPTS) {
-                drafts.write(accountKey, date, pending.copy(attempts = attempts, blockedReason = GAVE_UP_MESSAGE))
+                keepIfUnchanged(accountKey, date, pending, pending.copy(attempts = attempts, blockedReason = GAVE_UP_MESSAGE))
                 return WellbeingSaveOutcome.Failed(GAVE_UP_MESSAGE)
             }
-            drafts.write(accountKey, date, pending.copy(attempts = attempts))
+            keepIfUnchanged(accountKey, date, pending, pending.copy(attempts = attempts))
             return WellbeingSaveOutcome.Queued("${messageFor(error)}。内容已保存在本机，回到前台且联网时会自动重试")
         }
         val message = messageFor(error)
-        drafts.write(accountKey, date, pending.copy(blockedReason = message))
+        keepIfUnchanged(accountKey, date, pending, pending.copy(blockedReason = message))
         return WellbeingSaveOutcome.Rejected(message)
     }
+
+    /**
+     * The submitted draft is done. Edits made while the request was in flight are kept: they are
+     * not confirmed (so not queued) and now build on the version just saved.
+     */
+    private suspend fun markSaved(accountKey: String, date: LocalDate, pending: WellbeingDraft, entry: WellbeingEntry) =
+        drafts.update(accountKey, date) { current ->
+            if (current == null || current.holds(pending)) {
+                null
+            } else {
+                current.copy(base = entry.toBase(), pendingSave = false, attempts = 0, blockedReason = null, conflict = false)
+            }
+        }
+
+    /** Records [next] for the submitted draft unless the owner has edited or discarded the day since. */
+    private suspend fun keepIfUnchanged(accountKey: String, date: LocalDate, pending: WellbeingDraft, next: WellbeingDraft) =
+        drafts.update(accountKey, date) { current -> if (current.holds(pending)) next else current }
+
+    /** Still the same content on the same base as [submitted]. */
+    private fun WellbeingDraft?.holds(submitted: WellbeingDraft) =
+        this != null && form == submitted.form && base == submitted.base
 
     companion object {
         const val ENTRY_CHANGED = "ENTRY_CHANGED"

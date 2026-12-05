@@ -12,6 +12,7 @@ import com.tingchieh.runnote.health.HealthDataSource
 import com.tingchieh.runnote.health.HealthDayWindow
 import com.tingchieh.runnote.health.HealthMetric
 import com.tingchieh.runnote.health.HealthReading
+import com.tingchieh.runnote.ui.health.HealthUiState
 import com.tingchieh.runnote.ui.health.HealthViewModel
 import com.tingchieh.runnote.ui.health.rememberHealthSystemActions
 
@@ -77,7 +78,9 @@ fun DailyHealthRoute(
             onRequestEnableUpload = dailyViewModel::requestEnable,
             onConfirmEnableUpload = dailyViewModel::confirmEnable,
             onDisableUpload = dailyViewModel::disableUpload,
-            onUpload = { dailyViewModel.upload(readingsOnScreen(health)) },
+            onUpload = {
+                (health as? HealthUiState.Ready)?.let { ready -> dailyViewModel.upload(ready.date, readingsOnScreen(ready, ready.date)) }
+            },
             onRequestDeleteCloudDay = dailyViewModel::requestDeleteDay,
             onConfirmDeleteCloudDay = dailyViewModel::confirmDeleteDay,
             onRequestDeleteAllCloud = dailyViewModel::requestDeleteAll,

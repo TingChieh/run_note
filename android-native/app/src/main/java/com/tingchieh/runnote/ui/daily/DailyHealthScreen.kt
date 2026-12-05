@@ -104,6 +104,9 @@ fun DailyHealthScreen(
     zone: ZoneId = ZoneId.systemDefault(),
 ) {
     val colors = RunNoteTheme.colors
+    // Right after a day change Health Connect may still hold the previous day: never show (or offer
+    // to upload) those values under the newly selected date.
+    val health = health.forDay(state.date)
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
@@ -161,6 +164,14 @@ fun DailyHealthScreen(
         }
     }
 }
+
+/** [this] for [date]: a summary of any other day reads as still loading. */
+internal fun HealthUiState.forDay(date: LocalDate): HealthUiState =
+    if (this is HealthUiState.Ready && this.date != date) {
+        copy(date = date, rows = rows.mapValues { HealthRowState.Loading }, permissionsRevoked = false)
+    } else {
+        this
+    }
 
 private val DATE_LABEL = DateTimeFormatter.ofPattern("M月d日 EEEE", Locale.CHINA)
 

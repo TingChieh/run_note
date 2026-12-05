@@ -26,6 +26,7 @@ import com.tingchieh.runnote.ui.components.StatusStripTone
 import com.tingchieh.runnote.ui.health.HealthRowState
 import com.tingchieh.runnote.ui.health.HealthUiState
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
+import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -36,9 +37,10 @@ const val CLOUD_HEALTH_EXPLAINER =
         "血氧、最大摄氧量、体重、体脂）上传到你自己的 RunNote 服务器，在网页端查看。只在你点“上传”时上传，" +
         "不上传原始记录、运动路线，也不会在后台上传；可随时关闭并删除。"
 
-/** The Health Connect readings currently on screen, i.e. what an upload would summarize. */
-fun readingsOnScreen(health: HealthUiState): List<HealthReading> =
-    (health as? HealthUiState.Ready)?.rows?.values?.mapNotNull { (it as? HealthRowState.Value)?.reading }.orEmpty()
+/** The Health Connect readings for [date] currently on screen, i.e. what an upload would summarize. */
+fun readingsOnScreen(health: HealthUiState, date: LocalDate): List<HealthReading> =
+    (health as? HealthUiState.Ready)?.takeIf { it.date == date }
+        ?.rows?.values?.mapNotNull { (it as? HealthRowState.Value)?.reading }.orEmpty()
 
 @Composable
 internal fun CloudHealthCard(state: DailyUiState, health: HealthUiState, actions: DailyHealthActions) {
@@ -103,7 +105,7 @@ internal fun CloudHealthCard(state: DailyUiState, health: HealthUiState, actions
                 settings.lastSyncedAt?.let { LedgerRow(label = "最近上传", value = formatInstant(it)) }
                 DayStatus(cloud.day)
                 if (settings.enabled) {
-                    val readings = readingsOnScreen(health)
+                    val readings = readingsOnScreen(health, state.date)
                     RunNotePrimaryButton(
                         text = "上传这一天的汇总",
                         onClick = actions.onUpload,
