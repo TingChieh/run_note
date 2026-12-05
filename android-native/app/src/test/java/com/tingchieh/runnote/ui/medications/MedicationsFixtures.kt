@@ -6,6 +6,8 @@ import com.tingchieh.runnote.wellbeing.Dose
 import com.tingchieh.runnote.wellbeing.MedicationStock
 import com.tingchieh.runnote.wellbeing.RecentDoseDay
 import com.tingchieh.runnote.wellbeing.Regimen
+import com.tingchieh.runnote.wellbeing.Symptom
+import com.tingchieh.runnote.wellbeing.SymptomName
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -87,3 +89,13 @@ internal fun readyState(
     doses = doses,
     editor = editor,
 )
+
+/** Side effects of [fixtureDose] (enough long names to need "+N" on a phone) and one old unlinked row. */
+internal val fixtureSymptoms = listOf("头晕", "困倦、嗜睡", "一个相当长的自定义副作用名称用来检查折叠", "恶心", "食欲变化", "坐立不安")
+    .mapIndexed { index, name -> Symptom(recordId(80 + index), fixtureToday, fixtureDose.id, name, null, null, null, null) } +
+    Symptom(recordId(90), fixtureToday, null, "旧的未关联副作用", 3, null, null, null)
+
+internal fun symptomState(editor: MedicationEditor? = null) = readyState(
+    doses = DoseListState.Ready(listOf(fixtureDose, fixtureAmountDose), fixtureSymptoms),
+    editor = editor,
+).copy(symptomNames = listOf(SymptomName(recordId(95), "口干", 4), SymptomName(recordId(96), "头晕", 9)))

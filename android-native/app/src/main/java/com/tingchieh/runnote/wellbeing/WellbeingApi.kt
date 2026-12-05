@@ -94,7 +94,18 @@ class OkHttpWellbeingApi(
                 ?.let { OkHttpMedicationApi.parseDoses(it, requested) }
                 .orEmpty()
                 .sortedBy { it.takenAt.toInstant() }
-            return WellbeingDay(date = date, today = obj.date("today"), timezone = obj.string("timezone"), entry = entry, doses = doses)
+            val symptoms = OkHttpMedicationApi.parseSymptoms(
+                obj["symptoms"] as? JsonArray ?: throw CompanionApiException.InvalidResponse(),
+                requested,
+            )
+            return WellbeingDay(
+                date = date,
+                today = obj.date("today"),
+                timezone = obj.string("timezone"),
+                entry = entry,
+                doses = doses,
+                symptoms = symptoms,
+            )
         }
 
         fun parseEntry(data: JsonElement, requested: LocalDate): WellbeingEntry {

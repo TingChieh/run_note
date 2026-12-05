@@ -10,7 +10,9 @@ import com.tingchieh.runnote.data.conflictCode
 import com.tingchieh.runnote.data.isTransient
 import com.tingchieh.runnote.wellbeing.BatchForm
 import com.tingchieh.runnote.wellbeing.Dose
+import com.tingchieh.runnote.wellbeing.DoseField
 import com.tingchieh.runnote.wellbeing.DoseForm
+import com.tingchieh.runnote.wellbeing.DosePatch
 import com.tingchieh.runnote.wellbeing.DosePayload
 import com.tingchieh.runnote.wellbeing.DoseQuantity
 import com.tingchieh.runnote.wellbeing.FormCheck
@@ -22,7 +24,10 @@ import com.tingchieh.runnote.wellbeing.MedicationText
 import com.tingchieh.runnote.wellbeing.MedicationValidation
 import com.tingchieh.runnote.wellbeing.QuantityMode
 import com.tingchieh.runnote.wellbeing.StockAction
+import com.tingchieh.runnote.wellbeing.SideEffects
 import com.tingchieh.runnote.wellbeing.StockForm
+import com.tingchieh.runnote.wellbeing.SymptomPayload
+import com.tingchieh.runnote.wellbeing.WellbeingDay
 import com.tingchieh.runnote.wellbeing.WellbeingSaver
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -39,7 +44,7 @@ import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
 /**
- * Medicines, their stock, and the doses of one account-local day.
+ * Medicines, their stock, and the doses of one account-local day with the side effects noted on them.
  *
  * The server is the only source of truth: nothing here is cached or queued, every change needs a
  * reachable server, and stock is always the server's figure after the change (a dose edit or delete
@@ -62,10 +67,12 @@ class MedicationsViewModel(
 
     private var medicationsJob: Job? = null
     private var dosesJob: Job? = null
+    private var namesJob: Job? = null
 
     init {
         loadMedications()
         loadDoses()
+        loadSymptomNames()
     }
 
     private fun initialState(initialDate: LocalDate, timezone: String?): MedicationsUiState {
@@ -86,6 +93,7 @@ class MedicationsViewModel(
     fun retry() {
         loadMedications()
         loadDoses()
+        loadSymptomNames()
     }
 
     /**
@@ -120,15 +128,7 @@ class MedicationsViewModel(
                 _uiState.update { it.copy(doses = DoseListState.Loading) }
             }
             try {
-                val day = remote.getDoseDay(accountKey, date)
-                _uiState.update {
-                    if (it.date != date) return@update it
-                    it.copy(
-                        doses = DoseListState.Ready(day.doses),
-                        today = day.today,
-                        zone = zoneOf(day.timezone) ?: it.zone,
-                    )
-                }
+                showDay(date, remote.getDoseDay(accountKey, date))
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (error: Exception) {
@@ -138,6 +138,41 @@ class MedicationsViewModel(
                     else -> DoseListState.Failed(loadMessage(error), offline = (error as? CompanionApiException)?.isTransient == true)
                 }
                 _uiState.update { if (it.date == date) it.copy(doses = failed) else it }
+            }
+        }
+    }
+
+    /** Shows a freshly read day, unless the screen has moved to another date meanwhile. */
+    private fun showDay(date: LocalDate, day: WellbeingDay) {
+        _uiState.update {
+            if (it.date != date) return@update it
+            it.copy(
+                doses = DoseListState.Ready(day.doses, day.symptoms, hasEntry = day.entry != null),
+                today = day.today,
+                zone = zoneOf(day.timezone) ?: it.zone,
+                // An open dose editor follows the server's copy of its dose.
+                editor = when (val editor = it.editor) {
+                    is MedicationEditor.EditDose -> editor.original
+                        ?.let { dose -> day.doses.firstOrNull { d -> d.id == dose.id } }
+                        ?.let { dose -> editor.copy(original = dose) }
+                        ?: editor
+                    else -> editor
+                },
+            )
+        }
+    }
+
+    /** The earlier side-effect names are only shortcuts: a failure leaves the editor as it is. */
+    private fun loadSymptomNames() {
+        namesJob?.cancel()
+        namesJob = viewModelScope.launch {
+            try {
+                val names = remote.listSymptomNames(accountKey)
+                _uiState.update { it.copy(symptomNames = names) }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                // Optional shortcuts: the built-in and per-medicine choices still work.
             }
         }
     }
@@ -197,15 +232,16 @@ class MedicationsViewModel(
 
     /**
      * [uncertain]: the write is not idempotent (a second send would log twice), so a lost answer
-     * says so and reloads the lists for the owner to check before trying again.
+     * says so and reloads the lists for the owner to check before trying again. [reloadIfLost]: a
+     * delete whose answer was lost may or may not have happened, so the lists are read again.
      */
-    private fun describe(error: Throwable, uncertain: Boolean): Failure = when (error) {
+    private fun describe(error: Throwable, uncertain: Boolean, reloadIfLost: Boolean = false): Failure = when (error) {
         is OwnerAccountMismatchException -> Failure(error.message.orEmpty(), refresh = false)
         is CompanionApiException.NotFound -> Failure(NOT_FOUND_MESSAGE, refresh = true)
-        is CompanionApiException.NetworkError -> if (uncertain) {
-            Failure("${error.message.trimEnd('。')}。无法确认是否已保存，已尝试重新读取，请核对后再重试。", refresh = true)
-        } else {
-            Failure(error.message, refresh = false)
+        is CompanionApiException.NetworkError -> when {
+            uncertain -> Failure("${error.message.trimEnd('。')}。无法确认是否已保存，已尝试重新读取，请核对后再重试。", refresh = true)
+            reloadIfLost -> Failure("${error.message.trimEnd('。')}。无法确认是否已删除，已尝试重新读取，请核对后再重试。", refresh = true)
+            else -> Failure(error.message, refresh = false)
         }
         is CompanionApiException -> Failure(
             error.message,
@@ -216,7 +252,7 @@ class MedicationsViewModel(
         else -> Failure("保存失败，请重试", refresh = false)
     }
 
-    private fun write(uncertain: Boolean, block: suspend () -> Unit) {
+    private fun write(uncertain: Boolean, reloadIfLost: Boolean = false, block: suspend () -> Unit) {
         val current = state
         if (current.busy) return
         if (!isOnline()) {
@@ -243,7 +279,7 @@ class MedicationsViewModel(
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (error: Exception) {
-                val failure = describe(error, uncertain)
+                val failure = describe(error, uncertain, reloadIfLost)
                 fail(failure)
                 if (failure.refresh) refreshAfterChange()
             } finally {
@@ -306,10 +342,20 @@ class MedicationsViewModel(
                 finish("已移除 ${confirm.medication.name}（已记录的服药保留）")
                 loadDoses(quiet = true)
             }
-            is MedicationConfirm.DeleteDose -> write(uncertain = false) {
-                remote.deleteDose(accountKey, confirm.dose.id)
+            is MedicationConfirm.DeleteDose -> write(uncertain = false, reloadIfLost = true) {
+                val id = confirm.dose.id
+                remote.deleteDose(accountKey, id)
+                // The server deletes the dose's side effects with it; the re-read below confirms.
+                updateDay { day -> day.copy(doses = day.doses.filterNot { it.id == id }, symptoms = day.symptoms.filterNot { it.doseId == id }) }
                 finish("已删除 ${confirm.dose.medicationName} 的这条服药记录，库存已按服务器记录更新")
                 refreshAfterChange()
+            }
+            is MedicationConfirm.DeleteSymptom -> write(uncertain = false, reloadIfLost = true) {
+                val row = confirm.symptom
+                remote.deleteSymptom(accountKey, row.id)
+                updateDay { day -> day.copy(symptoms = day.symptoms.filterNot { it.id == row.id }) }
+                finish("已删除副作用记录：${row.symptom}")
+                loadDoses(quiet = true)
             }
             null -> Unit
         }
@@ -555,8 +601,22 @@ class MedicationsViewModel(
             time = MedicationValidation.clockText(dose.takenAt.atZoneSameInstant(state.zone).toLocalTime()),
             regimen = dose.regimen,
             note = dose.note.orEmpty(),
+            effects = SideEffects.distinct(state.day?.symptomsOf(dose.id).orEmpty().map { it.symptom }),
         )
         _uiState.update { it.copy(editor = MedicationEditor.EditDose(dose, form), notice = null, error = null, undo = null) }
+    }
+
+    /** Ticks or unticks one side effect (the same name in any case is one choice). */
+    fun toggleDoseEffect(name: String) = updateEditor<MedicationEditor.EditDose> { editor ->
+        val effects = editor.form.effects
+        val next = if (effects.any { SideEffects.same(it, name) }) effects.filterNot { SideEffects.same(it, name) } else effects + name
+        editor.copy(form = editor.form.copy(effects = next), errors = editor.errors - DoseField.EFFECTS)
+    }
+
+    /** Keyboard "done" in "其他副作用": the typed name becomes a ticked choice. */
+    fun addOtherDoseEffect() = updateEditor<MedicationEditor.EditDose> { editor ->
+        val (form, problem) = MedicationValidation.addOtherEffect(editor.form)
+        editor.copy(form = form, errors = if (problem == null) editor.errors - DoseField.EFFECTS else editor.errors + (DoseField.EFFECTS to problem))
     }
 
     /** Choosing a listed medicine fills in its name, and for a new dose its usual pills and type. */
@@ -584,41 +644,117 @@ class MedicationsViewModel(
         val form = editor.form
         val unit = if (form.custom) MedicationLimits.DEFAULT_COUNT_UNIT else state.countUnitOf(form.medicationId)
         val original = editor.original
-        if (original == null) {
-            when (val check = MedicationValidation.validateNewDose(form, state.date, state.zone, now(), unit)) {
-                is FormCheck.Invalid -> setEditor(editor.copy(errors = check.errors, error = null))
-                is FormCheck.Valid -> {
-                    setEditor(editor.copy(errors = emptyMap()))
-                    write(uncertain = true) {
-                        val dose = remote.createDose(accountKey, check.value)
-                        finish("已记录 ${dose.medicationName}")
-                        refreshAfterChange()
-                    }
+        val effects = MedicationValidation.validateEffects(form)
+        val dose = if (original == null) {
+            MedicationValidation.validateNewDose(form, state.date, state.zone, now(), unit)
+        } else {
+            MedicationValidation.validateDoseEdit(form, original, state.zone, now(), unit)
+        }
+        val errors = (dose as? FormCheck.Invalid)?.errors.orEmpty() + (effects as? FormCheck.Invalid)?.errors.orEmpty()
+        if (dose !is FormCheck.Valid || effects !is FormCheck.Valid) {
+            setEditor(editor.copy(errors = errors, error = null))
+            return
+        }
+        val wanted = effects.value
+        when (val value = dose.value) {
+            is DosePayload -> {
+                setEditor(editor.copy(errors = emptyMap()))
+                // Nothing about side effects is written unless the dose itself was saved first.
+                write(uncertain = true) {
+                    val saved = remote.createDose(accountKey, value)
+                    saveEffects(saved, wanted, "已记录 ${saved.medicationName}")
                 }
             }
-        } else {
-            when (val check = MedicationValidation.validateDoseEdit(form, original, state.zone, now(), unit)) {
-                is FormCheck.Invalid -> setEditor(editor.copy(errors = check.errors, error = null))
-                is FormCheck.Valid -> {
-                    if (check.value.isEmpty) {
-                        finish("没有需要保存的修改")
-                        return
+            is DosePatch -> {
+                val id = original!!.id
+                val unchanged = value.isEmpty && !editor.effectsUncertain &&
+                    SideEffects.plan(state.day?.symptomsOf(id).orEmpty(), wanted).isEmpty
+                if (unchanged) {
+                    finish("没有需要保存的修改")
+                    return
+                }
+                setEditor(editor.copy(errors = emptyMap()))
+                write(uncertain = false) {
+                    // After a failed side-effect write the screen may be stale: compare against the server's day.
+                    if (editor.effectsUncertain) {
+                        val date = state.date
+                        showDay(date, remote.getDoseDay(accountKey, date))
+                        updateDoseEditor { it.copy(effectsUncertain = false) }
                     }
-                    setEditor(editor.copy(errors = emptyMap()))
-                    write(uncertain = false) {
-                        val saved = remote.updateDose(accountKey, original.id, check.value)
-                        finish(
-                            if (saved.entryDate != state.date) {
-                                "已保存，这条记录已移到 ${saved.entryDate}"
-                            } else {
-                                "已保存 ${saved.medicationName} 的服药记录"
-                            },
-                        )
-                        refreshAfterChange()
-                    }
+                    val current = (state.editor as? MedicationEditor.EditDose)?.original ?: original
+                    val saved = if (value.isEmpty) current else remote.updateDose(accountKey, id, value)
+                    saveEffects(
+                        saved,
+                        wanted,
+                        if (saved.entryDate != state.date) "已保存，这条记录已移到 ${saved.entryDate}" else "已保存 ${saved.medicationName} 的服药记录",
+                    )
                 }
             }
         }
+    }
+
+    /**
+     * The dose is saved: now its side effects, deletions first, each on its own. If one fails the
+     * editor stays open as typed (now editing the saved dose, so a retry never logs the dose again),
+     * the day is read again, and nothing is resent automatically; the next save compares the wanted
+     * names against what the server then has, so no name is written twice.
+     */
+    private suspend fun saveEffects(dose: Dose, wanted: List<String>, notice: String) {
+        updateDay { day ->
+            val others = day.doses.filterNot { it.id == dose.id }
+            day.copy(doses = (if (dose.entryDate == state.date) others + dose else others).sortedBy { it.takenAt.toInstant() })
+        }
+        updateDoseEditor { it.copy(original = dose) }
+        val plan = SideEffects.plan(state.day?.symptomsOf(dose.id).orEmpty(), wanted)
+        try {
+            plan.remove.forEach { row ->
+                try {
+                    remote.deleteSymptom(accountKey, row.id)
+                } catch (_: CompanionApiException.NotFound) {
+                    // Already gone (an earlier answer was lost, or another device): nothing left to remove.
+                }
+                updateDay { day -> day.copy(symptoms = day.symptoms.filterNot { it.id == row.id }) }
+            }
+            plan.add.forEach { name ->
+                val saved = remote.createSymptom(accountKey, SymptomPayload(dose.entryDate, dose.id, name))
+                updateDay { day -> day.copy(symptoms = day.symptoms + saved) }
+            }
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (error: Exception) {
+            val reason = describe(error, uncertain = false).message.trimEnd('。')
+            val date = state.date
+            val reread = try {
+                showDay(date, remote.getDoseDay(accountKey, date))
+                true
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                false
+            }
+            updateDoseEditor {
+                it.copy(
+                    error = "服药记录已保存，但副作用没有全部保存（$reason）。" +
+                        if (reread) EFFECTS_REREAD_MESSAGE else EFFECTS_NOT_REREAD_MESSAGE,
+                    effectsUncertain = !reread,
+                )
+            }
+            loadMedications(quiet = true)
+            return
+        }
+        if (plan.add.isNotEmpty()) loadSymptomNames()
+        val change = listOfNotNull(
+            plan.add.takeIf { it.isNotEmpty() }?.let { "记下 ${it.size} 条副作用" },
+            plan.remove.takeIf { it.isNotEmpty() }?.let { "去掉 ${it.size} 条副作用" },
+        )
+        finish(if (change.isEmpty()) notice else "$notice，${change.joinToString("，")}")
+        refreshAfterChange()
+    }
+
+    fun requestDeleteSymptom(id: String) {
+        if (state.busy) return
+        val row = state.day?.symptoms?.firstOrNull { it.id == id } ?: return
+        _uiState.update { it.copy(confirm = MedicationConfirm.DeleteSymptom(row)) }
     }
 
     fun requestDeleteDose(id: String) {
@@ -633,6 +769,14 @@ class MedicationsViewModel(
         _uiState.update { it.copy(editor = editor) }
     }
 
+    private fun updateDay(transform: (DoseListState.Ready) -> DoseListState.Ready) {
+        _uiState.update { current -> current.day?.let { current.copy(doses = transform(it)) } ?: current }
+    }
+
+    private fun updateDoseEditor(transform: (MedicationEditor.EditDose) -> MedicationEditor.EditDose) {
+        _uiState.update { current -> (current.editor as? MedicationEditor.EditDose)?.let { current.copy(editor = transform(it)) } ?: current }
+    }
+
     private inline fun <reified E : MedicationEditor> updateEditor(crossinline transform: (E) -> E) {
         if (state.busy) return
         _uiState.update { current ->
@@ -644,6 +788,8 @@ class MedicationsViewModel(
     companion object {
         const val OFFLINE_MESSAGE = "当前离线：用药记录需要联网才能保存，填写的内容已保留，联网后再试。"
         const val NOT_FOUND_MESSAGE = "这条记录已不存在（可能已在其他设备删除），已重新读取。"
+        const val EFFECTS_REREAD_MESSAGE = "已重新读取这一天，请核对后再点“保存修改”。"
+        const val EFFECTS_NOT_REREAD_MESSAGE = "暂时无法重新读取这一天，再次保存前会先重新读取。"
 
         fun factory(
             accountKey: String,

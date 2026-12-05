@@ -50,7 +50,7 @@ data class MedicationForm(
 
 data class NewMedication(val payload: MedicationPayload, val initialStock: StockPayload?)
 
-enum class DoseField { MEDICATION, QUANTITY, TIME, NOTE }
+enum class DoseField { MEDICATION, QUANTITY, TIME, NOTE, EFFECTS }
 
 enum class QuantityMode { PILLS, AMOUNT }
 
@@ -70,6 +70,10 @@ data class DoseForm(
     val time: String = "",
     val regimen: Regimen = Regimen.SCHEDULED,
     val note: String = "",
+    /** Side effects ticked for this dose, in the order they were ticked. */
+    val effects: List<String> = emptyList(),
+    /** "其他副作用": a name typed by hand, added to [effects] when the dose is saved. */
+    val otherEffect: String = "",
 )
 
 enum class BatchField { DATES, TIMES, PILLS, NOTE }
@@ -161,6 +165,10 @@ object MedicationValidation {
         }
         return form.copy(sideEffects = form.sideEffects + text, sideEffectText = "") to null
     }
+
+    /** A name the server accepts as `Symptom`: 1–40 code points on one line, no control characters, no outer spaces. */
+    fun isSymptomName(text: String): Boolean =
+        text.isNotEmpty() && text == text.trim() && !singleLineProblem(text) && length(text) <= MedicationLimits.SYMPTOM_MAX
 
     private fun sideEffectProblem(text: String): String? = when {
         singleLineProblem(text) -> "副作用名称包含不允许的字符"
@@ -345,6 +353,26 @@ object MedicationValidation {
                 note = Change(payload.note).takeIf { payload.note != original.note },
             ),
         )
+    }
+
+    /**
+     * The side effects this dose should carry: the ticked ones plus the typed "其他副作用" (trimmed),
+     * unless it is already ticked in any case. A typed name that is too long or not one line is refused
+     * and nothing is saved.
+     */
+    fun validateEffects(form: DoseForm): FormCheck<List<String>, DoseField> {
+        val other = form.otherEffect.trim()
+        if (other.isNotEmpty()) {
+            sideEffectProblem(other)?.let { return FormCheck.Invalid(mapOf(DoseField.EFFECTS to it)) }
+        }
+        val names = if (other.isEmpty() || form.effects.any { it.equals(other, ignoreCase = true) }) form.effects else form.effects + other
+        return FormCheck.Valid(SideEffects.distinct(names))
+    }
+
+    /** Moves the typed "其他副作用" into the ticked list (keyboard "done"); returns the form or why not. */
+    fun addOtherEffect(form: DoseForm): Pair<DoseForm, String?> = when (val check = validateEffects(form)) {
+        is FormCheck.Invalid -> form to check.errors.getValue(DoseField.EFFECTS)
+        is FormCheck.Valid -> form.copy(effects = check.value, otherEffect = "") to null
     }
 
     private fun quantityOf(form: DoseForm, unit: String, errors: MutableMap<DoseField, String>): DoseQuantity? = when (form.mode) {

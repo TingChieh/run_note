@@ -86,6 +86,9 @@ data class MedicationsActions(
     val onDoseForm: (DoseForm) -> Unit = {},
     val onPickDoseMedication: (String?) -> Unit = {},
     val onSubmitDose: () -> Unit = {},
+    val onToggleDoseEffect: (String) -> Unit = {},
+    val onAddOtherDoseEffect: () -> Unit = {},
+    val onDeleteSymptom: (String) -> Unit = {},
     val onStockForm: (StockForm) -> Unit = {},
     val onSubmitStock: () -> Unit = {},
     val onBatchForm: (BatchForm) -> Unit = {},
@@ -244,20 +247,31 @@ private fun DosesCard(state: MedicationsUiState, actions: MedicationsActions) {
                 onAction = actions.onRetry,
                 modifier = Modifier.testTag("medications_doses_failed"),
             )
-            is DoseListState.Ready -> if (doses.doses.isEmpty()) {
-                Text(
-                    text = "这一天还没有服药记录。",
-                    style = RunNoteTheme.typography.body,
-                    color = colors.textMuted,
-                    modifier = Modifier.testTag("medications_doses_empty"),
-                )
-            } else {
-                Column(modifier = Modifier.fillMaxWidth().testTag("medications_dose_list")) {
-                    doses.doses.forEachIndexed { index, dose ->
-                        if (index > 0) PerforatedDivider()
-                        DoseRow(state, dose, actions)
+            is DoseListState.Ready -> {
+                if (doses.isEmpty) {
+                    Text(
+                        text = "这一天还没有服药或副作用记录。",
+                        style = RunNoteTheme.typography.body,
+                        color = colors.textMuted,
+                        modifier = Modifier.testTag("medications_doses_empty"),
+                    )
+                } else {
+                    Text(
+                        text = "${doses.doses.size} 次服药 · ${doses.symptoms.size} 条副作用",
+                        style = RunNoteTheme.typography.caption,
+                        color = colors.textMuted,
+                        modifier = Modifier.testTag("medications_day_summary"),
+                    )
+                }
+                if (doses.doses.isNotEmpty()) {
+                    Column(modifier = Modifier.fillMaxWidth().testTag("medications_dose_list")) {
+                        doses.doses.forEachIndexed { index, dose ->
+                            if (index > 0) PerforatedDivider()
+                            DoseRow(state, dose, doses.symptomsOf(dose.id).map { it.symptom }, actions)
+                        }
                     }
                 }
+                LooseSymptoms(doses.loose, state.busy, actions.onDeleteSymptom)
             }
         }
         RunNotePrimaryButton(
@@ -270,7 +284,7 @@ private fun DosesCard(state: MedicationsUiState, actions: MedicationsActions) {
 }
 
 @Composable
-private fun DoseRow(state: MedicationsUiState, dose: Dose, actions: MedicationsActions) {
+private fun DoseRow(state: MedicationsUiState, dose: Dose, effects: List<String>, actions: MedicationsActions) {
     val colors = RunNoteTheme.colors
     val unit = state.countUnitOf(dose.medicationId)
     val time = TIME.format(dose.takenAt.atZoneSameInstant(state.zone))
@@ -288,12 +302,14 @@ private fun DoseRow(state: MedicationsUiState, dose: Dose, actions: MedicationsA
                 .fillMaxWidth()
                 .semantics(mergeDescendants = true) {
                     contentDescription = "${dose.medicationName}，$amount，${dose.regimen.longLabel}，$time" +
-                        (dose.note?.let { "，备注：$it" } ?: "")
+                        (dose.note?.let { "，备注：$it" } ?: "") +
+                        (if (effects.isEmpty()) "" else "，副作用：${effects.joinToString("、")}")
                 },
         ) {
             Text(text = "${dose.medicationName}  $amount", style = RunNoteTheme.typography.labelSemibold, color = colors.textDefault)
             Text(text = details, style = RunNoteTheme.typography.caption, color = colors.textMuted)
         }
+        DoseEffectTags(dose.id, effects, enabled = !state.busy)
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2)) {
             RunNoteSecondaryButton(
                 text = "编辑",
@@ -503,6 +519,15 @@ private fun ConfirmDialogs(state: MedicationsUiState, actions: MedicationsAction
                 tag = "medications_delete_dialog",
             )
         }
+        is MedicationConfirm.DeleteSymptom -> DailyConfirmDialog(
+            title = "删除这条副作用记录？",
+            text = "将删除 ${confirm.symptom.entryDate} 记下的“${confirm.symptom.symptom}”。此操作无法撤销。",
+            confirmLabel = "删除",
+            danger = true,
+            onConfirm = actions.onConfirm,
+            onDismiss = actions.onCancelConfirm,
+            tag = "medications_delete_dialog",
+        )
         null -> Unit
     }
 }
