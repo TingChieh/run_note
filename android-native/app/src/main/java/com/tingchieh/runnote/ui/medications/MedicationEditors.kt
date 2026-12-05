@@ -418,7 +418,7 @@ private fun DoseEditor(state: MedicationsUiState, editor: MedicationEditor.EditD
             onValueChange = { actions.onDoseForm(form.copy(time = it)) },
             label = "实际服药时间",
             placeholder = "08:30",
-            supportingText = "24 小时制，按账号时区 ${state.zone.id}",
+            supportingText = "24 小时制，可直接输入 0830，按账号时区 ${state.zone.id}",
             errorText = editor.errors[DoseField.TIME],
             keyboardType = KeyboardType.Number,
             enabled = enabled,
@@ -535,7 +535,7 @@ private fun BatchEditor(state: MedicationsUiState, editor: MedicationEditor.Batc
             )
         }
         FieldError(editor.errors[BatchField.DATES], "batch_form_dates_error")
-        Label("每天的时间点（最多 ${MedicationLimits.BATCH_TIMES_MAX} 个）")
+        Label("每天的时间点（最多 ${MedicationLimits.BATCH_TIMES_MAX} 个，可直接输入 0800）")
         form.times.forEachIndexed { index, time ->
             Row(
                 modifier = Modifier.fillMaxWidth(),

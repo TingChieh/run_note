@@ -265,8 +265,8 @@ class OkHttpMedicationApi(
             val from = obj.optionalDate("avg_from")
             val to = obj.optionalDate("avg_to")
             if ((from == null) != (to == null) || (from != null && to != null && from.isAfter(to))) invalid()
+            // Rounded to two decimals after the server decides the pace is active, so a tiny pace is 0.0.
             val average = obj.optionalDecimal("avg_daily_pills", BigDecimal.ZERO, UNBOUNDED)
-            if (average != null && average.signum() <= 0) invalid()
             val recent = (obj["recent_days"] as? JsonArray ?: JsonArray(emptyList())).map { element ->
                 val day = element.obj()
                 RecentDoseDay(

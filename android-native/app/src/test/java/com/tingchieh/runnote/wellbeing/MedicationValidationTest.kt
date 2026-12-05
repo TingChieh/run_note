@@ -24,6 +24,20 @@ class MedicationValidationTest {
 
     private fun <T, F> FormCheck<T, F>.errors(): Map<F, String> = (this as? FormCheck.Invalid)?.errors ?: error("expected invalid, got $this")
 
+    @Test
+    fun timesCanBeTypedOnADigitsOnlyKeypad() {
+        val expected = LocalTime.of(8, 30)
+        listOf("08:30", "8:30", "08：30", "8.30", "0830", "830", " 0830 ").forEach {
+            assertEquals(it, expected, MedicationValidation.clock(it))
+        }
+        assertEquals(LocalTime.of(23, 5), MedicationValidation.clock("2305"))
+        listOf("", "8", "83", "2460", "0860", "12345", "8:3", "ab:cd").forEach {
+            assertNull(it, MedicationValidation.clock(it))
+        }
+        val batch = MedicationValidation.validateBatch(BatchForm("2026-12-01", "2026-12-02", listOf("0800", "08:00")), medication(), today)
+        assertEquals("时间点不能重复", batch.errors()[BatchField.TIMES])
+    }
+
     // region Medicines
 
     @Test

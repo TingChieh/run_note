@@ -117,6 +117,20 @@ class MedicationApiTest {
     }
 
     @Test
+    fun aTinyPaceRoundedToZeroIsStillAValidList() = runTest {
+        // The server decides the pace is active before rounding it to two decimals.
+        server.enqueue(ok("[" + medJson.replace("\"avg_daily_pills\":1.5", "\"avg_daily_pills\":0.0") + "]"))
+        val med = api.listMedications(url(), "t").single()
+        assertEquals(0, med.stock!!.avgDailyPills!!.signum())
+        server.enqueue(ok("[" + medJson.replace("\"avg_daily_pills\":1.5", "\"avg_daily_pills\":-0.5") + "]"))
+        try {
+            api.listMedications(url(), "t")
+            fail("a negative pace is still invalid")
+        } catch (_: CompanionApiException.InvalidResponse) {
+        }
+    }
+
+    @Test
     fun createSendsEveryFieldOnce() = runTest {
         server.enqueue(ok(medJson, status = 201))
         val payload = MedicationPayload(

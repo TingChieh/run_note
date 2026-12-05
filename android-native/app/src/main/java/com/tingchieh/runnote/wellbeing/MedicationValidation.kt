@@ -101,7 +101,11 @@ object MedicationValidation {
     // Plain decimals only: no sign, exponent or grouping, so "-1" or "1e3" never reach the server.
     private val DECIMAL = Regex("\\d+(\\.\\d*)?|\\.\\d+")
     private val INTEGER = Regex("\\d+")
-    private val CLOCK_TEXT = Regex("(\\d{1,2})[:：](\\d{2})")
+    /**
+     * `8:30`, `08:30`, `08：30`, `8.30`, or bare digits `830` / `0830`: a digits-only number pad has
+     * no colon, so the separator is optional.
+     */
+    private val CLOCK_TEXT = Regex("(\\d{1,2})(?:[:：.．]?)(\\d{2})")
     private val CLOCK = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
 
     fun length(text: String): Int = text.codePointCount(0, text.length)
@@ -370,7 +374,7 @@ object MedicationValidation {
     private fun takenAtOf(text: String, day: LocalDate, zone: ZoneId, now: Instant, errors: MutableMap<DoseField, String>): ZonedDateTime? {
         val time = clock(text)
         if (time == null) {
-            errors[DoseField.TIME] = "请按 HH:mm 填写服药时间，例如 08:30"
+            errors[DoseField.TIME] = "请按 HH:mm 填写服药时间，例如 08:30 或 0830"
             return null
         }
         if (day.isBefore(MedicationLimits.EARLIEST)) {
@@ -415,7 +419,7 @@ object MedicationValidation {
         when {
             times.isEmpty() -> errors[BatchField.TIMES] = "请至少填写一个时间点"
             times.size > MedicationLimits.BATCH_TIMES_MAX -> errors[BatchField.TIMES] = "最多 ${MedicationLimits.BATCH_TIMES_MAX} 个时间点"
-            times.any { it == null } -> errors[BatchField.TIMES] = "时间点请按 HH:mm 填写，例如 08:00"
+            times.any { it == null } -> errors[BatchField.TIMES] = "时间点请按 HH:mm 填写，例如 08:00 或 0800"
             times.toSet().size != times.size -> errors[BatchField.TIMES] = "时间点不能重复"
         }
         if (start != null && end != null && BatchField.DATES !in errors && BatchField.TIMES !in errors) {
