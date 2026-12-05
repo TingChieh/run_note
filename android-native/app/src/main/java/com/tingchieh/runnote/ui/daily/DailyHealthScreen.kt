@@ -90,6 +90,8 @@ data class DailyHealthActions(
     val onRetryCloud: () -> Unit = {},
     /** Opens the medications screen for the selected day; null where it is not offered. */
     val onOpenMedications: (() -> Unit)? = null,
+    /** Opens the wellbeing trends screen; null where it is not offered. */
+    val onOpenTrends: (() -> Unit)? = null,
 )
 
 /**
@@ -158,6 +160,7 @@ fun DailyHealthScreen(
                     ) {
                         WellbeingCard(state, sleepHint, actions)
                         actions.onOpenMedications?.let { MedicationsEntryCard(it) }
+                        actions.onOpenTrends?.let { TrendsEntryCard(it) }
                     }
                 }
             } else {
@@ -165,6 +168,7 @@ fun DailyHealthScreen(
                     HealthConnectCard(health, actions, zone)
                     WellbeingCard(state, sleepHint, actions)
                     actions.onOpenMedications?.let { MedicationsEntryCard(it) }
+                    actions.onOpenTrends?.let { TrendsEntryCard(it) }
                     CloudHealthCard(state, health, actions)
                 }
             }
@@ -184,6 +188,22 @@ private fun MedicationsEntryCard(onOpen: () -> Unit) {
             text = "打开用药记录",
             onClick = onOpen,
             modifier = Modifier.fillMaxWidth().testTag("daily_open_medications"),
+        )
+    }
+}
+
+/** The way into the 7 / 14 / 30-day wellbeing trends and side-effect summary (item 272 phase 3A). */
+@Composable
+private fun TrendsEntryCard(onOpen: () -> Unit) {
+    ReceiptSheetSurface(
+        title = "趋势",
+        meta = "近 7 / 14 / 30 天 · 身心与睡眠 · 副作用",
+        modifier = Modifier.testTag("daily_trends_card"),
+    ) {
+        RunNoteSecondaryButton(
+            text = "查看趋势",
+            onClick = onOpen,
+            modifier = Modifier.fillMaxWidth().testTag("daily_open_trends"),
         )
     }
 }

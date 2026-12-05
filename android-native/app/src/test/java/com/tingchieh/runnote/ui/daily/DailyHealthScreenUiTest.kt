@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -350,6 +351,44 @@ class DailyHealthScreenUiTest {
         }
         compose.onNodeWithTag("daily_medications_card").performScrollTo().assertShows("用药")
         compose.onNodeWithTag("daily_open_medications").performScrollTo().performClick()
+        assertEquals(1, opened)
+    }
+
+    @Test
+    fun trendsEntryIsPlacedAfterMedicationsAndWorksWithoutMedications() {
+        var opened = 0
+        compose.setContent {
+            RunNoteTheme {
+                DailyHealthScreen(
+                    state = dailyState(),
+                    health = fixtureHealth,
+                    actions = actions.copy(onOpenMedications = {}, onOpenTrends = { opened++ }),
+                    zone = ZoneId.of("Asia/Shanghai"),
+                )
+            }
+        }
+        val medsBounds = compose.onNodeWithTag("daily_medications_card").getUnclippedBoundsInRoot()
+        val trendsBounds = compose.onNodeWithTag("daily_trends_card").getUnclippedBoundsInRoot()
+        assertTrue("trends card (${trendsBounds.top}) sits after medications card (${medsBounds.bottom})", trendsBounds.top >= medsBounds.bottom)
+        compose.onNodeWithTag("daily_open_trends").performScrollTo().performClick()
+        assertEquals(1, opened)
+    }
+
+    @Test
+    fun trendsEntryIsStillReachableWhenMedicationsAreNotOffered() {
+        var opened = 0
+        compose.setContent {
+            RunNoteTheme {
+                DailyHealthScreen(
+                    state = dailyState(),
+                    health = fixtureHealth,
+                    actions = actions.copy(onOpenMedications = null, onOpenTrends = { opened++ }),
+                    zone = ZoneId.of("Asia/Shanghai"),
+                )
+            }
+        }
+        compose.onNodeWithTag("daily_medications_card").assertDoesNotExist()
+        compose.onNodeWithTag("daily_open_trends").performScrollTo().performClick()
         assertEquals(1, opened)
     }
 }

@@ -72,6 +72,7 @@ import com.tingchieh.runnote.ui.recording.formatKm
 import com.tingchieh.runnote.ui.server.ServerSettingsRoute
 import com.tingchieh.runnote.ui.server.ServerSettingsSupport
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
+import com.tingchieh.runnote.ui.trends.WellbeingTrendsRoute
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -93,6 +94,7 @@ private const val ARG_ACTIVITY_ID = "activityId"
 private const val ROUTE_HEALTH = "health"
 private const val ARG_MEDICATIONS_DATE = "date"
 private const val ROUTE_MEDICATIONS = "health/medications?$ARG_MEDICATIONS_DATE={$ARG_MEDICATIONS_DATE}"
+private const val ROUTE_TRENDS = "health/trends"
 private const val ROUTE_RECORD = "record"
 private const val ROUTE_SERVER = "server"
 
@@ -119,7 +121,7 @@ fun CompanionShell(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val isPushedRoute = currentRoute == ROUTE_ACTIVITY_DETAIL || currentRoute == ROUTE_HEALTH || currentRoute == ROUTE_MEDICATIONS ||
-        currentRoute == ROUTE_RECORD || currentRoute == ROUTE_SERVER
+        currentRoute == ROUTE_TRENDS || currentRoute == ROUTE_RECORD || currentRoute == ROUTE_SERVER
     val isFullScreenRecord = currentRoute == ROUTE_RECORD
 
     // Scope all companion ViewModels to the authenticated session store (owned by AuthViewModel
@@ -399,6 +401,11 @@ fun CompanionShell(
             navigationBackTag = "medications_back",
             onNavigateBack = { navController.popBackStack() },
         )
+        ROUTE_TRENDS -> RunNoteTopBarConfig(
+            title = "趋势",
+            navigationBackTag = "trends_back",
+            onNavigateBack = { navController.popBackStack() },
+        )
         ROUTE_SERVER -> RunNoteTopBarConfig(
             title = "服务器",
             navigationBackTag = "server_settings_back",
@@ -579,6 +586,16 @@ fun CompanionShell(
                             onOpenMedications = medications?.let {
                                 { day -> navController.navigate("health/medications?$ARG_MEDICATIONS_DATE=$day") { launchSingleTop = true } }
                             },
+                            onOpenTrends = {
+                                navController.navigate(ROUTE_TRENDS) { launchSingleTop = true }
+                            },
+                        )
+                    }
+                    composable(ROUTE_TRENDS) {
+                        WellbeingTrendsRoute(
+                            remote = dailyHealthSupport.wellbeing,
+                            isOnline = dailyHealthSupport.isOnline,
+                            accountKey = accountKey,
                         )
                     }
                     if (medications != null) {

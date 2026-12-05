@@ -35,6 +35,7 @@ fun DailyHealthRoute(
     accountKey: String,
     healthSource: HealthDataSource?,
     onOpenMedications: ((LocalDate) -> Unit)? = null,
+    onOpenTrends: (() -> Unit)? = null,
 ) {
     val healthViewModel: HealthViewModel = viewModel(factory = HealthViewModel.factory(healthSource ?: NoHealthSource))
     val dailyViewModel: DailyHealthViewModel = viewModel(
@@ -90,6 +91,7 @@ fun DailyHealthRoute(
             onDismissCloudConfirm = dailyViewModel::dismissConfirm,
             onRetryCloud = dailyViewModel::retryCloud,
             onOpenMedications = onOpenMedications?.let { open -> { open(state.date) } },
+            onOpenTrends = onOpenTrends,
         ),
     )
 }

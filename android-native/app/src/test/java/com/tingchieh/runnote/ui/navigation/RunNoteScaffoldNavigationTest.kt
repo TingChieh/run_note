@@ -43,6 +43,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
@@ -90,14 +91,20 @@ import com.tingchieh.runnote.recording.inMemoryRecordingStateDb
 import com.tingchieh.runnote.recording.sessionIds
 import com.tingchieh.runnote.sync.ActivitySync
 import com.tingchieh.runnote.sync.SyncOutcome
+import com.tingchieh.runnote.testing.FakeHealthSyncRemote
+import com.tingchieh.runnote.testing.FakeWellbeingRemote
+import com.tingchieh.runnote.testing.MemoryPrivateHealthStore
 import com.tingchieh.runnote.testing.session
 import com.tingchieh.runnote.ui.companion.OfflineSupport
+import com.tingchieh.runnote.ui.daily.DailyHealthSupport
 import com.tingchieh.runnote.ui.recording.RecordingSupport
 import com.tingchieh.runnote.ui.screens.CompanionShell
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
+import com.tingchieh.runnote.wellbeing.WellbeingSaver
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -929,5 +936,50 @@ class RunNoteScaffoldNavigationTest {
             "Expected scrolled Account logout button (${logoutBounds.bottom}) above Compact FAB (${fabBounds.top})",
             logoutBounds.bottom <= fabBounds.top,
         )
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
+    fun wellbeingTrendsRouteOpensFromDailyHealthWithoutMedicationsAndReturns() {
+        val store = MemoryPrivateHealthStore()
+        val wellbeing = FakeWellbeingRemote()
+        val dailySupport = DailyHealthSupport(
+            wellbeing = wellbeing,
+            healthSync = FakeHealthSyncRemote(),
+            saver = WellbeingSaver(wellbeing, store),
+            drafts = store,
+            settingsCache = store,
+            isOnline = { true },
+            networkAvailable = emptyFlow(),
+            medications = null,
+        )
+        composeRule.setContent {
+            CompositionLocalProvider(LocalMapRendererMode provides MapRendererMode.LocalCanvasFallback) {
+                RunNoteTheme(darkTheme = false) {
+                    CompanionShell(
+                        authState = AuthUiState.Authenticated(session("11111111-1111-4111-8111-111111111111")),
+                        repository = fakeRepository(),
+                        onRefreshSession = {},
+                        onLogout = {},
+                        dailyHealthSupport = dailySupport,
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("dashboard_open_health").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("daily_medications_card").assertDoesNotExist()
+        composeRule.onNodeWithTag("daily_open_trends").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("shell_top_bar_title").assertTextEquals("趋势")
+        composeRule.onNodeWithTag("wellbeing_trends_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("companion_bottom_nav").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("trends_back").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("daily_health_screen").assertIsDisplayed()
     }
 }
