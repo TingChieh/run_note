@@ -12,12 +12,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [2.8.0] - 2026-12-05
+
 ### Added
 - Native Android "健康与身心" daily screen (item 272 phase 1): Health Connect sleep/recovery summary with all 12 metrics, the daily wellbeing check-in (load, save, delete, local drafts that survive process death, foreground-only retry, conflict-safe saves), and the optional, default-off cloud daily health summary with explicit upload and delete. No server-side change is required.
 - Native Android "用药" screen (item 272 phase 2A), opened from the daily health screen: medications CRUD with server-side stock, average use and days left; per-day doses (quick log with undo, custom dose by pills or amount, edit, delete, multi-day backfill with created/skipped counts); restock and stock count with before/after feedback. Owner-only, online-only writes (no offline queue). No server-side change is required.
 - Native Android side effects on doses (item 272 phase 2B): the dose editor offers "副作用（可选，点选）" (the medicine's own side effects, the nine common ones, earlier names, plus "其他副作用"); side effects are saved after the dose, edited by editing the dose (only added/removed names are written), shown as one-line tags with "+N" under each dose, and old unlinked side effects can be deleted after confirming. A side-effect failure after the dose was saved keeps the editor and re-reads the day; a retry never writes the same name twice. No server-side change is required.
 - Native Android "趋势" screen (item 272 phase 3A), opened from the daily health screen (also reachable without medications): 7 / 14 / 30 account-local day range selector, five Compose Canvas trend charts (mood, anxiety, energy & focus, functioning, and above/below-baseline sleep with wakeups) preserving missing-day gaps with accessible summaries and collapsible per-day data tables, and a side-effect calendar summary reading unique names from `GET /days/{date}`. Owner-only, memory-only, no backend change required.
 - Native Android "总结" wellbeing report & CSV export screen (item 272 phase 3B), opened from the daily health or trends screen: 7 / 14 / 30 day presets plus validated custom date range (≤ 366 days) comparing against the immediately preceding range of equal length, faithful summary sections (overview, five rating measures, sleep, medications & dose changes, symptoms & preceding doses, expandable notes, and non-diagnostic coverage caveats), and owner-only CSV exports (`entries`, `doses`, `symptoms`) cached under `FileProvider` with stale-file cleanup and Android share sheet handoff. No backend change required.
+
+### Upgrade notes
+- No database migration or server-side change is required when upgrading from `2.7.4`.
+- Native Android APK installs upgrade in place with the same `com.tingchieh.runnote` application id and release keystore (`versionCode 20800999`); users may need to sign in again if the native session is invalid.
 
 ## [2.7.4] - 2026-12-05
 
