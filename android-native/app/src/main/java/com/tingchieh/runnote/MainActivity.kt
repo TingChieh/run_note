@@ -27,7 +27,16 @@ import com.tingchieh.runnote.sync.ActivitySyncEngine
 import com.tingchieh.runnote.sync.networkAvailableEvents
 import com.tingchieh.runnote.ui.RunNoteApp
 import com.tingchieh.runnote.ui.companion.OfflineSupport
+import com.tingchieh.runnote.ui.daily.DailyHealthSupport
+import com.tingchieh.runnote.wellbeing.WellbeingSaver
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
+
+private class AppServices(
+    val repository: CachingCompanionRepository,
+    val offline: OfflineSupport,
+    val recording: RecordingSupport,
+    val daily: DailyHealthSupport,
+)
 
 class MainActivity : ComponentActivity() {
 
@@ -76,6 +85,8 @@ class MainActivity : ComponentActivity() {
                     onSessionUpdated = authViewModel::onSessionUpdated,
                     onSessionExpired = authViewModel::onSessionExpired,
                     uploadApi = app.recordingUploadApi,
+                    wellbeingApi = app.wellbeingApi,
+                    healthSyncApi = app.healthSyncApi,
                 )
                 val repository = CachingCompanionRepository(remote, app.cacheStore)
                 val offline = OfflineSupport(
@@ -95,7 +106,16 @@ class MainActivity : ComponentActivity() {
                     isOnline = { isNetworkAvailable(app) },
                     networkAvailable = networkAvailableEvents(app),
                 )
-                Triple(repository, offline, recording)
+                val daily = DailyHealthSupport(
+                    wellbeing = remote,
+                    healthSync = remote,
+                    saver = WellbeingSaver(remote, app.privateHealthStore),
+                    drafts = app.privateHealthStore,
+                    settingsCache = app.privateHealthStore,
+                    isOnline = { isNetworkAvailable(app) },
+                    networkAvailable = networkAvailableEvents(app),
+                )
+                AppServices(repository, offline, recording, daily)
             }
             val healthDataSource = remember(application) { HealthConnectDataSource(application) }
             val serverSettings = remember(application) {
@@ -113,10 +133,11 @@ class MainActivity : ComponentActivity() {
             ) {
                 RunNoteApp(
                     viewModel = authViewModel,
-                    companionRepository = services.first,
-                    offlineSupport = services.second,
+                    companionRepository = services.repository,
+                    offlineSupport = services.offline,
                     healthDataSource = healthDataSource,
-                    recordingSupport = services.third,
+                    recordingSupport = services.recording,
+                    dailyHealthSupport = services.daily,
                     openRecordingRequest = openRecordingRequest.intValue,
                     serverSettings = serverSettings,
                 )

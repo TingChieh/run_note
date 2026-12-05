@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
@@ -26,13 +27,10 @@ fun HealthRoute(
     onBack: () -> Unit,
     showBackButton: Boolean = true,
 ) {
-    val context = LocalContext.current
     // Scoped to this navigation entry: popping the screen discards every health value.
     val healthViewModel: HealthViewModel = viewModel(factory = HealthViewModel.factory(source))
     val state by healthViewModel.uiState.collectAsStateWithLifecycle()
-    val permissionLauncher = rememberLauncherForActivityResult(
-        PermissionController.createRequestPermissionResultContract(),
-    ) { granted -> healthViewModel.onPermissionResult(granted) }
+    val system = rememberHealthSystemActions(healthViewModel)
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { healthViewModel.onVisible() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { healthViewModel.onHidden() }
@@ -41,34 +39,56 @@ fun HealthRoute(
         state = state,
         onBack = onBack,
         showBackButton = showBackButton,
-        onRequestPermissions = {
-            runCatching { permissionLauncher.launch(HealthMetric.allPermissions) }
-                .onFailure { openHealthSettings(context) }
-        },
-        onManagePermissions = { openHealthSettings(context) },
-        onInstallProvider = {
-            val opened = startSafely(
-                context,
-                Intent(
-                    Intent.ACTION_VIEW,
-                    Uri.parse("market://details?id=$PROVIDER_PACKAGE&url=healthconnect%3A%2F%2Fonboarding"),
-                ).setPackage("com.android.vending"),
-            )
-            // Devices without the Play Store (emulators, some regions) fall back to the web listing.
-            if (!opened) {
-                startSafely(
-                    context,
-                    Intent(
-                        Intent.ACTION_VIEW,
-                        Uri.parse("https://play.google.com/store/apps/details?id=$PROVIDER_PACKAGE"),
-                    ),
-                )
-            }
-        },
+        onRequestPermissions = system.requestPermissions,
+        onManagePermissions = system.managePermissions,
+        onInstallProvider = system.installProvider,
         onRetry = healthViewModel::refresh,
         onPreviousDay = healthViewModel::previousDay,
         onNextDay = healthViewModel::nextDay,
     )
+}
+
+/** The three ways the health panel hands over to the system: permission sheet, settings, store. */
+internal class HealthSystemActions(
+    val requestPermissions: () -> Unit,
+    val managePermissions: () -> Unit,
+    val installProvider: () -> Unit,
+)
+
+@Composable
+internal fun rememberHealthSystemActions(healthViewModel: HealthViewModel): HealthSystemActions {
+    val context = LocalContext.current
+    val permissionLauncher = rememberLauncherForActivityResult(
+        PermissionController.createRequestPermissionResultContract(),
+    ) { granted -> healthViewModel.onPermissionResult(granted) }
+    return remember(context, permissionLauncher) {
+        HealthSystemActions(
+            requestPermissions = {
+                runCatching { permissionLauncher.launch(HealthMetric.allPermissions) }
+                    .onFailure { openHealthSettings(context) }
+            },
+            managePermissions = { openHealthSettings(context) },
+            installProvider = {
+                val opened = startSafely(
+                    context,
+                    Intent(
+                        Intent.ACTION_VIEW,
+                        Uri.parse("market://details?id=$PROVIDER_PACKAGE&url=healthconnect%3A%2F%2Fonboarding"),
+                    ).setPackage("com.android.vending"),
+                )
+                // Devices without the Play Store (emulators, some regions) fall back to the web listing.
+                if (!opened) {
+                    startSafely(
+                        context,
+                        Intent(
+                            Intent.ACTION_VIEW,
+                            Uri.parse("https://play.google.com/store/apps/details?id=$PROVIDER_PACKAGE"),
+                        ),
+                    )
+                }
+            },
+        )
+    }
 }
 
 private fun openHealthSettings(context: Context) {

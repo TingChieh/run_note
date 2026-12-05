@@ -3,6 +3,7 @@ package com.tingchieh.runnote.ui.health
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,7 +32,8 @@ import com.tingchieh.runnote.ui.theme.RunNoteTheme
 import java.time.ZoneId
 
 const val HEALTH_PRIVACY_SUMMARY =
-    "只读：数据仅在本机读取并显示，不写入运动记录、不离线保存、不上传 RunNote 或任何第三方。"
+    "只读：数据仅在本机读取并显示，不写回 Health Connect、不写入运动记录、不离线保存，也不发给任何第三方。" +
+        "只有你在“云端健康汇总”中主动开启并点上传时，才会把当天的汇总数值上传到你自己的 RunNote 服务器。"
 
 @Composable
 fun HealthScreen(
@@ -80,40 +82,15 @@ fun HealthScreen(
                 color = colors.textMuted,
                 modifier = Modifier.testTag("health_privacy"),
             )
-            when (state) {
-                HealthUiState.Checking -> RunNoteSkeletonBlock(
-                    lineCount = 4,
-                    modifier = Modifier.testTag("health_loading"),
-                )
-                HealthUiState.Unsupported -> RunNoteFeedbackState(
-                    title = "此设备不支持 Health Connect",
-                    detail = "其余 RunNote 功能不受影响。",
-                    tone = FeedbackTone.Info,
-                    modifier = Modifier.testTag("health_unsupported"),
-                )
-                HealthUiState.ProviderRequired -> RunNoteFeedbackState(
-                    title = "需要安装或更新 Health Connect",
-                    detail = "此系统版本通过独立应用提供 Health Connect。完成后返回本页即可。",
-                    tone = FeedbackTone.Info,
-                    actionLabel = "安装或更新",
-                    onAction = onInstallProvider,
-                    modifier = Modifier.testTag("health_provider_required"),
-                )
-                is HealthUiState.Error -> RunNoteFeedbackState(
-                    title = "健康数据读取失败",
-                    detail = state.message,
-                    tone = FeedbackTone.Error,
-                    actionLabel = "重试",
-                    onAction = onRetry,
-                    modifier = Modifier.testTag("health_error"),
-                )
-                is HealthUiState.NeedsPermission -> PermissionExplainer(
-                    prompt = state.prompt,
-                    onRequestPermissions = onRequestPermissions,
-                    onManagePermissions = onManagePermissions,
-                )
-                is HealthUiState.Ready -> ReadyContent(
-                    state = state,
+            HealthStatusContent(
+                state = state,
+                onRequestPermissions = onRequestPermissions,
+                onManagePermissions = onManagePermissions,
+                onInstallProvider = onInstallProvider,
+                onRetry = onRetry,
+            ) { ready ->
+                ReadyContent(
+                    state = ready,
                     zone = zone,
                     onRequestPermissions = onRequestPermissions,
                     onManagePermissions = onManagePermissions,
@@ -123,6 +100,55 @@ fun HealthScreen(
                 )
             }
         }
+    }
+}
+
+/**
+ * Everything but the loaded day: checking, unsupported, provider missing, read error and the
+ * permission explainer. [ready] draws the day once Health Connect answered.
+ */
+@Composable
+internal fun ColumnScope.HealthStatusContent(
+    state: HealthUiState,
+    onRequestPermissions: () -> Unit,
+    onManagePermissions: () -> Unit,
+    onInstallProvider: () -> Unit,
+    onRetry: () -> Unit,
+    ready: @Composable ColumnScope.(HealthUiState.Ready) -> Unit,
+) {
+    when (state) {
+        HealthUiState.Checking -> RunNoteSkeletonBlock(
+            lineCount = 4,
+            modifier = Modifier.testTag("health_loading"),
+        )
+        HealthUiState.Unsupported -> RunNoteFeedbackState(
+            title = "此设备不支持 Health Connect",
+            detail = "其余 RunNote 功能不受影响。",
+            tone = FeedbackTone.Info,
+            modifier = Modifier.testTag("health_unsupported"),
+        )
+        HealthUiState.ProviderRequired -> RunNoteFeedbackState(
+            title = "需要安装或更新 Health Connect",
+            detail = "此系统版本通过独立应用提供 Health Connect。完成后返回本页即可。",
+            tone = FeedbackTone.Info,
+            actionLabel = "安装或更新",
+            onAction = onInstallProvider,
+            modifier = Modifier.testTag("health_provider_required"),
+        )
+        is HealthUiState.Error -> RunNoteFeedbackState(
+            title = "健康数据读取失败",
+            detail = state.message,
+            tone = FeedbackTone.Error,
+            actionLabel = "重试",
+            onAction = onRetry,
+            modifier = Modifier.testTag("health_error"),
+        )
+        is HealthUiState.NeedsPermission -> PermissionExplainer(
+            prompt = state.prompt,
+            onRequestPermissions = onRequestPermissions,
+            onManagePermissions = onManagePermissions,
+        )
+        is HealthUiState.Ready -> ready(state)
     }
 }
 
@@ -244,7 +270,7 @@ private fun ReadyContent(
 }
 
 @Composable
-private fun MetricRows(metric: HealthMetric, row: HealthRowState, zone: ZoneId) {
+internal fun MetricRows(metric: HealthMetric, row: HealthRowState, zone: ZoneId) {
     val tag = Modifier.testTag("health_metric_${metric.id}")
     when (row) {
         is HealthRowState.Value -> {

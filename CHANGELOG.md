@@ -12,6 +12,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+- Native Android "健康与身心" daily screen (item 272 phase 1): Health Connect sleep/recovery summary with all 12 metrics, the daily wellbeing check-in (load, save, delete, local drafts that survive process death, foreground-only retry, conflict-safe saves), and the optional, default-off cloud daily health summary with explicit upload and delete. No server-side change is required.
+
 ## [2.7.4] - 2026-12-05
 
 ### Added

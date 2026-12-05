@@ -42,6 +42,7 @@ object HealthPolicy {
                     light = stages.sumOf { it.light },
                     deep = stages.sumOf { it.deep },
                     rem = stages.sumOf { it.rem },
+                    awakeInBed = stages.sumOf { it.awakeInBed },
                 )
             },
         )
@@ -56,7 +57,8 @@ object HealthPolicy {
         }
         fun of(vararg types: Int) = types.sumOf { byStage[it] ?: 0L }
 
-        val awake = of(SleepSessionRecord.STAGE_TYPE_AWAKE, SleepSessionRecord.STAGE_TYPE_AWAKE_IN_BED)
+        val awakeInBed = of(SleepSessionRecord.STAGE_TYPE_AWAKE_IN_BED)
+        val awake = of(SleepSessionRecord.STAGE_TYPE_AWAKE) + awakeInBed
         val outOfBed = of(SleepSessionRecord.STAGE_TYPE_OUT_OF_BED)
         val light = of(SleepSessionRecord.STAGE_TYPE_LIGHT)
         val deep = of(SleepSessionRecord.STAGE_TYPE_DEEP)
@@ -75,7 +77,7 @@ object HealthPolicy {
             inBedMinutes = minutes(spanSeconds),
             asleepMinutes = minutes(asleep),
             stages = if (detailed) {
-                SleepStageMinutes(minutes(awake), minutes(light), minutes(deep), minutes(rem))
+                SleepStageMinutes(minutes(awake), minutes(light), minutes(deep), minutes(rem), minutes(awakeInBed))
             } else {
                 null
             },

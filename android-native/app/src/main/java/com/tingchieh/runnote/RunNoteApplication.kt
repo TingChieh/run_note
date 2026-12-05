@@ -7,7 +7,9 @@ import com.tingchieh.runnote.auth.MobileAuthRepository
 import com.tingchieh.runnote.auth.OkHttpMobileAuthApi
 import com.tingchieh.runnote.cache.AccountCacheStore
 import com.tingchieh.runnote.cache.CacheGuardingTokenStore
+import com.tingchieh.runnote.cache.PrivateHealthLocalStore
 import com.tingchieh.runnote.data.OkHttpCompanionApi
+import com.tingchieh.runnote.healthsync.OkHttpHealthSyncApi
 import com.tingchieh.runnote.recording.OkHttpRecordingUploadApi
 import com.tingchieh.runnote.recording.RecordingController
 import com.tingchieh.runnote.recording.RecordingStateDatabase
@@ -20,6 +22,7 @@ import com.tingchieh.runnote.server.SharedPreferencesServerConfigStore
 import com.tingchieh.runnote.server.runNoteHttpClient
 import com.tingchieh.runnote.ui.theme.AppearancePreferenceStore
 import com.tingchieh.runnote.ui.theme.SharedPreferencesAppearanceStore
+import com.tingchieh.runnote.wellbeing.OkHttpWellbeingApi
 
 class RunNoteApplication : Application() {
 
@@ -117,4 +120,14 @@ class RunNoteApplication : Application() {
     val recordingUploadApi: OkHttpRecordingUploadApi by lazy {
         OkHttpRecordingUploadApi(httpClient = sharedHttpClient)
     }
+
+    val wellbeingApi: OkHttpWellbeingApi by lazy { OkHttpWellbeingApi(httpClient = sharedHttpClient) }
+
+    val healthSyncApi: OkHttpHealthSyncApi by lazy { OkHttpHealthSyncApi(httpClient = sharedHttpClient) }
+
+    /**
+     * Wellbeing drafts and the cloud-upload setting, inside [cacheStore]: per (server, account) and
+     * cleared with it on logout, session end and server switch. No Health Connect value is stored.
+     */
+    val privateHealthStore: PrivateHealthLocalStore by lazy { PrivateHealthLocalStore(cacheStore) }
 }

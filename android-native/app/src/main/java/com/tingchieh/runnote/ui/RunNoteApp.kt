@@ -14,6 +14,7 @@ import com.tingchieh.runnote.data.CompanionRepository
 import com.tingchieh.runnote.health.HealthDataSource
 import com.tingchieh.runnote.recording.RecordingPhase
 import com.tingchieh.runnote.ui.companion.OfflineSupport
+import com.tingchieh.runnote.ui.daily.DailyHealthSupport
 import com.tingchieh.runnote.ui.recording.RecordingSupport
 import com.tingchieh.runnote.ui.screens.CompanionShell
 import com.tingchieh.runnote.ui.screens.LoginScreen
@@ -31,6 +32,7 @@ fun RunNoteApp(
     recordingSupport: RecordingSupport? = null,
     openRecordingRequest: Int = 0,
     serverSettings: ServerSettingsSupport? = null,
+    dailyHealthSupport: DailyHealthSupport? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     RunNoteAppContent(
@@ -52,6 +54,7 @@ fun RunNoteApp(
         onLogout = viewModel::logout,
         serverSettings = serverSettings,
         onSwitchServer = viewModel::switchServer,
+        dailyHealthSupport = dailyHealthSupport,
     )
 }
 
@@ -75,6 +78,7 @@ fun RunNoteAppContent(
     openRecordingRequest: Int = 0,
     serverSettings: ServerSettingsSupport? = null,
     onSwitchServer: (String?) -> Boolean = { false },
+    dailyHealthSupport: DailyHealthSupport? = null,
 ) {
     when (uiState) {
         is AuthUiState.Restoring -> {
@@ -128,6 +132,7 @@ fun RunNoteAppContent(
                         openRecordingRequest = openRecordingRequest,
                         serverSettings = serverSettings,
                         onSwitchServer = onSwitchServer,
+                        dailyHealthSupport = dailyHealthSupport,
                     )
                 }
             } else {

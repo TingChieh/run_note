@@ -1,0 +1,205 @@
+package com.tingchieh.runnote.ui.daily
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import com.tingchieh.runnote.health.HealthReading
+import com.tingchieh.runnote.ui.components.FeedbackTone
+import com.tingchieh.runnote.ui.components.LedgerRow
+import com.tingchieh.runnote.ui.components.ReceiptSheetSurface
+import com.tingchieh.runnote.ui.components.RunNoteFeedbackState
+import com.tingchieh.runnote.ui.components.RunNotePrimaryButton
+import com.tingchieh.runnote.ui.components.RunNoteSecondaryButton
+import com.tingchieh.runnote.ui.components.RunNoteSkeletonBlock
+import com.tingchieh.runnote.ui.components.RunNoteStatusStrip
+import com.tingchieh.runnote.ui.components.StatusStripTone
+import com.tingchieh.runnote.ui.health.HealthRowState
+import com.tingchieh.runnote.ui.health.HealthUiState
+import com.tingchieh.runnote.ui.theme.RunNoteTheme
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+const val CLOUD_HEALTH_EXPLAINER =
+    "可选，默认关闭。开启后，你可以把某一天的汇总数值（步数、距离、热量、心率、静息心率、睡眠时长与分期、HRV、" +
+        "血氧、最大摄氧量、体重、体脂）上传到你自己的 RunNote 服务器，在网页端查看。只在你点“上传”时上传，" +
+        "不上传原始记录、运动路线，也不会在后台上传；可随时关闭并删除。"
+
+/** The Health Connect readings for [date] currently on screen, i.e. what an upload would summarize. */
+fun readingsOnScreen(health: HealthUiState, date: LocalDate): List<HealthReading> =
+    (health as? HealthUiState.Ready)?.takeIf { it.date == date }
+        ?.rows?.values?.mapNotNull { (it as? HealthRowState.Value)?.reading }.orEmpty()
+
+@Composable
+internal fun CloudHealthCard(state: DailyUiState, health: HealthUiState, actions: DailyHealthActions) {
+    val colors = RunNoteTheme.colors
+    val cloud = state.cloud
+    ReceiptSheetSurface(
+        title = "云端健康汇总",
+        meta = if (cloud.enabled) "已开启 · 仅手动上传" else "可选 · 默认关闭",
+        modifier = Modifier.testTag("daily_cloud_card"),
+    ) {
+        Text(
+            text = CLOUD_HEALTH_EXPLAINER,
+            style = RunNoteTheme.typography.caption,
+            color = colors.textMuted,
+            modifier = Modifier.testTag("cloud_explainer"),
+        )
+        val settings = cloud.settings
+        when {
+            settings == null && cloud.loading -> RunNoteSkeletonBlock(lineCount = 2, modifier = Modifier.testTag("cloud_loading"))
+            settings == null -> RunNoteFeedbackState(
+                title = "无法读取云端设置",
+                detail = cloud.loadError,
+                tone = FeedbackTone.Error,
+                actionLabel = "重试",
+                onAction = actions.onRetryCloud,
+                modifier = Modifier.testTag("cloud_load_failed"),
+            )
+            else -> {
+                if (cloud.loadError != null) {
+                    RunNoteStatusStrip(
+                        message = "显示的是上次读取的设置：${cloud.loadError}",
+                        tone = StatusStripTone.Warning,
+                        modifier = Modifier.testTag("cloud_stale"),
+                    )
+                }
+                val busy = cloud.busy != null
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = RunNoteTheme.touchTargets.minAndroid)
+                        .toggleable(
+                            value = settings.enabled,
+                            enabled = !busy,
+                            role = Role.Switch,
+                            onValueChange = { on -> if (on) actions.onRequestEnableUpload() else actions.onDisableUpload() },
+                        )
+                        .testTag("cloud_toggle"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space3),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("允许上传每日汇总", style = RunNoteTheme.typography.labelSemibold, color = colors.textDefault)
+                        Text(
+                            text = if (settings.enabled) "已开启：只在你点上传时上传" else "已关闭：不会上传任何健康数据",
+                            style = RunNoteTheme.typography.caption,
+                            color = colors.textMuted,
+                        )
+                    }
+                    Switch(checked = settings.enabled, onCheckedChange = null, enabled = !busy)
+                }
+                LedgerRow(label = "云端已保存", value = "${settings.storedDays} 天", modifier = Modifier.testTag("cloud_stored_days"))
+                settings.lastSyncedAt?.let { LedgerRow(label = "最近上传", value = formatInstant(it)) }
+                DayStatus(cloud.day)
+                if (settings.enabled) {
+                    val readings = readingsOnScreen(health, state.date)
+                    RunNotePrimaryButton(
+                        text = "上传这一天的汇总",
+                        onClick = actions.onUpload,
+                        enabled = !busy && readings.isNotEmpty(),
+                        loading = cloud.busy == CloudAction.UPLOAD,
+                        modifier = Modifier.fillMaxWidth().testTag("cloud_upload"),
+                    )
+                    if (readings.isEmpty()) {
+                        Text(
+                            text = "需要先在上方读取到这一天的 Health Connect 数据。",
+                            style = RunNoteTheme.typography.caption,
+                            color = colors.textMuted,
+                            modifier = Modifier.testTag("cloud_upload_needs_data"),
+                        )
+                    }
+                }
+                cloud.message?.let {
+                    RunNoteStatusStrip(message = it, tone = StatusStripTone.Success, modifier = Modifier.testTag("cloud_message"))
+                }
+                cloud.error?.let {
+                    RunNoteStatusStrip(message = it, tone = StatusStripTone.Error, modifier = Modifier.testTag("cloud_error"))
+                }
+                if (cloud.day is CloudDayState.Stored) {
+                    RunNoteSecondaryButton(
+                        text = if (cloud.timezoneConflict) "删除这一天的云端汇总后重新上传" else "删除这一天的云端汇总",
+                        onClick = actions.onRequestDeleteCloudDay,
+                        enabled = !busy,
+                        danger = true,
+                        modifier = Modifier.fillMaxWidth().testTag("cloud_delete_day"),
+                    )
+                }
+                if (settings.enabled || settings.storedDays > 0) {
+                    RunNoteSecondaryButton(
+                        text = "关闭上传并删除全部云端汇总",
+                        onClick = actions.onRequestDeleteAllCloud,
+                        enabled = !busy,
+                        danger = true,
+                        modifier = Modifier.fillMaxWidth().testTag("cloud_delete_all"),
+                    )
+                }
+            }
+        }
+    }
+    when (cloud.confirm) {
+        CloudConfirm.ENABLE -> DailyConfirmDialog(
+            title = "开启云端健康汇总？",
+            text = "开启后不会自动上传。之后在某一天点“上传这一天的汇总”，才会把当天的汇总数值保存到你的账号；" +
+                "不包含原始记录、睡眠时间点或运动路线。可随时关闭并删除。",
+            confirmLabel = "开启",
+            danger = false,
+            onConfirm = actions.onConfirmEnableUpload,
+            onDismiss = actions.onDismissCloudConfirm,
+            tag = "cloud_enable_dialog",
+        )
+        CloudConfirm.DELETE_DAY -> DailyConfirmDialog(
+            title = "删除 ${state.date} 的云端汇总？",
+            text = "只删除服务器上这一天的汇总，Health Connect 和本机数据不受影响。",
+            confirmLabel = "删除",
+            danger = true,
+            onConfirm = actions.onConfirmDeleteCloudDay,
+            onDismiss = actions.onDismissCloudConfirm,
+            tag = "cloud_delete_day_dialog",
+        )
+        CloudConfirm.DELETE_ALL -> DailyConfirmDialog(
+            title = "关闭并删除全部云端汇总？",
+            text = "将关闭上传，并从服务器删除你上传过的全部 ${cloud.settings?.storedDays ?: 0} 天健康汇总。此操作无法撤销。",
+            confirmLabel = "全部删除",
+            danger = true,
+            onConfirm = actions.onConfirmDeleteAllCloud,
+            onDismiss = actions.onDismissCloudConfirm,
+            tag = "cloud_delete_all_dialog",
+        )
+        null -> Unit
+    }
+}
+
+@Composable
+private fun DayStatus(day: CloudDayState) {
+    val text = when (day) {
+        CloudDayState.Unknown -> return
+        CloudDayState.Loading -> "这一天：正在读取云端状态…"
+        CloudDayState.None -> "这一天：云端没有汇总"
+        is CloudDayState.Stored -> "这一天：云端已有汇总（${day.day.timezone}，更新于 ${formatInstant(day.day.updatedAt)}）"
+        is CloudDayState.Failed -> "这一天：云端状态读取失败（${day.message}）"
+    }
+    Text(
+        text = text,
+        style = RunNoteTheme.typography.label,
+        color = RunNoteTheme.colors.textDefault,
+        modifier = Modifier.testTag("cloud_day_status"),
+    )
+}
+
+private val INSTANT_LABEL = DateTimeFormatter.ofPattern("MM-dd HH:mm", Locale.US)
+
+private fun formatInstant(raw: String): String =
+    runCatching { INSTANT_LABEL.format(OffsetDateTime.parse(raw).atZoneSameInstant(ZoneId.systemDefault())) }.getOrDefault(raw)

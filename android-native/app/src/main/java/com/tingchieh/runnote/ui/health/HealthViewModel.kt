@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.time.Clock
 import java.time.LocalDate
+import java.time.ZoneId
 
 enum class PermissionPrompt { FIRST_USE, DENIED, REVOKED }
 
@@ -39,6 +40,8 @@ sealed interface HealthUiState {
         val canGoNext: Boolean,
         val rows: Map<HealthMetric, HealthRowState>,
         val permissionsRevoked: Boolean = false,
+        /** The time zone whose local [date] the rows were read for (the day window's zone). */
+        val zone: ZoneId = ZoneId.systemDefault(),
     ) : HealthUiState {
         val isLoading: Boolean get() = rows.values.any { it is HealthRowState.Loading }
         val hasNoData: Boolean
@@ -55,8 +58,12 @@ sealed interface HealthUiState {
  */
 class HealthViewModel(
     private val source: HealthDataSource,
-    private val clock: Clock = Clock.systemDefaultZone(),
+    /** Fixed clock for tests; null reads the device's current time zone on every use. */
+    clock: Clock? = null,
 ) : ViewModel() {
+
+    private val fixedClock = clock
+    private val clock: Clock get() = fixedClock ?: Clock.systemDefaultZone()
 
     private val _uiState = MutableStateFlow<HealthUiState>(HealthUiState.Checking)
     val uiState: StateFlow<HealthUiState> = _uiState.asStateFlow()
@@ -77,6 +84,18 @@ class HealthViewModel(
     fun onPermissionResult(granted: Set<String>) {
         requestDenied = HealthMetric.grantedFrom(granted).isEmpty()
         if (!requestDenied) revoked = false
+        refresh()
+    }
+
+    /**
+     * Follows a date chosen elsewhere (the daily screen's shared navigation). Dates outside the
+     * readable window are ignored, as are repeats of the date already shown.
+     */
+    fun showDate(date: LocalDate) {
+        val today = LocalDate.now(clock)
+        if (date == (selectedDate ?: today)) return
+        if (date.isAfter(today) || date.isBefore(today.minusDays(HealthPolicy.HISTORY_DAYS))) return
+        selectedDate = date
         refresh()
     }
 
@@ -135,6 +154,8 @@ class HealthViewModel(
     }
 
     private suspend fun loadDay(granted: Set<HealthMetric>) {
+        // One zone for the whole read: the window and the zone reported with the rows always agree.
+        val clock = this.clock
         val now = clock.instant()
         val today = LocalDate.now(clock)
         val earliest = today.minusDays(HealthPolicy.HISTORY_DAYS)
@@ -150,6 +171,7 @@ class HealthViewModel(
                 canGoNext = date.isBefore(today),
                 rows = LinkedHashMap(rows),
                 permissionsRevoked = revoked,
+                zone = clock.zone,
             )
         }
         publish()

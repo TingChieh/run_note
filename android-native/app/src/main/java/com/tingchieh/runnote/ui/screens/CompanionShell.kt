@@ -55,6 +55,9 @@ import com.tingchieh.runnote.ui.companion.FootprintsViewModel
 import com.tingchieh.runnote.ui.companion.OfflineSupport
 import com.tingchieh.runnote.ui.companion.SyncViewModel
 import com.tingchieh.runnote.ui.components.formatSyncTime
+import com.tingchieh.runnote.ui.daily.DailyHealthRoute
+import com.tingchieh.runnote.ui.daily.DailyHealthSupport
+import com.tingchieh.runnote.ui.daily.WellbeingRetryEffects
 import com.tingchieh.runnote.ui.health.HealthRoute
 import com.tingchieh.runnote.ui.navigation.RunNoteNavDestination
 import com.tingchieh.runnote.ui.navigation.RunNotePrimaryFabState
@@ -106,6 +109,7 @@ fun CompanionShell(
     openRecordingRequest: Int = 0,
     serverSettings: ServerSettingsSupport? = null,
     onSwitchServer: (String?) -> Boolean = { false },
+    dailyHealthSupport: DailyHealthSupport? = null,
 ) {
     val fixed = RunNoteTheme.fixed
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -220,8 +224,10 @@ fun CompanionShell(
         }
     }
 
-    val openHealth: (() -> Unit)? = healthDataSource?.let {
+    val openHealth: (() -> Unit)? = if (healthDataSource != null || dailyHealthSupport != null) {
         { navController.navigate(ROUTE_HEALTH) { launchSingleTop = true } }
+    } else {
+        null
     }
 
     val openServerSettings: (() -> Unit)? = serverSettings?.let {
@@ -236,6 +242,9 @@ fun CompanionShell(
     val activeRecording = recordingSnapshot?.let { activeSessionFor(it, accountKey) }
     val uploadQueue = recordingSupport?.uploader?.state?.collectAsStateWithLifecycle()?.value
         ?.takeIf { it.accountKey == accountKey }
+    if (dailyHealthSupport != null) {
+        WellbeingRetryEffects(dailyHealthSupport, accountKey)
+    }
     if (recordingSupport != null) {
         RecordingUploadEffects(recordingSupport, accountKey)
         LaunchedEffect(openRecordingRequest) {
@@ -377,7 +386,7 @@ fun CompanionShell(
             onNavigateBack = { navController.popBackStack() },
         )
         ROUTE_HEALTH -> RunNoteTopBarConfig(
-            title = "健康与恢复",
+            title = if (dailyHealthSupport != null) "健康与身心" else "健康与恢复",
             navigationBackTag = "health_back",
             onNavigateBack = { navController.popBackStack() },
         )
@@ -551,7 +560,15 @@ fun CompanionShell(
                     }
                 }
 
-                if (healthDataSource != null) {
+                if (dailyHealthSupport != null) {
+                    composable(ROUTE_HEALTH) {
+                        DailyHealthRoute(
+                            support = dailyHealthSupport,
+                            accountKey = accountKey,
+                            healthSource = healthDataSource,
+                        )
+                    }
+                } else if (healthDataSource != null) {
                     composable(ROUTE_HEALTH) {
                         HealthRoute(
                             source = healthDataSource,
