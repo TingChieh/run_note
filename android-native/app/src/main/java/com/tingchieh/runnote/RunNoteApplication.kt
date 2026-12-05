@@ -22,6 +22,7 @@ import com.tingchieh.runnote.server.SharedPreferencesServerConfigStore
 import com.tingchieh.runnote.server.runNoteHttpClient
 import com.tingchieh.runnote.ui.theme.AppearancePreferenceStore
 import com.tingchieh.runnote.ui.theme.SharedPreferencesAppearanceStore
+import com.tingchieh.runnote.ui.report.WellbeingCsvShare
 import com.tingchieh.runnote.wellbeing.OkHttpMedicationApi
 import com.tingchieh.runnote.wellbeing.OkHttpWellbeingApi
 
@@ -80,6 +81,7 @@ class RunNoteApplication : Application() {
             localDataClearers = listOf(
                 { authRepository.clearAllLocalData() },
                 { cacheStore.purgeOrThrow() },
+                { check(WellbeingCsvShare.clearAll(cacheDir)) { "无法清理临时导出文件" } },
             ),
         )
     }
@@ -96,7 +98,9 @@ class RunNoteApplication : Application() {
             .ifBlank { "Android" }
         MobileAuthRepository(
             api = OkHttpMobileAuthApi(httpClient = sharedHttpClient),
-            tokenStore = CacheGuardingTokenStore(tokenVault, cacheStore),
+            tokenStore = CacheGuardingTokenStore(tokenVault, cacheStore) {
+                WellbeingCsvShare.clearAll(cacheDir)
+            },
             deviceLabel = deviceLabel,
             clientVersion = BuildConfig.VERSION_NAME,
             allowDebugLoopbackHttp = BuildConfig.DEBUG,

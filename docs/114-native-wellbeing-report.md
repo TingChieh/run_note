@@ -24,7 +24,7 @@
 2. **CSV 导出接口**：`GET /api/v1/me/wellbeing/report.csv?from=YYYY-MM-DD&to=YYYY-MM-DD&kind=entries|doses|symptoms`
    - 仅发送 `Accept`、`Cache-Control` 与 `Authorization`（Bearer 鉴权）请求头，不携带 Cookie 或 CSRF 头；遇到 401 时同样经 `AuthorizedCompanionRepository.forAccount` 刷新令牌一次。
    - 要求状态码为 `200` 且 `Content-Type` 媒体类型为 `text/csv`（支持 `; charset=utf-8`）；强制单次请求超时（`15s`）与字节上限（`10 MiB`）。
-   - 响应体在内存写入应用私有缓存目录 `cacheDir/wellbeing-exports/`，文件名清洗后遵循 `wellbeing-<kind>-<start>_<end>.csv`，写入前清理过期临时文件；随后通过 `FileProvider`（`exported="false"`、`grantUriPermissions="true"`）与 `ACTION_SEND`（`text/csv`）调起系统分享面板，**不记录 CSV 内容到日志、不上传外部目录、不静默后台发送**。
+   - 响应体在内存写入应用私有缓存下的唯一不可变子目录 `cacheDir/wellbeing-exports/<timestamp>-<uuid>/`（内含清洗后的规范文件名 `wellbeing-<kind>-<start>_<end>.csv`，校验父目录一致并以 `CREATE_NEW` 独占创建，避免同范围再次导出覆盖旧文件导致已分享的 `FileProvider` URI 读到新内容），写入前按 mtime 清理过期导出子目录及兼容的旧平铺文件（不误删未过期或当前导出目录）；随后通过 `FileProvider`（`exported="false"`、`grantUriPermissions="true"`）与 `ACTION_SEND`（`text/csv`）调起系统分享面板，**不记录 CSV 内容到日志、不上传外部目录、不静默后台发送**；登出、会话失效、切换账号及切换服务器时同步清除 `wellbeing-exports/`。
 
 ---
 
@@ -45,8 +45,8 @@
 
 ## 4. 验证与已知限制
 
-- **验证范围**：通过设计令牌生成一致性校验、`./gradlew --no-daemon verifyDesignTokens testDebugUnitTest lintDebug assembleDebug`，涵盖 `WellbeingReportApiTest`（严格解析、401 单次刷新、异常状态、CSV 请求与 MIME 校验）、`WellbeingReportViewModelTest`（范围切换、自定义校验、前段失败降级、并发防覆盖、失败保留旧报告与重试、CSV 导出互斥/失败恢复）、`WellbeingCsvShareTest`（Robolectric 下文件名清洗、过期文件清理与 `FileProvider` Share Intent）、`WellbeingReportScreenUiTest`（区段完整展示、长备注展开、范围切换与导出交互）、`WellbeingReportLayoutTest`（390×844 / 768×1024 / 1440×900 明暗模式无溢出渲染），以及 `UiTokenPolicyTest` 与 `OwnerHealthBoundaryTest`。
+- **验证范围**：通过设计令牌生成一致性校验、`./gradlew --no-daemon verifyDesignTokens testDebugUnitTest lintDebug assembleDebug`，涵盖 `WellbeingReportApiTest`（严格解析、401 单次刷新、异常状态、CSV 请求与 MIME 校验）、`WellbeingReportViewModelTest`（范围切换、自定义校验、前段失败降级、并发防覆盖、失败保留旧报告与重试、CSV 导出互斥/失败恢复）、`WellbeingCsvShareTest`（Robolectric 下唯一不可变导出子目录、`CREATE_NEW` 不覆盖旧文件、旧 `FileProvider` URI 内容保持不变、文件名清洗、过期子目录/平铺文件清理与 `excludeDir` 保护、全量清理）、`WellbeingReportScreenUiTest`（区段完整展示、长备注展开、范围切换与导出交互）、`WellbeingReportLayoutTest`（390×844 与 768×1024 单列居中、1440×900 双列明暗模式无溢出渲染），以及 `UiTokenPolicyTest` 与 `OwnerHealthBoundaryTest`。
 - **已知限制**：
   1. 本阶段不包含打印或 PDF 导出（该能力保留在 Web 端）。
   2. 所有 Android 测试均在 JVM / Robolectric 与本地 MockWebServer 上运行，**未在真机或 Android 模拟器、真实 TalkBack 语音读屏器、系统分享面板目标应用或真实后端服务器环境下执行端到端联调**。
-  3. 仅依赖 `FileProvider` 将 CSV 交由用户选择分享或保存，缓存目录的跨重启清理依赖下次进入导出流程时的过期清理逻辑。
+  3. 仅依赖 `FileProvider` 将 CSV 交由用户选择分享或保存；过期导出目录会在下次进入总结页或导出时按 mtime 清理，并在登出、会话失效、切换账号或切换服务器时立即全量清除。

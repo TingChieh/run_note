@@ -10,11 +10,14 @@ import com.tingchieh.runnote.wellbeing.WellbeingReportLimits
 import com.tingchieh.runnote.wellbeing.WellbeingReportMath
 import java.io.File
 import java.nio.file.Files
+import java.nio.file.StandardOpenOption
+import java.util.UUID
 
 /**
- * Writes owner CSV exports strictly into app cache (`cacheDir/wellbeing-exports/`), cleans up
- * stale export files, and constructs an explicit `ACTION_SEND` chooser via [FileProvider].
- * No CSV content is logged or persisted outside app cache.
+ * Writes owner CSV exports strictly into immutable per-export directories inside app cache
+ * (`cacheDir/wellbeing-exports/<timestamp>-<uuid>/<canonical-filename>`), cleans up stale
+ * export subdirectories and legacy flat files, and constructs an explicit `ACTION_SEND` chooser
+ * via [FileProvider]. No CSV content is logged or persisted outside app cache.
  */
 object WellbeingCsvShare {
     const val DEFAULT_STALE_MAX_AGE_MS = 10L * 60L * 1000L
@@ -27,16 +30,29 @@ object WellbeingCsvShare {
         exportDir: File,
         nowMs: Long = System.currentTimeMillis(),
         staleMaxAgeMs: Long = DEFAULT_STALE_MAX_AGE_MS,
+        excludeDir: File? = null,
     ): Int {
         if (!exportDir.isDirectory) return 0
+        val canonicalRoot = runCatching { exportDir.canonicalFile }.getOrNull() ?: return 0
+        val excludedCanonical = excludeDir?.let { runCatching { it.canonicalFile }.getOrNull() }
         val cutoff = nowMs - staleMaxAgeMs
         var deleted = 0
         exportDir.listFiles()?.forEach { child ->
+            val canonicalChild = runCatching { child.canonicalFile }.getOrNull() ?: return@forEach
+            if (canonicalChild.parentFile != canonicalRoot) return@forEach
+            if (excludedCanonical != null && canonicalChild == excludedCanonical) return@forEach
             if (child.isFile && child.lastModified() <= cutoff) {
                 if (child.delete()) deleted++
+            } else if (child.isDirectory && child.lastModified() <= cutoff) {
+                if (child.deleteRecursively()) deleted++
             }
         }
         return deleted
+    }
+
+    fun clearAll(cacheDir: File): Boolean {
+        val dir = exportDirectory(cacheDir)
+        return !dir.exists() || dir.deleteRecursively()
     }
 
     fun writeExportToCache(
@@ -51,19 +67,30 @@ object WellbeingCsvShare {
         }
         cleanupStale(dir, nowMs = nowMs, staleMaxAgeMs = staleMaxAgeMs)
 
+        val canonicalRoot = dir.canonicalFile
+        val uniqueId = "$nowMs-${UUID.randomUUID()}"
+        val attemptDir = File(canonicalRoot, uniqueId)
+        val uniqueDir = Files.createDirectory(attemptDir.toPath()).toFile().canonicalFile
+        require(uniqueDir.parentFile == canonicalRoot) { "无效的导出目录" }
+
         val safeName = WellbeingReportMath.sanitizeCsvFilename(
             kind = export.kind,
             start = export.start,
             end = export.end,
             contentDisposition = "filename=\"${export.suggestedFilename}\"",
         )
-        val target = File(dir, safeName)
-        val canonicalDir = dir.canonicalFile
+        val target = File(uniqueDir, safeName)
         val canonicalTarget = target.canonicalFile
-        require(canonicalTarget.parentFile == canonicalDir) { "无效的导出文件名" }
+        require(canonicalTarget.parentFile == uniqueDir) { "无效的导出文件名" }
 
-        Files.write(canonicalTarget.toPath(), export.bytes)
+        Files.write(
+            canonicalTarget.toPath(),
+            export.bytes,
+            StandardOpenOption.CREATE_NEW,
+            StandardOpenOption.WRITE,
+        )
         canonicalTarget.setLastModified(nowMs)
+        uniqueDir.setLastModified(nowMs)
         return canonicalTarget
     }
 
