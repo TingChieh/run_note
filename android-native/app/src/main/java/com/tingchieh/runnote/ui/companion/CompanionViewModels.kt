@@ -117,6 +117,7 @@ class DashboardViewModel(
 
     private var userZone: ZoneId = resolveZone(timezoneId, clock.zone)
 
+    private val loadAllToken = AtomicLong(0L)
     private val weekSummaryToken = AtomicLong(0L)
     private val goalToken = AtomicLong(0L)
     private val streaksToken = AtomicLong(0L)
@@ -158,10 +159,10 @@ class DashboardViewModel(
 
     private fun idleHealthState(): TodayHealthState {
         if (!healthAvailable) return TodayHealthState.Hidden
-        val source = healthDataSource ?: return TodayHealthState.NeedsConnect
+        val source = healthDataSource ?: return TodayHealthState.Hidden
         val supported = runCatching { source.availability() == HealthAvailability.AVAILABLE }
             .getOrDefault(false)
-        return if (supported) TodayHealthState.Loading else TodayHealthState.NeedsConnect
+        return if (supported) TodayHealthState.Loading else TodayHealthState.Hidden
     }
 
     fun updateTimezone(timezoneId: String) {
@@ -180,8 +181,20 @@ class DashboardViewModel(
         _uiState.update { it.copy(selectedBarIndex = index) }
     }
 
+    fun onTodayVisible() {
+        syncDateIfChanged()
+        onHealthVisible()
+    }
+
+    fun syncDateIfChanged(): Boolean {
+        if (currentToday() == _uiState.value.today) return false
+        loadAll(showSkeleton = true)
+        return true
+    }
+
     fun refresh() {
-        loadAll(showSkeleton = false)
+        val dateChanged = currentToday() != _uiState.value.today
+        loadAll(showSkeleton = dateChanged)
         if (isHealthVisible) {
             loadHealth()
         }
@@ -198,6 +211,7 @@ class DashboardViewModel(
     }
 
     fun retryWeekSummary() {
+        if (syncDateIfChanged()) return
         val today = currentToday()
         val (weekStart, weekEndExclusive) = weekBounds(today)
         _uiState.update {
@@ -215,16 +229,19 @@ class DashboardViewModel(
     }
 
     fun retryWeeklyGoal() {
+        if (syncDateIfChanged()) return
         _uiState.update { it.copy(weeklyGoalKm = Loadable.Loading) }
         viewModelScope.launch { fetchWeeklyGoal(keepContentOnError = false) }
     }
 
     fun retryStreaks() {
+        if (syncDateIfChanged()) return
         _uiState.update { it.copy(streaks = Loadable.Loading) }
         viewModelScope.launch { fetchStreaks(keepContentOnError = false) }
     }
 
     fun retryCalendar() {
+        if (syncDateIfChanged()) return
         val today = currentToday()
         _uiState.update {
             it.copy(
@@ -238,11 +255,13 @@ class DashboardViewModel(
     }
 
     fun retryRecentActivities() {
+        if (syncDateIfChanged()) return
         _uiState.update { it.copy(recentActivities = Loadable.Loading) }
         viewModelScope.launch { fetchRecentActivities(keepContentOnError = false) }
     }
 
     fun retryFootprintProvinces() {
+        if (syncDateIfChanged()) return
         val year = currentToday().year
         _uiState.update { it.copy(footprintProvinces = Loadable.Loading) }
         viewModelScope.launch { fetchFootprintProvinces(year, keepContentOnError = false) }
@@ -274,13 +293,13 @@ class DashboardViewModel(
         }
         val source = healthDataSource
         if (source == null) {
-            _uiState.update { it.copy(health = TodayHealthState.NeedsConnect) }
+            _uiState.update { it.copy(health = TodayHealthState.Hidden) }
             return
         }
         healthJob = viewModelScope.launch {
             try {
                 if (source.availability() != HealthAvailability.AVAILABLE) {
-                    _uiState.update { it.copy(health = TodayHealthState.NeedsConnect) }
+                    _uiState.update { it.copy(health = TodayHealthState.Hidden) }
                     return@launch
                 }
                 _uiState.update { it.copy(health = TodayHealthState.Loading) }
@@ -352,6 +371,7 @@ class DashboardViewModel(
     }
 
     private fun loadAll(showSkeleton: Boolean) {
+        val runToken = loadAllToken.incrementAndGet()
         val today = currentToday()
         val (weekStart, weekEndExclusive) = weekBounds(today)
         _uiState.update { state ->
@@ -418,6 +438,7 @@ class DashboardViewModel(
                 },
             ).joinAll()
 
+            if (loadAllToken.get() != runToken) return@launch
             _uiState.update { state ->
                 val errorEvent = if (keepContent && anyRefreshFailure.get()) {
                     RefreshErrorEvent(

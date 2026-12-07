@@ -425,17 +425,17 @@ private fun WeekSummaryCard(
                 }
 
                 // Hero distance
-                Row(
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .semantics(mergeDescendants = true) {
-                            contentDescription = CompanionFormatters.talkBackMetric("本周距离", distanceVal, "公里")
-                        }
-                        .testTag("today_week_distance"),
-                ) {
-                    CompositionLocalProvider(LocalDensity provides cappedMetricDensity) {
+                CompositionLocalProvider(LocalDensity provides cappedMetricDensity) {
+                    Row(
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics(mergeDescendants = true) {
+                                contentDescription = CompanionFormatters.talkBackMetric("本周距离", distanceVal, "公里")
+                            }
+                            .testTag("today_week_distance"),
+                    ) {
                         Text(
                             text = distanceVal,
                             style = heroStyle,
@@ -443,15 +443,15 @@ private fun WeekSummaryCard(
                             maxLines = 1,
                             softWrap = false,
                         )
+                        Text(
+                            text = "km",
+                            style = RunNoteTheme.androidTypography.unitHero,
+                            color = scheme.primary,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(bottom = RunNoteTheme.androidSpacing.space1),
+                        )
                     }
-                    Text(
-                        text = "km",
-                        style = RunNoteTheme.androidTypography.unitHero,
-                        color = scheme.primary,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier.padding(bottom = RunNoteTheme.androidSpacing.space1),
-                    )
                 }
 
                 if (summary.activityCount == 0) {
@@ -1335,24 +1335,24 @@ private fun TodayActivityRow(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            Row(
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
-            ) {
-                CompositionLocalProvider(LocalDensity provides cappedMetricDensity) {
+            CompositionLocalProvider(LocalDensity provides cappedMetricDensity) {
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
+                ) {
                     Text(
                         text = distanceVal,
                         style = RunNoteTheme.androidTypography.metricSmall,
                         color = scheme.onSurface,
                         maxLines = 1,
                     )
-                }
-                if (distanceVal != CompanionFormatters.MISSING_VALUE) {
-                    Text(
-                        text = "km",
-                        style = RunNoteTheme.androidTypography.unit,
-                        color = scheme.primary,
-                    )
+                    if (distanceVal != CompanionFormatters.MISSING_VALUE) {
+                        Text(
+                            text = "km",
+                            style = RunNoteTheme.androidTypography.unit,
+                            color = scheme.primary,
+                        )
+                    }
                 }
             }
             Text(

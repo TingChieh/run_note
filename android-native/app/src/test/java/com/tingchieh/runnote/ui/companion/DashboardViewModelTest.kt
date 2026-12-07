@@ -28,15 +28,18 @@ import com.tingchieh.runnote.health.HealthMetric
 import com.tingchieh.runnote.health.HealthReading
 import com.tingchieh.runnote.health.SleepDaySummary
 import com.tingchieh.runnote.ui.health.HealthRowState
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -60,6 +63,19 @@ class DashboardViewModelTest {
     @After
     fun tearDown() {
         Dispatchers.resetMain()
+    }
+
+    private class MutableClock(
+        private var currentInstant: Instant,
+        private val zoneId: ZoneId = ZoneId.of("UTC"),
+    ) : Clock() {
+        fun setInstant(instant: Instant) {
+            currentInstant = instant
+        }
+
+        override fun getZone(): ZoneId = zoneId
+        override fun withZone(zone: ZoneId): Clock = MutableClock(currentInstant, zone)
+        override fun instant(): Instant = currentInstant
     }
 
     private fun sampleActivity(id: String = "11111111-1111-4111-8111-111111111111", title: String = "滨江晨跑") =
@@ -365,7 +381,7 @@ class DashboardViewModelTest {
     }
 
     @Test
-    fun healthUnsupportedOrDeniedShowsNeedsConnectWithoutSkeletonOrReads() = runTest {
+    fun healthUnsupportedOrNullHidesCardWhileSupportedUnauthorizedShowsConnectCta() = runTest {
         var readCalls = 0
         val unsupported = object : HealthDataSource {
             override fun availability() = HealthAvailability.UNSUPPORTED
@@ -383,13 +399,27 @@ class DashboardViewModelTest {
             healthAvailable = true,
             clock = clock,
         )
-        // Unsupported must NOT show loading skeleton
-        assertEquals(TodayHealthState.NeedsConnect, unsupportedVm.uiState.value.health)
+        // Unsupported must hide the health card (no skeleton, no connect CTA, no reads)
+        assertEquals(TodayHealthState.Hidden, unsupportedVm.uiState.value.health)
         unsupportedVm.onHealthVisible()
         advanceUntilIdle()
-        assertEquals(TodayHealthState.NeedsConnect, unsupportedVm.uiState.value.health)
+        assertEquals(TodayHealthState.Hidden, unsupportedVm.uiState.value.health)
         assertEquals(0, readCalls)
 
+        // Null data source even when healthAvailable = true (e.g. wellbeing-only) must also hide Health Connect card
+        val nullSourceVm = DashboardViewModel(
+            repository = StubRepo(),
+            timezoneId = "Asia/Shanghai",
+            healthDataSource = null,
+            healthAvailable = true,
+            clock = clock,
+        )
+        assertEquals(TodayHealthState.Hidden, nullSourceVm.uiState.value.health)
+        nullSourceVm.onHealthVisible()
+        advanceUntilIdle()
+        assertEquals(TodayHealthState.Hidden, nullSourceVm.uiState.value.health)
+
+        // Supported (AVAILABLE) but unauthorized -> shows NeedsConnect CTA without reading or popping permissions
         val denied = object : HealthDataSource {
             override fun availability() = HealthAvailability.AVAILABLE
             override suspend fun grantedPermissions() = emptySet<String>()
@@ -405,6 +435,7 @@ class DashboardViewModelTest {
             healthAvailable = true,
             clock = clock,
         )
+        assertEquals(TodayHealthState.Loading, deniedVm.uiState.value.health)
         deniedVm.onHealthVisible()
         advanceUntilIdle()
         assertEquals(TodayHealthState.NeedsConnect, deniedVm.uiState.value.health)
@@ -467,5 +498,258 @@ class DashboardViewModelTest {
 
         vm.dismissRefreshError(event.id)
         assertNull(vm.uiState.value.refreshErrorEvent)
+    }
+
+    @Test
+    fun sameDayResumeKeepsStateWithoutReloadWhileSameWeekMidnightRolloverReloadsAndClearsSelection() = runTest {
+        // Tuesday 2026-12-08 23:30 Asia/Shanghai (15:30Z)
+        val clock = MutableClock(Instant.parse("2026-12-08T15:30:00Z"))
+        val repo = StubRepo()
+        val healthWindows = mutableListOf<LocalDate>()
+        val health = object : HealthDataSource {
+            override fun availability() = HealthAvailability.AVAILABLE
+            override suspend fun grantedPermissions() = setOf(HealthMetric.STEPS.permission)
+            override suspend fun read(metric: HealthMetric, window: HealthDayWindow): HealthReading? {
+                healthWindows += window.date
+                return HealthReading.Steps(5_000)
+            }
+        }
+        val vm = DashboardViewModel(
+            repository = repo,
+            timezoneId = "Asia/Shanghai",
+            healthDataSource = health,
+            healthAvailable = true,
+            clock = clock,
+        )
+        advanceUntilIdle()
+        vm.selectDayBar(4)
+        assertEquals(4, vm.uiState.value.selectedBarIndex)
+        val summaryCountBefore = repo.summaryRequests.size
+
+        // Same-day resume (23:55 Asia/Shanghai): no reload, selection stays intact
+        clock.setInstant(Instant.parse("2026-12-08T15:55:00Z"))
+        vm.onTodayVisible()
+        advanceUntilIdle()
+        assertEquals(summaryCountBefore, repo.summaryRequests.size)
+        assertEquals(4, vm.uiState.value.selectedBarIndex)
+        assertEquals(LocalDate.of(2026, 12, 8), (vm.uiState.value.health as TodayHealthState.Ready).date)
+
+        // Same-week midnight rollover -> Wednesday 2026-12-09 00:05 Asia/Shanghai (16:05Z)
+        clock.setInstant(Instant.parse("2026-12-08T16:05:00Z"))
+        vm.onTodayVisible()
+        advanceUntilIdle()
+
+        assertEquals(LocalDate.of(2026, 12, 9), vm.uiState.value.today)
+        assertEquals("12月9日 周三", vm.uiState.value.todaySubtitle)
+        assertEquals(LocalDate.of(2026, 12, 7), vm.uiState.value.weekStart)
+        assertEquals(LocalDate.of(2026, 12, 14), vm.uiState.value.weekEndExclusive)
+        assertNull(vm.uiState.value.selectedBarIndex)
+        assertEquals(summaryCountBefore + 1, repo.summaryRequests.size)
+        val bars = (vm.uiState.value.sevenDayBars as Loadable.Content).data
+        assertEquals(LocalDate.of(2026, 12, 9), bars.last().date)
+        assertTrue(bars.last().isToday)
+        assertEquals(LocalDate.of(2026, 12, 9), (vm.uiState.value.health as TodayHealthState.Ready).date)
+        assertEquals(LocalDate.of(2026, 12, 9), healthWindows.last())
+    }
+
+    @Test
+    fun sundayToMondayWeekRolloverOnResumeRecalculatesWeekBoundsBarsStreaksAndHealthDate() = runTest {
+        // Sunday 2026-12-06 23:50 Asia/Shanghai (15:50Z)
+        val clock = MutableClock(Instant.parse("2026-12-06T15:50:00Z"))
+        var currentStreaks = StreaksData("2026-12-06", 2, 10, 3, 8, emptyList())
+        val repo = StubRepo().apply {
+            streaksResult = { currentStreaks }
+        }
+        val health = object : HealthDataSource {
+            override fun availability() = HealthAvailability.AVAILABLE
+            override suspend fun grantedPermissions() = setOf(HealthMetric.STEPS.permission)
+            override suspend fun read(metric: HealthMetric, window: HealthDayWindow): HealthReading? =
+                HealthReading.Steps(if (window.date == LocalDate.of(2026, 12, 7)) 1_200 else 8_000)
+        }
+        val vm = DashboardViewModel(
+            repository = repo,
+            timezoneId = "Asia/Shanghai",
+            healthDataSource = health,
+            healthAvailable = true,
+            clock = clock,
+        )
+        vm.onTodayVisible()
+        advanceUntilIdle()
+        assertEquals(LocalDate.of(2026, 12, 6), vm.uiState.value.today)
+        assertEquals("12月6日 周日", vm.uiState.value.todaySubtitle)
+        assertEquals(listOf("2026-11-30" to "2026-12-07"), repo.summaryRequests)
+
+        // Advance past midnight into Monday 2026-12-07 00:10 Asia/Shanghai (16:10Z)
+        currentStreaks = StreaksData("2026-12-07", 0, 10, 3, 8, emptyList())
+        clock.setInstant(Instant.parse("2026-12-06T16:10:00Z"))
+        vm.onTodayVisible()
+        advanceUntilIdle()
+
+        assertEquals(LocalDate.of(2026, 12, 7), vm.uiState.value.today)
+        assertEquals("12月7日 周一", vm.uiState.value.todaySubtitle)
+        assertEquals(LocalDate.of(2026, 12, 7), vm.uiState.value.weekStart)
+        assertEquals(LocalDate.of(2026, 12, 14), vm.uiState.value.weekEndExclusive)
+        assertEquals("2026-12-07" to "2026-12-14", repo.summaryRequests.last())
+        val bars = (vm.uiState.value.sevenDayBars as Loadable.Content).data
+        assertEquals(LocalDate.of(2026, 12, 1), bars.first().date)
+        assertEquals(LocalDate.of(2026, 12, 7), bars.last().date)
+        assertTrue(bars.last().isToday)
+        assertEquals("2026-12-07", (vm.uiState.value.streaks as Loadable.Content).data.today)
+        assertEquals(LocalDate.of(2026, 12, 7), (vm.uiState.value.health as TodayHealthState.Ready).date)
+    }
+
+    @Test
+    fun dec31ToJan1YearRolloverUpdatesCalendarYearYearlyTotalAndFootprintsYear() = runTest {
+        // Thursday 2026-12-31 23:55 Asia/Shanghai (15:55Z)
+        val clock = MutableClock(Instant.parse("2026-12-31T15:55:00Z"))
+        val repo = StubRepo().apply {
+            calendarResult = { year ->
+                if (year == 2026) {
+                    CalendarData(
+                        year = 2026,
+                        metric = "distance",
+                        days = listOf(CalendarDayData("2026-12-31", 1, 6_000.0, 2_000.0, 1, 0)),
+                        activityCount = 140,
+                        distanceM = 900_000.0,
+                    )
+                } else {
+                    CalendarData(
+                        year = 2027,
+                        metric = "distance",
+                        days = listOf(CalendarDayData("2027-01-01", 1, 5_000.0, 1_700.0, 1, 0)),
+                        activityCount = 1,
+                        distanceM = 5_000.0,
+                    )
+                }
+            }
+        }
+        val vm = DashboardViewModel(repository = repo, timezoneId = "Asia/Shanghai", clock = clock)
+        advanceUntilIdle()
+        assertEquals(listOf(2026), repo.calendarYears)
+        assertEquals(listOf(2026), repo.provinceYears)
+        assertEquals(2026, (vm.uiState.value.yearlyTotal as Loadable.Content).data.year)
+
+        // Roll over to Friday 2027-01-01 00:05 Asia/Shanghai (16:05Z)
+        clock.setInstant(Instant.parse("2026-12-31T16:05:00Z"))
+        vm.onTodayVisible()
+        advanceUntilIdle()
+
+        assertEquals(LocalDate.of(2027, 1, 1), vm.uiState.value.today)
+        assertEquals("1月1日 周五", vm.uiState.value.todaySubtitle)
+        assertTrue(2027 in repo.calendarYears)
+        assertEquals(2027, repo.provinceYears.last())
+        val yearly = (vm.uiState.value.yearlyTotal as Loadable.Content).data
+        assertEquals(2027, yearly.year)
+        assertEquals(5_000.0, yearly.distanceM, 0.01)
+        assertEquals(1, yearly.activityCount)
+        val bars = (vm.uiState.value.sevenDayBars as Loadable.Content).data
+        assertEquals(LocalDate.of(2026, 12, 26), bars.first().date)
+        assertEquals(LocalDate.of(2026, 12, 31), bars[5].date)
+        assertEquals(6_000.0, bars[5].distanceM, 0.01)
+        assertEquals(LocalDate.of(2027, 1, 1), bars[6].date)
+        assertEquals(5_000.0, bars[6].distanceM, 0.01)
+        assertTrue(bars[6].isToday)
+    }
+
+    @Test
+    fun rolloverReloadFailureDoesNotRetainStalePriorPeriodData() = runTest {
+        val clock = MutableClock(Instant.parse("2026-12-06T15:50:00Z"))
+        var failNetwork = false
+        val repo = StubRepo().apply {
+            summaryResult = {
+                if (failNetwork) throw CompanionApiException.NetworkError("离线")
+                sampleSummary(17_600.0, 3)
+            }
+            calendarResult = { year ->
+                if (failNetwork) throw CompanionApiException.NetworkError("离线")
+                CalendarData(year, "distance", emptyList(), 132, 812_400.0)
+            }
+            streaksResult = {
+                if (failNetwork) throw CompanionApiException.NetworkError("离线")
+                StreaksData("2026-12-06", 2, 10, 3, 8, emptyList())
+            }
+            provincesResult = { year ->
+                if (failNetwork) throw CompanionApiException.NetworkError("离线")
+                ProvinceSummaryData(year, 34, 10, 8, listOf(ProvinceCountData(310000, "上海市", 8)))
+            }
+        }
+        val vm = DashboardViewModel(repository = repo, timezoneId = "Asia/Shanghai", clock = clock)
+        advanceUntilIdle()
+        vm.selectDayBar(2)
+        assertTrue(vm.uiState.value.weekSummary is Loadable.Content)
+
+        // Roll over to Monday while offline/failing -> resume MUST NOT retain Sunday's week/bars/streaks
+        failNetwork = true
+        clock.setInstant(Instant.parse("2026-12-06T16:10:00Z"))
+        vm.onTodayVisible()
+        advanceUntilIdle()
+
+        assertEquals(LocalDate.of(2026, 12, 7), vm.uiState.value.today)
+        assertNull(vm.uiState.value.selectedBarIndex)
+        assertTrue(vm.uiState.value.weekSummary is Loadable.Error)
+        assertTrue(vm.uiState.value.sevenDayBars is Loadable.Error)
+        assertTrue(vm.uiState.value.yearlyTotal is Loadable.Error)
+        assertTrue(vm.uiState.value.streaks is Loadable.Error)
+        assertTrue(vm.uiState.value.footprintProvinces is Loadable.Error)
+
+        // Also test pull-to-refresh across a rollover when prior day was loaded
+        failNetwork = false
+        vm.refresh()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.weekSummary is Loadable.Content)
+        vm.selectDayBar(5)
+
+        failNetwork = true
+        clock.setInstant(Instant.parse("2026-12-07T16:10:00Z"))
+        vm.refresh()
+        advanceUntilIdle()
+        assertEquals(LocalDate.of(2026, 12, 8), vm.uiState.value.today)
+        assertNull(vm.uiState.value.selectedBarIndex)
+        assertTrue(vm.uiState.value.weekSummary is Loadable.Error)
+        assertTrue(vm.uiState.value.sevenDayBars is Loadable.Error)
+    }
+
+    @Test
+    fun overlappingRefreshesFenceIsRefreshingAndIgnoreEarlierRefreshError() = runTest {
+        val refresh1Gate = CompletableDeferred<SummaryData>()
+        val refresh2Gate = CompletableDeferred<SummaryData>()
+        var summaryAttempt = 0
+        val repo = object : StubRepo() {
+            override suspend fun getSummary(dateFrom: String?, dateTo: String?): SummaryData {
+                summaryRequests += dateFrom to dateTo
+                summaryAttempt++
+                return when (summaryAttempt) {
+                    1 -> sampleSummary(10_000.0, 2)
+                    2 -> refresh1Gate.await()
+                    else -> refresh2Gate.await()
+                }
+            }
+        }
+        val clock = Clock.fixed(Instant.parse("2026-12-07T02:00:00Z"), ZoneId.of("Asia/Shanghai"))
+        val vm = DashboardViewModel(repository = repo, timezoneId = "Asia/Shanghai", clock = clock)
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.isRefreshing)
+
+        // Start refresh #1 (slow), then start refresh #2 while #1 is still in flight
+        vm.refresh()
+        runCurrent()
+        assertTrue(vm.uiState.value.isRefreshing)
+
+        vm.refresh()
+        runCurrent()
+        assertTrue(vm.uiState.value.isRefreshing)
+
+        // Earlier refresh #1 fails before refresh #2 completes: must NOT clear isRefreshing or emit Snackbar
+        refresh1Gate.completeExceptionally(CompanionApiException.NetworkError("旧刷新超时"))
+        runCurrent()
+        assertTrue("Earlier refresh must not clear isRefreshing while newer refresh is active", vm.uiState.value.isRefreshing)
+        assertNull("Earlier refresh failure must not emit stale RefreshErrorEvent", vm.uiState.value.refreshErrorEvent)
+
+        // Newer refresh #2 succeeds: clears isRefreshing and applies #2 data
+        refresh2Gate.complete(sampleSummary(22_500.0, 4))
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.isRefreshing)
+        assertNull(vm.uiState.value.refreshErrorEvent)
+        assertEquals(22_500.0, (vm.uiState.value.weekSummary as Loadable.Content).data.distanceM, 0.01)
     }
 }

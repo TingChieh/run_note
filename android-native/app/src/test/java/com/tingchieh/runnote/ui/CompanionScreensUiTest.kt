@@ -14,6 +14,7 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -24,6 +25,10 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.tingchieh.runnote.auth.AuthUiState
 import com.tingchieh.runnote.auth.AuthViewModel
 import com.tingchieh.runnote.auth.MobileAuthApi
@@ -915,5 +920,169 @@ class CompanionScreensUiTest {
         composeRule.onNodeWithText("重试刷新").performClick()
         assertTrue("Retry button on refresh failure must invoke onRefresh", refreshRetried)
         assertTrue("Retry button on refresh failure must not invoke onLoadMore", !loadMoreCalled)
+    }
+
+    @Test
+    fun companionShellRecalculatesTodayDateAndWeekOnResumeRollover() {
+        var currentInstant = java.time.Instant.parse("2026-12-06T15:50:00Z") // Sunday 23:50 Asia/Shanghai
+        val mutableClock = object : java.time.Clock() {
+            override fun getZone(): java.time.ZoneId = java.time.ZoneId.of("UTC")
+            override fun withZone(zone: java.time.ZoneId): java.time.Clock = this
+            override fun instant(): java.time.Instant = currentInstant
+        }
+        val summaryRanges = mutableListOf<Pair<String?, String?>>()
+        val healthReadDates = mutableListOf<java.time.LocalDate>()
+        val repo = object : CompanionRepository by fakeRepository() {
+            override suspend fun getSummary(dateFrom: String?, dateTo: String?): SummaryData {
+                summaryRanges += dateFrom to dateTo
+                return if (dateFrom == "2026-12-07") {
+                    sampleSummary(missingDuration = 0).copy(distanceM = 4_200.0, activityCount = 1)
+                } else {
+                    sampleSummary(missingDuration = 0).copy(distanceM = 17_600.0, activityCount = 3)
+                }
+            }
+        }
+        val health = object : HealthDataSource {
+            override fun availability() = HealthAvailability.AVAILABLE
+            override suspend fun grantedPermissions() = setOf(HealthMetric.STEPS.permission)
+            override suspend fun read(metric: HealthMetric, window: HealthDayWindow): HealthReading? {
+                healthReadDates += window.date
+                return HealthReading.Steps(6_000)
+            }
+        }
+        val hostLifecycleOwner = object : LifecycleOwner {
+            val registry = LifecycleRegistry(this).apply { currentState = Lifecycle.State.RESUMED }
+            override val lifecycle: Lifecycle get() = registry
+        }
+
+        composeRule.setContent {
+            CompositionLocalProvider(
+                LocalMapRendererMode provides MapRendererMode.LocalCanvasFallback,
+                LocalLifecycleOwner provides hostLifecycleOwner,
+            ) {
+                RunNoteTheme(darkTheme = false) {
+                    CompanionShell(
+                        authState = AuthUiState.Authenticated(session = sampleSession()),
+                        repository = repo,
+                        onRefreshSession = {},
+                        onLogout = {},
+                        healthDataSource = health,
+                        dashboardClock = mutableClock,
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("shell_top_bar_subtitle").assertTextEquals("12月6日 周日")
+        composeRule.onNodeWithText("17.6", useUnmergedTree = true).assertExists()
+        assertEquals("2026-11-30" to "2026-12-07", summaryRanges.last())
+        assertEquals(java.time.LocalDate.of(2026, 12, 6), healthReadDates.last())
+
+        // Background -> advance past midnight into Monday -> resume
+        composeRule.runOnIdle {
+            hostLifecycleOwner.registry.currentState = Lifecycle.State.CREATED
+            currentInstant = java.time.Instant.parse("2026-12-06T16:10:00Z") // Monday 00:10 Asia/Shanghai
+            hostLifecycleOwner.registry.currentState = Lifecycle.State.RESUMED
+        }
+        composeRule.waitUntil(timeoutMillis = 5_000) { summaryRanges.lastOrNull() == ("2026-12-07" to "2026-12-14") }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("shell_top_bar_subtitle").assertTextEquals("12月7日 周一")
+        composeRule.onNodeWithText("4.2", useUnmergedTree = true).assertExists()
+        assertEquals(java.time.LocalDate.of(2026, 12, 7), healthReadDates.last())
+    }
+
+    @Test
+    fun companionShellDoesNotShowTodayRefreshFailureSnackbarAfterLeavingToday() {
+        val refreshGate = CompletableDeferred<SummaryData>()
+        var summaryCalls = 0
+        val repo = object : CompanionRepository by fakeRepository() {
+            override suspend fun getSummary(dateFrom: String?, dateTo: String?): SummaryData {
+                summaryCalls++
+                return if (summaryCalls == 1) sampleSummary(missingDuration = 0) else refreshGate.await()
+            }
+        }
+        composeRule.setContent {
+            CompositionLocalProvider(LocalMapRendererMode provides MapRendererMode.LocalCanvasFallback) {
+                RunNoteTheme(darkTheme = false) {
+                    CompanionShell(
+                        authState = AuthUiState.Authenticated(session = sampleSession()),
+                        repository = repo,
+                        onRefreshSession = {},
+                        onLogout = {},
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Start refresh on Today, then switch to Records before it fails
+        composeRule.onNodeWithTag("shell_refresh_action").performClick()
+        composeRule.onNodeWithTag("nav_tab_activities").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("activities_screen").assertIsDisplayed()
+
+        // Fail the in-flight Today refresh while user is on Records
+        refreshGate.completeExceptionally(com.tingchieh.runnote.data.CompanionApiException.NetworkError("刷新超时"))
+        composeRule.waitForIdle()
+
+        // Today refresh failure Snackbar must NOT appear on Records
+        composeRule.onNodeWithText("刷新失败").assertDoesNotExist()
+
+        // Returning to Today later must not pop up the dismissed stale refresh error either
+        composeRule.onNodeWithTag("nav_tab_dashboard").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("刷新失败").assertDoesNotExist()
+    }
+
+    @Test
+    fun companionShellHidesHealthCardWhenUnsupportedAndShowsConnectCtaWhenSupportedUnauthorized() {
+        val unsupported = object : HealthDataSource {
+            override fun availability() = HealthAvailability.UNSUPPORTED
+            override suspend fun grantedPermissions() = emptySet<String>()
+            override suspend fun read(metric: HealthMetric, window: HealthDayWindow): HealthReading? = null
+        }
+        composeRule.setContent {
+            CompositionLocalProvider(LocalMapRendererMode provides MapRendererMode.LocalCanvasFallback) {
+                RunNoteTheme(darkTheme = false) {
+                    CompanionShell(
+                        authState = AuthUiState.Authenticated(session = sampleSession()),
+                        repository = fakeRepository(),
+                        onRefreshSession = {},
+                        onLogout = {},
+                        healthDataSource = unsupported,
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("dashboard_open_health").assertDoesNotExist()
+        composeRule.onNodeWithText("连接 Health Connect 查看睡眠与恢复").assertDoesNotExist()
+    }
+
+    @Test
+    fun companionShellShowsConnectCtaWhenHealthSupportedButUnauthorizedWithoutPopup() {
+        val unauthorized = object : HealthDataSource {
+            override fun availability() = HealthAvailability.AVAILABLE
+            override suspend fun grantedPermissions() = emptySet<String>()
+            override suspend fun read(metric: HealthMetric, window: HealthDayWindow): HealthReading? = null
+        }
+        composeRule.setContent {
+            CompositionLocalProvider(LocalMapRendererMode provides MapRendererMode.LocalCanvasFallback) {
+                RunNoteTheme(darkTheme = false) {
+                    CompanionShell(
+                        authState = AuthUiState.Authenticated(session = sampleSession()),
+                        repository = fakeRepository(),
+                        onRefreshSession = {},
+                        onLogout = {},
+                        healthDataSource = unauthorized,
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("dashboard_open_health").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("连接 Health Connect 查看睡眠与恢复", useUnmergedTree = true).assertExists()
     }
 }

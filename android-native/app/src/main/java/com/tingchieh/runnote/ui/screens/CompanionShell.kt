@@ -83,6 +83,7 @@ import com.tingchieh.runnote.ui.theme.RunNoteTheme
 import com.tingchieh.runnote.ui.trends.WellbeingTrendsRoute
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.time.Clock
 import java.time.LocalDate
 
 enum class CompanionTab(
@@ -132,6 +133,7 @@ fun CompanionShell(
     appearanceStore: AppearancePreferenceStore? = null,
     onProfileUpdated: (MobileUser) -> Unit = {},
     onPasswordChanged: () -> Unit = {},
+    dashboardClock: Clock = Clock.systemDefaultZone(),
 ) {
     val fixed = RunNoteTheme.fixed
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -175,6 +177,7 @@ fun CompanionShell(
             timezoneId = authState.session.user.timezone,
             healthDataSource = healthDataSource,
             healthAvailable = healthAvailable,
+            clock = dashboardClock,
         ),
     )
     val dashboardState by dashboardVm.uiState.collectAsStateWithLifecycle()
@@ -244,12 +247,13 @@ fun CompanionShell(
         }
     }
 
-    LaunchedEffect(dashboardState.refreshErrorEvent, isFullScreenRecord) {
-        if (isFullScreenRecord) {
-            snackbarHostState.currentSnackbarData?.dismiss()
+    val isOnTodayRoute = currentRoute == null || currentRoute == CompanionTab.Dashboard.route
+    LaunchedEffect(dashboardState.refreshErrorEvent, isOnTodayRoute, isFullScreenRecord) {
+        val event = dashboardState.refreshErrorEvent ?: return@LaunchedEffect
+        if (isFullScreenRecord || !isOnTodayRoute) {
+            dashboardVm.dismissRefreshError(event.id)
             return@LaunchedEffect
         }
-        val event = dashboardState.refreshErrorEvent ?: return@LaunchedEffect
         val result = snackbarHostState.showSnackbar(
             message = event.message,
             actionLabel = "重试",
@@ -629,7 +633,7 @@ fun CompanionShell(
                 },
             ) {
                 composable(CompanionTab.Dashboard.route) {
-                    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { dashboardVm.onHealthVisible() }
+                    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { dashboardVm.onTodayVisible() }
                     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { dashboardVm.onHealthHidden() }
                     DisposableEffect(dashboardVm) {
                         onDispose { dashboardVm.onHealthHidden() }

@@ -244,8 +244,10 @@ class CompanionTabHealthTest {
         override suspend fun changePassword(current: String, new: String) = error("unused")
     }
 
-    private fun fakeHealthSource(): HealthDataSource = object : HealthDataSource {
-        override fun availability() = HealthAvailability.UNSUPPORTED
+    private fun fakeHealthSource(
+        availability: HealthAvailability = HealthAvailability.UNSUPPORTED,
+    ): HealthDataSource = object : HealthDataSource {
+        override fun availability() = availability
         override suspend fun grantedPermissions() = emptySet<String>()
         override suspend fun read(metric: HealthMetric, window: HealthDayWindow): HealthReading? = null
     }
@@ -347,7 +349,7 @@ class CompanionTabHealthTest {
                         repository = fakeRepository(),
                         onRefreshSession = {},
                         onLogout = {},
-                        healthDataSource = fakeHealthSource(),
+                        healthDataSource = fakeHealthSource(HealthAvailability.AVAILABLE),
                         dailyHealthSupport = dailySupport,
                         recordingSupport = fakeRecordingSupport(),
                     )
@@ -422,7 +424,7 @@ class CompanionTabHealthTest {
                         repository = fakeRepository(),
                         onRefreshSession = {},
                         onLogout = {},
-                        healthDataSource = fakeHealthSource(),
+                        healthDataSource = fakeHealthSource(HealthAvailability.AVAILABLE),
                         recordingSupport = fakeRecordingSupport(),
                     )
                 }
@@ -559,7 +561,7 @@ class CompanionTabHealthTest {
                         repository = fakeRepository(activities = multiActivities),
                         onRefreshSession = {},
                         onLogout = {},
-                        healthDataSource = fakeHealthSource(),
+                        healthDataSource = fakeHealthSource(HealthAvailability.AVAILABLE),
                         recordingSupport = fakeRecordingSupport(),
                     )
                 }
@@ -611,7 +613,7 @@ class CompanionTabHealthTest {
                         repository = fakeRepository(emptyFootprints = true),
                         onRefreshSession = {},
                         onLogout = {},
-                        healthDataSource = fakeHealthSource(),
+                        healthDataSource = fakeHealthSource(HealthAvailability.AVAILABLE),
                         recordingSupport = fakeRecordingSupport(),
                     )
                 }
@@ -667,7 +669,7 @@ class CompanionTabHealthTest {
                         repository = fakeRepository(),
                         onRefreshSession = {},
                         onLogout = {},
-                        healthDataSource = fakeHealthSource(),
+                        healthDataSource = fakeHealthSource(HealthAvailability.AVAILABLE),
                         recordingSupport = fakeRecordingSupport(),
                     )
                 }
@@ -775,7 +777,7 @@ class CompanionTabHealthTest {
                         repository = fakeRepository(),
                         onRefreshSession = {},
                         onLogout = {},
-                        healthDataSource = fakeHealthSource(),
+                        healthDataSource = fakeHealthSource(HealthAvailability.AVAILABLE),
                         dailyHealthSupport = dailySupport,
                         recordingSupport = fakeRecordingSupport(),
                     )
@@ -851,7 +853,7 @@ class CompanionTabHealthTest {
                         repository = fakeRepository(activities = multiActivities),
                         onRefreshSession = {},
                         onLogout = {},
-                        healthDataSource = fakeHealthSource(),
+                        healthDataSource = fakeHealthSource(HealthAvailability.AVAILABLE),
                         recordingSupport = fakeRecordingSupport(),
                     )
                 }
