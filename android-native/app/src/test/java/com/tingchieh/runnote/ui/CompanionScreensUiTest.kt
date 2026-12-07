@@ -207,6 +207,12 @@ class CompanionScreensUiTest {
             AllFootprintsData(AllFootprintStatus.READY, "2026-10-20T00:00:00Z", false, false, sampleFootprintCollection(mode))
         override suspend fun getFootprintProvinces(year: Int?): ProvinceSummaryData =
             ProvinceSummaryData(year, 34, 2, 1, listOf(ProvinceCountData(310000, "上海市", 1)))
+        override suspend fun getProfile() = error("unused")
+        override suspend fun updateProfile(displayName: String?, bio: String?, timezone: String?) = error("unused")
+        override suspend fun uploadAvatar(bytes: ByteArray, mime: String) = error("unused")
+        override suspend fun deleteAvatar() = error("unused")
+        override suspend fun changeUsername(username: String) = error("unused")
+        override suspend fun changePassword(current: String, new: String) = error("unused")
     }
 
     private fun sampleFootprintCollection(mode: FootprintMode) = FootprintCollectionData(
@@ -453,10 +459,11 @@ class CompanionScreensUiTest {
         composeRule.onNodeWithTag("health_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("companion_bottom_nav").assertIsDisplayed()
 
-        // Switch to Account tab and click logout
+        // Switch to Account tab and click logout (with confirmation dialog)
         composeRule.onNodeWithTag("nav_tab_account").performClick()
         composeRule.onNodeWithTag("account_screen_card").assertIsDisplayed()
         composeRule.onNodeWithTag("logout_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("logout_confirm_button").assertIsDisplayed().performClick()
         assertTrue(loggedOut)
     }
 
@@ -536,6 +543,12 @@ class CompanionScreensUiTest {
                 AllFootprintsData(AllFootprintStatus.READY, "2026-10-20T00:00:00Z", false, false, sampleFootprintCollection(mode))
             override suspend fun getFootprintProvinces(year: Int?): ProvinceSummaryData =
                 ProvinceSummaryData(year, 34, 1, 1, emptyList())
+            override suspend fun getProfile() = error("unused")
+            override suspend fun updateProfile(displayName: String?, bio: String?, timezone: String?) = error("unused")
+            override suspend fun uploadAvatar(bytes: ByteArray, mime: String) = error("unused")
+            override suspend fun deleteAvatar() = error("unused")
+            override suspend fun changeUsername(username: String) = error("unused")
+            override suspend fun changePassword(current: String, new: String) = error("unused")
         }
 
         composeRule.setContent {

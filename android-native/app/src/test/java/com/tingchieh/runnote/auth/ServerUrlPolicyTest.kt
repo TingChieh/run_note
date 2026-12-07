@@ -154,4 +154,59 @@ class ServerUrlPolicyTest {
         )
         assertEquals("服务器地址缺少主机名", ServerUrlPolicy.validate("https:///x", false).reason)
     }
+
+    @Test
+    fun smartInputNormalizesBareHostPortAndTrailingSlashesToHttps() {
+        val bare = ServerUrlPolicy.normalizeInput("run.example.com", allowDebugLoopbackHttp = false)
+        assertTrue(bare.valid)
+        assertEquals("https://run.example.com", bare.normalizedUrl)
+        assertFalse(bare.cleartext)
+
+        val withPort = ServerUrlPolicy.normalizeInput("Run.Example.com:8443///", allowDebugLoopbackHttp = false)
+        assertTrue(withPort.valid)
+        assertEquals("https://run.example.com:8443", withPort.normalizedUrl)
+
+        val defaultPort = ServerUrlPolicy.normalizeInput("run.example.com:443/", allowDebugLoopbackHttp = false)
+        assertTrue(defaultPort.valid)
+        assertEquals("https://run.example.com", defaultPort.normalizedUrl)
+    }
+
+    @Test
+    fun smartInputNormalizesDebugLoopbackToHttpAndRejectsReleaseLoopback() {
+        for (raw in listOf("localhost", "localhost:8000/", "127.0.0.1:8000", "10.0.2.2:8000///")) {
+            val debugResult = ServerUrlPolicy.normalizeInput(raw, allowDebugLoopbackHttp = true)
+            assertTrue("Expected debug smart input valid for $raw", debugResult.valid)
+            assertTrue("Expected cleartext HTTP for $raw", debugResult.cleartext)
+            assertTrue(debugResult.normalizedUrl!!.startsWith("http://"))
+
+            val releaseResult = ServerUrlPolicy.normalizeInput(raw, allowDebugLoopbackHttp = false)
+            assertFalse("Expected release smart input rejected for $raw", releaseResult.valid)
+            assertEquals("正式版不能使用本机回环地址", releaseResult.reason)
+        }
+        assertEquals("http://localhost", ServerUrlPolicy.normalizeInput("localhost:80/", true).normalizedUrl)
+    }
+
+    @Test
+    fun smartInputStillRejectsPathQueryFragmentCredentialsInvalidPortsNonLoopbackHttpAndUnicode() {
+        assertFalse(ServerUrlPolicy.normalizeInput("run.example.com/api", true).valid)
+        assertEquals("请填写站点根地址，不要包含路径", ServerUrlPolicy.normalizeInput("run.example.com/api", true).reason)
+        assertFalse(ServerUrlPolicy.normalizeInput("run.example.com?foo=bar", true).valid)
+        assertFalse(ServerUrlPolicy.normalizeInput("run.example.com#frag", true).valid)
+        assertEquals("服务器地址不能包含账号或密码", ServerUrlPolicy.normalizeInput("user:pass@run.example.com", true).reason)
+        assertFalse(ServerUrlPolicy.normalizeInput("run.example.com:0", true).valid)
+        assertFalse(ServerUrlPolicy.normalizeInput("run.example.com:99999", true).valid)
+        assertFalse(ServerUrlPolicy.normalizeInput("http://run.example.com", true).valid)
+        assertFalse(ServerUrlPolicy.normalizeInput("http://192.168.1.50:8000", true).valid)
+        assertFalse(ServerUrlPolicy.normalizeInput("ftp://run.example.com", true).valid)
+        assertFalse(ServerUrlPolicy.normalizeInput("javascript:alert(1)", true).valid)
+        assertFalse(ServerUrlPolicy.normalizeInput("//run.example.com", true).valid)
+
+        val unicode = ServerUrlPolicy.normalizeInput("跑步.example", allowDebugLoopbackHttp = false)
+        assertFalse(unicode.valid)
+        assertEquals("域名需使用 Punycode（xn--）形式，例如 https://xn--4lw574e.example", unicode.reason)
+
+        val punycode = ServerUrlPolicy.normalizeInput("xn--4lw574e.example", allowDebugLoopbackHttp = false)
+        assertTrue(punycode.valid)
+        assertEquals("https://xn--4lw574e.example", punycode.normalizedUrl)
+    }
 }

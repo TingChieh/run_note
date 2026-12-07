@@ -598,6 +598,25 @@ class MobileAuthRepository(
         }
     }
 
+    /**
+     * Updates the cached [MobileUser] metadata on the stored session after profile/avatar/username
+     * edits so the My hub and headers reflect changes immediately. Fenced by [expectedEpoch] and
+     * user ID so a stale edit cannot overwrite another account's session.
+     */
+    fun updateStoredUser(
+        user: MobileUser,
+        expectedEpoch: Long? = null,
+    ): StoredAuthSession? = synchronized(storeLock) {
+        if (expectedEpoch != null && sessionEpoch.get() != expectedEpoch) {
+            return null
+        }
+        val current = tokenStore.readSession() ?: return null
+        if (current.user.id != user.id) return null
+        val updated = current.copy(user = user)
+        runCatching { tokenStore.saveSession(updated) }.getOrNull() ?: return null
+        updated
+    }
+
     fun clearSessionIfMatchingAccessToken(
         accessToken: String,
         expectedEpoch: Long? = null,

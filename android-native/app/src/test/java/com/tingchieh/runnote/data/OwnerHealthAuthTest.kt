@@ -194,6 +194,12 @@ class OwnerHealthAuthTest {
         override suspend fun getFootprints(serverUrl: String, accessToken: String, dateFrom: String, dateTo: String, mode: FootprintMode) = error("unused")
         override suspend fun getAllFootprints(serverUrl: String, accessToken: String, mode: FootprintMode) = error("unused")
         override suspend fun getFootprintProvinces(serverUrl: String, accessToken: String, year: Int?) = error("unused")
+        override suspend fun getProfile(serverUrl: String, accessToken: String) = error("unused")
+        override suspend fun updateProfile(serverUrl: String, accessToken: String, displayName: String?, bio: String?, timezone: String?) = error("unused")
+        override suspend fun uploadAvatar(serverUrl: String, accessToken: String, bytes: ByteArray, mime: String) = error("unused")
+        override suspend fun deleteAvatar(serverUrl: String, accessToken: String) = error("unused")
+        override suspend fun changeUsername(serverUrl: String, accessToken: String, username: String) = error("unused")
+        override suspend fun changePassword(serverUrl: String, accessToken: String, currentPassword: String, newPassword: String) = error("unused")
     }
 
     private fun repository(

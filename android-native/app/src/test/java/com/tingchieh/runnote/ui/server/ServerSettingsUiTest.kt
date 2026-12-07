@@ -344,4 +344,38 @@ class ServerSettingsUiTest {
         composeRule.onNodeWithTag("server_switch_blocked").assertDoesNotExist()
         composeRule.onNodeWithTag("server_restore_default_button").performScrollTo().assertIsEnabled()
     }
+
+    @Test
+    fun smartBareHostShowsNormalizedPreviewBeforeCheckAndSwitch() {
+        val harness = Harness(InMemoryServerConfigStore(official))
+        show(harness)
+
+        composeRule.onNodeWithTag("server_url_field").performTextInput("Self.Example.test:8443/")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("server_normalized_preview")
+            .assertIsDisplayed()
+            .assertTextContains("https://self.example.test:8443", substring = true)
+
+        composeRule.onNodeWithTag("server_save_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf("https://self.example.test:8443"), harness.checked)
+        composeRule.onNodeWithTag("server_confirm_text")
+            .assertTextContains("https://self.example.test:8443", substring = true)
+        composeRule.onNodeWithTag("server_confirm_switch").performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf<String?>("https://self.example.test:8443"), harness.switched)
+    }
+
+    @Test
+    fun smartDebugLoopbackBareHostShowsHttpPreviewAndCleartextWarning() {
+        val harness = Harness(InMemoryServerConfigStore(official))
+        show(harness)
+
+        composeRule.onNodeWithTag("server_url_field").performTextInput("10.0.2.2:8000")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("server_normalized_preview")
+            .assertIsDisplayed()
+            .assertTextContains("http://10.0.2.2:8000", substring = true)
+        composeRule.onNodeWithTag("server_input_http_warning").assertIsDisplayed()
+    }
 }

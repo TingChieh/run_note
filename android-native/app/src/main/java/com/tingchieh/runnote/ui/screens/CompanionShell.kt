@@ -43,17 +43,21 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.tingchieh.runnote.R
 import com.tingchieh.runnote.auth.AuthUiState
+import com.tingchieh.runnote.auth.MobileUser
 import com.tingchieh.runnote.cache.accountKeyOf
 import com.tingchieh.runnote.data.CompanionRepository
 import com.tingchieh.runnote.health.HealthDataSource
 import com.tingchieh.runnote.recording.FinishOutcome
 import com.tingchieh.runnote.recording.RecordingPhase
+import com.tingchieh.runnote.ui.appearance.AppearanceRoute
+import com.tingchieh.runnote.ui.appearance.formatAppearanceSummary
 import com.tingchieh.runnote.ui.companion.ActivitiesViewModel
 import com.tingchieh.runnote.ui.companion.ActivityDetailViewModel
 import com.tingchieh.runnote.ui.companion.DashboardViewModel
 import com.tingchieh.runnote.ui.companion.FootprintsViewModel
 import com.tingchieh.runnote.ui.companion.OfflineSupport
 import com.tingchieh.runnote.ui.companion.SyncViewModel
+import com.tingchieh.runnote.ui.components.AvatarBitmapMemoryCache
 import com.tingchieh.runnote.ui.components.formatSyncTime
 import com.tingchieh.runnote.ui.daily.DailyHealthRoute
 import com.tingchieh.runnote.ui.daily.DailyHealthSupport
@@ -65,6 +69,8 @@ import com.tingchieh.runnote.ui.navigation.RunNotePrimaryFabState
 import com.tingchieh.runnote.ui.navigation.RunNoteScaffold
 import com.tingchieh.runnote.ui.navigation.RunNoteTopBarAction
 import com.tingchieh.runnote.ui.navigation.RunNoteTopBarConfig
+import com.tingchieh.runnote.ui.profile.ProfileRoute
+import com.tingchieh.runnote.ui.profile.ProfileSection
 import com.tingchieh.runnote.ui.recording.RecordRoute
 import com.tingchieh.runnote.ui.recording.RecordingSupport
 import com.tingchieh.runnote.ui.recording.activeSessionFor
@@ -72,6 +78,7 @@ import com.tingchieh.runnote.ui.recording.formatKm
 import com.tingchieh.runnote.ui.report.WellbeingReportRoute
 import com.tingchieh.runnote.ui.server.ServerSettingsRoute
 import com.tingchieh.runnote.ui.server.ServerSettingsSupport
+import com.tingchieh.runnote.ui.theme.AppearancePreferenceStore
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 import com.tingchieh.runnote.ui.trends.WellbeingTrendsRoute
 import kotlinx.coroutines.delay
@@ -99,6 +106,10 @@ private const val ROUTE_TRENDS = "health/trends"
 private const val ROUTE_REPORT = "health/report"
 private const val ROUTE_RECORD = "record"
 private const val ROUTE_SERVER = "server"
+private const val ROUTE_APPEARANCE = "appearance"
+private const val ROUTE_PROFILE = "profile"
+private const val ROUTE_USERNAME = "profile/username"
+private const val ROUTE_PASSWORD = "profile/password"
 
 private val TOP_LEVEL_ROUTES: Set<String> = CompanionTab.entries.mapTo(mutableSetOf()) { it.route }
 
@@ -118,13 +129,18 @@ fun CompanionShell(
     serverSettings: ServerSettingsSupport? = null,
     onSwitchServer: (String?) -> Boolean = { false },
     dailyHealthSupport: DailyHealthSupport? = null,
+    appearanceStore: AppearancePreferenceStore? = null,
+    onProfileUpdated: (MobileUser) -> Unit = {},
+    onPasswordChanged: () -> Unit = {},
 ) {
     val fixed = RunNoteTheme.fixed
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val isPushedRoute = currentRoute == ROUTE_ACTIVITY_DETAIL || currentRoute == ROUTE_FOOTPRINTS ||
         currentRoute == ROUTE_MEDICATIONS || currentRoute == ROUTE_TRENDS ||
-        currentRoute == ROUTE_REPORT || currentRoute == ROUTE_RECORD || currentRoute == ROUTE_SERVER
+        currentRoute == ROUTE_REPORT || currentRoute == ROUTE_RECORD || currentRoute == ROUTE_SERVER ||
+        currentRoute == ROUTE_APPEARANCE || currentRoute == ROUTE_PROFILE ||
+        currentRoute == ROUTE_USERNAME || currentRoute == ROUTE_PASSWORD
     val isFullScreenRecord = currentRoute == ROUTE_RECORD
 
     // Scope all companion ViewModels to the authenticated session store (owned by AuthViewModel
@@ -147,6 +163,9 @@ fun CompanionShell(
     val activeStoreOwner = sessionViewModelStoreOwner ?: requireNotNull(localFallbackStoreOwner)
 
     val sessionKey = "${authState.authSessionEpoch}|${authState.session.serverUrl}|${authState.session.user.id}"
+    DisposableEffect(sessionKey) {
+        onDispose { AvatarBitmapMemoryCache.clear() }
+    }
     val dashboardVm: DashboardViewModel = viewModel(
         viewModelStoreOwner = activeStoreOwner,
         key = "dashboard_$sessionKey",
@@ -270,6 +289,24 @@ fun CompanionShell(
     val openServerSettings: (() -> Unit)? = serverSettings?.let {
         { navController.navigate(ROUTE_SERVER) { launchSingleTop = true } }
     }
+
+    val openAppearance: (() -> Unit)? = appearanceStore?.let {
+        { navController.navigate(ROUTE_APPEARANCE) { launchSingleTop = true } }
+    }
+
+    val openProfile: () -> Unit = {
+        navController.navigate(ROUTE_PROFILE) { launchSingleTop = true }
+    }
+
+    val openUsername: () -> Unit = {
+        navController.navigate(ROUTE_USERNAME) { launchSingleTop = true }
+    }
+
+    val openPassword: () -> Unit = {
+        navController.navigate(ROUTE_PASSWORD) { launchSingleTop = true }
+    }
+
+    val appearancePreference = appearanceStore?.preference?.collectAsStateWithLifecycle()?.value
 
     val accountKey = remember(authState.session.serverUrl, authState.session.user.id) { accountKeyOf(authState.session) }
     val openRecord: (() -> Unit)? = recordingSupport?.let {
@@ -464,6 +501,26 @@ fun CompanionShell(
             navigationBackTag = "server_settings_back",
             onNavigateBack = { navController.popBackStack() },
         )
+        ROUTE_APPEARANCE -> RunNoteTopBarConfig(
+            title = "外观",
+            navigationBackTag = "appearance_back",
+            onNavigateBack = { navController.popBackStack() },
+        )
+        ROUTE_PROFILE -> RunNoteTopBarConfig(
+            title = ProfileSection.BASIC.title,
+            navigationBackTag = "profile_back",
+            onNavigateBack = { navController.popBackStack() },
+        )
+        ROUTE_USERNAME -> RunNoteTopBarConfig(
+            title = ProfileSection.USERNAME.title,
+            navigationBackTag = "username_back",
+            onNavigateBack = { navController.popBackStack() },
+        )
+        ROUTE_PASSWORD -> RunNoteTopBarConfig(
+            title = ProfileSection.PASSWORD.title,
+            navigationBackTag = "password_back",
+            onNavigateBack = { navController.popBackStack() },
+        )
         else -> {
             val activeTab = visibleTabs.firstOrNull { it.route == currentRoute } ?: CompanionTab.Dashboard
             RunNoteTopBarConfig(
@@ -617,6 +674,54 @@ fun CompanionShell(
                         pendingUploadCount = uploadQueue?.waitingCount,
                         onOpenServerSettings = openServerSettings,
                         scrollToTopTrigger = accountScrollToTopTrigger,
+                        onOpenProfile = openProfile,
+                        onOpenUsername = openUsername,
+                        onOpenPassword = openPassword,
+                        onOpenAppearance = openAppearance,
+                        appearanceSummary = appearancePreference?.let { formatAppearanceSummary(it) },
+                        loadAvatarBytes = { url -> repository.getAvatarBytes(url) },
+                    )
+                }
+
+                if (appearanceStore != null) {
+                    composable(ROUTE_APPEARANCE) {
+                        AppearanceRoute(store = appearanceStore)
+                    }
+                }
+
+                composable(ROUTE_PROFILE) {
+                    ProfileRoute(
+                        section = ProfileSection.BASIC,
+                        repository = repository,
+                        serverUrl = authState.session.serverUrl,
+                        sessionKey = sessionKey,
+                        viewModelStoreOwner = activeStoreOwner,
+                        onProfileUpdated = onProfileUpdated,
+                        onPasswordChanged = onPasswordChanged,
+                    )
+                }
+
+                composable(ROUTE_USERNAME) {
+                    ProfileRoute(
+                        section = ProfileSection.USERNAME,
+                        repository = repository,
+                        serverUrl = authState.session.serverUrl,
+                        sessionKey = sessionKey,
+                        viewModelStoreOwner = activeStoreOwner,
+                        onProfileUpdated = onProfileUpdated,
+                        onPasswordChanged = onPasswordChanged,
+                    )
+                }
+
+                composable(ROUTE_PASSWORD) {
+                    ProfileRoute(
+                        section = ProfileSection.PASSWORD,
+                        repository = repository,
+                        serverUrl = authState.session.serverUrl,
+                        sessionKey = sessionKey,
+                        viewModelStoreOwner = activeStoreOwner,
+                        onProfileUpdated = onProfileUpdated,
+                        onPasswordChanged = onPasswordChanged,
                     )
                 }
 

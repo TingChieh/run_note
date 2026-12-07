@@ -44,11 +44,23 @@ data class ServerSettingsUiState(
     val inputError: String? = null,
     val errorMessage: String? = null,
     val step: ServerSettingsStep = ServerSettingsStep.Editing,
+    val allowLoopbackHttp: Boolean = false,
 ) {
     val busy: Boolean get() = step is ServerSettingsStep.Checking
 
+    private val inputValidation: ServerUrlPolicy.ValidationResult?
+        get() = input.trim().takeIf { it.isNotEmpty() }?.let {
+            ServerUrlPolicy.normalizeInput(it, allowLoopbackHttp)
+        }
+
+    /** Normalized target origin shown before saving when the input parses cleanly. */
+    val normalizedPreview: String?
+        get() = inputValidation?.takeIf { it.valid }?.normalizedUrl
+
     /** The typed URL would be unencrypted (accepted only for loopback in debug builds). */
-    val inputCleartext: Boolean get() = input.trim().startsWith("http://", ignoreCase = true)
+    val inputCleartext: Boolean
+        get() = input.trim().startsWith("http://", ignoreCase = true) ||
+            (inputValidation?.cleartext == true)
 
     fun isOfficialTarget(target: String): Boolean = target == officialUrl
 }
@@ -82,6 +94,7 @@ class ServerSettingsViewModel(
             current = current,
             officialUrl = support.store.officialUrl,
             input = if (current.isOfficial) "" else current.url,
+            allowLoopbackHttp = support.allowLoopbackHttp,
         )
     }
 
@@ -100,7 +113,7 @@ class ServerSettingsViewModel(
     fun save() {
         val state = _uiState.value
         if (state.step != ServerSettingsStep.Editing) return
-        val result = ServerUrlPolicy.validate(state.input, support.allowLoopbackHttp)
+        val result = ServerUrlPolicy.normalizeInput(state.input, support.allowLoopbackHttp)
         val target = result.normalizedUrl
         if (!result.valid || target == null) {
             _uiState.update { it.copy(inputError = result.reason ?: "服务器地址无效") }

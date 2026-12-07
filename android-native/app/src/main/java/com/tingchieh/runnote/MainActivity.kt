@@ -142,6 +142,7 @@ class MainActivity : ComponentActivity() {
                     dailyHealthSupport = services.daily,
                     openRecordingRequest = openRecordingRequest.intValue,
                     serverSettings = serverSettings,
+                    appearanceStore = app.appearanceStore,
                 )
             }
         }

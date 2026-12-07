@@ -152,6 +152,12 @@ class ShellScreenshotTest {
         override suspend fun getAllFootprints(mode: FootprintMode) =
             AllFootprintsData(AllFootprintStatus.READY, "2026-10-20T00:00:00Z", false, false, getFootprints("", "", mode))
         override suspend fun getFootprintProvinces(year: Int?) = ProvinceSummaryData(year, 34, 1, 1, emptyList())
+        override suspend fun getProfile() = error("unused")
+        override suspend fun updateProfile(displayName: String?, bio: String?, timezone: String?) = error("unused")
+        override suspend fun uploadAvatar(bytes: ByteArray, mime: String) = error("unused")
+        override suspend fun deleteAvatar() = error("unused")
+        override suspend fun changeUsername(username: String) = error("unused")
+        override suspend fun changePassword(current: String, new: String) = error("unused")
     }
 
     private fun syntheticRecordingSupport(): RecordingSupport {

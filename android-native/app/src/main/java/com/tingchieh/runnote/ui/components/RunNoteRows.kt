@@ -64,6 +64,7 @@ fun RunNoteListRow(
     trailingContent: (@Composable () -> Unit)? = null,
     onClick: (() -> Unit)? = null,
     showDivider: Boolean = false,
+    itemModifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
     val minHeight = when {
@@ -72,7 +73,7 @@ fun RunNoteListRow(
         else -> RunNoteTheme.dimens.listItemHeight1
     }
 
-    val listItemModifier = Modifier
+    val listItemModifier = itemModifier
         .fillMaxWidth()
         .defaultMinSize(minHeight = minHeight)
         .let { base ->

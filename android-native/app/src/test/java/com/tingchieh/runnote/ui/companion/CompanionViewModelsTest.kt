@@ -6,6 +6,7 @@ import com.tingchieh.runnote.data.ActivityRouteData
 import com.tingchieh.runnote.data.ActivityVisibility
 import com.tingchieh.runnote.data.AllFootprintStatus
 import com.tingchieh.runnote.data.AllFootprintsData
+import com.tingchieh.runnote.data.Avatar
 import com.tingchieh.runnote.data.CompanionApiException
 import com.tingchieh.runnote.data.CompanionRepository
 import com.tingchieh.runnote.data.FootprintCollectionData
@@ -19,6 +20,7 @@ import com.tingchieh.runnote.data.SummaryData
 import com.tingchieh.runnote.data.TemporalQuality
 import com.tingchieh.runnote.data.TrendBucket
 import com.tingchieh.runnote.data.TrendsData
+import com.tingchieh.runnote.data.UserProfile
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -103,6 +105,12 @@ class CompanionViewModelsTest {
             AllFootprintsData(AllFootprintStatus.READY, null, false, false, getFootprints("2026-01-01", "2027-01-01", mode))
         override suspend fun getFootprintProvinces(year: Int?): ProvinceSummaryData =
             ProvinceSummaryData(year, 34, 0, 0, emptyList())
+        override suspend fun getProfile(): UserProfile = error("unimplemented")
+        override suspend fun updateProfile(displayName: String?, bio: String?, timezone: String?): UserProfile = error("unimplemented")
+        override suspend fun uploadAvatar(bytes: ByteArray, mime: String): Avatar = error("unimplemented")
+        override suspend fun deleteAvatar(): Avatar = error("unimplemented")
+        override suspend fun changeUsername(username: String): UserProfile = error("unimplemented")
+        override suspend fun changePassword(current: String, new: String) = error("unimplemented")
 
         private fun sampleSummaryStub() = SummaryData(0, 0.0, 0, null, 0, 0, 0, 0.0, null, 0)
     }

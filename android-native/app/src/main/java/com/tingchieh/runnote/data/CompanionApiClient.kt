@@ -11,12 +11,19 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -82,6 +89,50 @@ interface CompanionApi {
         accessToken: String,
         year: Int? = null,
     ): ProvinceSummaryData
+
+    suspend fun getProfile(
+        serverUrl: String,
+        accessToken: String,
+    ): UserProfile
+
+    suspend fun updateProfile(
+        serverUrl: String,
+        accessToken: String,
+        displayName: String? = null,
+        bio: String? = null,
+        timezone: String? = null,
+    ): UserProfile
+
+    suspend fun uploadAvatar(
+        serverUrl: String,
+        accessToken: String,
+        bytes: ByteArray,
+        mime: String,
+    ): Avatar
+
+    suspend fun deleteAvatar(
+        serverUrl: String,
+        accessToken: String,
+    ): Avatar
+
+    suspend fun changeUsername(
+        serverUrl: String,
+        accessToken: String,
+        username: String,
+    ): UserProfile
+
+    suspend fun changePassword(
+        serverUrl: String,
+        accessToken: String,
+        currentPassword: String,
+        newPassword: String,
+    )
+
+    suspend fun getAvatarBytes(
+        serverUrl: String,
+        accessToken: String,
+        avatarUrl: String,
+    ): ByteArray? = null
 }
 
 class OkHttpCompanionApi(
@@ -242,11 +293,189 @@ class OkHttpCompanionApi(
         return parseActivitySync(data.requireObject())
     }
 
+    override suspend fun getProfile(
+        serverUrl: String,
+        accessToken: String,
+    ): UserProfile {
+        val data = getEnvelopeData(serverUrl, PATH_ME, emptyMap(), accessToken)
+        return parseUserProfile(data.requireObject())
+    }
+
+    override suspend fun updateProfile(
+        serverUrl: String,
+        accessToken: String,
+        displayName: String?,
+        bio: String?,
+        timezone: String?,
+    ): UserProfile {
+        val payload = buildJsonObject {
+            if (displayName != null) put("display_name", displayName)
+            if (bio != null) put("bio", bio)
+            if (timezone != null) put("timezone", timezone)
+        }
+        if (payload.isEmpty()) {
+            throw CompanionApiException.Validation(message = "未做任何修改")
+        }
+        val data = requestEnvelopeData(
+            method = "PATCH",
+            serverUrl = serverUrl,
+            path = PATH_ME,
+            queryParams = emptyMap(),
+            accessToken = accessToken,
+            body = payload.toString().toRequestBody(JSON_UTF8_MEDIA_TYPE),
+        )
+        return parseUserProfile(data.requireObject())
+    }
+
+    override suspend fun uploadAvatar(
+        serverUrl: String,
+        accessToken: String,
+        bytes: ByteArray,
+        mime: String,
+    ): Avatar {
+        if (bytes.isEmpty()) {
+            throw CompanionApiException.Validation(message = "请选择有效的图片文件")
+        }
+        val safeMime = mime.trim().lowercase().takeIf { it.startsWith("image/") } ?: "image/png"
+        val ext = when (safeMime) {
+            "image/jpeg", "image/jpg" -> "jpg"
+            "image/webp" -> "webp"
+            else -> "png"
+        }
+        val multipart = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart(
+                name = "file",
+                filename = "avatar.$ext",
+                body = bytes.toRequestBody(safeMime.toMediaTypeOrNull() ?: IMAGE_PNG_MEDIA_TYPE),
+            )
+            .build()
+        val data = requestEnvelopeData(
+            method = "PUT",
+            serverUrl = serverUrl,
+            path = PATH_ME_AVATAR,
+            queryParams = emptyMap(),
+            accessToken = accessToken,
+            body = multipart,
+        )
+        return parseAvatar(data.requireObject())
+    }
+
+    override suspend fun deleteAvatar(
+        serverUrl: String,
+        accessToken: String,
+    ): Avatar {
+        val data = requestEnvelopeData(
+            method = "DELETE",
+            serverUrl = serverUrl,
+            path = PATH_ME_AVATAR,
+            queryParams = emptyMap(),
+            accessToken = accessToken,
+            body = null,
+        )
+        return parseAvatar(data.requireObject())
+    }
+
+    override suspend fun changeUsername(
+        serverUrl: String,
+        accessToken: String,
+        username: String,
+    ): UserProfile {
+        val payload = buildJsonObject { put("username", username) }
+        val data = requestEnvelopeData(
+            method = "PATCH",
+            serverUrl = serverUrl,
+            path = PATH_ME_USERNAME,
+            queryParams = emptyMap(),
+            accessToken = accessToken,
+            body = payload.toString().toRequestBody(JSON_UTF8_MEDIA_TYPE),
+        )
+        return parseUserProfile(data.requireObject())
+    }
+
+    override suspend fun changePassword(
+        serverUrl: String,
+        accessToken: String,
+        currentPassword: String,
+        newPassword: String,
+    ) {
+        val payload = buildJsonObject {
+            put("current_password", currentPassword)
+            put("new_password", newPassword)
+        }
+        val data = requestEnvelopeData(
+            method = "PATCH",
+            serverUrl = serverUrl,
+            path = PATH_ME_PASSWORD,
+            queryParams = emptyMap(),
+            accessToken = accessToken,
+            body = payload.toString().toRequestBody(JSON_UTF8_MEDIA_TYPE),
+        )
+        val obj = data.requireObject()
+        if (!obj.requireBoolean("password_changed")) {
+            throw CompanionApiException.InvalidResponse()
+        }
+    }
+
+    override suspend fun getAvatarBytes(
+        serverUrl: String,
+        accessToken: String,
+        avatarUrl: String,
+    ): ByteArray? = withContext(ioDispatcher) {
+        val resolved = resolveAvatarUrl(serverUrl, avatarUrl) ?: return@withContext null
+        val request = Request.Builder()
+            .url(resolved)
+            .header("Accept", "image/png, image/*")
+            .header("Cache-Control", "no-store")
+            .header("Authorization", "Bearer $accessToken")
+            .get()
+            .build()
+        val response = try {
+            httpClient.newCall(request).execute()
+        } catch (ex: IOException) {
+            throw CompanionApiException.NetworkError("无法加载头像，请检查网络后重试", ex)
+        }
+        response.use { res ->
+            if (res.code == 404) return@withContext null
+            if (!res.isSuccessful) {
+                val rawBody = runCatching { res.body?.string().orEmpty() }.getOrDefault("")
+                val rootObj = runCatching { json.parseToJsonElement(rawBody) as? JsonObject }.getOrNull()
+                throw mapHttpError(res.code, rootObj, res.header("Retry-After")?.trim()?.toIntOrNull())
+            }
+            val bytes = try {
+                res.body?.bytes()
+            } catch (ex: IOException) {
+                throw CompanionApiException.NetworkError("读取头像失败", ex)
+            }
+            if (bytes == null || bytes.isEmpty() || bytes.size > MAX_AVATAR_DOWNLOAD_BYTES) {
+                null
+            } else {
+                bytes
+            }
+        }
+    }
+
     private suspend fun getEnvelopeData(
         serverUrl: String,
         path: String,
         queryParams: Map<String, String>,
         accessToken: String,
+    ): JsonElement = requestEnvelopeData(
+        method = "GET",
+        serverUrl = serverUrl,
+        path = path,
+        queryParams = queryParams,
+        accessToken = accessToken,
+        body = null,
+    )
+
+    private suspend fun requestEnvelopeData(
+        method: String,
+        serverUrl: String,
+        path: String,
+        queryParams: Map<String, String>,
+        accessToken: String,
+        body: RequestBody?,
     ): JsonElement = withContext(ioDispatcher) {
         val baseUrl = "${serverUrl.trimEnd('/')}$path".toHttpUrlOrNull()
             ?: throw CompanionApiException.Validation(message = "服务器地址无效")
@@ -259,7 +488,7 @@ class OkHttpCompanionApi(
             .header("Accept", JSON_MEDIA_TYPE)
             .header("Cache-Control", "no-store")
             .header("Authorization", "Bearer $accessToken")
-            .get()
+            .method(method, body)
             .build()
 
         val response = try {
@@ -636,6 +865,28 @@ class OkHttpCompanionApi(
         )
     }
 
+    internal fun parseUserProfile(obj: JsonObject): UserProfile {
+        val id = obj.requireString("id")
+        runCatching { UUID.fromString(id) }.getOrElse { throw CompanionApiException.InvalidResponse() }
+        return UserProfile(
+            id = id,
+            email = obj.requireString("email"),
+            username = obj.requireString("username"),
+            usernameChangedAt = obj.optionalString("username_changed_at"),
+            displayName = obj.requireString("display_name"),
+            timezone = obj.requireString("timezone"),
+            bio = obj.optionalString("bio").orEmpty(),
+            profileIsPublic = obj["profile_is_public"]?.let { obj.requireBoolean("profile_is_public") } ?: false,
+            isAdmin = obj["is_admin"]?.let { obj.requireBoolean("is_admin") } ?: false,
+            avatarUrl = obj.optionalString("avatar_url"),
+            createdAt = obj.optionalString("created_at").orEmpty(),
+        )
+    }
+
+    internal fun parseAvatar(obj: JsonObject): Avatar = Avatar(
+        avatarUrl = obj.optionalString("avatar_url"),
+    )
+
     private fun extractTrackLines(geom: JsonObject): List<List<RoutePoint>> {
         return when (geom.optionalString("type")) {
             "LineString" -> {
@@ -769,7 +1020,14 @@ class OkHttpCompanionApi(
         const val PATH_FOOTPRINTS = "/api/v1/footprints"
         const val PATH_FOOTPRINTS_ALL = "/api/v1/footprints/all"
         const val PATH_FOOTPRINTS_PROVINCES = "/api/v1/footprints/provinces"
+        const val PATH_ME = "/api/v1/me"
+        const val PATH_ME_AVATAR = "/api/v1/me/avatar"
+        const val PATH_ME_USERNAME = "/api/v1/me/username"
+        const val PATH_ME_PASSWORD = "/api/v1/me/password"
 
         private const val JSON_MEDIA_TYPE = "application/json"
+        private val JSON_UTF8_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+        private val IMAGE_PNG_MEDIA_TYPE = "image/png".toMediaType()
+        private const val MAX_AVATAR_DOWNLOAD_BYTES = 6 * 1024 * 1024
     }
 }

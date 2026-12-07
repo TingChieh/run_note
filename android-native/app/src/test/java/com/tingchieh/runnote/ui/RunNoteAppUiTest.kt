@@ -58,12 +58,13 @@ class RunNoteAppUiTest {
         }
 
         composeRule.onNodeWithText("RunNote").assertIsDisplayed()
-        composeRule.onNodeWithText("RUNNOTE · 账号登录").assertIsDisplayed()
+        composeRule.onNodeWithText("RUNNOTE · 账号登录").assertDoesNotExist()
         composeRule.onNodeWithText("RUNNOTE · BEARER AUTH").assertDoesNotExist()
         // The server is read-only here: it is changed (validated, checked, confirmed) in server settings.
         composeRule.onNodeWithTag("server_url_input").assertDoesNotExist()
-        composeRule.onNodeWithTag("login_server_url").assertIsDisplayed().assertTextContains("https://run.example.test")
+        composeRule.onNodeWithTag("login_server_url").performScrollTo().assertIsDisplayed().assertTextContains("https://run.example.test")
         composeRule.onNodeWithTag("login_change_server")
+            .performScrollTo()
             .assertIsDisplayed()
             .assertWidthIsAtLeast(48.dp)
             .assertHeightIsAtLeast(48.dp)

@@ -1,0 +1,502 @@
+package com.tingchieh.runnote.ui.profile
+
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
+import com.tingchieh.runnote.auth.AuthUiState
+import com.tingchieh.runnote.auth.MobileUser
+import com.tingchieh.runnote.data.ActivityItem
+import com.tingchieh.runnote.data.ActivityListData
+import com.tingchieh.runnote.data.ActivityRouteData
+import com.tingchieh.runnote.data.AllFootprintsData
+import com.tingchieh.runnote.data.Avatar
+import com.tingchieh.runnote.data.CompanionApiException
+import com.tingchieh.runnote.data.CompanionRepository
+import com.tingchieh.runnote.data.FootprintCollectionData
+import com.tingchieh.runnote.data.FootprintMode
+import com.tingchieh.runnote.data.ProvinceSummaryData
+import com.tingchieh.runnote.data.SummaryData
+import com.tingchieh.runnote.data.TrendsData
+import com.tingchieh.runnote.data.UserProfile
+import com.tingchieh.runnote.testing.session
+import com.tingchieh.runnote.ui.screens.AccountScreen
+import com.tingchieh.runnote.ui.theme.RunNoteTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.time.Instant
+import java.time.ZoneId
+
+private class FakeProfileRepository(
+    var profile: UserProfile = UserProfile(
+        id = "11111111-1111-4111-8111-111111111111",
+        email = "runner@example.test",
+        username = "runner_one",
+        usernameChangedAt = null,
+        displayName = "晨跑选手",
+        timezone = "Asia/Shanghai",
+        bio = "每天跑五公里",
+        avatarUrl = "/api/v1/me/avatar?v=v1",
+        createdAt = "2026-01-01T00:00:00Z",
+    ),
+) : CompanionRepository {
+    var updateProfileCalls = 0
+    var uploadAvatarCalls = 0
+    var deleteAvatarCalls = 0
+    var changeUsernameCalls = 0
+    var changePasswordCalls = 0
+
+    var nextUpdateError: CompanionApiException? = null
+    var nextAvatarError: CompanionApiException? = null
+    var nextUsernameError: CompanionApiException? = null
+    var nextPasswordError: CompanionApiException? = null
+
+    override suspend fun getProfile(): UserProfile = profile
+
+    override suspend fun updateProfile(displayName: String?, bio: String?, timezone: String?): UserProfile {
+        updateProfileCalls++
+        nextUpdateError?.let { throw it }
+        profile = profile.copy(
+            displayName = displayName ?: profile.displayName,
+            bio = bio ?: profile.bio,
+            timezone = timezone ?: profile.timezone,
+        )
+        return profile
+    }
+
+    override suspend fun uploadAvatar(bytes: ByteArray, mime: String): Avatar {
+        uploadAvatarCalls++
+        nextAvatarError?.let { throw it }
+        profile = profile.copy(avatarUrl = "/api/v1/me/avatar?v=v2")
+        return Avatar(avatarUrl = profile.avatarUrl)
+    }
+
+    override suspend fun deleteAvatar(): Avatar {
+        deleteAvatarCalls++
+        nextAvatarError?.let { throw it }
+        profile = profile.copy(avatarUrl = null)
+        return Avatar(avatarUrl = null)
+    }
+
+    override suspend fun changeUsername(username: String): UserProfile {
+        changeUsernameCalls++
+        nextUsernameError?.let { throw it }
+        profile = profile.copy(
+            username = username,
+            usernameChangedAt = "2026-12-07T10:00:00Z",
+        )
+        return profile
+    }
+
+    override suspend fun changePassword(current: String, new: String) {
+        changePasswordCalls++
+        nextPasswordError?.let { throw it }
+    }
+
+    override suspend fun getSummary(dateFrom: String?, dateTo: String?): SummaryData = error("unused")
+    override suspend fun getTrends(dateFrom: String, dateTo: String, period: String): TrendsData = error("unused")
+    override suspend fun getActivities(limit: Int, offset: Int, category: String?): ActivityListData = error("unused")
+    override suspend fun getActivityCategories(): List<String> = error("unused")
+    override suspend fun getActivityDetail(activityId: String): ActivityItem = error("unused")
+    override suspend fun getActivityRoute(activityId: String): ActivityRouteData = error("unused")
+    override suspend fun getFootprints(dateFrom: String, dateTo: String, mode: FootprintMode): FootprintCollectionData = error("unused")
+    override suspend fun getAllFootprints(mode: FootprintMode): AllFootprintsData = error("unused")
+    override suspend fun getFootprintProvinces(year: Int?): ProvinceSummaryData = error("unused")
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ProfileViewModelTest {
+
+    @Test
+    fun basicProfileSaveHandlesNoChangeValidationServerErrorAndSuccess() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            val repo = FakeProfileRepository()
+            val updatedUsers = mutableListOf<MobileUser>()
+            val vm = ProfileViewModel(
+                repository = repo,
+                onProfileUpdated = { updatedUsers += it },
+            )
+            advanceUntilIdle()
+            assertEquals("晨跑选手", vm.uiState.value.displayName)
+
+            // No-change: does not hit API
+            vm.saveProfile()
+            advanceUntilIdle()
+            assertEquals(0, repo.updateProfileCalls)
+            assertEquals("未做任何修改", vm.uiState.value.profileSuccess)
+
+            // Validation errors: empty display name + invalid timezone
+            vm.onDisplayNameChange("   ")
+            vm.onTimezoneChange("Mars/Olympus")
+            vm.saveProfile()
+            advanceUntilIdle()
+            assertEquals(0, repo.updateProfileCalls)
+            assertNotNull(vm.uiState.value.displayNameError)
+            assertNotNull(vm.uiState.value.timezoneError)
+
+            // Server error preserves unsaved inputs
+            vm.onDisplayNameChange("夜跑选手")
+            vm.onTimezoneChange("Asia/Tokyo")
+            vm.onBioChange("备战半马")
+            repo.nextUpdateError = CompanionApiException.NetworkError("网络不可用")
+            vm.saveProfile()
+            advanceUntilIdle()
+            assertEquals(1, repo.updateProfileCalls)
+            assertEquals("网络不可用", vm.uiState.value.profileError)
+            assertEquals("夜跑选手", vm.uiState.value.displayName)
+            assertEquals("备战半马", vm.uiState.value.bio)
+            assertTrue(updatedUsers.isEmpty())
+
+            // Retry succeeds and notifies session updater
+            repo.nextUpdateError = null
+            vm.saveProfile()
+            advanceUntilIdle()
+            assertEquals(2, repo.updateProfileCalls)
+            assertEquals("个人资料已保存", vm.uiState.value.profileSuccess)
+            assertNull(vm.uiState.value.profileError)
+            assertEquals(1, updatedUsers.size)
+            assertEquals("夜跑选手", updatedUsers.single().displayName)
+            assertEquals("Asia/Tokyo", updatedUsers.single().timezone)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun avatarUploadAndDeleteHandleOversizedErrorServerErrorAndSuccess() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            val repo = FakeProfileRepository()
+            val updatedUsers = mutableListOf<MobileUser>()
+            val vm = ProfileViewModel(repository = repo, onProfileUpdated = { updatedUsers += it })
+            advanceUntilIdle()
+
+            // Oversized (> 5 MiB) rejected client-side
+            vm.uploadAvatar(ByteArray(ProfileViewModel.MAX_AVATAR_BYTES + 1), "image/png")
+            advanceUntilIdle()
+            assertEquals(0, repo.uploadAvatarCalls)
+            assertTrue(vm.uiState.value.avatarError!!.contains("5 MiB"))
+
+            // Server error keeps existing avatar
+            repo.nextAvatarError = CompanionApiException.ServerError(413, "IMAGE_TOO_LARGE", "图片不能超过 5 MiB")
+            vm.uploadAvatar(byteArrayOf(1, 2, 3), "image/png")
+            advanceUntilIdle()
+            assertEquals(1, repo.uploadAvatarCalls)
+            assertEquals("/api/v1/me/avatar?v=v1", vm.uiState.value.profile?.avatarUrl)
+            assertTrue(vm.uiState.value.avatarError!!.contains("5 MiB"))
+
+            // Upload succeeds
+            repo.nextAvatarError = null
+            vm.uploadAvatar(byteArrayOf(1, 2, 3), "image/png")
+            advanceUntilIdle()
+            assertEquals("/api/v1/me/avatar?v=v2", vm.uiState.value.profile?.avatarUrl)
+            assertEquals("头像已更新", vm.uiState.value.avatarSuccess)
+            assertEquals("/api/v1/me/avatar?v=v2", updatedUsers.last().avatarUrl)
+
+            // Delete succeeds
+            vm.deleteAvatar()
+            advanceUntilIdle()
+            assertEquals(1, repo.deleteAvatarCalls)
+            assertNull(vm.uiState.value.profile?.avatarUrl)
+            assertEquals("头像已移除", vm.uiState.value.avatarSuccess)
+            assertNull(updatedUsers.last().avatarUrl)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun usernameChangeHandlesNoChangeValidationCooldownAndSuccess() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            val repo = FakeProfileRepository()
+            val updatedUsers = mutableListOf<MobileUser>()
+            val vm = ProfileViewModel(
+                repository = repo,
+                onProfileUpdated = { updatedUsers += it },
+                clock = { Instant.parse("2026-12-07T12:00:00Z") },
+                displayZone = { ZoneId.of("UTC") },
+            )
+            advanceUntilIdle()
+
+            // No-change skips API
+            vm.saveUsername()
+            advanceUntilIdle()
+            assertEquals(0, repo.changeUsernameCalls)
+            assertEquals("新用户名与当前用户名相同", vm.uiState.value.usernameSuccess)
+
+            // Invalid uppercase/length
+            vm.onUsernameChange("BadUser!")
+            vm.saveUsername()
+            advanceUntilIdle()
+            assertEquals(0, repo.changeUsernameCalls)
+            assertNotNull(vm.uiState.value.usernameError)
+
+            // Server 409 cooldown error preserved
+            vm.onUsernameChange("runner_two")
+            repo.nextUsernameError = CompanionApiException.ServerError(
+                statusCode = 409,
+                code = "USERNAME_COOLDOWN",
+                message = "用户名暂不可修改，可于 2027-01-05 后再次修改",
+            )
+            vm.saveUsername()
+            advanceUntilIdle()
+            assertEquals(1, repo.changeUsernameCalls)
+            assertTrue(vm.uiState.value.usernameServerError!!.contains("2027-01-05"))
+
+            // Success updates profile & session and computes 30-day cooldown
+            repo.nextUsernameError = null
+            vm.saveUsername()
+            advanceUntilIdle()
+            assertEquals("runner_two", vm.uiState.value.profile?.username)
+            assertEquals("用户名已更新", vm.uiState.value.usernameSuccess)
+            assertNotNull(vm.uiState.value.usernameCooldownUntil)
+            assertEquals("runner_two", updatedUsers.single().username)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun passwordChangeHandlesValidationNoChangeWrongCurrentAndSuccess() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            val repo = FakeProfileRepository()
+            var passwordChangedCount = 0
+            val vm = ProfileViewModel(
+                repository = repo,
+                onPasswordChanged = { passwordChangedCount++ },
+            )
+            advanceUntilIdle()
+
+            // Too short + mismatch
+            vm.onCurrentPasswordChange("short")
+            vm.onNewPasswordChange("short2")
+            vm.onConfirmPasswordChange("different")
+            vm.savePassword()
+            advanceUntilIdle()
+            assertEquals(0, repo.changePasswordCalls)
+            assertNotNull(vm.uiState.value.currentPasswordError)
+            assertNotNull(vm.uiState.value.newPasswordError)
+            assertNotNull(vm.uiState.value.confirmPasswordError)
+
+            // Same password as current -> rejected client-side
+            vm.onCurrentPasswordChange("SamePassword123!")
+            vm.onNewPasswordChange("SamePassword123!")
+            vm.onConfirmPasswordChange("SamePassword123!")
+            vm.savePassword()
+            advanceUntilIdle()
+            assertEquals(0, repo.changePasswordCalls)
+            assertEquals("新密码不能与当前密码相同", vm.uiState.value.newPasswordError)
+
+            // Wrong current password (401 INVALID_CREDENTIALS) -> shows error, does not call onPasswordChanged
+            vm.onNewPasswordChange("BrandNewPass123!")
+            vm.onConfirmPasswordChange("BrandNewPass123!")
+            repo.nextPasswordError = CompanionApiException.Unauthorized("INVALID_CREDENTIALS", "邮箱或密码不正确")
+            vm.savePassword()
+            advanceUntilIdle()
+            assertEquals(1, repo.changePasswordCalls)
+            assertEquals("当前密码不正确", vm.uiState.value.passwordError)
+            assertEquals(0, passwordChangedCount)
+
+            // Success clears fields and invokes onPasswordChanged
+            repo.nextPasswordError = null
+            vm.savePassword()
+            advanceUntilIdle()
+            assertEquals(2, repo.changePasswordCalls)
+            assertEquals("", vm.uiState.value.currentPassword)
+            assertEquals("", vm.uiState.value.newPassword)
+            assertEquals("", vm.uiState.value.confirmPassword)
+            assertEquals("密码已修改", vm.uiState.value.passwordSuccess)
+            assertEquals(1, passwordChangedCount)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
+class ProfileAndAccountUiTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    @Test
+    fun profileBasicScreenDisplaysAvatarErrorsAndSavesForm() {
+        var saved = 0
+        var deleted = 0
+        var nameInput = "晨跑选手"
+        val profile = FakeProfileRepository().profile
+
+        composeRule.setContent {
+            RunNoteTheme(darkTheme = false) {
+                ProfileScreen(
+                    section = ProfileSection.BASIC,
+                    state = ProfileUiState(
+                        isLoading = false,
+                        profile = profile,
+                        displayName = nameInput,
+                        bio = profile.bio,
+                        timezone = profile.timezone,
+                        avatarError = "图片不能超过 5 MiB",
+                    ),
+                    serverUrl = "https://run.example.test",
+                    onRetryLoad = {},
+                    onDisplayNameChange = { nameInput = it },
+                    onBioChange = {},
+                    onTimezoneChange = {},
+                    onUseDeviceTimezone = {},
+                    onSaveProfile = { saved++ },
+                    onPickAvatar = {},
+                    onDeleteAvatar = { deleted++ },
+                    onUsernameChange = {},
+                    onSaveUsername = {},
+                    onCurrentPasswordChange = {},
+                    onNewPasswordChange = {},
+                    onConfirmPasswordChange = {},
+                    onToggleCurrentPasswordVisibility = {},
+                    onToggleNewPasswordVisibility = {},
+                    onToggleConfirmPasswordVisibility = {},
+                    onSavePassword = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("profile_avatar_error").assertIsDisplayed()
+        composeRule.onNodeWithTag("profile_delete_avatar").performScrollTo().performClick()
+        composeRule.onNodeWithTag("profile_delete_avatar_cancel").performClick()
+        assertEquals(0, deleted)
+
+        composeRule.onNodeWithTag("profile_delete_avatar").performScrollTo().performClick()
+        composeRule.onNodeWithTag("profile_delete_avatar_confirm").performClick()
+        assertEquals(1, deleted)
+
+        composeRule.onNodeWithTag("profile_display_name_input").performScrollTo().performTextClearance()
+        composeRule.onNodeWithTag("profile_display_name_input").performTextInput("夜跑选手")
+        composeRule.onNodeWithTag("profile_save_button").performScrollTo()
+            .assertHeightIsAtLeast(48.dp)
+            .performClick()
+        assertEquals(1, saved)
+    }
+
+    @Test
+    fun accountHubShowsSectionsDiagnosticsDisclosureAndLogoutConfirmationWithoutDeferredLinks() {
+        var profileOpened = 0
+        var usernameOpened = 0
+        var passwordOpened = 0
+        var appearanceOpened = 0
+        var serverOpened = 0
+        var refreshed = 0
+        var loggedOut = 0
+
+        composeRule.setContent {
+            RunNoteTheme(darkTheme = false) {
+                AccountScreen(
+                    state = AuthUiState.Authenticated(session = session()),
+                    onRefreshSession = { refreshed++ },
+                    onLogout = { loggedOut++ },
+                    lastSyncLabel = "刚刚",
+                    pendingUploadCount = 2,
+                    onOpenServerSettings = { serverOpened++ },
+                    onOpenProfile = { profileOpened++ },
+                    onOpenUsername = { usernameOpened++ },
+                    onOpenPassword = { passwordOpened++ },
+                    onOpenAppearance = { appearanceOpened++ },
+                    appearanceSummary = "跟随系统 · 系统取色",
+                )
+            }
+        }
+
+        // Deferred Slice 7 items must not appear as dead links
+        composeRule.onNodeWithText("跑鞋").assertDoesNotExist()
+        composeRule.onNodeWithText("目标").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("account_edit_profile").performScrollTo().assertHeightIsAtLeast(48.dp).performClick()
+        assertEquals(1, profileOpened)
+
+        composeRule.onNodeWithTag("account_open_username").performScrollTo().performClick()
+        assertEquals(1, usernameOpened)
+
+        composeRule.onNodeWithTag("account_open_password").performScrollTo().performClick()
+        assertEquals(1, passwordOpened)
+
+        composeRule.onNodeWithTag("account_open_appearance").performScrollTo().performClick()
+        assertEquals(1, appearanceOpened)
+
+        composeRule.onNodeWithTag("account_open_server_settings").performScrollTo().performClick()
+        assertEquals(1, serverOpened)
+
+        composeRule.onNodeWithTag("account_pending_uploads").performScrollTo().assertTextContains("2 条（仅本机）")
+
+        // Refresh session lives inside diagnostics disclosure
+        composeRule.onNodeWithTag("refresh_session_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("account_diagnostics_toggle").performScrollTo().performClick()
+        composeRule.onNodeWithTag("refresh_session_button").performScrollTo().performClick()
+        assertEquals(1, refreshed)
+
+        // Logout requires confirmation; cancel leaves user signed in
+        composeRule.onNodeWithTag("logout_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("logout_confirm_text").assertIsDisplayed()
+        composeRule.onNodeWithTag("logout_cancel_button").performClick()
+        assertEquals(0, loggedOut)
+
+        composeRule.onNodeWithTag("logout_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("logout_confirm_button").performClick()
+        assertEquals(1, loggedOut)
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w320dp-h720dp-xhdpi", fontScale = 2.0f)
+    fun accountHubPrimaryActionsReachableAt320dpAnd200PercentFont() {
+        var profileOpened = 0
+        var loggedOut = 0
+        composeRule.setContent {
+            RunNoteTheme(darkTheme = false) {
+                AccountScreen(
+                    state = AuthUiState.Authenticated(session = session()),
+                    onRefreshSession = {},
+                    onLogout = { loggedOut++ },
+                    onOpenProfile = { profileOpened++ },
+                    onOpenUsername = {},
+                    onOpenPassword = {},
+                    onOpenAppearance = {},
+                    onOpenServerSettings = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("account_edit_profile").performScrollTo().assertIsDisplayed().performClick()
+        assertEquals(1, profileOpened)
+        composeRule.onNodeWithTag("logout_button").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("logout_confirm_button").performClick()
+        assertEquals(1, loggedOut)
+    }
+}

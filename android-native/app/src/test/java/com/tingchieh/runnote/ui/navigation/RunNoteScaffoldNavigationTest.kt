@@ -218,6 +218,12 @@ class RunNoteScaffoldNavigationTest {
                     ProvinceCountData(code = 330000, name = "浙江省", activityCount = 1),
                 ),
             )
+        override suspend fun getProfile() = error("unused")
+        override suspend fun updateProfile(displayName: String?, bio: String?, timezone: String?) = error("unused")
+        override suspend fun uploadAvatar(bytes: ByteArray, mime: String) = error("unused")
+        override suspend fun deleteAvatar() = error("unused")
+        override suspend fun changeUsername(username: String) = error("unused")
+        override suspend fun changePassword(current: String, new: String) = error("unused")
     }
 
     private fun fakeHealthSource(): HealthDataSource = object : HealthDataSource {

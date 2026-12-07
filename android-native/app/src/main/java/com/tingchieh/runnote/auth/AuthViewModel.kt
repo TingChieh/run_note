@@ -392,6 +392,98 @@ class AuthViewModel(
         }
     }
 
+    /**
+     * Applies updated profile metadata immediately to the active session and silently refreshes
+     * tokens/user from the server so My/header stay in sync without dropping the user on transient
+     * network errors.
+     */
+    fun onProfileUpdated(updatedUser: MobileUser) {
+        val (startEpoch, opId, startAuthEpoch) = synchronized(stateLock) {
+            val current = _uiState.value as? AuthUiState.Authenticated ?: return
+            if (current.isLoggingOut || current.session.user.id != updatedUser.id) return
+            val persisted = repository.updateStoredUser(updatedUser, expectedEpoch = current.authSessionEpoch)
+                ?: current.session.copy(user = updatedUser)
+            _uiState.value = current.copy(session = persisted)
+            if (current.isRefreshing) return
+            val op = ++activeRefreshOpId
+            Triple(uiSessionEpoch, op, current.authSessionEpoch)
+        }
+        viewModelScope.launch {
+            val result = repository.refreshSession()
+            synchronized(stateLock) {
+                if (uiSessionEpoch != startEpoch || activeRefreshOpId != opId) return@synchronized
+                val state = _uiState.value as? AuthUiState.Authenticated ?: return@synchronized
+                if (state.isLoggingOut || state.authSessionEpoch != startAuthEpoch) return@synchronized
+                when (result) {
+                    is RefreshResult.Success -> {
+                        _uiState.value = state.copy(session = result.session)
+                    }
+                    is RefreshResult.SessionExpired -> {
+                        ++uiSessionEpoch
+                        ++activeRefreshOpId
+                        resetCompanionStore()
+                        _uiState.value = AuthUiState.Unauthenticated(
+                            serverUrl = effectiveServerUrl(),
+                            errorMessage = result.message,
+                        )
+                    }
+                    is RefreshResult.Failure -> {
+                        // Keep the locally updated user metadata without dropping the user.
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Refreshes the authenticated session after a successful password change.
+     *
+     * The RunNote backend revokes all sessions on `PATCH /api/v1/me/password`, so refresh typically
+     * returns [RefreshResult.SessionExpired]; in that case we land cleanly on Login with a clear
+     * notice instead of an error or silent sign-out.
+     */
+    fun onPasswordChanged() {
+        val (startEpoch, opId, startAuthEpoch) = synchronized(stateLock) {
+            val current = _uiState.value as? AuthUiState.Authenticated ?: return
+            if (current.isLoggingOut) return
+            val op = ++activeRefreshOpId
+            Triple(uiSessionEpoch, op, current.authSessionEpoch)
+        }
+        viewModelScope.launch {
+            val result = repository.refreshSession()
+            synchronized(stateLock) {
+                if (uiSessionEpoch != startEpoch || activeRefreshOpId != opId) return@synchronized
+                val state = _uiState.value as? AuthUiState.Authenticated ?: return@synchronized
+                if (state.isLoggingOut || state.authSessionEpoch != startAuthEpoch) return@synchronized
+                when (result) {
+                    is RefreshResult.Success -> {
+                        _uiState.value = state.copy(
+                            session = result.session,
+                            isRefreshing = false,
+                            statusMessage = "密码已修改",
+                            errorMessage = null,
+                        )
+                    }
+                    is RefreshResult.SessionExpired -> {
+                        ++uiSessionEpoch
+                        ++activeRefreshOpId
+                        resetCompanionStore()
+                        _uiState.value = AuthUiState.Unauthenticated(
+                            serverUrl = effectiveServerUrl(),
+                            noticeMessage = "密码已修改，请使用新密码重新登录",
+                        )
+                    }
+                    is RefreshResult.Failure -> {
+                        _uiState.value = state.copy(
+                            isRefreshing = false,
+                            statusMessage = "密码已修改，如提示登录过期请使用新密码重新登录",
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     fun onSessionExpired(originEpoch: Long, message: String = "登录已过期，请重新登录") {
         synchronized(stateLock) {
             val current = _uiState.value as? AuthUiState.Authenticated ?: return

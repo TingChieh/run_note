@@ -105,6 +105,29 @@ class CachingCompanionRepository(
             remote.getFootprintProvinces(year)
         }
 
+    // Profile and avatar are never cached in AccountCacheStore.
+    override suspend fun getProfile(): UserProfile = remote.getProfile()
+
+    override suspend fun updateProfile(
+        displayName: String?,
+        bio: String?,
+        timezone: String?,
+    ): UserProfile = remote.updateProfile(displayName = displayName, bio = bio, timezone = timezone)
+
+    override suspend fun uploadAvatar(bytes: ByteArray, mime: String): Avatar =
+        remote.uploadAvatar(bytes = bytes, mime = mime)
+
+    override suspend fun deleteAvatar(): Avatar = remote.deleteAvatar()
+
+    override suspend fun changeUsername(username: String): UserProfile =
+        remote.changeUsername(username = username)
+
+    override suspend fun changePassword(current: String, new: String) =
+        remote.changePassword(current = current, new = new)
+
+    override suspend fun getAvatarBytes(avatarUrl: String): ByteArray? =
+        remote.getAvatarBytes(avatarUrl = avatarUrl)
+
     private suspend fun <T> snapshotted(
         key: String,
         serializer: KSerializer<T>,

@@ -454,6 +454,62 @@ class AuthViewModelTest {
         assertEquals("access-2", settled.session.accessToken)
         assertEquals("会话令牌已刷新", settled.statusMessage)
     }
+
+    @Test
+    fun onProfileUpdatedUpdatesSessionImmediatelyAndSurvivesTransientRefreshFailure() = runTest(testDispatcher) {
+        val api = FakeMobileAuthApi()
+        val store = FakeTokenStore()
+        val repo = MobileAuthRepository(api, store, "Test", "2.8.0", true)
+        val vm = AuthViewModel(repo, "http://10.0.2.2:8000")
+        runCurrent()
+
+        vm.onEmailChange("runner@example.test")
+        vm.onPasswordChange("valid-password-12345")
+        api.nextLogin = Result.success(sampleAuthData("access-1", "refresh-1"))
+        vm.submitLogin()
+        runCurrent()
+
+        api.nextRefresh = Result.failure(AuthApiException.NetworkError("网络波动"))
+        val updatedUser = (vm.uiState.value as AuthUiState.Authenticated).session.user.copy(
+            displayName = "新显示名",
+            username = "runner_new",
+            avatarUrl = "/api/v1/me/avatar?v=abc",
+        )
+        vm.onProfileUpdated(updatedUser)
+        runCurrent()
+
+        val authed = vm.uiState.value as AuthUiState.Authenticated
+        assertEquals("新显示名", authed.session.user.displayName)
+        assertEquals("runner_new", authed.session.user.username)
+        assertEquals("/api/v1/me/avatar?v=abc", authed.session.user.avatarUrl)
+        assertEquals("新显示名", store.readSession()?.user?.displayName)
+        assertNull(authed.errorMessage)
+    }
+
+    @Test
+    fun onPasswordChangedMovesToLoginWithClearNoticeWhenServerRevokesSession() = runTest(testDispatcher) {
+        val api = FakeMobileAuthApi()
+        val store = FakeTokenStore()
+        val repo = MobileAuthRepository(api, store, "Test", "2.8.0", true)
+        val vm = AuthViewModel(repo, "http://10.0.2.2:8000")
+        runCurrent()
+
+        vm.onEmailChange("runner@example.test")
+        vm.onPasswordChange("valid-password-12345")
+        api.nextLogin = Result.success(sampleAuthData("access-1", "refresh-1"))
+        vm.submitLogin()
+        runCurrent()
+
+        // Backend revokes all mobile sessions on PATCH /api/v1/me/password.
+        api.nextRefresh = Result.failure(AuthApiException.Unauthorized("INVALID_REFRESH_TOKEN", "会话已失效"))
+        vm.onPasswordChanged()
+        runCurrent()
+
+        val unauth = vm.uiState.value as AuthUiState.Unauthenticated
+        assertEquals("密码已修改，请使用新密码重新登录", unauth.noticeMessage)
+        assertNull(unauth.errorMessage)
+        assertNull(store.readSession())
+    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)

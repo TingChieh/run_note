@@ -40,6 +40,52 @@ object ServerUrlPolicy {
     fun normalizeOrNull(rawUrl: String?, allowDebugLoopbackHttp: Boolean): String? =
         validate(rawUrl, allowDebugLoopbackHttp).takeIf { it.valid }?.normalizedUrl
 
+    /**
+     * Smart input normalization for the server settings form.
+     *
+     * Accepts a bare host (with optional port/trailing slash) and adds `https://`, or `http://` for
+     * loopback / emulator hosts when [allowDebugLoopbackHttp] is true. Release builds still reject
+     * loopback hosts and HTTP; paths, queries, fragments, credentials, invalid ports, and non-ASCII
+     * hosts are still rejected by [validate].
+     */
+    fun normalizeInput(rawInput: String?, allowDebugLoopbackHttp: Boolean): ValidationResult {
+        val trimmed = rawInput?.trim().orEmpty()
+        if (trimmed.isEmpty()) {
+            return ValidationResult(valid = false, reason = "请输入服务器地址")
+        }
+        if (trimmed.any { it.isWhitespace() || it.isISOControl() }) {
+            return ValidationResult(valid = false, reason = "服务器地址格式不正确")
+        }
+        if (trimmed.startsWith("//") || trimmed.contains("://")) {
+            return validate(trimmed, allowDebugLoopbackHttp)
+        }
+        val authorityPart = trimmed.substringBefore('/').substringBefore('?').substringBefore('#')
+        val colonIdx = authorityPart.indexOf(':')
+        if (colonIdx > 0 && '@' !in authorityPart) {
+            val beforeColon = authorityPart.substring(0, colonIdx)
+            val afterColon = authorityPart.substring(colonIdx + 1)
+            val looksLikePort = afterColon.isNotEmpty() && afterColon.all { it.isDigit() }
+            if (
+                !looksLikePort &&
+                '.' !in beforeColon &&
+                !isLoopbackHost(beforeColon) &&
+                SCHEME_PREFIX.matches(beforeColon)
+            ) {
+                return validate(trimmed, allowDebugLoopbackHttp)
+            }
+        }
+        val hostCandidate = if ('@' in authorityPart) {
+            ""
+        } else {
+            val portStart = authorityPart.lastIndexOf(':').takeIf { idx ->
+                idx >= 0 && authorityPart.substring(idx + 1).let { it.isNotEmpty() && it.all(Char::isDigit) }
+            }
+            if (portStart == null) authorityPart else authorityPart.substring(0, portStart)
+        }
+        val scheme = if (allowDebugLoopbackHttp && isLoopbackHost(hostCandidate)) "http" else "https"
+        return validate("$scheme://$trimmed", allowDebugLoopbackHttp)
+    }
+
     fun validate(rawUrl: String?, allowDebugLoopbackHttp: Boolean): ValidationResult {
         val trimmed = rawUrl?.trim()?.trimEnd('/').orEmpty()
         if (trimmed.isEmpty()) {
@@ -101,6 +147,7 @@ object ServerUrlPolicy {
     }
 
     private val AUTHORITY = Regex("^([A-Za-z][A-Za-z0-9+.-]*)://([^/?#]*)")
+    private val SCHEME_PREFIX = Regex("^[A-Za-z][A-Za-z0-9+.-]*$")
 
     /**
      * Internationalized domain names must be entered in their ASCII (Punycode) form; say so, with
