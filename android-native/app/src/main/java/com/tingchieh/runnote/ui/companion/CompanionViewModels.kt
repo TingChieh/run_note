@@ -6,21 +6,40 @@ import androidx.lifecycle.viewModelScope
 import com.tingchieh.runnote.data.ActivityItem
 import com.tingchieh.runnote.data.ActivityRouteData
 import com.tingchieh.runnote.data.AllFootprintStatus
+import com.tingchieh.runnote.data.CalendarData
 import com.tingchieh.runnote.data.CompanionApiException
+import com.tingchieh.runnote.data.CompanionFormatters
 import com.tingchieh.runnote.data.CompanionRepository
 import com.tingchieh.runnote.data.FootprintCollectionData
 import com.tingchieh.runnote.data.FootprintMode
 import com.tingchieh.runnote.data.ProvinceSummaryData
+import com.tingchieh.runnote.data.StreaksData
 import com.tingchieh.runnote.data.SummaryData
 import com.tingchieh.runnote.data.TrendsData
+import com.tingchieh.runnote.health.HealthAvailability
+import com.tingchieh.runnote.health.HealthDataSource
+import com.tingchieh.runnote.health.HealthMetric
+import com.tingchieh.runnote.health.HealthPolicy
+import com.tingchieh.runnote.ui.health.HealthRowState
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import java.time.Clock
+import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.ZoneId
+import java.time.temporal.TemporalAdjusters
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.coroutines.coroutineContext
 
 sealed interface Loadable<out T> {
     data object Loading : Loadable<Nothing>
@@ -28,34 +47,88 @@ sealed interface Loadable<out T> {
     data class Error(val message: String) : Loadable<Nothing>
 }
 
-// --- Dashboard ---
+// --- Dashboard (Today) ---
+
+data class SevenDayBar(
+    val date: LocalDate,
+    val distanceM: Double,
+    val activityCount: Int,
+    val isToday: Boolean,
+)
+
+data class YearlyTotalSummary(
+    val year: Int,
+    val distanceM: Double,
+    val activityCount: Int,
+)
+
+sealed interface TodayHealthState {
+    /** Health feature is unavailable on this device/build (Health tab hidden). */
+    data object Hidden : TodayHealthState
+
+    /** Foreground Health Connect check/read in progress (only when supported). */
+    data object Loading : TodayHealthState
+
+    /** Unsupported, provider update required, or none of the 4 Today metrics authorized. */
+    data object NeedsConnect : TodayHealthState
+
+    /** Foreground-only live Health Connect readings for today's 4 metrics. Never cached. */
+    data class Ready(
+        val date: LocalDate,
+        val zone: ZoneId,
+        val rows: Map<HealthMetric, HealthRowState>,
+    ) : TodayHealthState
+
+    /** Transient foreground read error. */
+    data class Error(val message: String) : TodayHealthState
+}
+
+data class RefreshErrorEvent(
+    val id: Long,
+    val message: String,
+)
 
 data class DashboardUiState(
-    val selectedYear: Int,
-    val minYear: Int = 1900,
-    val maxYear: Int = 2100,
+    val today: LocalDate,
+    val todaySubtitle: String = CompanionFormatters.formatTodaySubtitle(today),
+    val weekStart: LocalDate = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)),
+    val weekEndExclusive: LocalDate = weekStart.plusDays(7),
     val isRefreshing: Boolean = false,
-    val yearSummary: Loadable<SummaryData> = Loadable.Loading,
-    val allTimeSummary: Loadable<SummaryData> = Loadable.Loading,
-    val monthlyTrends: Loadable<TrendsData> = Loadable.Loading,
+    val weekSummary: Loadable<SummaryData> = Loadable.Loading,
+    val weeklyGoalKm: Loadable<Double?> = Loadable.Loading,
+    val streaks: Loadable<StreaksData> = Loadable.Loading,
+    val sevenDayBars: Loadable<List<SevenDayBar>> = Loadable.Loading,
+    val selectedBarIndex: Int? = null,
+    val yearlyTotal: Loadable<YearlyTotalSummary> = Loadable.Loading,
     val recentActivities: Loadable<List<ActivityItem>> = Loadable.Loading,
-) {
-    val canDecrementYear: Boolean get() = selectedYear > minYear
-    val canIncrementYear: Boolean get() = selectedYear < maxYear
-}
+    val footprintProvinces: Loadable<ProvinceSummaryData> = Loadable.Loading,
+    val health: TodayHealthState = TodayHealthState.Hidden,
+    val refreshErrorEvent: RefreshErrorEvent? = null,
+)
 
 class DashboardViewModel(
     private val repository: CompanionRepository,
-    initialYear: Int = LocalDate.now().year.coerceIn(1900, 2100),
+    timezoneId: String = ZoneId.systemDefault().id,
+    private val healthDataSource: HealthDataSource? = null,
+    private val healthAvailable: Boolean = healthDataSource != null,
+    private val clock: Clock = Clock.systemDefaultZone(),
     autoLoad: Boolean = true,
 ) : ViewModel() {
 
-    private val yearSummaryToken = AtomicLong(0L)
-    private val allTimeToken = AtomicLong(0L)
-    private val trendsToken = AtomicLong(0L)
-    private val recentToken = AtomicLong(0L)
+    private var userZone: ZoneId = resolveZone(timezoneId, clock.zone)
 
-    private val _uiState = MutableStateFlow(DashboardUiState(selectedYear = initialYear))
+    private val weekSummaryToken = AtomicLong(0L)
+    private val goalToken = AtomicLong(0L)
+    private val streaksToken = AtomicLong(0L)
+    private val calendarToken = AtomicLong(0L)
+    private val recentToken = AtomicLong(0L)
+    private val provincesToken = AtomicLong(0L)
+    private val refreshErrorCounter = AtomicLong(0L)
+
+    private var healthJob: Job? = null
+    private var isHealthVisible: Boolean = false
+
+    private val _uiState = MutableStateFlow(initialState())
     val uiState: StateFlow<DashboardUiState> = _uiState.asStateFlow()
 
     init {
@@ -64,154 +137,545 @@ class DashboardViewModel(
         }
     }
 
-    fun selectYear(year: Int) {
-        val clamped = year.coerceIn(_uiState.value.minYear, _uiState.value.maxYear)
-        if (clamped == _uiState.value.selectedYear) return
-        _uiState.update {
-            it.copy(
-                selectedYear = clamped,
-                yearSummary = Loadable.Loading,
-                monthlyTrends = Loadable.Loading,
-            )
-        }
-        viewModelScope.launch {
-            listOf(
-                launch { fetchYearSummary(clamped) },
-                launch { fetchMonthlyTrends(clamped) },
-            ).joinAll()
+    private fun initialState(): DashboardUiState {
+        val today = currentToday()
+        val (weekStart, weekEndExclusive) = weekBounds(today)
+        return DashboardUiState(
+            today = today,
+            todaySubtitle = CompanionFormatters.formatTodaySubtitle(today),
+            weekStart = weekStart,
+            weekEndExclusive = weekEndExclusive,
+            health = idleHealthState(),
+        )
+    }
+
+    private fun currentToday(): LocalDate = clock.instant().atZone(userZone).toLocalDate()
+
+    private fun weekBounds(today: LocalDate): Pair<LocalDate, LocalDate> {
+        val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        return monday to monday.plusDays(7)
+    }
+
+    private fun idleHealthState(): TodayHealthState {
+        if (!healthAvailable) return TodayHealthState.Hidden
+        val source = healthDataSource ?: return TodayHealthState.NeedsConnect
+        val supported = runCatching { source.availability() == HealthAvailability.AVAILABLE }
+            .getOrDefault(false)
+        return if (supported) TodayHealthState.Loading else TodayHealthState.NeedsConnect
+    }
+
+    fun updateTimezone(timezoneId: String) {
+        val resolved = resolveZone(timezoneId, clock.zone)
+        if (resolved == userZone) return
+        userZone = resolved
+        loadAll(showSkeleton = true)
+        if (isHealthVisible) {
+            loadHealth()
         }
     }
 
-    fun previousYear() = selectYear(_uiState.value.selectedYear - 1)
-    fun nextYear() = selectYear(_uiState.value.selectedYear + 1)
+    fun selectDayBar(index: Int) {
+        val bars = (_uiState.value.sevenDayBars as? Loadable.Content)?.data ?: return
+        if (index !in bars.indices) return
+        _uiState.update { it.copy(selectedBarIndex = index) }
+    }
 
     fun refresh() {
         loadAll(showSkeleton = false)
+        if (isHealthVisible) {
+            loadHealth()
+        }
     }
 
-    fun retryYearSummary() {
-        val year = _uiState.value.selectedYear
-        _uiState.update { it.copy(yearSummary = Loadable.Loading) }
-        viewModelScope.launch { fetchYearSummary(year) }
+    fun dismissRefreshError(eventId: Long) {
+        _uiState.update { state ->
+            if (state.refreshErrorEvent?.id == eventId) {
+                state.copy(refreshErrorEvent = null)
+            } else {
+                state
+            }
+        }
     }
 
-    fun retryAllTimeSummary() {
-        _uiState.update { it.copy(allTimeSummary = Loadable.Loading) }
-        viewModelScope.launch { fetchAllTimeSummary() }
+    fun retryWeekSummary() {
+        val today = currentToday()
+        val (weekStart, weekEndExclusive) = weekBounds(today)
+        _uiState.update {
+            it.copy(
+                today = today,
+                todaySubtitle = CompanionFormatters.formatTodaySubtitle(today),
+                weekStart = weekStart,
+                weekEndExclusive = weekEndExclusive,
+                weekSummary = Loadable.Loading,
+            )
+        }
+        viewModelScope.launch {
+            fetchWeekSummary(weekStart, weekEndExclusive, keepContentOnError = false)
+        }
     }
 
-    fun retryMonthlyTrends() {
-        val year = _uiState.value.selectedYear
-        _uiState.update { it.copy(monthlyTrends = Loadable.Loading) }
-        viewModelScope.launch { fetchMonthlyTrends(year) }
+    fun retryWeeklyGoal() {
+        _uiState.update { it.copy(weeklyGoalKm = Loadable.Loading) }
+        viewModelScope.launch { fetchWeeklyGoal(keepContentOnError = false) }
+    }
+
+    fun retryStreaks() {
+        _uiState.update { it.copy(streaks = Loadable.Loading) }
+        viewModelScope.launch { fetchStreaks(keepContentOnError = false) }
+    }
+
+    fun retryCalendar() {
+        val today = currentToday()
+        _uiState.update {
+            it.copy(
+                today = today,
+                todaySubtitle = CompanionFormatters.formatTodaySubtitle(today),
+                sevenDayBars = Loadable.Loading,
+                yearlyTotal = Loadable.Loading,
+            )
+        }
+        viewModelScope.launch { fetchCalendarAndSevenDays(today, keepContentOnError = false) }
     }
 
     fun retryRecentActivities() {
         _uiState.update { it.copy(recentActivities = Loadable.Loading) }
-        viewModelScope.launch { fetchRecentActivities() }
+        viewModelScope.launch { fetchRecentActivities(keepContentOnError = false) }
+    }
+
+    fun retryFootprintProvinces() {
+        val year = currentToday().year
+        _uiState.update { it.copy(footprintProvinces = Loadable.Loading) }
+        viewModelScope.launch { fetchFootprintProvinces(year, keepContentOnError = false) }
+    }
+
+    fun onHealthVisible() {
+        isHealthVisible = true
+        loadHealth()
+    }
+
+    fun onHealthHidden() {
+        isHealthVisible = false
+        healthJob?.cancel()
+        healthJob = null
+        // Drop all in-memory health values immediately on leaving Today or backgrounding.
+        _uiState.update { it.copy(health = idleHealthState()) }
+    }
+
+    fun retryHealth() {
+        if (!healthAvailable) return
+        loadHealth()
+    }
+
+    private fun loadHealth() {
+        healthJob?.cancel()
+        if (!healthAvailable) {
+            _uiState.update { it.copy(health = TodayHealthState.Hidden) }
+            return
+        }
+        val source = healthDataSource
+        if (source == null) {
+            _uiState.update { it.copy(health = TodayHealthState.NeedsConnect) }
+            return
+        }
+        healthJob = viewModelScope.launch {
+            try {
+                if (source.availability() != HealthAvailability.AVAILABLE) {
+                    _uiState.update { it.copy(health = TodayHealthState.NeedsConnect) }
+                    return@launch
+                }
+                _uiState.update { it.copy(health = TodayHealthState.Loading) }
+                val granted = HealthMetric.grantedFrom(source.grantedPermissions())
+                val grantedToday = TODAY_HEALTH_METRICS.filterTo(LinkedHashSet()) { it in granted }
+                if (grantedToday.isEmpty()) {
+                    _uiState.update { it.copy(health = TodayHealthState.NeedsConnect) }
+                    return@launch
+                }
+                readTodayHealthMetrics(source, grantedToday)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                _uiState.update {
+                    it.copy(health = TodayHealthState.Error("暂时无法访问 Health Connect，请稍后重试"))
+                }
+            }
+        }
+    }
+
+    private suspend fun readTodayHealthMetrics(
+        source: HealthDataSource,
+        grantedToday: Set<HealthMetric>,
+    ) {
+        val now = clock.instant()
+        val zone = userZone
+        val today = now.atZone(zone).toLocalDate()
+        val window = HealthPolicy.dayWindow(today, zone, now)
+        val rows = LinkedHashMap<HealthMetric, HealthRowState>()
+        TODAY_HEALTH_METRICS.forEach { metric ->
+            rows[metric] = if (metric in grantedToday) HealthRowState.Loading else HealthRowState.NotAuthorized
+        }
+        fun publish() {
+            _uiState.update {
+                it.copy(
+                    health = TodayHealthState.Ready(
+                        date = today,
+                        zone = zone,
+                        rows = LinkedHashMap(rows),
+                    ),
+                )
+            }
+        }
+        publish()
+        var securityFailure = false
+        for (metric in TODAY_HEALTH_METRICS.filter { it in grantedToday }) {
+            rows[metric] = try {
+                source.read(metric, window)?.let { HealthRowState.Value(it) } ?: HealthRowState.NoData
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: SecurityException) {
+                securityFailure = true
+                HealthRowState.NotAuthorized
+            } catch (_: Exception) {
+                HealthRowState.Failed
+            }
+            coroutineContext.ensureActive()
+            publish()
+        }
+        if (securityFailure) {
+            val stillGranted = HealthMetric.grantedFrom(source.grantedPermissions())
+                .filterTo(LinkedHashSet()) { it in TODAY_HEALTH_METRICS }
+            if (stillGranted.isEmpty()) {
+                _uiState.update { it.copy(health = TodayHealthState.NeedsConnect) }
+            } else if (stillGranted != grantedToday) {
+                readTodayHealthMetrics(source, stillGranted)
+            }
+        }
     }
 
     private fun loadAll(showSkeleton: Boolean) {
-        val year = _uiState.value.selectedYear
+        val today = currentToday()
+        val (weekStart, weekEndExclusive) = weekBounds(today)
         _uiState.update { state ->
             if (showSkeleton) {
                 state.copy(
+                    today = today,
+                    todaySubtitle = CompanionFormatters.formatTodaySubtitle(today),
+                    weekStart = weekStart,
+                    weekEndExclusive = weekEndExclusive,
                     isRefreshing = false,
-                    yearSummary = Loadable.Loading,
-                    allTimeSummary = Loadable.Loading,
-                    monthlyTrends = Loadable.Loading,
+                    weekSummary = Loadable.Loading,
+                    weeklyGoalKm = Loadable.Loading,
+                    streaks = Loadable.Loading,
+                    sevenDayBars = Loadable.Loading,
+                    selectedBarIndex = null,
+                    yearlyTotal = Loadable.Loading,
                     recentActivities = Loadable.Loading,
+                    footprintProvinces = Loadable.Loading,
+                    refreshErrorEvent = null,
                 )
             } else {
-                state.copy(isRefreshing = true)
+                state.copy(
+                    today = today,
+                    todaySubtitle = CompanionFormatters.formatTodaySubtitle(today),
+                    weekStart = weekStart,
+                    weekEndExclusive = weekEndExclusive,
+                    isRefreshing = true,
+                )
             }
         }
+        val keepContent = !showSkeleton
         viewModelScope.launch {
+            val anyRefreshFailure = AtomicBoolean(false)
             listOf(
-                launch { fetchYearSummary(year) },
-                launch { fetchAllTimeSummary() },
-                launch { fetchMonthlyTrends(year) },
-                launch { fetchRecentActivities() },
+                launch {
+                    if (fetchWeekSummary(weekStart, weekEndExclusive, keepContent)) {
+                        anyRefreshFailure.set(true)
+                    }
+                },
+                launch {
+                    if (fetchWeeklyGoal(keepContent)) {
+                        anyRefreshFailure.set(true)
+                    }
+                },
+                launch {
+                    if (fetchStreaks(keepContent)) {
+                        anyRefreshFailure.set(true)
+                    }
+                },
+                launch {
+                    if (fetchCalendarAndSevenDays(today, keepContent)) {
+                        anyRefreshFailure.set(true)
+                    }
+                },
+                launch {
+                    if (fetchRecentActivities(keepContent)) {
+                        anyRefreshFailure.set(true)
+                    }
+                },
+                launch {
+                    if (fetchFootprintProvinces(today.year, keepContent)) {
+                        anyRefreshFailure.set(true)
+                    }
+                },
             ).joinAll()
-            _uiState.update { it.copy(isRefreshing = false) }
+
+            _uiState.update { state ->
+                val errorEvent = if (keepContent && anyRefreshFailure.get()) {
+                    RefreshErrorEvent(
+                        id = refreshErrorCounter.incrementAndGet(),
+                        message = "刷新失败",
+                    )
+                } else {
+                    state.refreshErrorEvent
+                }
+                state.copy(
+                    isRefreshing = false,
+                    refreshErrorEvent = errorEvent,
+                )
+            }
         }
     }
 
-    private suspend fun fetchYearSummary(year: Int) {
-        val token = yearSummaryToken.incrementAndGet()
+    private suspend fun fetchWeekSummary(
+        weekStart: LocalDate,
+        weekEndExclusive: LocalDate,
+        keepContentOnError: Boolean,
+    ): Boolean {
+        val token = weekSummaryToken.incrementAndGet()
         val result = runCatching {
             repository.getSummary(
-                dateFrom = isoYearStart(year),
-                dateTo = isoYearStart(year + 1),
+                dateFrom = weekStart.toString(),
+                dateTo = weekEndExclusive.toString(),
             )
         }
-        if (yearSummaryToken.get() != token) return
+        if (weekSummaryToken.get() != token) return false
+        var keptOnFailure = false
         _uiState.update { state ->
-            state.copy(
-                yearSummary = result.fold(
-                    onSuccess = { Loadable.Content(it) },
-                    onFailure = { Loadable.Error(errorMessage(it)) },
-                ),
+            val next = result.fold(
+                onSuccess = { Loadable.Content(it) },
+                onFailure = { err ->
+                    if (keepContentOnError && state.weekSummary is Loadable.Content) {
+                        keptOnFailure = true
+                        state.weekSummary
+                    } else {
+                        Loadable.Error(errorMessage(err))
+                    }
+                },
             )
+            state.copy(weekSummary = next)
         }
+        return keptOnFailure
     }
 
-    private suspend fun fetchAllTimeSummary() {
-        val token = allTimeToken.incrementAndGet()
-        val result = runCatching { repository.getSummary() }
-        if (allTimeToken.get() != token) return
+    private suspend fun fetchWeeklyGoal(keepContentOnError: Boolean): Boolean {
+        val token = goalToken.incrementAndGet()
+        val result = runCatching { repository.getGoals() }
+        if (goalToken.get() != token) return false
+        var keptOnFailure = false
         _uiState.update { state ->
-            state.copy(
-                allTimeSummary = result.fold(
-                    onSuccess = { Loadable.Content(it) },
-                    onFailure = { Loadable.Error(errorMessage(it)) },
-                ),
+            val next = result.fold(
+                onSuccess = { Loadable.Content(it.week) },
+                onFailure = { err ->
+                    if (keepContentOnError && state.weeklyGoalKm is Loadable.Content) {
+                        keptOnFailure = true
+                        state.weeklyGoalKm
+                    } else {
+                        Loadable.Error(errorMessage(err))
+                    }
+                },
             )
+            state.copy(weeklyGoalKm = next)
         }
+        return keptOnFailure
     }
 
-    private suspend fun fetchMonthlyTrends(year: Int) {
-        val token = trendsToken.incrementAndGet()
-        val result = runCatching {
-            repository.getTrends(
-                dateFrom = isoYearStart(year),
-                dateTo = isoYearStart(year + 1),
-                period = "month",
-            )
-        }
-        if (trendsToken.get() != token) return
+    private suspend fun fetchStreaks(keepContentOnError: Boolean): Boolean {
+        val token = streaksToken.incrementAndGet()
+        val result = runCatching { repository.getStreaks() }
+        if (streaksToken.get() != token) return false
+        var keptOnFailure = false
         _uiState.update { state ->
-            state.copy(
-                monthlyTrends = result.fold(
-                    onSuccess = { Loadable.Content(it) },
-                    onFailure = { Loadable.Error(errorMessage(it)) },
-                ),
+            val next = result.fold(
+                onSuccess = { Loadable.Content(it) },
+                onFailure = { err ->
+                    if (keepContentOnError && state.streaks is Loadable.Content) {
+                        keptOnFailure = true
+                        state.streaks
+                    } else {
+                        Loadable.Error(errorMessage(err))
+                    }
+                },
             )
+            state.copy(streaks = next)
         }
+        return keptOnFailure
     }
 
-    private suspend fun fetchRecentActivities() {
+    private suspend fun fetchCalendarAndSevenDays(
+        today: LocalDate,
+        keepContentOnError: Boolean,
+    ): Boolean {
+        val token = calendarToken.incrementAndGet()
+        val earliestDay = today.minusDays(SEVEN_DAYS_COUNT - 1L)
+        val needsPrevYear = earliestDay.year < today.year && earliestDay.year >= 1900
+
+        val (currentYearResult, prevYearResult) = coroutineScope {
+            val curDeferred = async { runCatching { repository.getCalendar(today.year) } }
+            val prevDeferred = if (needsPrevYear) {
+                async { runCatching { repository.getCalendar(earliestDay.year) } }
+            } else {
+                null
+            }
+            curDeferred.await() to prevDeferred?.await()
+        }
+        if (calendarToken.get() != token) return false
+
+        var keptOnFailure = false
+        _uiState.update { state ->
+            val nextYearly = currentYearResult.fold(
+                onSuccess = { cal ->
+                    Loadable.Content(
+                        YearlyTotalSummary(
+                            year = cal.year,
+                            distanceM = cal.distanceM,
+                            activityCount = cal.activityCount,
+                        ),
+                    )
+                },
+                onFailure = { err ->
+                    if (keepContentOnError && state.yearlyTotal is Loadable.Content) {
+                        keptOnFailure = true
+                        state.yearlyTotal
+                    } else {
+                        Loadable.Error(errorMessage(err))
+                    }
+                },
+            )
+
+            val barsFailure: Throwable? = currentYearResult.exceptionOrNull()
+                ?: prevYearResult?.exceptionOrNull()
+            val nextBars = if (barsFailure != null) {
+                if (keepContentOnError && state.sevenDayBars is Loadable.Content) {
+                    keptOnFailure = true
+                    state.sevenDayBars
+                } else {
+                    Loadable.Error(errorMessage(barsFailure))
+                }
+            } else {
+                val calendars = listOfNotNull(
+                    prevYearResult?.getOrNull(),
+                    currentYearResult.getOrNull(),
+                )
+                Loadable.Content(buildSevenDayBars(today, calendars))
+            }
+
+            state.copy(
+                sevenDayBars = nextBars,
+                yearlyTotal = nextYearly,
+            )
+        }
+        return keptOnFailure
+    }
+
+    private suspend fun fetchRecentActivities(keepContentOnError: Boolean): Boolean {
         val token = recentToken.incrementAndGet()
         val result = runCatching { repository.getActivities(limit = RECENT_LIMIT, offset = 0) }
-        if (recentToken.get() != token) return
+        if (recentToken.get() != token) return false
+        var keptOnFailure = false
         _uiState.update { state ->
-            state.copy(
-                recentActivities = result.fold(
-                    onSuccess = { Loadable.Content(it.items) },
-                    onFailure = { Loadable.Error(errorMessage(it)) },
-                ),
+            val next = result.fold(
+                onSuccess = { Loadable.Content(it.items.take(RECENT_LIMIT)) },
+                onFailure = { err ->
+                    if (keepContentOnError && state.recentActivities is Loadable.Content) {
+                        keptOnFailure = true
+                        state.recentActivities
+                    } else {
+                        Loadable.Error(errorMessage(err))
+                    }
+                },
             )
+            state.copy(recentActivities = next)
         }
+        return keptOnFailure
+    }
+
+    private suspend fun fetchFootprintProvinces(
+        year: Int,
+        keepContentOnError: Boolean,
+    ): Boolean {
+        val token = provincesToken.incrementAndGet()
+        val result = runCatching { repository.getFootprintProvinces(year = year) }
+        if (provincesToken.get() != token) return false
+        var keptOnFailure = false
+        _uiState.update { state ->
+            val next = result.fold(
+                onSuccess = { Loadable.Content(it) },
+                onFailure = { err ->
+                    if (keepContentOnError && state.footprintProvinces is Loadable.Content) {
+                        keptOnFailure = true
+                        state.footprintProvinces
+                    } else {
+                        Loadable.Error(errorMessage(err))
+                    }
+                },
+            )
+            state.copy(footprintProvinces = next)
+        }
+        return keptOnFailure
     }
 
     companion object {
-        const val RECENT_LIMIT = 5
+        const val RECENT_LIMIT = 3
+        private const val SEVEN_DAYS_COUNT = 7
 
-        fun factory(repository: CompanionRepository): ViewModelProvider.Factory =
+        val TODAY_HEALTH_METRICS: List<HealthMetric> = listOf(
+            HealthMetric.SLEEP,
+            HealthMetric.RESTING_HEART_RATE,
+            HealthMetric.HEART_RATE_VARIABILITY,
+            HealthMetric.STEPS,
+        )
+
+        fun buildSevenDayBars(
+            today: LocalDate,
+            calendars: List<CalendarData>,
+        ): List<SevenDayBar> {
+            val byDate = HashMap<String, Pair<Double, Int>>()
+            calendars.forEach { cal ->
+                cal.days.forEach { day ->
+                    byDate[day.date] = day.distanceM to day.activityCount
+                }
+            }
+            return (SEVEN_DAYS_COUNT - 1 downTo 0).map { offset ->
+                val date = today.minusDays(offset.toLong())
+                val entry = byDate[date.toString()]
+                SevenDayBar(
+                    date = date,
+                    distanceM = entry?.first ?: 0.0,
+                    activityCount = entry?.second ?: 0,
+                    isToday = offset == 0,
+                )
+            }
+        }
+
+        private fun resolveZone(timezoneId: String, fallback: ZoneId): ZoneId =
+            runCatching { ZoneId.of(timezoneId.trim()) }.getOrDefault(fallback)
+
+        fun factory(
+            repository: CompanionRepository,
+            timezoneId: String = ZoneId.systemDefault().id,
+            healthDataSource: HealthDataSource? = null,
+            healthAvailable: Boolean = healthDataSource != null,
+            clock: Clock = Clock.systemDefaultZone(),
+        ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                    DashboardViewModel(repository) as T
+                    DashboardViewModel(
+                        repository = repository,
+                        timezoneId = timezoneId,
+                        healthDataSource = healthDataSource,
+                        healthAvailable = healthAvailable,
+                        clock = clock,
+                    ) as T
             }
     }
 }

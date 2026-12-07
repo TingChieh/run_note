@@ -406,4 +406,130 @@ class CompanionApiClientTest {
         val netErr = runCatching { api.getProfile(baseUrl, "tok") }.exceptionOrNull()
         assertTrue(netErr is CompanionApiException.NetworkError)
     }
+
+    @Test
+    fun getCalendarStreaksAndGoalsParseValidPayloadsAndRejectMalformed() = runTest {
+        val baseUrl = server.url("/").toString().trimEnd('/')
+
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """
+                {
+                  "data": {
+                    "year": 2026,
+                    "metric": "distance",
+                    "days": [
+                      {
+                        "date": "2026-12-06",
+                        "activity_count": 1,
+                        "distance_m": "5200.500",
+                        "duration_sum_seconds": "1800.0",
+                        "known_duration_count": 1,
+                        "missing_duration_count": 0
+                      },
+                      {
+                        "date": "2026-12-07",
+                        "activity_count": 0,
+                        "distance_m": "0",
+                        "duration_sum_seconds": null,
+                        "known_duration_count": 0,
+                        "missing_duration_count": 0
+                      }
+                    ],
+                    "activity_count": 132,
+                    "distance_m": "812400.000",
+                    "date_assignment": "activity_local_date"
+                  },
+                  "error": null
+                }
+                """.trimIndent(),
+            ),
+        )
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """
+                {
+                  "data": {
+                    "today": "2026-12-07",
+                    "current_days": 2,
+                    "longest_days": 14,
+                    "current_weeks": 3,
+                    "longest_weeks": 8,
+                    "week": [
+                      { "date": "2026-12-07", "active": true }
+                    ]
+                  },
+                  "error": null
+                }
+                """.trimIndent(),
+            ),
+        )
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """
+                {
+                  "data": {
+                    "week": 30.0,
+                    "month": 120.5,
+                    "year": null
+                  },
+                  "error": null
+                }
+                """.trimIndent(),
+            ),
+        )
+
+        val cal = api.getCalendar(baseUrl, "tok-today", 2026)
+        val calReq = server.takeRequest()
+        assertEquals("Bearer tok-today", calReq.getHeader("Authorization"))
+        assertEquals("/api/v1/statistics/calendar?year=2026", calReq.path)
+        assertEquals(2026, cal.year)
+        assertEquals(132, cal.activityCount)
+        assertEquals(812_400.0, cal.distanceM, 0.01)
+        assertEquals(2, cal.days.size)
+        assertEquals("2026-12-06", cal.days[0].date)
+        assertEquals(5200.5, cal.days[0].distanceM, 0.01)
+        assertNull(cal.days[1].durationSumSeconds)
+
+        val streaks = api.getStreaks(baseUrl, "tok-today")
+        val streakReq = server.takeRequest()
+        assertEquals("/api/v1/statistics/streaks", streakReq.path)
+        assertEquals("2026-12-07", streaks.today)
+        assertEquals(3, streaks.currentWeeks)
+        assertEquals(2, streaks.currentDays)
+        assertEquals(1, streaks.week.size)
+        assertTrue(streaks.week[0].active)
+
+        val goals = api.getGoals(baseUrl, "tok-today")
+        val goalsReq = server.takeRequest()
+        assertEquals("/api/v1/me/running-goals", goalsReq.path)
+        assertEquals(30.0, goals.week!!, 0.001)
+        assertEquals(120.5, goals.month!!, 0.001)
+        assertNull(goals.year)
+
+        // Validation: out-of-range year rejected client-side
+        assertTrue(runCatching { api.getCalendar(baseUrl, "tok", 1899) }.exceptionOrNull() is CompanionApiException.Validation)
+
+        // Malformed responses: year mismatch, negative goal, bad metric
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"data":{"year":2025,"metric":"distance","days":[],"activity_count":0,"distance_m":0},"error":null}""",
+            ),
+        )
+        assertTrue(runCatching { api.getCalendar(baseUrl, "tok", 2026) }.exceptionOrNull() is CompanionApiException.InvalidResponse)
+
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"data":{"week":0,"month":null,"year":null},"error":null}""",
+            ),
+        )
+        assertTrue(runCatching { api.getGoals(baseUrl, "tok") }.exceptionOrNull() is CompanionApiException.InvalidResponse)
+
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"data":{"today":"not-a-date","current_days":0,"longest_days":0,"current_weeks":0,"longest_weeks":0,"week":[]},"error":null}""",
+            ),
+        )
+        assertTrue(runCatching { api.getStreaks(baseUrl, "tok") }.exceptionOrNull() is CompanionApiException.InvalidResponse)
+    }
 }

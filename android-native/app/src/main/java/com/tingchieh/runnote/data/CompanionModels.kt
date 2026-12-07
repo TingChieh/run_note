@@ -49,6 +49,48 @@ data class TrendsData(
 )
 
 @Serializable
+data class CalendarDayData(
+    val date: String,
+    val activityCount: Int,
+    val distanceM: Double,
+    val durationSumSeconds: Double?,
+    val knownDurationCount: Int,
+    val missingDurationCount: Int,
+)
+
+@Serializable
+data class CalendarData(
+    val year: Int,
+    val metric: String,
+    val days: List<CalendarDayData>,
+    val activityCount: Int,
+    val distanceM: Double,
+)
+
+@Serializable
+data class StreakDayData(
+    val date: String,
+    val active: Boolean,
+)
+
+@Serializable
+data class StreaksData(
+    val today: String,
+    val currentDays: Int,
+    val longestDays: Int,
+    val currentWeeks: Int,
+    val longestWeeks: Int,
+    val week: List<StreakDayData>,
+)
+
+@Serializable
+data class RunningGoalsData(
+    val week: Double? = null,
+    val month: Double? = null,
+    val year: Double? = null,
+)
+
+@Serializable
 enum class TemporalQuality(val wireValue: String) {
     COMPLETE("complete"),
     INCOMPLETE("incomplete"),

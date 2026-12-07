@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import com.tingchieh.runnote.auth.AuthUiState
 import com.tingchieh.runnote.data.ActivityItem
@@ -136,6 +137,25 @@ class ShellScreenshotTest {
                 )
             },
         )
+
+        override suspend fun getCalendar(year: Int) = com.tingchieh.runnote.data.CalendarData(
+            year = year,
+            metric = "distance",
+            days = emptyList(),
+            activityCount = 12,
+            distanceM = 84_200.0,
+        )
+
+        override suspend fun getStreaks() = com.tingchieh.runnote.data.StreaksData(
+            today = "2026-10-13",
+            currentDays = 2,
+            longestDays = 5,
+            currentWeeks = 3,
+            longestWeeks = 5,
+            week = emptyList(),
+        )
+
+        override suspend fun getGoals() = com.tingchieh.runnote.data.RunningGoalsData(week = 30.0)
 
         override suspend fun getActivities(limit: Int, offset: Int, category: String?) =
             ActivityListData(listOf(syntheticActivity()), 1, limit, offset)
@@ -322,7 +342,9 @@ class ShellScreenshotTest {
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("record_back").performClick()
             composeRule.waitForIdle()
-            composeRule.onNodeWithTag("today_footprint_card").performClick()
+            composeRule.onNodeWithTag("today_yearly_total").performScrollTo()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("today_footprint_card").performScrollTo().performClick()
         },
     )
 

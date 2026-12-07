@@ -93,6 +93,12 @@ class CompanionViewModelsTest {
         override suspend fun getSummary(dateFrom: String?, dateTo: String?): SummaryData = sampleSummaryStub()
         override suspend fun getTrends(dateFrom: String, dateTo: String, period: String): TrendsData =
             TrendsData(period, dateFrom, dateTo, emptyList())
+        override suspend fun getCalendar(year: Int): com.tingchieh.runnote.data.CalendarData =
+            com.tingchieh.runnote.data.CalendarData(year, "distance", emptyList(), 0, 0.0)
+        override suspend fun getStreaks(): com.tingchieh.runnote.data.StreaksData =
+            com.tingchieh.runnote.data.StreaksData("2026-10-13", 0, 0, 0, 0, emptyList())
+        override suspend fun getGoals(): com.tingchieh.runnote.data.RunningGoalsData =
+            com.tingchieh.runnote.data.RunningGoalsData()
         override suspend fun getActivities(limit: Int, offset: Int, category: String?): ActivityListData =
             ActivityListData(emptyList(), 0, limit, offset)
         override suspend fun getActivityCategories(): List<String> = emptyList()
@@ -116,45 +122,44 @@ class CompanionViewModelsTest {
     }
 
     @Test
-    fun dashboardIsolatesSectionFailuresAndDiscardsStaleYearResponses() = runTest {
-        val slow2025 = CompletableDeferred<SummaryData>()
+    fun dashboardIsolatesSectionFailuresAndDiscardsStaleResponses() = runTest {
+        val slowFirstSummary = CompletableDeferred<SummaryData>()
+        var summaryCalls = 0
         val repo = object : FakeCompanionRepository() {
-            override suspend fun getSummary(dateFrom: String?, dateTo: String?): SummaryData = when (dateFrom) {
-                "2025-01-01" -> slow2025.await()
-                "2024-01-01" -> sampleSummary(distanceM = 4_000.0, count = 1)
-                "2026-01-01" -> sampleSummary(distanceM = 10_200.0, count = 2)
-                else -> sampleSummary(distanceM = 42_000.0, count = 8)
+            override suspend fun getSummary(dateFrom: String?, dateTo: String?): SummaryData {
+                summaryCalls += 1
+                return if (summaryCalls == 1) {
+                    slowFirstSummary.await()
+                } else {
+                    sampleSummary(distanceM = 4_000.0, count = 1)
+                }
             }
 
-            override suspend fun getTrends(dateFrom: String, dateTo: String, period: String): TrendsData {
-                throw CompanionApiException.NetworkError("趋势接口超时")
+            override suspend fun getCalendar(year: Int): com.tingchieh.runnote.data.CalendarData {
+                throw CompanionApiException.NetworkError("日历接口超时")
             }
 
             override suspend fun getActivities(limit: Int, offset: Int, category: String?): ActivityListData =
                 ActivityListData(listOf(sampleActivity()), 1, limit, offset)
         }
 
-        val vm = DashboardViewModel(repo, initialYear = 2026, autoLoad = true)
+        val clock = java.time.Clock.fixed(java.time.Instant.parse("2026-12-07T02:00:00Z"), java.time.ZoneId.of("Asia/Shanghai"))
+        val vm = DashboardViewModel(repo, timezoneId = "Asia/Shanghai", clock = clock, autoLoad = true)
+        runCurrent()
+        // Trigger a retry before the first slow response finishes
+        vm.retryWeekSummary()
         advanceUntilIdle()
 
-        // Summary & recent succeed while trends fails independently
-        assertTrue(vm.uiState.value.yearSummary is Loadable.Content)
-        assertTrue(vm.uiState.value.allTimeSummary is Loadable.Content)
+        // Summary & recent succeed while calendar fails independently
+        assertTrue(vm.uiState.value.weekSummary is Loadable.Content)
         assertTrue(vm.uiState.value.recentActivities is Loadable.Content)
-        assertTrue(vm.uiState.value.monthlyTrends is Loadable.Error)
+        assertTrue(vm.uiState.value.sevenDayBars is Loadable.Error)
+        assertEquals(4_000.0, (vm.uiState.value.weekSummary as Loadable.Content).data.distanceM, 0.01)
 
-        // Rapid year switch: 2026 -> 2025 (slow) -> 2024 (fast)
-        vm.selectYear(2025)
-        vm.selectYear(2024)
+        // Completing stale first response must NOT overwrite newer data
+        slowFirstSummary.complete(sampleSummary(distanceM = 99_999.0, count = 99))
         advanceUntilIdle()
-        assertEquals(2024, vm.uiState.value.selectedYear)
-        assertEquals(4_000.0, (vm.uiState.value.yearSummary as Loadable.Content).data.distanceM, 0.01)
-
-        // Completing stale 2025 response must NOT overwrite 2024
-        slow2025.complete(sampleSummary(distanceM = 99_999.0, count = 99))
-        advanceUntilIdle()
-        assertEquals(2024, vm.uiState.value.selectedYear)
-        assertEquals(4_000.0, (vm.uiState.value.yearSummary as Loadable.Content).data.distanceM, 0.01)
+        assertEquals(4_000.0, (vm.uiState.value.weekSummary as Loadable.Content).data.distanceM, 0.01)
     }
 
     @Test
@@ -351,16 +356,18 @@ class CompanionViewModelsTest {
                 }
             }
 
-            DashboardViewModel(repo, initialYear = 2026, autoLoad = true)
+            val fixedClock = java.time.Clock.fixed(
+                java.time.Instant.parse("2026-12-07T02:00:00Z"),
+                java.time.ZoneId.of("Asia/Shanghai"),
+            )
+            DashboardViewModel(repo, timezoneId = "Asia/Shanghai", clock = fixedClock, autoLoad = true)
             val fpVm = FootprintsViewModel(repo, initialYear = 2026, autoLoad = false)
             fpVm.selectYear(2026)
             advanceUntilIdle()
 
-            assertEquals(3, capturedRanges.size)
-            capturedRanges.forEach { (from, to) ->
-                assertEquals("2026-01-01", from)
-                assertEquals("2027-01-01", to)
-            }
+            assertEquals(2, capturedRanges.size)
+            assertEquals("2026-12-07" to "2026-12-14", capturedRanges[0])
+            assertEquals("2026-01-01" to "2027-01-01", capturedRanges[1])
         } finally {
             Locale.setDefault(originalLocale)
         }

@@ -133,6 +133,9 @@ private class FakeProfileRepository(
 
     override suspend fun getSummary(dateFrom: String?, dateTo: String?): SummaryData = error("unused")
     override suspend fun getTrends(dateFrom: String, dateTo: String, period: String): TrendsData = error("unused")
+    override suspend fun getCalendar(year: Int): com.tingchieh.runnote.data.CalendarData = error("unused")
+    override suspend fun getStreaks(): com.tingchieh.runnote.data.StreaksData = error("unused")
+    override suspend fun getGoals(): com.tingchieh.runnote.data.RunningGoalsData = error("unused")
     override suspend fun getActivities(limit: Int, offset: Int, category: String?): ActivityListData = error("unused")
     override suspend fun getActivityCategories(): List<String> = error("unused")
     override suspend fun getActivityDetail(activityId: String): ActivityItem = error("unused")

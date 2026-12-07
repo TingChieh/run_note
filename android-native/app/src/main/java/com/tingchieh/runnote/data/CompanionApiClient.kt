@@ -45,6 +45,22 @@ interface CompanionApi {
         period: String = "month",
     ): TrendsData
 
+    suspend fun getCalendar(
+        serverUrl: String,
+        accessToken: String,
+        year: Int,
+    ): CalendarData
+
+    suspend fun getStreaks(
+        serverUrl: String,
+        accessToken: String,
+    ): StreaksData
+
+    suspend fun getGoals(
+        serverUrl: String,
+        accessToken: String,
+    ): RunningGoalsData
+
     suspend fun getActivities(
         serverUrl: String,
         accessToken: String,
@@ -176,6 +192,39 @@ class OkHttpCompanionApi(
             accessToken = accessToken,
         )
         return parseTrends(data.requireObject())
+    }
+
+    override suspend fun getCalendar(
+        serverUrl: String,
+        accessToken: String,
+        year: Int,
+    ): CalendarData {
+        if (year !in 1900..2100) {
+            throw CompanionApiException.Validation(message = "统计年份支持 1900–2100 年")
+        }
+        val data = getEnvelopeData(
+            serverUrl = serverUrl,
+            path = PATH_CALENDAR,
+            queryParams = mapOf("year" to year.toString()),
+            accessToken = accessToken,
+        )
+        return parseCalendar(data.requireObject(), expectedYear = year)
+    }
+
+    override suspend fun getStreaks(
+        serverUrl: String,
+        accessToken: String,
+    ): StreaksData {
+        val data = getEnvelopeData(serverUrl, PATH_STREAKS, emptyMap(), accessToken)
+        return parseStreaks(data.requireObject())
+    }
+
+    override suspend fun getGoals(
+        serverUrl: String,
+        accessToken: String,
+    ): RunningGoalsData {
+        val data = getEnvelopeData(serverUrl, PATH_RUNNING_GOALS, emptyMap(), accessToken)
+        return parseRunningGoals(data.requireObject())
     }
 
     override suspend fun getActivities(
@@ -615,6 +664,68 @@ class OkHttpCompanionApi(
         )
     }
 
+    internal fun parseCalendar(
+        obj: JsonObject,
+        expectedYear: Int? = null,
+    ): CalendarData {
+        val year = obj.requireNonNegativeInt("year")
+        if (year !in 1900..2100) throw CompanionApiException.InvalidResponse()
+        if (expectedYear != null && year != expectedYear) throw CompanionApiException.InvalidResponse()
+        val metric = obj.requireString("metric")
+        if (metric != "distance" && metric != "count") throw CompanionApiException.InvalidResponse()
+        val arr = obj["days"] as? JsonArray ?: throw CompanionApiException.InvalidResponse()
+        val days = arr.map { elem ->
+            val d = elem.requireObject()
+            CalendarDayData(
+                date = d.requireIsoDate("date"),
+                activityCount = d.requireNonNegativeInt("activity_count"),
+                distanceM = d.requireNonNegativeMetric("distance_m"),
+                durationSumSeconds = d.optionalNonNegativeMetric("duration_sum_seconds"),
+                knownDurationCount = d.requireNonNegativeInt("known_duration_count"),
+                missingDurationCount = d.requireNonNegativeInt("missing_duration_count"),
+            )
+        }
+        return CalendarData(
+            year = year,
+            metric = metric,
+            days = days,
+            activityCount = obj.requireNonNegativeInt("activity_count"),
+            distanceM = obj.requireNonNegativeMetric("distance_m"),
+        )
+    }
+
+    internal fun parseStreaks(obj: JsonObject): StreaksData {
+        val today = obj.requireIsoDate("today")
+        val arr = obj["week"] as? JsonArray ?: throw CompanionApiException.InvalidResponse()
+        val week = arr.map { elem ->
+            val d = elem.requireObject()
+            StreakDayData(
+                date = d.requireIsoDate("date"),
+                active = d.requireBoolean("active"),
+            )
+        }
+        return StreaksData(
+            today = today,
+            currentDays = obj.requireNonNegativeInt("current_days"),
+            longestDays = obj.requireNonNegativeInt("longest_days"),
+            currentWeeks = obj.requireNonNegativeInt("current_weeks"),
+            longestWeeks = obj.requireNonNegativeInt("longest_weeks"),
+            week = week,
+        )
+    }
+
+    internal fun parseRunningGoals(obj: JsonObject): RunningGoalsData = RunningGoalsData(
+        week = obj.optionalGoalTargetKm("week"),
+        month = obj.optionalGoalTargetKm("month"),
+        year = obj.optionalGoalTargetKm("year"),
+    )
+
+    private fun JsonObject.optionalGoalTargetKm(key: String): Double? {
+        val value = optionalNonNegativeMetric(key) ?: return null
+        if (value <= 0.0 || value > 100_000.0) throw CompanionApiException.InvalidResponse()
+        return value
+    }
+
     internal fun parseActivityList(
         obj: JsonObject,
         expectedLimit: Int,
@@ -1014,6 +1125,9 @@ class OkHttpCompanionApi(
     companion object {
         const val PATH_SUMMARY = "/api/v1/statistics/summary"
         const val PATH_TRENDS = "/api/v1/statistics/trends"
+        const val PATH_CALENDAR = "/api/v1/statistics/calendar"
+        const val PATH_STREAKS = "/api/v1/statistics/streaks"
+        const val PATH_RUNNING_GOALS = "/api/v1/me/running-goals"
         const val PATH_ACTIVITIES = "/api/v1/activities"
         const val PATH_ACTIVITY_SYNC = "/api/v1/activities/sync"
         const val PATH_ACTIVITY_CATEGORIES = "/api/v1/activities/categories"

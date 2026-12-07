@@ -21,6 +21,7 @@ import com.tingchieh.runnote.data.ProvinceCountData
 import com.tingchieh.runnote.data.ProvinceSummaryData
 import com.tingchieh.runnote.data.RoutePoint
 import com.tingchieh.runnote.data.RouteSegmentData
+import com.tingchieh.runnote.data.StreaksData
 import com.tingchieh.runnote.data.SummaryData
 import com.tingchieh.runnote.data.TemporalQuality
 import com.tingchieh.runnote.data.TrendBucket
@@ -36,6 +37,9 @@ import com.tingchieh.runnote.ui.companion.FootprintsContentState
 import com.tingchieh.runnote.ui.companion.FootprintsUiState
 import com.tingchieh.runnote.ui.companion.Loadable
 import com.tingchieh.runnote.ui.companion.RouteLoadState
+import com.tingchieh.runnote.ui.companion.SevenDayBar
+import com.tingchieh.runnote.ui.companion.TodayHealthState
+import com.tingchieh.runnote.ui.companion.YearlyTotalSummary
 import com.tingchieh.runnote.ui.screens.AccountScreen
 import com.tingchieh.runnote.ui.screens.ActivitiesScreen
 import com.tingchieh.runnote.ui.screens.ActivityDetailScreen
@@ -194,31 +198,51 @@ class CompanionScreenshotTest {
         assertTrue("Saved screenshot file $outFile must exist", outFile.length() > 0)
     }
 
+    private fun syntheticDashboardState(): DashboardUiState {
+        val today = java.time.LocalDate.of(2026, 12, 7)
+        val bars = (6 downTo 0).map { offset ->
+            val date = today.minusDays(offset.toLong())
+            SevenDayBar(
+                date = date,
+                distanceM = when (offset) {
+                    6 -> 5_100.0
+                    4 -> 7_400.0
+                    2 -> 0.0
+                    0 -> 5_100.0
+                    else -> 0.0
+                },
+                activityCount = if (offset in listOf(6, 4, 0)) 1 else 0,
+                isToday = offset == 0,
+            )
+        }
+        return DashboardUiState(
+            today = today,
+            weekSummary = Loadable.Content(syntheticSummary()),
+            weeklyGoalKm = Loadable.Content(30.0),
+            streaks = Loadable.Content(StreaksData("2026-12-07", 2, 10, 3, 6, emptyList())),
+            sevenDayBars = Loadable.Content(bars),
+            yearlyTotal = Loadable.Content(YearlyTotalSummary(2026, 812_400.0, 132)),
+            recentActivities = Loadable.Content(listOf(syntheticActivity())),
+            footprintProvinces = Loadable.Content(
+                ProvinceSummaryData(2026, 34, 12, 10, listOf(ProvinceCountData(310000, "上海市", 10))),
+            ),
+            health = TodayHealthState.NeedsConnect,
+        )
+    }
+
     @Test
     fun dashboardLightAndDarkScreenshots() {
-        val state = DashboardUiState(
-            selectedYear = 2026,
-            yearSummary = Loadable.Content(syntheticSummary()),
-            allTimeSummary = Loadable.Content(syntheticSummary()),
-            monthlyTrends = Loadable.Content(syntheticTrends()),
-            recentActivities = Loadable.Content(listOf(syntheticActivity())),
-        )
+        val state = syntheticDashboardState()
         captureAndAssertSurface("dashboard-light", darkTheme = false) {
-            DashboardScreen(state, {}, {}, {}, {}, {}, {}, {}, {}, {})
+            DashboardScreen(state, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, onOpenHealth = {}, onOpenFootprints = {})
         }
     }
 
     @Test
     fun dashboardDarkScreenshot() {
-        val state = DashboardUiState(
-            selectedYear = 2026,
-            yearSummary = Loadable.Content(syntheticSummary()),
-            allTimeSummary = Loadable.Content(syntheticSummary()),
-            monthlyTrends = Loadable.Content(syntheticTrends()),
-            recentActivities = Loadable.Content(listOf(syntheticActivity())),
-        )
+        val state = syntheticDashboardState()
         captureAndAssertSurface("dashboard-dark", darkTheme = true) {
-            DashboardScreen(state, {}, {}, {}, {}, {}, {}, {}, {}, {})
+            DashboardScreen(state, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, onOpenHealth = {}, onOpenFootprints = {})
         }
     }
 

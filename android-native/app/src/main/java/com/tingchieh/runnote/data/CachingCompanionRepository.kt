@@ -46,6 +46,21 @@ class CachingCompanionRepository(
             remote.getTrends(dateFrom, dateTo, period)
         }
 
+    override suspend fun getCalendar(year: Int): CalendarData =
+        snapshotted("calendar:$year", CalendarData.serializer()) {
+            remote.getCalendar(year)
+        }
+
+    override suspend fun getStreaks(): StreaksData =
+        snapshotted("streaks", StreaksData.serializer()) {
+            remote.getStreaks()
+        }
+
+    override suspend fun getGoals(): RunningGoalsData =
+        snapshotted("goals", RunningGoalsData.serializer()) {
+            remote.getGoals()
+        }
+
     override suspend fun getActivities(limit: Int, offset: Int, category: String?): ActivityListData =
         networkFirst(
             fetch = { remote.getActivities(limit, offset, category) },

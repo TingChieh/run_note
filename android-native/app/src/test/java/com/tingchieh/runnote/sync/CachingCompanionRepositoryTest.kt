@@ -7,6 +7,8 @@ import com.tingchieh.runnote.data.ActivityRouteData
 import com.tingchieh.runnote.data.AllFootprintStatus
 import com.tingchieh.runnote.data.AllFootprintsData
 import com.tingchieh.runnote.data.Avatar
+import com.tingchieh.runnote.data.CalendarData
+import com.tingchieh.runnote.data.CalendarDayData
 import com.tingchieh.runnote.data.CachingCompanionRepository
 import com.tingchieh.runnote.data.CompanionApiException
 import com.tingchieh.runnote.data.CompanionRepository
@@ -16,6 +18,9 @@ import com.tingchieh.runnote.data.FootprintMode
 import com.tingchieh.runnote.data.FootprintTrackFeature
 import com.tingchieh.runnote.data.ProvinceSummaryData
 import com.tingchieh.runnote.data.RoutePoint
+import com.tingchieh.runnote.data.RunningGoalsData
+import com.tingchieh.runnote.data.StreakDayData
+import com.tingchieh.runnote.data.StreaksData
 import com.tingchieh.runnote.data.SummaryData
 import com.tingchieh.runnote.data.TrendsData
 import com.tingchieh.runnote.data.UserProfile
@@ -51,6 +56,9 @@ class CachingCompanionRepositoryTest {
     private class Remote : CompanionRepository {
         var failure: CompanionApiException? = null
         var summary: SummaryData? = null
+        var calendars: MutableMap<Int, CalendarData> = mutableMapOf()
+        var streaks: StreaksData? = null
+        var goals: RunningGoalsData? = null
         var all: AllFootprintsData? = null
         var activities = ActivityListData(emptyList(), 0, 20, 0)
         private fun <T> answer(value: T?): T {
@@ -59,6 +67,9 @@ class CachingCompanionRepositoryTest {
         }
         override suspend fun getSummary(dateFrom: String?, dateTo: String?) = answer(summary)
         override suspend fun getTrends(dateFrom: String, dateTo: String, period: String): TrendsData = answer(null)
+        override suspend fun getCalendar(year: Int): CalendarData = answer(calendars[year])
+        override suspend fun getStreaks(): StreaksData = answer(streaks)
+        override suspend fun getGoals(): RunningGoalsData = answer(goals)
         override suspend fun getActivities(limit: Int, offset: Int, category: String?) = answer(activities)
         override suspend fun getActivityCategories(): List<String> = answer(listOf("有氧"))
         override suspend fun getActivityDetail(activityId: String): ActivityItem = answer(activity(1))
@@ -176,5 +187,49 @@ class CachingCompanionRepositoryTest {
         CachingCompanionRepository(slowRemote, cache, Dispatchers.Unconfined).getSummary()
         remote.failure = CompanionApiException.NetworkError("断网")
         assertTrue(runCatching { repo.getSummary() }.isFailure)
+    }
+
+    @Test
+    fun calendarStreaksAndGoalsUseExpectedCacheKeysAndServeOffline() = runTest {
+        val cal2026 = CalendarData(
+            year = 2026,
+            metric = "distance",
+            days = listOf(CalendarDayData("2026-12-07", 1, 5_200.0, 1_800.0, 1, 0)),
+            activityCount = 132,
+            distanceM = 812_400.0,
+        )
+        val streakData = StreaksData(
+            today = "2026-12-07",
+            currentDays = 2,
+            longestDays = 10,
+            currentWeeks = 3,
+            longestWeeks = 6,
+            week = listOf(StreakDayData("2026-12-07", true)),
+        )
+        val goalsData = RunningGoalsData(week = 30.0, month = 120.0, year = 1000.0)
+        remote.calendars[2026] = cal2026
+        remote.streaks = streakData
+        remote.goals = goalsData
+
+        assertEquals(cal2026, repo.getCalendar(2026))
+        assertEquals(streakData, repo.getStreaks())
+        assertEquals(goalsData, repo.getGoals())
+        assertFalse(repo.servingCache.value)
+
+        // Verify exact cache snapshot keys required by Slice 2 contract
+        val lease = cache.currentLease()!!
+        assertEquals(cal2026, cache.readSnapshot(lease, "calendar:2026", CalendarData.serializer())?.value)
+        assertEquals(streakData, cache.readSnapshot(lease, "streaks", StreaksData.serializer())?.value)
+        assertEquals(goalsData, cache.readSnapshot(lease, "goals", RunningGoalsData.serializer())?.value)
+
+        // Offline fallback serves cached values and marks servingCache = true
+        remote.failure = CompanionApiException.NetworkError("断网")
+        assertEquals(cal2026, repo.getCalendar(2026))
+        assertTrue(repo.servingCache.value)
+        assertEquals(streakData, repo.getStreaks())
+        assertEquals(goalsData, repo.getGoals())
+
+        // Uncached year fails cleanly offline
+        assertTrue(runCatching { repo.getCalendar(2025) }.exceptionOrNull() is CompanionApiException.NetworkError)
     }
 }

@@ -137,6 +137,7 @@ data class RunNoteTopBarAction(
 @Immutable
 data class RunNoteTopBarConfig(
     val title: String,
+    val subtitle: String? = null,
     val navigationBackTag: String? = null,
     val onNavigateBack: (() -> Unit)? = null,
     val actions: List<RunNoteTopBarAction> = emptyList(),
@@ -295,17 +296,64 @@ private fun RunNoteTopAppBar(
     windowInsets: WindowInsets,
     scrollBehavior: androidx.compose.material3.TopAppBarScrollBehavior,
 ) {
+    val density = LocalDensity.current
     TopAppBar(
         title = {
-            Text(
-                text = config.title,
-                style = MaterialTheme.typography.titleLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .semantics { heading() }
-                    .testTag("shell_top_bar_title"),
-            )
+            val subtitle = config.subtitle?.takeIf { it.isNotBlank() }
+            if (subtitle == null) {
+                Text(
+                    text = config.title,
+                    style = MaterialTheme.typography.titleLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .semantics { heading() }
+                        .testTag("shell_top_bar_title"),
+                )
+            } else if (density.fontScale > RunNoteTheme.androidTypography.METRIC_MAX_FONT_SCALE) {
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
+                ) {
+                    Text(
+                        text = config.title,
+                        style = MaterialTheme.typography.titleLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .semantics { heading() }
+                            .testTag("shell_top_bar_title"),
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("shell_top_bar_subtitle"),
+                    )
+                }
+            } else {
+                Column {
+                    Text(
+                        text = config.title,
+                        style = MaterialTheme.typography.titleLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .semantics { heading() }
+                            .testTag("shell_top_bar_title"),
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("shell_top_bar_subtitle"),
+                    )
+                }
+            }
         },
         navigationIcon = {
             val onBack = config.onNavigateBack
