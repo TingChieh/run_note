@@ -69,7 +69,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
-import java.time.ZoneId
 
 @Composable
 fun ProfileRoute(
@@ -123,7 +122,7 @@ fun ProfileRoute(
         onDisplayNameChange = vm::onDisplayNameChange,
         onBioChange = vm::onBioChange,
         onTimezoneChange = vm::onTimezoneChange,
-        onUseDeviceTimezone = { vm.onTimezoneChange(ZoneId.systemDefault().id) },
+        onUseDeviceTimezone = vm::useDeviceTimezone,
         onSaveProfile = vm::saveProfile,
         onPickAvatar = {
             pickPhotoLauncher.launch(
@@ -469,11 +468,12 @@ private fun BasicProfileSection(
                 modifier = Modifier.testTag("profile_display_name_input"),
             )
 
+            val bioCodePointCount = state.bio.codePointCount(0, state.bio.length)
             RunNoteTextField(
                 value = state.bio,
                 onValueChange = onBioChange,
                 label = "个人简介",
-                supportingText = "${state.bio.length}/${ProfileViewModel.BIO_MAX_LENGTH}",
+                supportingText = "$bioCodePointCount/${ProfileViewModel.BIO_MAX_LENGTH}",
                 errorText = state.bioError,
                 enabled = !state.isSavingProfile,
                 singleLine = false,

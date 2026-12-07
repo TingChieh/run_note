@@ -190,6 +190,26 @@ class ProfileViewModel(
         }
     }
 
+    /**
+     * Applies the device's system timezone only when it is a valid IANA zone key accepted by the
+     * backend. Fixed-offset IDs (such as `+08:00` or `GMT+08:00`) are rejected with an inline
+     * error without overwriting the current valid timezone value.
+     */
+    fun useDeviceTimezone(deviceZone: ZoneId = displayZone()) {
+        val id = deviceZone.id.trim()
+        if (isValidIanaTimezone(id)) {
+            onTimezoneChange(id)
+        } else {
+            _uiState.update {
+                it.copy(
+                    timezoneError = "当前设备时区（$id）不是标准 IANA 时区，请手动选择或输入（例如 Asia/Shanghai）",
+                    profileError = null,
+                    profileSuccess = null,
+                )
+            }
+        }
+    }
+
     fun saveProfile() {
         val state = _uiState.value
         val current = state.profile ?: return
@@ -199,12 +219,15 @@ class ProfileViewModel(
         val bio = state.bio
         val trimmedTz = state.timezone.trim()
 
+        val nameLen = trimmedName.codePointCount(0, trimmedName.length)
+        val bioLen = bio.codePointCount(0, bio.length)
+
         val nameErr = when {
-            trimmedName.isEmpty() || trimmedName.length > DISPLAY_NAME_MAX_LENGTH ->
+            nameLen == 0 || nameLen > DISPLAY_NAME_MAX_LENGTH ->
                 "显示名称需为 1–$DISPLAY_NAME_MAX_LENGTH 个字符"
             else -> null
         }
-        val bioErr = if (bio.length > BIO_MAX_LENGTH) {
+        val bioErr = if (bioLen > BIO_MAX_LENGTH) {
             "个人简介不能超过 $BIO_MAX_LENGTH 个字符"
         } else {
             null
@@ -650,8 +673,9 @@ class ProfileViewModel(
         )
 
         fun isValidIanaTimezone(raw: String): Boolean {
-            if (raw.isBlank()) return false
-            return runCatching { ZoneId.of(raw) }.isSuccess
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty() || trimmed.length > TIMEZONE_MAX_LENGTH) return false
+            return trimmed in ZoneId.getAvailableZoneIds()
         }
 
         fun factory(

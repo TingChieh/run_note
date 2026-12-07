@@ -511,6 +511,116 @@ class ProfileViewModelTest {
             Dispatchers.resetMain()
         }
     }
+
+    @Test
+    fun ianaTimezoneValidationMatchesBackendAndRejectsFixedOffsets() {
+        for (valid in listOf("Asia/Shanghai", "UTC", "America/Los_Angeles", "Etc/GMT-8", " Asia/Tokyo ")) {
+            assertTrue("Expected valid IANA timezone: $valid", ProfileViewModel.isValidIanaTimezone(valid))
+        }
+        for (invalid in listOf("+08:00", "-05:00", "GMT+08:00", "GMT+8", "UTC+08:00", "Z", "", "   ", "Mars/Olympus")) {
+            assertFalse("Expected rejected timezone: $invalid", ProfileViewModel.isValidIanaTimezone(invalid))
+        }
+    }
+
+    @Test
+    fun useDeviceTimezoneAppliesValidIanaAndRejectsFixedOffsetWithoutLeavingInvalidValue() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            val repo = FakeProfileRepository()
+            var deviceZone: ZoneId = ZoneId.of("+08:00")
+            val vm = ProfileViewModel(
+                repository = repo,
+                displayZone = { deviceZone },
+            )
+            advanceUntilIdle()
+            assertEquals("Asia/Shanghai", vm.uiState.value.timezone)
+
+            // Fixed-offset "+08:00": keeps previous valid timezone and sets inline error
+            vm.useDeviceTimezone()
+            assertEquals("Asia/Shanghai", vm.uiState.value.timezone)
+            assertNotNull(vm.uiState.value.timezoneError)
+            assertTrue(vm.uiState.value.timezoneError!!.contains("+08:00"))
+
+            // Fixed-offset "GMT+08:00": also rejected without leaving invalid value
+            deviceZone = ZoneId.of("GMT+08:00")
+            vm.useDeviceTimezone()
+            assertEquals("Asia/Shanghai", vm.uiState.value.timezone)
+            assertNotNull(vm.uiState.value.timezoneError)
+
+            // Saving an edited display name is not blocked because timezone stayed valid
+            vm.onDisplayNameChange("新昵称")
+            vm.saveProfile()
+            advanceUntilIdle()
+            assertEquals(1, repo.updateProfileCalls)
+            assertNull(vm.uiState.value.timezoneError)
+            assertEquals("Asia/Shanghai", vm.uiState.value.profile?.timezone)
+
+            // Valid IANA device zone is applied cleanly
+            deviceZone = ZoneId.of("Asia/Tokyo")
+            vm.useDeviceTimezone()
+            assertEquals("Asia/Tokyo", vm.uiState.value.timezone)
+            assertNull(vm.uiState.value.timezoneError)
+            vm.saveProfile()
+            advanceUntilIdle()
+            assertEquals(2, repo.updateProfileCalls)
+            assertEquals("Asia/Tokyo", vm.uiState.value.profile?.timezone)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun displayNameAndBioValidationCountUnicodeCodePoints() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            val repo = FakeProfileRepository()
+            val vm = ProfileViewModel(repository = repo)
+            advanceUntilIdle()
+
+            val runnerEmoji = "\uD83C\uDFC3" // 1 Unicode code point, 2 UTF-16 code units
+            assertEquals(2, runnerEmoji.length)
+
+            // 80 emoji display name (160 UTF-16 units) and 300 emoji bio (600 UTF-16 units) accepted
+            val name80 = runnerEmoji.repeat(80)
+            val bio300 = runnerEmoji.repeat(300)
+            vm.onDisplayNameChange(name80)
+            vm.onBioChange(bio300)
+            vm.saveProfile()
+            advanceUntilIdle()
+            assertEquals(1, repo.updateProfileCalls)
+            assertNull(vm.uiState.value.displayNameError)
+            assertNull(vm.uiState.value.bioError)
+            assertEquals(name80, vm.uiState.value.profile?.displayName)
+            assertEquals(bio300, vm.uiState.value.profile?.bio)
+
+            // 81 emoji display name rejected
+            vm.onDisplayNameChange(runnerEmoji.repeat(81))
+            vm.saveProfile()
+            advanceUntilIdle()
+            assertEquals(1, repo.updateProfileCalls)
+            assertNotNull(vm.uiState.value.displayNameError)
+
+            // 500 emoji bio accepted, 501 emoji bio rejected
+            vm.onDisplayNameChange("正常名称")
+            val bio500 = runnerEmoji.repeat(500)
+            vm.onBioChange(bio500)
+            vm.saveProfile()
+            advanceUntilIdle()
+            assertEquals(2, repo.updateProfileCalls)
+            assertNull(vm.uiState.value.bioError)
+            assertEquals(bio500, vm.uiState.value.profile?.bio)
+
+            vm.onBioChange(runnerEmoji.repeat(501))
+            vm.saveProfile()
+            advanceUntilIdle()
+            assertEquals(2, repo.updateProfileCalls)
+            assertNotNull(vm.uiState.value.bioError)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -779,5 +889,47 @@ class ProfileAndAccountUiTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("profile_current_password_input").assertTextContains("")
         storeOwner.viewModelStore.clear()
+    }
+
+    @Test
+    fun bioCounterDisplaysUnicodeCodePointCountInProfileScreen() {
+        val emojiBio = "\uD83C\uDFC3".repeat(5) // 5 code points, 10 UTF-16 units
+        val profile = FakeProfileRepository().profile
+
+        composeRule.setContent {
+            RunNoteTheme(darkTheme = false) {
+                ProfileScreen(
+                    section = ProfileSection.BASIC,
+                    state = ProfileUiState(
+                        isLoading = false,
+                        profile = profile,
+                        displayName = profile.displayName,
+                        bio = emojiBio,
+                        timezone = profile.timezone,
+                    ),
+                    serverUrl = "https://run.example.test",
+                    onRetryLoad = {},
+                    onDisplayNameChange = {},
+                    onBioChange = {},
+                    onTimezoneChange = {},
+                    onUseDeviceTimezone = {},
+                    onSaveProfile = {},
+                    onPickAvatar = {},
+                    onDeleteAvatar = {},
+                    onUsernameChange = {},
+                    onSaveUsername = {},
+                    onCurrentPasswordChange = {},
+                    onNewPasswordChange = {},
+                    onConfirmPasswordChange = {},
+                    onToggleCurrentPasswordVisibility = {},
+                    onToggleNewPasswordVisibility = {},
+                    onToggleConfirmPasswordVisibility = {},
+                    onSavePassword = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("5/500", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("10/500", useUnmergedTree = true).assertDoesNotExist()
     }
 }
