@@ -28,6 +28,7 @@ import com.tingchieh.runnote.recording.inMemoryRecordingStateDb
 import com.tingchieh.runnote.recording.sessionIds
 import com.tingchieh.runnote.server.HealthCheckResult
 import com.tingchieh.runnote.server.InMemoryServerConfigStore
+import com.tingchieh.runnote.server.ServerConfig
 import com.tingchieh.runnote.server.ServerHealthChecker
 import com.tingchieh.runnote.server.ServerSource
 import com.tingchieh.runnote.testing.session
@@ -377,5 +378,71 @@ class ServerSettingsUiTest {
             .assertIsDisplayed()
             .assertTextContains("http://10.0.2.2:8000", substring = true)
         composeRule.onNodeWithTag("server_input_http_warning").assertIsDisplayed()
+    }
+
+    @Test
+    fun recordingInProgressDisablesSwitchAnywayAndConfirmSwitchButtons() {
+        var switchedAnyway = 0
+        var confirmedSwitch = 0
+        val current = ServerConfig(official, ServerSource.OFFICIAL)
+
+        composeRule.setContent {
+            RunNoteTheme(darkTheme = false) {
+                ServerSettingsScreen(
+                    state = ServerSettingsUiState(
+                        current = current,
+                        officialUrl = official,
+                        input = "https://self.example.test",
+                        step = ServerSettingsStep.CheckFailed("https://self.example.test", "连接超时"),
+                    ),
+                    onInputChange = {},
+                    onSave = {},
+                    onCancel = {},
+                    onRestoreOfficial = {},
+                    onRetryCheck = {},
+                    onSwitchWithoutCheck = { switchedAnyway++ },
+                    onDismissStep = {},
+                    onConfirmSwitch = { confirmedSwitch++ },
+                    recordingInProgress = true,
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("server_switch_anyway").performScrollTo().assertIsNotEnabled()
+        assertEquals(0, switchedAnyway)
+        assertEquals(0, confirmedSwitch)
+    }
+
+    @Test
+    fun recordingInProgressDisablesConfirmDialogSwitchButton() {
+        var confirmedSwitch = 0
+        val current = ServerConfig(official, ServerSource.OFFICIAL)
+
+        composeRule.setContent {
+            RunNoteTheme(darkTheme = false) {
+                ServerSettingsScreen(
+                    state = ServerSettingsUiState(
+                        current = current,
+                        officialUrl = official,
+                        input = "https://self.example.test",
+                        step = ServerSettingsStep.Confirming("https://self.example.test", healthChecked = true),
+                    ),
+                    onInputChange = {},
+                    onSave = {},
+                    onCancel = {},
+                    onRestoreOfficial = {},
+                    onRetryCheck = {},
+                    onSwitchWithoutCheck = {},
+                    onDismissStep = {},
+                    onConfirmSwitch = { confirmedSwitch++ },
+                    recordingInProgress = true,
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("server_confirm_text")
+            .assertTextContains("正在记录跑步", substring = true)
+        composeRule.onNodeWithTag("server_confirm_switch").assertIsNotEnabled()
+        assertEquals(0, confirmedSwitch)
     }
 }

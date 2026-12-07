@@ -409,7 +409,7 @@ class AuthViewModel(
             Triple(uiSessionEpoch, op, current.authSessionEpoch)
         }
         viewModelScope.launch {
-            val result = repository.refreshSession()
+            val result = repository.refreshSession(forceRefresh = true)
             synchronized(stateLock) {
                 if (uiSessionEpoch != startEpoch || activeRefreshOpId != opId) return@synchronized
                 val state = _uiState.value as? AuthUiState.Authenticated ?: return@synchronized
@@ -450,7 +450,7 @@ class AuthViewModel(
             Triple(uiSessionEpoch, op, current.authSessionEpoch)
         }
         viewModelScope.launch {
-            val result = repository.refreshSession()
+            val result = repository.refreshSession(forceRefresh = true)
             synchronized(stateLock) {
                 if (uiSessionEpoch != startEpoch || activeRefreshOpId != opId) return@synchronized
                 val state = _uiState.value as? AuthUiState.Authenticated ?: return@synchronized

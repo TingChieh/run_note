@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -27,7 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tingchieh.runnote.ui.components.RunNoteBannerTone
@@ -142,16 +143,19 @@ fun AppearanceScreen(
                         RunNoteListRow(
                             headline = "使用系统取色",
                             supportingText = "跟随系统壁纸调整界面配色；图表、地图、健康指标与记录状态保持固定配色",
-                            onClick = { onSetUseSystemColor(!preference.useSystemColor) },
                             trailingContent = {
                                 Switch(
                                     checked = preference.useSystemColor,
-                                    onCheckedChange = onSetUseSystemColor,
-                                    modifier = Modifier
-                                        .testTag("appearance_system_color_switch")
-                                        .semantics { contentDescription = "使用系统取色" },
+                                    onCheckedChange = null,
                                 )
                             },
+                            itemModifier = Modifier
+                                .toggleable(
+                                    value = preference.useSystemColor,
+                                    role = Role.Switch,
+                                    onValueChange = onSetUseSystemColor,
+                                )
+                                .testTag("appearance_system_color_switch"),
                             modifier = Modifier.testTag("appearance_system_color_row"),
                         )
                     }

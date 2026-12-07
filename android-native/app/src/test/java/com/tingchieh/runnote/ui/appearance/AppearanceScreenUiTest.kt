@@ -3,10 +3,17 @@ package com.tingchieh.runnote.ui.appearance
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -64,7 +71,13 @@ class AppearanceScreenUiTest {
         assertFalse(observedDark)
         assertEquals(blueDynamicLight.primary, observedPrimary)
         val fixedLightDataPrimary = observedFixedDataPrimary
-        composeRule.onNodeWithTag("appearance_system_color_switch").assertIsDisplayed().assertIsOn()
+        // Single TalkBack focus stop: exactly one toggleable Switch node containing headline + state.
+        composeRule.onAllNodes(isToggleable()).assertCountEquals(1)
+        composeRule.onNodeWithTag("appearance_system_color_switch")
+            .assertIsDisplayed()
+            .assertIsOn()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
+        composeRule.onAllNodesWithText("使用系统取色").assertCountEquals(1)
         composeRule.onNodeWithTag("appearance_system_color_unavailable").assertDoesNotExist()
 
         // Toggle system color OFF -> immediately falls back to brand scheme, fixed color stays fixed

@@ -510,6 +510,71 @@ class AuthViewModelTest {
         assertNull(unauth.errorMessage)
         assertNull(store.readSession())
     }
+
+    @Test
+    fun overlappingOnProfileUpdatedCallsPreserveLatestUserMetadataAcrossRefreshRotation() = runTest(testDispatcher) {
+        val api = FakeMobileAuthApi()
+        val store = FakeTokenStore()
+        val repo = MobileAuthRepository(api, store, "Test", "2.8.0", true)
+        val vm = AuthViewModel(repo, "http://10.0.2.2:8000")
+        runCurrent()
+
+        vm.onEmailChange("runner@example.test")
+        vm.onPasswordChange("valid-password-12345")
+        api.nextLogin = Result.success(sampleAuthData("access-1", "refresh-1"))
+        vm.submitLogin()
+        runCurrent()
+
+        val baseUser = (vm.uiState.value as AuthUiState.Authenticated).session.user
+        val firstRefreshStarted = CompletableDeferred<Unit>()
+        val releaseFirstRefresh = CompletableDeferred<MobileAuthData>()
+        val secondRefreshStarted = CompletableDeferred<Unit>()
+        val releaseSecondRefresh = CompletableDeferred<MobileAuthData>()
+        var refreshCalls = 0
+        api.refreshHandler = {
+            refreshCalls++
+            if (refreshCalls == 1) {
+                firstRefreshStarted.complete(Unit)
+                releaseFirstRefresh.await()
+            } else {
+                secondRefreshStarted.complete(Unit)
+                releaseSecondRefresh.await()
+            }
+        }
+
+        // 1) First profile edit (name changed, old avatar v1) starts refresh #1
+        val userAfterSave = baseUser.copy(displayName = "新名字", avatarUrl = "/api/v1/me/avatar?v=v1")
+        vm.onProfileUpdated(userAfterSave)
+        runCurrent()
+        firstRefreshStarted.await()
+
+        // 2) Second profile edit (merged name + new avatar v2) arrives while refresh #1 is in flight
+        val userAfterAvatar = userAfterSave.copy(avatarUrl = "/api/v1/me/avatar?v=v2")
+        vm.onProfileUpdated(userAfterAvatar)
+        runCurrent()
+
+        // 3) Refresh #1 returns stale server user (v1); TokenStore and AuthViewModel must keep v2
+        releaseFirstRefresh.complete(
+            sampleAuthData("access-2", "refresh-2").copy(user = userAfterSave),
+        )
+        runCurrent()
+        assertEquals("/api/v1/me/avatar?v=v2", store.readSession()?.user?.avatarUrl)
+        assertEquals("/api/v1/me/avatar?v=v2", (vm.uiState.value as AuthUiState.Authenticated).session.user.avatarUrl)
+
+        // 4) Refresh #2 must NOT short-circuit on refresh-1 rotation; it runs against refresh-2
+        secondRefreshStarted.await()
+        releaseSecondRefresh.complete(
+            sampleAuthData("access-3", "refresh-3").copy(user = userAfterAvatar),
+        )
+        runCurrent()
+
+        assertEquals(2, refreshCalls)
+        val settled = vm.uiState.value as AuthUiState.Authenticated
+        assertEquals("access-3", settled.session.accessToken)
+        assertEquals("新名字", settled.session.user.displayName)
+        assertEquals("/api/v1/me/avatar?v=v2", settled.session.user.avatarUrl)
+        assertEquals("/api/v1/me/avatar?v=v2", store.readSession()?.user?.avatarUrl)
+    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)

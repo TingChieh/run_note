@@ -184,6 +184,7 @@ fun ServerSettingsScreen(
             append("本机的登录状态、会话凭据和离线缓存将被清除，需要在新服务器重新登录。")
             append("尚未上传的跑步记录会保留在本机，只有切回原服务器并登录同一账号后才会继续上传。")
             if (!confirming.healthChecked) append("\n\n未通过连接检查，切换后可能暂时无法登录。")
+            if (recordingInProgress) append("\n\n正在记录跑步，结束或放弃后才能切换服务器。")
         }
         AlertDialog(
             onDismissRequest = onDismissStep,
@@ -205,6 +206,7 @@ fun ServerSettingsScreen(
             confirmButton = {
                 TextButton(
                     onClick = onConfirmSwitch,
+                    enabled = !recordingInProgress,
                     modifier = Modifier
                         .defaultMinSize(minHeight = RunNoteTheme.dimens.touchMin)
                         .testTag("server_confirm_switch"),
@@ -212,7 +214,11 @@ fun ServerSettingsScreen(
                     Text(
                         text = "清除并切换",
                         style = MaterialTheme.typography.labelLarge,
-                        color = fixed.error,
+                        color = if (recordingInProgress) {
+                            scheme.onSurface.copy(alpha = RunNoteTheme.opacity.disabled)
+                        } else {
+                            fixed.error
+                        },
                     )
                 }
             },
@@ -401,6 +407,7 @@ private fun ServerSettingsBody(
                             text = "仍然切换（跳过连接检查）",
                             onClick = onSwitchWithoutCheck,
                             emphasis = RunNoteButtonEmphasis.Outlined,
+                            enabled = !recordingInProgress,
                             danger = true,
                             fullWidth = true,
                             modifier = Modifier

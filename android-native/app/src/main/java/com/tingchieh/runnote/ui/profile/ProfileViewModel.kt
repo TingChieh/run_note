@@ -8,6 +8,7 @@ import com.tingchieh.runnote.auth.MobileUser
 import com.tingchieh.runnote.data.CompanionApiException
 import com.tingchieh.runnote.data.CompanionRepository
 import com.tingchieh.runnote.data.UserProfile
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -86,19 +87,57 @@ class ProfileViewModel(
     private val _uiState = MutableStateFlow(ProfileUiState())
     val uiState: StateFlow<ProfileUiState> = _uiState.asStateFlow()
 
+    private var loadJob: Job? = null
+    private var loadSeq: Long = 0L
+    private var basicMutationSeq: Long = 0L
+    private var avatarMutationSeq: Long = 0L
+    private var usernameMutationSeq: Long = 0L
+
     init {
         loadProfile()
     }
 
     fun loadProfile() {
+        loadJob?.cancel()
+        val seq = ++loadSeq
         _uiState.update { it.copy(isLoading = true, loadError = null) }
-        viewModelScope.launch {
+        loadJob = viewModelScope.launch {
             try {
                 val profile = repository.getProfile()
+                if (seq != loadSeq) return@launch
                 applyLoadedProfile(profile)
             } catch (ex: CompanionApiException) {
+                if (seq != loadSeq) return@launch
                 _uiState.update { it.copy(isLoading = false, loadError = ex.message) }
             }
+        }
+    }
+
+    /**
+     * Clears transient status banners and unsaved password text when entering/leaving a profile
+     * subpage while preserving unsaved basic-profile and username drafts.
+     */
+    fun clearTransientState(clearPasswordDraft: Boolean = true) {
+        _uiState.update { state ->
+            state.copy(
+                profileSuccess = null,
+                profileError = null,
+                avatarSuccess = null,
+                avatarError = null,
+                usernameSuccess = null,
+                usernameServerError = null,
+                passwordSuccess = null,
+                passwordError = null,
+                currentPasswordError = if (clearPasswordDraft) null else state.currentPasswordError,
+                newPasswordError = if (clearPasswordDraft) null else state.newPasswordError,
+                confirmPasswordError = if (clearPasswordDraft) null else state.confirmPasswordError,
+                currentPassword = if (clearPasswordDraft) "" else state.currentPassword,
+                newPassword = if (clearPasswordDraft) "" else state.newPassword,
+                confirmPassword = if (clearPasswordDraft) "" else state.confirmPassword,
+                currentPasswordVisible = if (clearPasswordDraft) false else state.currentPasswordVisible,
+                newPasswordVisible = if (clearPasswordDraft) false else state.newPasswordVisible,
+                confirmPasswordVisible = if (clearPasswordDraft) false else state.confirmPasswordVisible,
+            )
         }
     }
 
@@ -204,6 +243,8 @@ class ProfileViewModel(
             return
         }
 
+        val avatarSeqAtStart = avatarMutationSeq
+        val usernameSeqAtStart = usernameMutationSeq
         _uiState.update {
             it.copy(
                 isSavingProfile = true,
@@ -221,18 +262,39 @@ class ProfileViewModel(
                     bio = bioPatch,
                     timezone = tzPatch,
                 )
-                _uiState.update {
-                    it.copy(
+                var mergedProfile: UserProfile? = null
+                _uiState.update { latest ->
+                    basicMutationSeq++
+                    val latestProfile = latest.profile
+                    val merged = updated.copy(
+                        avatarUrl = if (avatarMutationSeq != avatarSeqAtStart && latestProfile != null) {
+                            latestProfile.avatarUrl
+                        } else {
+                            updated.avatarUrl
+                        },
+                        username = if (usernameMutationSeq != usernameSeqAtStart && latestProfile != null) {
+                            latestProfile.username
+                        } else {
+                            updated.username
+                        },
+                        usernameChangedAt = if (usernameMutationSeq != usernameSeqAtStart && latestProfile != null) {
+                            latestProfile.usernameChangedAt
+                        } else {
+                            updated.usernameChangedAt
+                        },
+                    )
+                    mergedProfile = merged
+                    latest.copy(
                         isSavingProfile = false,
-                        profile = updated,
-                        displayName = updated.displayName,
-                        bio = updated.bio,
-                        timezone = updated.timezone,
+                        profile = merged,
+                        displayName = merged.displayName,
+                        bio = merged.bio,
+                        timezone = merged.timezone,
                         profileSuccess = "个人资料已保存",
                         profileError = null,
                     )
                 }
-                onProfileUpdated(updated.toMobileUser())
+                mergedProfile?.let { onProfileUpdated(it.toMobileUser()) }
             } catch (ex: CompanionApiException) {
                 _uiState.update {
                     it.copy(
@@ -247,7 +309,7 @@ class ProfileViewModel(
 
     fun uploadAvatar(bytes: ByteArray, mime: String) {
         val state = _uiState.value
-        val current = state.profile ?: return
+        val fallbackProfile = state.profile ?: return
         if (state.isUpdatingAvatar) return
 
         if (bytes.isEmpty()) {
@@ -265,16 +327,19 @@ class ProfileViewModel(
         viewModelScope.launch {
             try {
                 val avatar = repository.uploadAvatar(bytes, mime)
-                val updated = current.copy(avatarUrl = avatar.avatarUrl)
-                _uiState.update {
-                    it.copy(
+                var mergedProfile: UserProfile? = null
+                _uiState.update { latest ->
+                    avatarMutationSeq++
+                    val merged = (latest.profile ?: fallbackProfile).copy(avatarUrl = avatar.avatarUrl)
+                    mergedProfile = merged
+                    latest.copy(
                         isUpdatingAvatar = false,
-                        profile = updated,
+                        profile = merged,
                         avatarSuccess = "头像已更新",
                         avatarError = null,
                     )
                 }
-                onProfileUpdated(updated.toMobileUser())
+                mergedProfile?.let { onProfileUpdated(it.toMobileUser()) }
             } catch (ex: CompanionApiException) {
                 _uiState.update {
                     it.copy(
@@ -293,8 +358,8 @@ class ProfileViewModel(
 
     fun deleteAvatar() {
         val state = _uiState.value
-        val current = state.profile ?: return
-        if (state.isUpdatingAvatar || current.avatarUrl == null) return
+        val fallbackProfile = state.profile ?: return
+        if (state.isUpdatingAvatar || fallbackProfile.avatarUrl == null) return
 
         _uiState.update {
             it.copy(isUpdatingAvatar = true, avatarError = null, avatarSuccess = null)
@@ -302,16 +367,19 @@ class ProfileViewModel(
         viewModelScope.launch {
             try {
                 val avatar = repository.deleteAvatar()
-                val updated = current.copy(avatarUrl = avatar.avatarUrl)
-                _uiState.update {
-                    it.copy(
+                var mergedProfile: UserProfile? = null
+                _uiState.update { latest ->
+                    avatarMutationSeq++
+                    val merged = (latest.profile ?: fallbackProfile).copy(avatarUrl = avatar.avatarUrl)
+                    mergedProfile = merged
+                    latest.copy(
                         isUpdatingAvatar = false,
-                        profile = updated,
+                        profile = merged,
                         avatarSuccess = "头像已移除",
                         avatarError = null,
                     )
                 }
-                onProfileUpdated(updated.toMobileUser())
+                mergedProfile?.let { onProfileUpdated(it.toMobileUser()) }
             } catch (ex: CompanionApiException) {
                 _uiState.update {
                     it.copy(
@@ -363,6 +431,8 @@ class ProfileViewModel(
             return
         }
 
+        val basicSeqAtStart = basicMutationSeq
+        val avatarSeqAtStart = avatarMutationSeq
         _uiState.update {
             it.copy(
                 isSavingUsername = true,
@@ -375,17 +445,43 @@ class ProfileViewModel(
             try {
                 val updated = repository.changeUsername(trimmed)
                 val cooldown = computeCooldownLabel(updated.usernameChangedAt)
-                _uiState.update {
-                    it.copy(
+                var mergedProfile: UserProfile? = null
+                _uiState.update { latest ->
+                    usernameMutationSeq++
+                    val latestProfile = latest.profile
+                    val merged = updated.copy(
+                        displayName = if (basicMutationSeq != basicSeqAtStart && latestProfile != null) {
+                            latestProfile.displayName
+                        } else {
+                            updated.displayName
+                        },
+                        bio = if (basicMutationSeq != basicSeqAtStart && latestProfile != null) {
+                            latestProfile.bio
+                        } else {
+                            updated.bio
+                        },
+                        timezone = if (basicMutationSeq != basicSeqAtStart && latestProfile != null) {
+                            latestProfile.timezone
+                        } else {
+                            updated.timezone
+                        },
+                        avatarUrl = if (avatarMutationSeq != avatarSeqAtStart && latestProfile != null) {
+                            latestProfile.avatarUrl
+                        } else {
+                            updated.avatarUrl
+                        },
+                    )
+                    mergedProfile = merged
+                    latest.copy(
                         isSavingUsername = false,
-                        profile = updated,
-                        usernameInput = updated.username,
+                        profile = merged,
+                        usernameInput = merged.username,
                         usernameCooldownUntil = cooldown,
                         usernameSuccess = "用户名已更新",
                         usernameServerError = null,
                     )
                 }
-                onProfileUpdated(updated.toMobileUser())
+                mergedProfile?.let { onProfileUpdated(it.toMobileUser()) }
             } catch (ex: CompanionApiException) {
                 _uiState.update {
                     it.copy(

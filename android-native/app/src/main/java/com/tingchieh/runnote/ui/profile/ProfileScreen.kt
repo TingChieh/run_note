@@ -25,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +34,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -91,6 +94,13 @@ fun ProfileRoute(
     val state by vm.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+
+    DisposableEffect(vm, section) {
+        vm.clearTransientState(clearPasswordDraft = section == ProfileSection.PASSWORD)
+        onDispose {
+            vm.clearTransientState(clearPasswordDraft = true)
+        }
+    }
 
     val pickPhotoLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
@@ -613,6 +623,8 @@ private fun PasswordSection(
     onSavePassword: () -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
+    val newPasswordFocus = remember { FocusRequester() }
+    val confirmPasswordFocus = remember { FocusRequester() }
 
     Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2)) {
         RunNoteSectionHeader(title = "修改密码", compact = true)
@@ -646,6 +658,7 @@ private fun PasswordSection(
                 onToggleVisible = onToggleCurrentPasswordVisibility,
                 enabled = !state.isSavingPassword,
                 imeAction = ImeAction.Next,
+                onNext = { newPasswordFocus.requestFocus() },
                 onDone = null,
                 fieldTag = "profile_current_password_input",
                 toggleTag = "profile_current_password_toggle",
@@ -664,12 +677,14 @@ private fun PasswordSection(
                 onToggleVisible = onToggleNewPasswordVisibility,
                 enabled = !state.isSavingPassword,
                 imeAction = ImeAction.Next,
+                onNext = { confirmPasswordFocus.requestFocus() },
                 onDone = null,
                 fieldTag = "profile_new_password_input",
                 toggleTag = "profile_new_password_toggle",
                 contentType = ContentType.NewPassword,
                 toggleShowDesc = "显示新密码",
                 toggleHideDesc = "隐藏新密码",
+                modifier = Modifier.focusRequester(newPasswordFocus),
             )
 
             PasswordField(
@@ -682,12 +697,14 @@ private fun PasswordSection(
                 onToggleVisible = onToggleConfirmPasswordVisibility,
                 enabled = !state.isSavingPassword,
                 imeAction = ImeAction.Done,
+                onNext = null,
                 onDone = onSavePassword,
                 fieldTag = "profile_confirm_password_input",
                 toggleTag = "profile_confirm_password_toggle",
                 contentType = ContentType.NewPassword,
                 toggleShowDesc = "显示确认新密码",
                 toggleHideDesc = "隐藏确认新密码",
+                modifier = Modifier.focusRequester(confirmPasswordFocus),
             )
 
             RunNoteButton(
@@ -719,12 +736,14 @@ private fun PasswordField(
     onToggleVisible: () -> Unit,
     enabled: Boolean,
     imeAction: ImeAction,
+    onNext: (() -> Unit)?,
     onDone: (() -> Unit)?,
     fieldTag: String,
     toggleTag: String,
     contentType: ContentType,
     toggleShowDesc: String,
     toggleHideDesc: String,
+    modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
     RunNoteTextField(
@@ -740,6 +759,7 @@ private fun PasswordField(
         autoCorrectEnabled = false,
         contentType = contentType,
         visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+        onNext = onNext,
         onDone = onDone,
         trailingIcon = {
             TextButton(
@@ -763,6 +783,6 @@ private fun PasswordField(
                 )
             }
         },
-        modifier = Modifier.testTag(fieldTag),
+        modifier = modifier.testTag(fieldTag),
     )
 }

@@ -54,6 +54,9 @@ class MobileAuthRepository(
     // cannot write stale rotated credentials back or clear a newer session.
     private val sessionEpoch = AtomicLong(0L)
     private val storeLock = Any()
+    // Monotonic version incremented by updateStoredUser under storeLock so an in-flight /refresh
+    // that started before a profile edit cannot overwrite the newer user metadata with a stale copy.
+    private var userMetadataVersion: Long = 0L
     // Preserves revocation scope, confirmation status, and in-memory credentials for the
     // logged-out epoch until all-device revocation is confirmed or a new login/clear occurs.
     private var logoutState: LogoutState? = null
@@ -243,7 +246,7 @@ class MobileAuthRepository(
         }
     }
 
-    suspend fun refreshSession(): RefreshResult {
+    suspend fun refreshSession(forceRefresh: Boolean = false): RefreshResult {
         val (startEpoch, stored) = synchronized(storeLock) {
             sessionEpoch.get() to tokenStore.readSession()
         }
@@ -255,29 +258,34 @@ class MobileAuthRepository(
             val matched = clearSessionIfEpochMatches(startEpoch)
             return RefreshResult.SessionExpired("服务器地址无效，请重新登录", superseded = !matched)
         }
-        return refreshInternal(stored, serverUrl, startEpoch)
+        return refreshInternal(stored, serverUrl, startEpoch, forceRefresh = forceRefresh)
     }
 
     private suspend fun refreshInternal(
         initialSession: StoredAuthSession,
         serverUrl: String,
         startEpoch: Long,
+        forceRefresh: Boolean = false,
     ): RefreshResult = withContext(NonCancellable) {
         // Keep refresh-and-persist atomic against UI-scope cancellation while fencing writes
         // with sessionEpoch so a refresh started before logout cannot write credentials back.
         refreshMutex.withLock {
-            val latest = synchronized(storeLock) {
+            val (latest, userVersionAtStart) = synchronized(storeLock) {
                 if (sessionEpoch.get() != startEpoch) {
                     return@withLock RefreshResult.SessionExpired("登录已过期，请重新登录", superseded = true)
                 }
-                tokenStore.readSession()
-            } ?: return@withLock RefreshResult.SessionExpired(
-                "登录已过期，请重新登录",
-                superseded = sessionEpoch.get() != startEpoch,
-            )
+                tokenStore.readSession() to userMetadataVersion
+            }
+            if (latest == null) {
+                return@withLock RefreshResult.SessionExpired(
+                    "登录已过期，请重新登录",
+                    superseded = sessionEpoch.get() != startEpoch,
+                )
+            }
 
-            // If another caller already rotated the token within the same epoch, reuse it.
-            if (latest.refreshToken != initialSession.refreshToken) {
+            // If another caller already rotated the token within the same epoch, reuse it unless
+            // the caller explicitly requested a fresh server user snapshot (e.g. after profile edits).
+            if (!forceRefresh && latest.refreshToken != initialSession.refreshToken) {
                 return@withLock RefreshResult.Success(latest)
             }
             try {
@@ -294,7 +302,7 @@ class MobileAuthRepository(
                     refreshExpiresAt = data.refreshExpiresAt,
                     user = data.user,
                 )
-                val persisted = synchronized(storeLock) {
+                val persistedSession = synchronized(storeLock) {
                     if (sessionEpoch.get() != startEpoch) {
                         val state = logoutState
                         // Only update in-memory logout state if we are still in the exact
@@ -317,16 +325,26 @@ class MobileAuthRepository(
                                 },
                             )
                         }
-                        false
+                        null
                     } else {
-                        tokenStore.saveSession(updated)
-                        true
+                        val merged = if (userMetadataVersion != userVersionAtStart) {
+                            val currentStored = tokenStore.readSession()
+                            if (currentStored != null && currentStored.user.id == updated.user.id) {
+                                updated.copy(user = currentStored.user)
+                            } else {
+                                updated
+                            }
+                        } else {
+                            updated
+                        }
+                        tokenStore.saveSession(merged)
+                        merged
                     }
                 }
-                if (!persisted) {
+                if (persistedSession == null) {
                     RefreshResult.SessionExpired("登录已过期，请重新登录", superseded = true)
                 } else {
-                    RefreshResult.Success(updated)
+                    RefreshResult.Success(persistedSession)
                 }
             } catch (ex: AuthApiException.Unauthorized) {
                 val matched = clearSessionIfEpochMatches(startEpoch)
@@ -614,6 +632,7 @@ class MobileAuthRepository(
         if (current.user.id != user.id) return null
         val updated = current.copy(user = user)
         runCatching { tokenStore.saveSession(updated) }.getOrNull() ?: return null
+        userMetadataVersion++
         updated
     }
 
