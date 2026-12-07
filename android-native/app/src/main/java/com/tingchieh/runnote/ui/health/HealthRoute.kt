@@ -26,6 +26,7 @@ fun HealthRoute(
     source: HealthDataSource,
     onBack: () -> Unit,
     showBackButton: Boolean = true,
+    scrollToTopTrigger: Int = 0,
 ) {
     // Scoped to this navigation entry: popping the screen discards every health value.
     val healthViewModel: HealthViewModel = viewModel(factory = HealthViewModel.factory(source))
@@ -45,6 +46,7 @@ fun HealthRoute(
         onRetry = healthViewModel::refresh,
         onPreviousDay = healthViewModel::previousDay,
         onNextDay = healthViewModel::nextDay,
+        scrollToTopTrigger = scrollToTopTrigger,
     )
 }
 

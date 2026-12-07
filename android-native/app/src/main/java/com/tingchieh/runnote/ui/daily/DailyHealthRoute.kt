@@ -37,6 +37,7 @@ fun DailyHealthRoute(
     onOpenMedications: ((LocalDate) -> Unit)? = null,
     onOpenTrends: (() -> Unit)? = null,
     onOpenReport: (() -> Unit)? = null,
+    scrollToTopTrigger: Int = 0,
 ) {
     val healthViewModel: HealthViewModel = viewModel(factory = HealthViewModel.factory(healthSource ?: NoHealthSource))
     val dailyViewModel: DailyHealthViewModel = viewModel(
@@ -95,5 +96,6 @@ fun DailyHealthRoute(
             onOpenTrends = onOpenTrends,
             onOpenReport = onOpenReport,
         ),
+        scrollToTopTrigger = scrollToTopTrigger,
     )
 }

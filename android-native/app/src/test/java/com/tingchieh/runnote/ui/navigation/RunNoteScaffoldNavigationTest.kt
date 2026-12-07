@@ -296,8 +296,9 @@ class RunNoteScaffoldNavigationTest {
         // Selected state on initial destination
         composeRule.onNodeWithTag("nav_tab_dashboard").assertIsSelected().assertHeightIsAtLeast(48.dp)
         composeRule.onNodeWithTag("nav_tab_activities").assertIsNotSelected().assertHeightIsAtLeast(48.dp)
-        composeRule.onNodeWithTag("nav_tab_footprints").assertIsNotSelected().assertHeightIsAtLeast(48.dp)
+        composeRule.onNodeWithTag("nav_tab_health").assertIsNotSelected().assertHeightIsAtLeast(48.dp)
         composeRule.onNodeWithTag("nav_tab_account").assertIsNotSelected().assertHeightIsAtLeast(48.dp)
+        composeRule.onNodeWithTag("today_footprint_card").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
 
         // TopBar refresh action is wired and >=48dp
         val beforeRefresh = summaryCalls.intValue
@@ -309,15 +310,35 @@ class RunNoteScaffoldNavigationTest {
         composeRule.waitForIdle()
         assertTrue(summaryCalls.intValue > beforeRefresh)
 
-        // Navigate across all 4 existing top-level destinations
+        // Navigate across all 4 top-level destinations
         composeRule.onNodeWithTag("nav_tab_activities").performClick()
         composeRule.onNodeWithTag("shell_top_bar_title").assertTextEquals("记录")
         composeRule.onNodeWithTag("nav_tab_activities").assertIsSelected()
         composeRule.onNodeWithTag("nav_tab_dashboard").assertIsNotSelected()
+        composeRule.onNodeWithTag("records_footprints_action")
+            .assertIsDisplayed()
+            .assertWidthIsAtLeast(48.dp)
+            .assertHeightIsAtLeast(48.dp)
 
-        composeRule.onNodeWithTag("nav_tab_footprints").performClick()
+        // Push Footprints from Records top bar, verify bottom nav hidden, and pop back to Records
+        composeRule.onNodeWithTag("records_footprints_action").performClick()
+        composeRule.onNodeWithTag("footprints_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("shell_top_bar_title").assertTextEquals("足迹")
-        composeRule.onNodeWithTag("nav_tab_footprints").assertIsSelected()
+        composeRule.onNodeWithTag("companion_bottom_nav").assertDoesNotExist()
+        composeRule.onNodeWithTag("footprints_back")
+            .assertIsDisplayed()
+            .assertWidthIsAtLeast(48.dp)
+            .assertHeightIsAtLeast(48.dp)
+            .performClick()
+        composeRule.onNodeWithTag("activities_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_tab_activities").assertIsSelected()
+
+        composeRule.onNodeWithTag("nav_tab_health").performClick()
+        composeRule.onNodeWithTag("shell_top_bar_title").assertTextEquals("健康")
+        composeRule.onNodeWithTag("nav_tab_health").assertIsSelected()
+        composeRule.onNodeWithTag("health_screen").assertIsDisplayed()
+        composeRule.onAllNodesWithTag("health_back").assertCountEquals(0)
+        composeRule.onNodeWithTag("shell_refresh_action").assertDoesNotExist()
 
         composeRule.onNodeWithTag("nav_tab_account").performClick()
         composeRule.onNodeWithTag("shell_top_bar_title").assertTextEquals("我的")
@@ -336,6 +357,7 @@ class RunNoteScaffoldNavigationTest {
                         repository = fakeRepository(),
                         onRefreshSession = {},
                         onLogout = {},
+                        healthDataSource = fakeHealthSource(),
                         recordingSupport = fakeRecordingSupport(),
                     )
                 }
@@ -347,7 +369,7 @@ class RunNoteScaffoldNavigationTest {
         composeRule.onNodeWithTag("nav_record").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_tab_dashboard").assertIsDisplayed().assertTextEquals("今天")
         composeRule.onNodeWithTag("nav_tab_activities").assertIsDisplayed().assertTextEquals("记录")
-        composeRule.onNodeWithTag("nav_tab_footprints").assertIsDisplayed().assertTextEquals("足迹")
+        composeRule.onNodeWithTag("nav_tab_health").assertIsDisplayed().assertTextEquals("健康")
         composeRule.onNodeWithTag("nav_tab_account").assertIsDisplayed().assertTextEquals("我的")
 
         // Content is placed to the right of NavigationRail (no overlap)
@@ -367,6 +389,7 @@ class RunNoteScaffoldNavigationTest {
                         repository = fakeRepository(),
                         onRefreshSession = {},
                         onLogout = {},
+                        healthDataSource = fakeHealthSource(),
                         recordingSupport = fakeRecordingSupport(),
                     )
                 }
@@ -378,7 +401,7 @@ class RunNoteScaffoldNavigationTest {
         composeRule.onNodeWithTag("nav_record").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_tab_dashboard").assertIsDisplayed().assertTextEquals("今天")
         composeRule.onNodeWithTag("nav_tab_activities").assertIsDisplayed().assertTextEquals("记录")
-        composeRule.onNodeWithTag("nav_tab_footprints").assertIsDisplayed().assertTextEquals("足迹")
+        composeRule.onNodeWithTag("nav_tab_health").assertIsDisplayed().assertTextEquals("健康")
         composeRule.onNodeWithTag("nav_tab_account").assertIsDisplayed().assertTextEquals("我的")
     }
 
@@ -411,10 +434,10 @@ class RunNoteScaffoldNavigationTest {
             composeRule.activity.onBackPressedDispatcher.hasEnabledCallbacks(),
         )
 
-        // Push Health screen: only ONE health_back button (in TopAppBar), back pops once
-        composeRule.onNodeWithTag("dashboard_open_health").performClick()
-        composeRule.onNodeWithTag("health_screen").assertIsDisplayed()
-        composeRule.onAllNodesWithTag("health_back").assertCountEquals(1)
+        // Push Footprints from Today: only ONE footprints_back button (in TopAppBar), back pops once
+        composeRule.onNodeWithTag("today_footprint_card").performClick()
+        composeRule.onNodeWithTag("footprints_screen").assertIsDisplayed()
+        composeRule.onAllNodesWithTag("footprints_back").assertCountEquals(1)
         composeRule.onNodeWithTag("companion_bottom_nav").assertDoesNotExist()
         composeRule.onNodeWithTag("nav_record").assertDoesNotExist()
         assertTrue(composeRule.activity.onBackPressedDispatcher.hasEnabledCallbacks())
@@ -425,6 +448,13 @@ class RunNoteScaffoldNavigationTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("dashboard_screen").assertIsDisplayed()
         assertFalse(composeRule.activity.onBackPressedDispatcher.hasEnabledCallbacks())
+
+        // Health is a top-level tab: no back button, bottom nav stays visible
+        composeRule.onNodeWithTag("nav_tab_health").performClick()
+        composeRule.onNodeWithTag("health_screen").assertIsDisplayed()
+        composeRule.onAllNodesWithTag("health_back").assertCountEquals(0)
+        composeRule.onNodeWithTag("companion_bottom_nav").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_record").assertIsDisplayed()
 
         // Navigate to Activities -> Detail -> system back pops once to Activities (not straight to Dashboard)
         composeRule.onNodeWithTag("nav_tab_activities").performClick()
@@ -870,6 +900,18 @@ class RunNoteScaffoldNavigationTest {
                 activityDate = "2026-10-$day",
             )
         }
+        val store = MemoryPrivateHealthStore()
+        val wellbeing = FakeWellbeingRemote()
+        val dailySupport = DailyHealthSupport(
+            wellbeing = wellbeing,
+            healthSync = FakeHealthSyncRemote(),
+            saver = WellbeingSaver(wellbeing, store),
+            drafts = store,
+            settingsCache = store,
+            isOnline = { true },
+            networkAvailable = emptyFlow(),
+            medications = null,
+        )
         composeRule.setContent {
             CompositionLocalProvider(LocalMapRendererMode provides MapRendererMode.LocalCanvasFallback) {
                 RunNoteTheme(darkTheme = false) {
@@ -878,6 +920,8 @@ class RunNoteScaffoldNavigationTest {
                         repository = fakeRepository(activities = multiActivities),
                         onRefreshSession = {},
                         onLogout = {},
+                        healthDataSource = fakeHealthSource(),
+                        dailyHealthSupport = dailySupport,
                         recordingSupport = fakeRecordingSupport(),
                     )
                 }
@@ -888,7 +932,7 @@ class RunNoteScaffoldNavigationTest {
         val fabBounds = composeRule.onNodeWithTag("nav_record").getBoundsInRoot()
 
         // 1. Dashboard recent runs 5th row scrolls clear above the Compact Extended FAB
-        repeat(3) {
+        repeat(4) {
             composeRule.onNode(hasScrollAction()).performTouchInput { swipeUp() }
             composeRule.waitForIdle()
         }
@@ -910,18 +954,18 @@ class RunNoteScaffoldNavigationTest {
             actLastRow.bottom <= fabBounds.top,
         )
 
-        // 3. Footprints bottom control clears above the Compact Extended FAB when scrolled to bottom
-        composeRule.onNodeWithTag("nav_tab_footprints").performClick()
+        // 3. Health tab bottom card clears above the Compact Extended FAB when scrolled to bottom
+        composeRule.onNodeWithTag("nav_tab_health").performClick()
         composeRule.waitForIdle()
-        repeat(3) {
+        repeat(6) {
             composeRule.onNode(hasScrollAction()).performTouchInput { swipeUp() }
             composeRule.waitForIdle()
         }
-        composeRule.onNodeWithTag("footprints_notes_toggle").assertIsDisplayed()
-        val footprintsNotesBounds = composeRule.onNodeWithTag("footprints_notes_toggle").getBoundsInRoot()
+        composeRule.onNodeWithTag("daily_cloud_card").assertIsDisplayed()
+        val healthBottomBounds = composeRule.onNodeWithTag("daily_cloud_card").getBoundsInRoot()
         assertTrue(
-            "Expected scrolled Footprints notes toggle (${footprintsNotesBounds.bottom}) above Compact FAB (${fabBounds.top})",
-            footprintsNotesBounds.bottom <= fabBounds.top,
+            "Expected scrolled Health bottom card (${healthBottomBounds.bottom}) above Compact FAB (${fabBounds.top})",
+            healthBottomBounds.bottom <= fabBounds.top,
         )
 
         // 4. Account logout button clears above the Compact Extended FAB when scrolled to bottom
@@ -968,8 +1012,11 @@ class RunNoteScaffoldNavigationTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("dashboard_open_health").performClick()
+        composeRule.onNodeWithTag("nav_tab_health").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("shell_top_bar_title").assertTextEquals("健康")
+        composeRule.onNodeWithTag("companion_bottom_nav").assertIsDisplayed()
+        composeRule.onAllNodesWithTag("health_back").assertCountEquals(0)
         composeRule.onNodeWithTag("daily_medications_card").assertDoesNotExist()
         composeRule.onNodeWithTag("daily_open_trends").performScrollTo().performClick()
         composeRule.waitForIdle()
@@ -981,6 +1028,7 @@ class RunNoteScaffoldNavigationTest {
         composeRule.onNodeWithTag("trends_back").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("daily_health_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("companion_bottom_nav").assertIsDisplayed()
     }
 
     @Test
@@ -1013,8 +1061,8 @@ class RunNoteScaffoldNavigationTest {
         }
         composeRule.waitForIdle()
 
-        // 1. Open from daily screen
-        composeRule.onNodeWithTag("dashboard_open_health").performClick()
+        // 1. Open from Health tab (daily screen)
+        composeRule.onNodeWithTag("nav_tab_health").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("daily_open_report").performScrollTo().performClick()
         composeRule.waitForIdle()
@@ -1026,6 +1074,7 @@ class RunNoteScaffoldNavigationTest {
         composeRule.onNodeWithTag("report_back").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("daily_health_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("companion_bottom_nav").assertIsDisplayed()
 
         // 2. Open from trends screen and return via system back
         composeRule.onNodeWithTag("daily_open_trends").performScrollTo().performClick()

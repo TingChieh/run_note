@@ -86,13 +86,13 @@ enum class CompanionTab(
 ) {
     Dashboard("dashboard", "今天", R.drawable.ic_rn_home, "nav_tab_dashboard"),
     Activities("activities", "记录", R.drawable.ic_rn_calendar_list, "nav_tab_activities"),
-    Footprints("footprints", "足迹", R.drawable.ic_rn_map, "nav_tab_footprints"),
+    Health("health", "健康", R.drawable.ic_rn_health, "nav_tab_health"),
     Account("account", "我的", R.drawable.ic_rn_user, "nav_tab_account"),
 }
 
 private const val ROUTE_ACTIVITY_DETAIL = "activity/{activityId}"
 private const val ARG_ACTIVITY_ID = "activityId"
-private const val ROUTE_HEALTH = "health"
+private const val ROUTE_FOOTPRINTS = "footprints"
 private const val ARG_MEDICATIONS_DATE = "date"
 private const val ROUTE_MEDICATIONS = "health/medications?$ARG_MEDICATIONS_DATE={$ARG_MEDICATIONS_DATE}"
 private const val ROUTE_TRENDS = "health/trends"
@@ -122,8 +122,9 @@ fun CompanionShell(
     val fixed = RunNoteTheme.fixed
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
-    val isPushedRoute = currentRoute == ROUTE_ACTIVITY_DETAIL || currentRoute == ROUTE_HEALTH || currentRoute == ROUTE_MEDICATIONS ||
-        currentRoute == ROUTE_TRENDS || currentRoute == ROUTE_REPORT || currentRoute == ROUTE_RECORD || currentRoute == ROUTE_SERVER
+    val isPushedRoute = currentRoute == ROUTE_ACTIVITY_DETAIL || currentRoute == ROUTE_FOOTPRINTS ||
+        currentRoute == ROUTE_MEDICATIONS || currentRoute == ROUTE_TRENDS ||
+        currentRoute == ROUTE_REPORT || currentRoute == ROUTE_RECORD || currentRoute == ROUTE_SERVER
     val isFullScreenRecord = currentRoute == ROUTE_RECORD
 
     // Scope all companion ViewModels to the authenticated session store (owned by AuthViewModel
@@ -214,8 +215,29 @@ fun CompanionShell(
         }
     }
 
+    val healthAvailable = healthDataSource != null || dailyHealthSupport != null
+    val visibleTabs = remember(healthAvailable) {
+        if (healthAvailable) {
+            CompanionTab.entries
+        } else {
+            CompanionTab.entries.filter { it != CompanionTab.Health }
+        }
+    }
+
+    var dashboardScrollToTopTrigger by remember { mutableIntStateOf(0) }
+    var activitiesScrollToTopTrigger by remember { mutableIntStateOf(0) }
+    var healthScrollToTopTrigger by remember { mutableIntStateOf(0) }
+    var accountScrollToTopTrigger by remember { mutableIntStateOf(0) }
+
     val navigateToTab: (CompanionTab) -> Unit = { tab ->
-        if (currentRoute != tab.route) {
+        if (currentRoute == tab.route) {
+            when (tab) {
+                CompanionTab.Dashboard -> dashboardScrollToTopTrigger++
+                CompanionTab.Activities -> activitiesScrollToTopTrigger++
+                CompanionTab.Health -> healthScrollToTopTrigger++
+                CompanionTab.Account -> accountScrollToTopTrigger++
+            }
+        } else if (tab != CompanionTab.Health || healthAvailable) {
             navController.navigate(tab.route) {
                 popUpTo(navController.graph.findStartDestination().id) {
                     saveState = true
@@ -232,8 +254,14 @@ fun CompanionShell(
         }
     }
 
-    val openHealth: (() -> Unit)? = if (healthDataSource != null || dailyHealthSupport != null) {
-        { navController.navigate(ROUTE_HEALTH) { launchSingleTop = true } }
+    val openFootprints: () -> Unit = {
+        navController.navigate(ROUTE_FOOTPRINTS) {
+            launchSingleTop = true
+        }
+    }
+
+    val openHealth: (() -> Unit)? = if (healthAvailable) {
+        { navigateToTab(CompanionTab.Health) }
     } else {
         null
     }
@@ -260,8 +288,8 @@ fun CompanionShell(
         }
     }
 
-    val destinations = remember {
-        CompanionTab.entries.map { tab ->
+    val destinations = remember(visibleTabs) {
+        visibleTabs.map { tab ->
             RunNoteNavDestination(
                 route = tab.route,
                 label = tab.label,
@@ -272,8 +300,8 @@ fun CompanionShell(
     }
 
     val primaryFab: RunNotePrimaryFabState = when {
-        isPushedRoute || openRecord == null -> RunNotePrimaryFabState.Hidden
-        activeRecording != null -> {
+        openRecord == null -> RunNotePrimaryFabState.Hidden
+        activeRecording != null && (!isPushedRoute || currentRoute == ROUTE_FOOTPRINTS) -> {
             val statusPrefix = if (activeRecording.phase == RecordingPhase.RECORDING) "● 记录中" else "‖ 记录已暂停"
             val railPrefix = if (activeRecording.phase == RecordingPhase.RECORDING) "● 记录中" else "‖ 已暂停"
             val km = formatKm(activeRecording.distanceM)
@@ -283,6 +311,7 @@ fun CompanionShell(
                 onClick = openRecord,
             )
         }
+        isPushedRoute -> RunNotePrimaryFabState.Hidden
         else -> RunNotePrimaryFabState.StartRun(onClick = openRecord)
     }
 
@@ -368,7 +397,7 @@ fun CompanionShell(
                 null
             }
         }
-        CompanionTab.Footprints.route -> {
+        ROUTE_FOOTPRINTS -> {
             if (syncAction == null) {
                 RunNoteTopBarAction(
                     iconRes = R.drawable.ic_rn_refresh,
@@ -386,6 +415,17 @@ fun CompanionShell(
         else -> null
     }
 
+    val footprintsTopBarAction: RunNoteTopBarAction? = if (currentRoute == CompanionTab.Activities.route) {
+        RunNoteTopBarAction(
+            iconRes = R.drawable.ic_rn_map,
+            contentDescription = "足迹地图",
+            testTag = "records_footprints_action",
+            onClick = openFootprints,
+        )
+    } else {
+        null
+    }
+
     val topBarConfig: RunNoteTopBarConfig? = when (currentRoute) {
         ROUTE_RECORD -> null
         ROUTE_ACTIVITY_DETAIL -> RunNoteTopBarConfig(
@@ -393,10 +433,11 @@ fun CompanionShell(
             navigationBackTag = "activity_detail_back_button",
             onNavigateBack = { navController.popBackStack() },
         )
-        ROUTE_HEALTH -> RunNoteTopBarConfig(
-            title = if (dailyHealthSupport != null) "健康与身心" else "健康与恢复",
-            navigationBackTag = "health_back",
+        ROUTE_FOOTPRINTS -> RunNoteTopBarConfig(
+            title = "足迹",
+            navigationBackTag = "footprints_back",
             onNavigateBack = { navController.popBackStack() },
+            actions = listOfNotNull(syncAction, refreshAction),
         )
         ROUTE_MEDICATIONS -> RunNoteTopBarConfig(
             title = "用药",
@@ -419,10 +460,10 @@ fun CompanionShell(
             onNavigateBack = { navController.popBackStack() },
         )
         else -> {
-            val activeTab = CompanionTab.entries.firstOrNull { it.route == currentRoute } ?: CompanionTab.Dashboard
+            val activeTab = visibleTabs.firstOrNull { it.route == currentRoute } ?: CompanionTab.Dashboard
             RunNoteTopBarConfig(
                 title = activeTab.label,
-                actions = listOfNotNull(syncAction, refreshAction),
+                actions = listOfNotNull(footprintsTopBarAction, syncAction, refreshAction),
             )
         }
     }
@@ -504,6 +545,8 @@ fun CompanionShell(
                             requestSync()
                         },
                         onOpenHealth = openHealth,
+                        onOpenFootprints = openFootprints,
+                        scrollToTopTrigger = dashboardScrollToTopTrigger,
                         onRetryYearSummary = dashboardVm::retryYearSummary,
                         onRetryAllTimeSummary = dashboardVm::retryAllTimeSummary,
                         onRetryTrends = dashboardVm::retryMonthlyTrends,
@@ -525,10 +568,11 @@ fun CompanionShell(
                         onSelectCategory = activitiesVm::selectCategory,
                         onLoadMore = activitiesVm::loadMore,
                         onActivityClick = openActivityDetail,
+                        scrollToTopTrigger = activitiesScrollToTopTrigger,
                     )
                 }
 
-                composable(CompanionTab.Footprints.route) {
+                composable(ROUTE_FOOTPRINTS) {
                     val state by footprintsVm.uiState.collectAsStateWithLifecycle()
                     FootprintsScreen(
                         state = state,
@@ -558,6 +602,7 @@ fun CompanionShell(
                         recordingInProgress = activeRecording != null,
                         pendingUploadCount = uploadQueue?.waitingCount,
                         onOpenServerSettings = openServerSettings,
+                        scrollToTopTrigger = accountScrollToTopTrigger,
                     )
                 }
 
@@ -588,7 +633,7 @@ fun CompanionShell(
                     val openReport: () -> Unit = {
                         navController.navigate(ROUTE_REPORT) { launchSingleTop = true }
                     }
-                    composable(ROUTE_HEALTH) {
+                    composable(CompanionTab.Health.route) {
                         DailyHealthRoute(
                             support = dailyHealthSupport,
                             accountKey = accountKey,
@@ -600,6 +645,7 @@ fun CompanionShell(
                                 navController.navigate(ROUTE_TRENDS) { launchSingleTop = true }
                             },
                             onOpenReport = openReport,
+                            scrollToTopTrigger = healthScrollToTopTrigger,
                         )
                     }
                     composable(ROUTE_TRENDS) {
@@ -643,11 +689,12 @@ fun CompanionShell(
                         }
                     }
                 } else if (healthDataSource != null) {
-                    composable(ROUTE_HEALTH) {
+                    composable(CompanionTab.Health.route) {
                         HealthRoute(
                             source = healthDataSource,
                             onBack = { navController.popBackStack() },
                             showBackButton = false,
+                            scrollToTopTrigger = healthScrollToTopTrigger,
                         )
                     }
                 }

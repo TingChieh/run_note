@@ -16,8 +16,11 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -47,6 +50,7 @@ import com.tingchieh.runnote.ui.health.HealthStatusContent
 import com.tingchieh.runnote.ui.health.HealthUiState
 import com.tingchieh.runnote.ui.health.MetricRows
 import com.tingchieh.runnote.ui.health.formatReading
+import com.tingchieh.runnote.ui.navigation.runNoteScrollBottomPadding
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 import com.tingchieh.runnote.wellbeing.WellbeingRating
 import java.time.LocalDate
@@ -108,8 +112,18 @@ fun DailyHealthScreen(
     actions: DailyHealthActions,
     modifier: Modifier = Modifier,
     zone: ZoneId = ZoneId.systemDefault(),
+    scrollToTopTrigger: Int = 0,
 ) {
     val colors = RunNoteTheme.colors
+    val scrollState = rememberScrollState()
+    val reduceMotion = RunNoteTheme.reduceMotion
+    var lastHandledScrollTrigger by remember { mutableIntStateOf(scrollToTopTrigger) }
+    LaunchedEffect(scrollToTopTrigger) {
+        if (scrollToTopTrigger > lastHandledScrollTrigger) {
+            lastHandledScrollTrigger = scrollToTopTrigger
+            if (reduceMotion) scrollState.scrollTo(0) else scrollState.animateScrollTo(0)
+        }
+    }
     // Right after a day change Health Connect may still hold the previous day: never show (or offer
     // to upload) those values under the newly selected date.
     val health = health.forDay(state.date)
@@ -129,8 +143,13 @@ fun DailyHealthScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = margin, vertical = RunNoteTheme.spacing.space4),
+                .verticalScroll(scrollState)
+                .padding(
+                    start = margin,
+                    top = RunNoteTheme.spacing.space4,
+                    end = margin,
+                    bottom = runNoteScrollBottomPadding(),
+                ),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space4),
         ) {

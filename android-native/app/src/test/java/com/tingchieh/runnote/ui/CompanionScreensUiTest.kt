@@ -42,6 +42,11 @@ import com.tingchieh.runnote.data.SummaryData
 import com.tingchieh.runnote.data.TemporalQuality
 import com.tingchieh.runnote.data.TrendBucket
 import com.tingchieh.runnote.data.TrendsData
+import com.tingchieh.runnote.health.HealthAvailability
+import com.tingchieh.runnote.health.HealthDataSource
+import com.tingchieh.runnote.health.HealthDayWindow
+import com.tingchieh.runnote.health.HealthMetric
+import com.tingchieh.runnote.health.HealthReading
 import com.tingchieh.runnote.map.BasemapStatus
 import com.tingchieh.runnote.map.LocalMapRendererMode
 import com.tingchieh.runnote.map.MapRendererMode
@@ -388,6 +393,11 @@ class CompanionScreensUiTest {
     @Test
     fun companionShellNavigatesTabsOpensDetailAndPopsBackStack() {
         var loggedOut = false
+        val fakeHealth = object : HealthDataSource {
+            override fun availability() = HealthAvailability.UNSUPPORTED
+            override suspend fun grantedPermissions() = emptySet<String>()
+            override suspend fun read(metric: HealthMetric, window: HealthDayWindow): HealthReading? = null
+        }
         composeRule.setContent {
             CompositionLocalProvider(LocalMapRendererMode provides MapRendererMode.LocalCanvasFallback) {
                 RunNoteTheme(darkTheme = false) {
@@ -396,6 +406,7 @@ class CompanionScreensUiTest {
                         repository = fakeRepository(),
                         onRefreshSession = {},
                         onLogout = { loggedOut = true },
+                        healthDataSource = fakeHealth,
                     )
                 }
             }
@@ -405,6 +416,14 @@ class CompanionScreensUiTest {
         composeRule.onNodeWithTag("companion_bottom_nav").assertIsDisplayed()
         composeRule.onNodeWithTag("dashboard_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_tab_dashboard").assertHeightIsAtLeast(48.dp)
+
+        // Open pushed Footprints from Today footprint card and return to Dashboard
+        composeRule.onNodeWithTag("today_footprint_card").performClick()
+        composeRule.onNodeWithTag("footprints_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("companion_bottom_nav").assertDoesNotExist()
+        composeRule.onNodeWithTag("footprints_back").performClick()
+        composeRule.onNodeWithTag("dashboard_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("companion_bottom_nav").assertIsDisplayed()
 
         // Switch to Activities tab
         composeRule.onNodeWithTag("nav_tab_activities").performClick()
@@ -421,9 +440,18 @@ class CompanionScreensUiTest {
         composeRule.onNodeWithTag("activities_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("companion_bottom_nav").assertIsDisplayed()
 
-        // Switch to Footprints tab
-        composeRule.onNodeWithTag("nav_tab_footprints").performClick()
+        // Open pushed Footprints from Records top-bar action -> hides bottom nav -> returns to Activities
+        composeRule.onNodeWithTag("records_footprints_action").performClick()
         composeRule.onNodeWithTag("footprints_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("companion_bottom_nav").assertDoesNotExist()
+        composeRule.onNodeWithTag("footprints_back").performClick()
+        composeRule.onNodeWithTag("activities_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("companion_bottom_nav").assertIsDisplayed()
+
+        // Switch to Health tab (top-level)
+        composeRule.onNodeWithTag("nav_tab_health").performClick()
+        composeRule.onNodeWithTag("health_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("companion_bottom_nav").assertIsDisplayed()
 
         // Switch to Account tab and click logout
         composeRule.onNodeWithTag("nav_tab_account").performClick()

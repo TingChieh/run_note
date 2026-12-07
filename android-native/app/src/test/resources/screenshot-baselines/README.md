@@ -5,7 +5,7 @@ Deterministic Robolectric Native Graphics (`@GraphicsMode(GraphicsMode.Mode.NATI
 ## Paths
 
 - Baseline PNGs (checked into test resources):
-  - `android-native/app/src/test/resources/screenshot-baselines/shell/` (19 PNGs)
+  - `android-native/app/src/test/resources/screenshot-baselines/shell/` (25 PNGs)
   - `android-native/app/src/test/resources/screenshot-baselines/components/` (58 PNGs)
 - Capture & comparator helper:
   - `android-native/app/src/test/java/com/tingchieh/runnote/testing/ScreenshotBaselineSupport.kt`
@@ -23,13 +23,15 @@ Deterministic Robolectric Native Graphics (`@GraphicsMode(GraphicsMode.Mode.NATI
 - **Viewports**:
   - `390×844` (`w390dp-h844dp-mdpi`, Compact bottom navigation bar + Extended FAB)
   - `390×720` (`w390dp-h720dp-mdpi`, Compact short size already used by `RunNoteScaffoldNavigationTest` & `ShellQaHarnessTest`)
+  - `320×720` (`w320dp-h720dp-mdpi`, `fontScale = 2.0`, Compact narrow + 200% font accessibility check)
   - `768×1024` (`w768dp-h1024dp-mdpi`, Medium `NavigationRail` with labels + header FAB)
   - `1440×900` (`w1440dp-h900dp-mdpi`, Expanded permanent `NavigationRail` with labels + header FAB)
 - **Themes & Color Schemes**:
   - Light and dark
   - `RunNoteBrandScheme` plus deterministic dynamic-color fixtures from `design/tokens/android/dynamic-fixtures.json` (`blue`, `purple`, `orange`, `monochrome`, and `invalidLowContrast` contrast-fallback verification; no real wallpaper dependency)
 - **Shell States & WindowInsets Behavior**:
-  - Selected states across `今天` / `记录` / `足迹` / `我的`
+  - Selected states across `今天` / `记录` / `健康` / `我的` (plus 3-tab fallback when health is unavailable)
+  - Pushed footprints page (bottom navigation hidden, fixed-yellow recording pill preserved)
   - `StartRun` FAB vs fixed-yellow `RecordingInProgress` pill (`#F5C519`) in both Compact and Rail modes
   - TopAppBar actions (refresh & offline warning icon), pushed detail back-navigation bar (`showNavigationChrome = false`), and `WindowInsets` (`statusBars`, `navigationBars`, `displayCutout`)
   - **Zero-inset vs inset-injected baselines**: Default Robolectric viewport matrices (`390×844`, `390×720`, `768×1024`, `1440×900`) run with `0dp` system bars (`WindowInsets` = 0, matching `ShellScreenshotTest`), where unmodified B3 `RunNoteTopAppBar` (`defaultMinSize(minHeight = 64.dp)`) positions its title cleanly inside `0..33dp` and action touch target inside `0..48dp` within the `0..64dp` app bar. Dedicated inset tests (`compact390x844SystemInsetsAndPushedRoute` and `medium768x1024SystemInsetsWithRail`) re-dispatch synthetic `WindowInsetsCompat` (`24dp` status bar, `48dp`/`24dp` navigation bar, `16dp` display cutout) after each route mount so `TopAppBar` absorbs status-bar padding (`bottom >= 80dp`).
@@ -82,5 +84,5 @@ After updating, inspect `git diff --stat` and review the changed PNGs before com
   - Contiguous hairline run budget: `maxContiguousRunPixels = 63` at `runChannelDelta = 12` along any single row or column so `1dp` dividers and hairline borders (which fit under `48px` per `32×32` tile at `mdpi`) fail deterministically if removed while faint `<= 12`-delta subpixel anti-aliasing edges still pass.
 - **Animation determinism**: `B4ComponentsBaselineTest` disables auto-advancing `mainClock`, primes a minimal layout root, mounts each case into an isolated empty host, and steps identically (`+2` frames, `+400ms`, `+1` frame) so `CircularProgressIndicator` (`InfiniteTransition`) and `RunNoteSkeleton` capture identical animation phases regardless of case order.
 - **CI update-mode & failure artifacts**: `-Prunnote.updateScreenshots=true` (`true`/`1`/`yes`/`on` enable; `no`/`off`/`false`/`0` disable) is rejected in both `android-native/app/build.gradle.kts` and `ScreenshotBaselineSupport.requireUpdateAllowed` when `CI` or `GITHUB_ACTIONS` is set; CI uploads `android-native/app/build/outputs/screenshot-diffs/` and `android-native/app/build/reports/tests/testDebugUnitTest/` on failure.
-- **Bidirectional manifest check**: `B3ShellBaselineTest`, `B4ComponentsBaselineTest`, and `ScreenshotComparatorTest` verify bidirectionally that the checked-in `shell/`, `components/`, and root `screenshot-baselines/` directories contain the exact expected 77 PNGs (both missing baselines and extra/orphan files fail).
+- **Bidirectional manifest check**: `B3ShellBaselineTest`, `B4ComponentsBaselineTest`, and `ScreenshotComparatorTest` verify bidirectionally that the checked-in `shell/`, `components/`, and root `screenshot-baselines/` directories contain the exact expected 83 PNGs (both missing baselines and extra/orphan files fail).
 - **Limitations**: Uses a minimal in-repo ARGB pixel comparator with no external image-diff library and no perceptual/SSIM metric; requires exact 1:1 `width × height` pixel match; relies on Robolectric's bundled Android 15 system fonts (`15-robolectric-12650502-i7`) and software/Skia native graphics (real device OEM fonts, hardware GPU shaders, live wallpapers, and TalkBack focus rings are outside Robolectric's scope).

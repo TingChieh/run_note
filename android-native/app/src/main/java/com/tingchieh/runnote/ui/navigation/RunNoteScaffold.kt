@@ -96,9 +96,10 @@ fun resolveWindowWidthClass(width: Dp): RunNoteWindowWidthClass = when {
 val LocalRunNoteWindowWidthClass = staticCompositionLocalOf { RunNoteWindowWidthClass.Compact }
 
 /**
- * True when [RunNoteScaffold] displays a bottom-right floating action button in Compact width.
- * Scrollable tab screens add bottom clearance so scrolled-to-bottom content never stays obscured
- * beneath the Extended FAB.
+ * True when [RunNoteScaffold] displays a bottom-right floating action button or recording pill in
+ * the [Scaffold] slot (Compact top-level tabs, or pushed screens such as Footprints when the
+ * NavigationRail is hidden and a live recording pill remains visible). Scrollable screens add
+ * bottom clearance so scrolled-to-bottom content never stays obscured beneath the FAB/pill.
  */
 val LocalRunNoteCompactFabVisible = staticCompositionLocalOf { false }
 
@@ -188,7 +189,7 @@ fun RunNoteScaffold(
         val showRail = showNavigationChrome && !fullScreenContent && widthClass != RunNoteWindowWidthClass.Compact
         val showBottomBar = showNavigationChrome && !fullScreenContent &&
             widthClass == RunNoteWindowWidthClass.Compact && !isImeVisible
-        val showCompactFab = !fullScreenContent && widthClass == RunNoteWindowWidthClass.Compact &&
+        val showScaffoldFab = !fullScreenContent && !showRail &&
             primaryFab !is RunNotePrimaryFabState.Hidden
 
         val topBarInsets = if (showRail) {
@@ -204,7 +205,7 @@ fun RunNoteScaffold(
 
         CompositionLocalProvider(
             LocalRunNoteWindowWidthClass provides widthClass,
-            LocalRunNoteCompactFabVisible provides showCompactFab,
+            LocalRunNoteCompactFabVisible provides showScaffoldFab,
         ) {
             Row(modifier = Modifier.fillMaxSize()) {
                 if (showRail) {
@@ -252,7 +253,7 @@ fun RunNoteScaffold(
                             }
                         },
                         floatingActionButton = {
-                            if (showCompactFab) {
+                            if (showScaffoldFab) {
                                 CompactPrimaryFab(state = primaryFab)
                             }
                         },
