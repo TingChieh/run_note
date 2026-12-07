@@ -46,6 +46,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.movableContentOf
@@ -169,11 +170,17 @@ fun RunNoteScaffold(
     fullScreenContent: Boolean,
     modifier: Modifier = Modifier,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+    topBarScrollResetTrigger: Int = 0,
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
     val isImeVisible = WindowInsets.ime.getBottom(density) > 0
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    LaunchedEffect(topBarScrollResetTrigger) {
+        if (topBarScrollResetTrigger > 0) {
+            scrollBehavior.state.contentOffset = 0f
+        }
+    }
     val currentContent by rememberUpdatedState(content)
     val movableContent = remember {
         movableContentOf { currentContent() }

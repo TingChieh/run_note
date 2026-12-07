@@ -28,7 +28,8 @@ fun HealthRoute(
     showBackButton: Boolean = true,
     scrollToTopTrigger: Int = 0,
 ) {
-    // Scoped to this navigation entry: popping the screen discards every health value.
+    // Scoped to this navigation entry; tab switches save the entry, so ON_STOP (onHidden) clears
+    // every Health Connect value from memory whenever the Health tab leaves the foreground.
     val healthViewModel: HealthViewModel = viewModel(factory = HealthViewModel.factory(source))
     val state by healthViewModel.uiState.collectAsStateWithLifecycle()
     val system = rememberHealthSystemActions(healthViewModel)

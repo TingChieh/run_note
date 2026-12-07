@@ -1,5 +1,8 @@
 package com.tingchieh.runnote.ui.navigation
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -13,6 +16,7 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasTestTag
@@ -74,13 +78,18 @@ import com.tingchieh.runnote.ui.recording.RecordingSupport
 import com.tingchieh.runnote.ui.screens.CompanionShell
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 import com.tingchieh.runnote.wellbeing.WellbeingSaver
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.emptyFlow
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
@@ -121,6 +130,7 @@ class CompanionTabHealthTest {
             sampleActivity(id = "act-01", title = "河畔晨跑", category = "有氧", activityDate = "2026-10-13"),
             sampleActivity(id = "act-02", title = "周末长距离", category = "长距离", activityDate = "2026-10-12"),
         ),
+        emptyFootprints: Boolean = false,
     ): CompanionRepository = object : CompanionRepository {
         override suspend fun getSummary(dateFrom: String?, dateTo: String?): SummaryData = SummaryData(
             activityCount = activities.size,
@@ -160,22 +170,26 @@ class CompanionTabHealthTest {
                 scopeLabel = "全部年份",
                 dateFrom = null,
                 dateTo = null,
-                activityCount = activities.size,
-                visibleActivityCount = activities.size,
+                activityCount = if (emptyFootprints) 0 else activities.size,
+                visibleActivityCount = if (emptyFootprints) 0 else activities.size,
                 unsupportedSegmentCount = 0,
                 gridSizeM = 100,
                 gridCrs = "EPSG:3857",
                 countBasis = "distinct_activity",
-                maxCount = 1,
-                tracks = listOf(
-                    FootprintTrackFeature(
-                        activityId = activities.first().id,
-                        segmentIndex = 0,
-                        title = activities.first().title,
-                        activityDate = activities.first().activityDate,
-                        lines = listOf(listOf(RoutePoint(121.47, 31.23), RoutePoint(121.48, 31.24))),
-                    ),
-                ),
+                maxCount = if (emptyFootprints) 0 else 1,
+                tracks = if (emptyFootprints || activities.isEmpty()) {
+                    emptyList()
+                } else {
+                    listOf(
+                        FootprintTrackFeature(
+                            activityId = activities.first().id,
+                            segmentIndex = 0,
+                            title = activities.first().title,
+                            activityDate = activities.first().activityDate,
+                            lines = listOf(listOf(RoutePoint(121.47, 31.23), RoutePoint(121.48, 31.24))),
+                        ),
+                    )
+                },
                 heatmapCells = emptyList(),
             )
 
@@ -548,5 +562,297 @@ class CompanionTabHealthTest {
         composeRule.onNodeWithTag("nav_tab_dashboard").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("today_footprint_card").assertIsDisplayed()
+    }
+
+    @Test
+    fun emptyFootprintsOpenActivitiesWorksFromBothRecordsAndTodayWithoutBreakingTodayTab() {
+        composeRule.setContent {
+            CompositionLocalProvider(LocalMapRendererMode provides MapRendererMode.LocalCanvasFallback) {
+                RunNoteTheme(darkTheme = false, reduceMotion = true) {
+                    CompanionShell(
+                        authState = AuthUiState.Authenticated(session(userId)),
+                        repository = fakeRepository(emptyFootprints = true),
+                        onRefreshSession = {},
+                        onLogout = {},
+                        healthDataSource = fakeHealthSource(),
+                        recordingSupport = fakeRecordingSupport(),
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Path 1: Records -> Footprints (empty) -> 查看跑步记录 -> returns to Records cleanly
+        composeRule.onNodeWithTag("nav_tab_activities").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("records_footprints_action").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("footprints_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("footprints_empty").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("查看跑步记录").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("activities_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("footprints_screen").assertDoesNotExist()
+        composeRule.onNodeWithTag("companion_bottom_nav").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_tab_activities").assertIsSelected()
+
+        // Path 2: Today -> Footprints (empty) -> 查看跑步记录 -> Records, and later tapping 今天 shows Today (not Footprints)
+        composeRule.onNodeWithTag("nav_tab_dashboard").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("today_footprint_card").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("footprints_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("footprints_empty").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("查看跑步记录").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("activities_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("companion_bottom_nav").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_tab_activities").assertIsSelected()
+
+        // Switching back to 今天 must restore Today with bottom nav, never orphaned Footprints
+        composeRule.onNodeWithTag("nav_tab_dashboard").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("dashboard_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("footprints_screen").assertDoesNotExist()
+        composeRule.onNodeWithTag("companion_bottom_nav").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_tab_dashboard").assertIsSelected()
+    }
+
+    @Test
+    fun startRunFabShownOnlyOnTodayAndRecordsWhileHiddenOnHealthAccountAndFootprints() {
+        composeRule.setContent {
+            CompositionLocalProvider(LocalMapRendererMode provides MapRendererMode.LocalCanvasFallback) {
+                RunNoteTheme(darkTheme = false, reduceMotion = true) {
+                    CompanionShell(
+                        authState = AuthUiState.Authenticated(session(userId)),
+                        repository = fakeRepository(),
+                        onRefreshSession = {},
+                        onLogout = {},
+                        healthDataSource = fakeHealthSource(),
+                        recordingSupport = fakeRecordingSupport(),
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("nav_record").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("nav_tab_activities").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("nav_record").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("records_footprints_action").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("nav_record").assertDoesNotExist()
+        composeRule.onNodeWithTag("footprints_back").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("nav_tab_health").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("nav_record").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("nav_tab_account").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("nav_record").assertDoesNotExist()
+    }
+
+    @Test
+    fun healthConnectValuesClearedOnTabSwitchAndNotReadWhileAway() {
+        val readCount = AtomicInteger(0)
+        var currentSteps = 8_432L
+        var readGate: CompletableDeferred<Unit>? = null
+        val gatedSource = object : HealthDataSource {
+            override fun availability() = HealthAvailability.AVAILABLE
+            override suspend fun grantedPermissions() = setOf(HealthMetric.STEPS.permission)
+            override suspend fun read(metric: HealthMetric, window: HealthDayWindow): HealthReading? {
+                if (metric != HealthMetric.STEPS) return null
+                readCount.incrementAndGet()
+                readGate?.await()
+                return HealthReading.Steps(currentSteps)
+            }
+        }
+        val authSession = session(userId)
+        val accountKey = accountKeyOf(authSession)
+        val dailySupport = fakeDailyHealthSupport(accountKey)
+
+        composeRule.setContent {
+            CompositionLocalProvider(LocalMapRendererMode provides MapRendererMode.LocalCanvasFallback) {
+                RunNoteTheme(darkTheme = false, reduceMotion = true) {
+                    CompanionShell(
+                        authState = AuthUiState.Authenticated(authSession),
+                        repository = fakeRepository(),
+                        onRefreshSession = {},
+                        onLogout = {},
+                        healthDataSource = gatedSource,
+                        dailyHealthSupport = dailySupport,
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        // 1. Open Health tab -> Health Connect value loads and displays
+        composeRule.onNodeWithTag("nav_tab_health").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) { readCount.get() >= 1 }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("8432 步", useUnmergedTree = true).assertExists()
+
+        // 2. Leave Health tab -> ON_STOP clears in-memory value and no reads happen while away
+        composeRule.onNodeWithTag("nav_tab_dashboard").performClick()
+        composeRule.waitForIdle()
+        val readsAfterLeave = readCount.get()
+        composeRule.onNodeWithTag("nav_tab_activities").performClick()
+        composeRule.waitForIdle()
+        assertEquals("Health Connect must not be read while on non-health tabs", readsAfterLeave, readCount.get())
+
+        // 3. Return to Health tab while fresh read is suspended: stale 8432 value must NOT appear
+        val nextReadGate = CompletableDeferred<Unit>()
+        readGate = nextReadGate
+        currentSteps = 9_100L
+        composeRule.onNodeWithTag("nav_tab_health").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("8432 步", useUnmergedTree = true).assertDoesNotExist()
+
+        // 4. Complete fresh read -> new value renders
+        nextReadGate.complete(Unit)
+        composeRule.waitUntil(timeoutMillis = 5_000) { readCount.get() > readsAfterLeave }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("9100 步", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w390dp-h560dp-xxhdpi")
+    fun repeatedTapOnHealthAndAccountTabsScrollsToTopWhilePreservingTabSwitchScroll() {
+        val authSession = session(userId)
+        val accountKey = accountKeyOf(authSession)
+        val dailySupport = fakeDailyHealthSupport(accountKey)
+
+        composeRule.setContent {
+            CompositionLocalProvider(LocalMapRendererMode provides MapRendererMode.LocalCanvasFallback) {
+                RunNoteTheme(darkTheme = false, reduceMotion = true) {
+                    CompanionShell(
+                        authState = AuthUiState.Authenticated(authSession),
+                        repository = fakeRepository(),
+                        onRefreshSession = {},
+                        onLogout = {},
+                        healthDataSource = fakeHealthSource(),
+                        dailyHealthSupport = dailySupport,
+                        recordingSupport = fakeRecordingSupport(),
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        // 1. Health tab: scroll to bottom -> switch away & back (preserved) -> re-tap Health (scrolls to top)
+        composeRule.onNodeWithTag("nav_tab_health").performClick()
+        composeRule.waitForIdle()
+        val healthTopBefore = composeRule.onNodeWithTag("daily_date").getBoundsInRoot().top
+        repeat(6) {
+            composeRule.onNode(hasScrollAction()).performTouchInput { swipeUp() }
+            composeRule.waitForIdle()
+        }
+        composeRule.onNodeWithTag("daily_cloud_card").assertIsDisplayed()
+        assertNotEquals(healthTopBefore, composeRule.onNodeWithTag("daily_date").getBoundsInRoot().top)
+
+        composeRule.onNodeWithTag("nav_tab_dashboard").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("nav_tab_health").performClick()
+        composeRule.waitForIdle()
+        assertNotEquals(healthTopBefore, composeRule.onNodeWithTag("daily_date").getBoundsInRoot().top)
+
+        composeRule.onNodeWithTag("nav_tab_health").performClick()
+        composeRule.waitForIdle()
+        assertEquals(healthTopBefore.value, composeRule.onNodeWithTag("daily_date").getBoundsInRoot().top.value, 2f)
+
+        // 2. Account tab: scroll to bottom -> switch away & back (preserved) -> re-tap Account (scrolls to top)
+        composeRule.onNodeWithTag("nav_tab_account").performClick()
+        composeRule.waitForIdle()
+        val accountTopBefore = composeRule.onNodeWithTag("account_screen_card").getBoundsInRoot().top
+        repeat(4) {
+            composeRule.onNode(hasScrollAction()).performTouchInput { swipeUp() }
+            composeRule.waitForIdle()
+        }
+        composeRule.onNodeWithTag("logout_button").assertIsDisplayed()
+        assertNotEquals(accountTopBefore, composeRule.onNodeWithTag("account_screen_card").getBoundsInRoot().top)
+
+        composeRule.onNodeWithTag("nav_tab_dashboard").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("nav_tab_account").performClick()
+        composeRule.waitForIdle()
+        assertNotEquals(accountTopBefore, composeRule.onNodeWithTag("account_screen_card").getBoundsInRoot().top)
+
+        composeRule.onNodeWithTag("nav_tab_account").performClick()
+        composeRule.waitForIdle()
+        assertEquals(
+            accountTopBefore.value,
+            composeRule.onNodeWithTag("account_screen_card").getBoundsInRoot().top.value,
+            2f,
+        )
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [35], qualifiers = "w390dp-h720dp-mdpi")
+    fun topBarTintResetsAfterRepeatedTapScrollToTop() {
+        val multiActivities = (1..15).map { idx ->
+            val day = (20 - idx).coerceAtLeast(1).toString().padStart(2, '0')
+            sampleActivity(
+                id = "act-${idx.toString().padStart(2, '0')}",
+                title = "顶栏颜色复原测试 $idx",
+                activityDate = "2026-10-$day",
+            )
+        }
+        composeRule.setContent {
+            CompositionLocalProvider(LocalMapRendererMode provides MapRendererMode.LocalCanvasFallback) {
+                RunNoteTheme(darkTheme = false, useSystemColor = false, reduceMotion = true) {
+                    CompanionShell(
+                        authState = AuthUiState.Authenticated(session(userId)),
+                        repository = fakeRepository(activities = multiActivities),
+                        onRefreshSession = {},
+                        onLogout = {},
+                        healthDataSource = fakeHealthSource(),
+                        recordingSupport = fakeRecordingSupport(),
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        fun sampleTopBarPixel(): Int {
+            composeRule.waitForIdle()
+            var pixel = 0
+            composeRule.runOnUiThread {
+                val contentRoot = composeRule.activity.findViewById<ViewGroup>(android.R.id.content)
+                val target = contentRoot.getChildAt(0) ?: contentRoot
+                val bmp = Bitmap.createBitmap(target.width.coerceAtLeast(1), target.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+                target.draw(Canvas(bmp))
+                // Sample clear background area in top-center of TopAppBar
+                pixel = bmp.getPixel(target.width / 2, 12)
+                bmp.recycle()
+            }
+            return pixel
+        }
+
+        composeRule.onNodeWithTag("nav_tab_activities").performClick()
+        composeRule.waitForIdle()
+        val untintedPixel = sampleTopBarPixel()
+
+        // Swipe up so nestedScroll updates pinnedScrollBehavior contentOffset and tints the TopAppBar
+        repeat(3) {
+            composeRule.onNode(hasScrollToNodeAction()).performTouchInput { swipeUp() }
+            composeRule.waitForIdle()
+        }
+        val scrolledPixel = sampleTopBarPixel()
+        assertNotEquals("TopAppBar should tint to scrolledContainerColor after scrolling", untintedPixel, scrolledPixel)
+
+        // Repeated tap scrolls to top AND resets pinnedScrollBehavior contentOffset back to untinted surface
+        composeRule.onNodeWithTag("nav_tab_activities").performClick()
+        composeRule.waitForIdle()
+        val resetPixel = sampleTopBarPixel()
+        assertEquals("TopAppBar should reset to untinted surface after repeated-tap scroll-to-top", untintedPixel, resetPixel)
     }
 }

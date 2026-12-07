@@ -230,7 +230,8 @@ fun CompanionShell(
     var accountScrollToTopTrigger by remember { mutableIntStateOf(0) }
 
     val navigateToTab: (CompanionTab) -> Unit = { tab ->
-        if (currentRoute == tab.route) {
+        val liveRoute = navController.currentDestination?.route ?: currentRoute
+        if (liveRoute == tab.route) {
             when (tab) {
                 CompanionTab.Dashboard -> dashboardScrollToTopTrigger++
                 CompanionTab.Activities -> activitiesScrollToTopTrigger++
@@ -299,6 +300,10 @@ fun CompanionShell(
         }
     }
 
+    // Spec §5.1: StartRun FAB is shown on Today/Records only; the live recording pill stays
+    // visible across all top-level tabs and the pushed Footprints page.
+    val supportsStartRunFab = currentRoute == CompanionTab.Dashboard.route ||
+        currentRoute == CompanionTab.Activities.route
     val primaryFab: RunNotePrimaryFabState = when {
         openRecord == null -> RunNotePrimaryFabState.Hidden
         activeRecording != null && (!isPushedRoute || currentRoute == ROUTE_FOOTPRINTS) -> {
@@ -311,8 +316,8 @@ fun CompanionShell(
                 onClick = openRecord,
             )
         }
-        isPushedRoute -> RunNotePrimaryFabState.Hidden
-        else -> RunNotePrimaryFabState.StartRun(onClick = openRecord)
+        supportsStartRunFab -> RunNotePrimaryFabState.StartRun(onClick = openRecord)
+        else -> RunNotePrimaryFabState.Hidden
     }
 
     val syncAction: RunNoteTopBarAction? = syncState?.let { state ->
@@ -483,6 +488,10 @@ fun CompanionShell(
         showNavigationChrome = !isPushedRoute,
         fullScreenContent = isFullScreenRecord,
         snackbarHostState = snackbarHostState,
+        topBarScrollResetTrigger = dashboardScrollToTopTrigger +
+            activitiesScrollToTopTrigger +
+            healthScrollToTopTrigger +
+            accountScrollToTopTrigger,
         modifier = modifier,
     ) {
         // Provide the session-scoped ViewModelStoreOwner to NavHost so NavControllerViewModel and
@@ -587,7 +596,12 @@ fun CompanionShell(
                         },
                         onRetryFootprints = footprintsVm::retryFootprints,
                         onRetryProvinces = footprintsVm::retryProvinces,
-                        onOpenActivitiesTab = { navigateToTab(CompanionTab.Activities) },
+                        onOpenActivitiesTab = {
+                            navController.popBackStack()
+                            if (navController.currentDestination?.route != CompanionTab.Activities.route) {
+                                navigateToTab(CompanionTab.Activities)
+                            }
+                        },
                         onActivityClick = openActivityDetail,
                     )
                 }

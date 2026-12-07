@@ -192,6 +192,7 @@ class ShellScreenshotTest {
         healthAvailable: Boolean = true,
         fontScale: Float = 1.0f,
         expectNavChrome: Boolean = true,
+        expectStartRunFab: Boolean = expectNavChrome,
         expectRecordingPill: Boolean = false,
         afterMount: () -> Unit = {},
     ) {
@@ -225,8 +226,10 @@ class ShellScreenshotTest {
         composeRule.onNodeWithTag("shell_top_bar").assertIsDisplayed()
         if (expectRecordingPill) {
             composeRule.onNodeWithTag("recording_return_strip").assertIsDisplayed()
-        } else if (expectNavChrome) {
+        } else if (expectStartRunFab) {
             composeRule.onNodeWithTag("nav_record").assertIsDisplayed()
+        } else {
+            composeRule.onNodeWithTag("nav_record").assertDoesNotExist()
         }
         if (!expectNavChrome) {
             composeRule.onNodeWithTag("companion_bottom_nav").assertDoesNotExist()
@@ -280,6 +283,7 @@ class ShellScreenshotTest {
         name = "shell_compact_390x844_health_tab_light",
         darkTheme = false,
         expectRail = false,
+        expectStartRunFab = false,
         afterMount = {
             composeRule.onNodeWithTag("nav_tab_health").performClick()
         },
@@ -291,6 +295,7 @@ class ShellScreenshotTest {
         name = "shell_compact_390x844_health_tab_dark",
         darkTheme = true,
         expectRail = false,
+        expectStartRunFab = false,
         afterMount = {
             composeRule.onNodeWithTag("nav_tab_health").performClick()
         },

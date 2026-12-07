@@ -315,6 +315,7 @@ class RunNoteScaffoldNavigationTest {
         composeRule.onNodeWithTag("shell_top_bar_title").assertTextEquals("记录")
         composeRule.onNodeWithTag("nav_tab_activities").assertIsSelected()
         composeRule.onNodeWithTag("nav_tab_dashboard").assertIsNotSelected()
+        composeRule.onNodeWithTag("nav_record").assertIsDisplayed()
         composeRule.onNodeWithTag("records_footprints_action")
             .assertIsDisplayed()
             .assertWidthIsAtLeast(48.dp)
@@ -338,11 +339,13 @@ class RunNoteScaffoldNavigationTest {
         composeRule.onNodeWithTag("nav_tab_health").assertIsSelected()
         composeRule.onNodeWithTag("health_screen").assertIsDisplayed()
         composeRule.onAllNodesWithTag("health_back").assertCountEquals(0)
+        composeRule.onNodeWithTag("nav_record").assertDoesNotExist()
         composeRule.onNodeWithTag("shell_refresh_action").assertDoesNotExist()
 
         composeRule.onNodeWithTag("nav_tab_account").performClick()
         composeRule.onNodeWithTag("shell_top_bar_title").assertTextEquals("我的")
         composeRule.onNodeWithTag("nav_tab_account").assertIsSelected()
+        composeRule.onNodeWithTag("nav_record").assertDoesNotExist()
         composeRule.onNodeWithTag("shell_refresh_action").assertDoesNotExist()
     }
 
@@ -449,12 +452,12 @@ class RunNoteScaffoldNavigationTest {
         composeRule.onNodeWithTag("dashboard_screen").assertIsDisplayed()
         assertFalse(composeRule.activity.onBackPressedDispatcher.hasEnabledCallbacks())
 
-        // Health is a top-level tab: no back button, bottom nav stays visible
+        // Health is a top-level tab: no back button, bottom nav stays visible, StartRun FAB hidden
         composeRule.onNodeWithTag("nav_tab_health").performClick()
         composeRule.onNodeWithTag("health_screen").assertIsDisplayed()
         composeRule.onAllNodesWithTag("health_back").assertCountEquals(0)
         composeRule.onNodeWithTag("companion_bottom_nav").assertIsDisplayed()
-        composeRule.onNodeWithTag("nav_record").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_record").assertDoesNotExist()
 
         // Navigate to Activities -> Detail -> system back pops once to Activities (not straight to Dashboard)
         composeRule.onNodeWithTag("nav_tab_activities").performClick()
@@ -954,7 +957,16 @@ class RunNoteScaffoldNavigationTest {
             actLastRow.bottom <= fabBounds.top,
         )
 
-        // 3. Health tab bottom card clears above the Compact Extended FAB when scrolled to bottom
+        // Start a live recording so the recording pill is shown on Health, Account, and pushed Footprints
+        composeRule.onNodeWithTag("nav_record").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("record_start").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("record_back").performClick()
+        composeRule.waitForIdle()
+        val pillBoundsOnTabs = composeRule.onNodeWithTag("recording_return_strip").getBoundsInRoot()
+
+        // 3. Health tab bottom card clears above the Compact recording pill when scrolled to bottom
         composeRule.onNodeWithTag("nav_tab_health").performClick()
         composeRule.waitForIdle()
         repeat(6) {
@@ -964,11 +976,11 @@ class RunNoteScaffoldNavigationTest {
         composeRule.onNodeWithTag("daily_cloud_card").assertIsDisplayed()
         val healthBottomBounds = composeRule.onNodeWithTag("daily_cloud_card").getBoundsInRoot()
         assertTrue(
-            "Expected scrolled Health bottom card (${healthBottomBounds.bottom}) above Compact FAB (${fabBounds.top})",
-            healthBottomBounds.bottom <= fabBounds.top,
+            "Expected scrolled Health bottom card (${healthBottomBounds.bottom}) above recording pill (${pillBoundsOnTabs.top})",
+            healthBottomBounds.bottom <= pillBoundsOnTabs.top,
         )
 
-        // 4. Account logout button clears above the Compact Extended FAB when scrolled to bottom
+        // 4. Account logout button clears above the Compact recording pill when scrolled to bottom
         composeRule.onNodeWithTag("nav_tab_account").performClick()
         composeRule.waitForIdle()
         repeat(2) {
@@ -977,8 +989,25 @@ class RunNoteScaffoldNavigationTest {
         }
         val logoutBounds = composeRule.onNodeWithTag("logout_button").getBoundsInRoot()
         assertTrue(
-            "Expected scrolled Account logout button (${logoutBounds.bottom}) above Compact FAB (${fabBounds.top})",
-            logoutBounds.bottom <= fabBounds.top,
+            "Expected scrolled Account logout button (${logoutBounds.bottom}) above recording pill (${pillBoundsOnTabs.top})",
+            logoutBounds.bottom <= pillBoundsOnTabs.top,
+        )
+
+        // 5. Pushed Footprints bottom control clears above the Compact recording pill when scrolled to bottom
+        composeRule.onNodeWithTag("nav_tab_activities").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("records_footprints_action").performClick()
+        composeRule.waitForIdle()
+        val pillBoundsOnFootprints = composeRule.onNodeWithTag("recording_return_strip").getBoundsInRoot()
+        repeat(4) {
+            composeRule.onNode(hasScrollAction()).performTouchInput { swipeUp() }
+            composeRule.waitForIdle()
+        }
+        composeRule.onNodeWithTag("footprints_notes_toggle").assertIsDisplayed()
+        val footprintsNotesBounds = composeRule.onNodeWithTag("footprints_notes_toggle").getBoundsInRoot()
+        assertTrue(
+            "Expected scrolled Footprints notes toggle (${footprintsNotesBounds.bottom}) above recording pill (${pillBoundsOnFootprints.top})",
+            footprintsNotesBounds.bottom <= pillBoundsOnFootprints.top,
         )
     }
 

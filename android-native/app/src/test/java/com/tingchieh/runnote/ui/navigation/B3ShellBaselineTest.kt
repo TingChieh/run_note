@@ -109,20 +109,17 @@ class B3ShellBaselineTest {
             ) {
                 val fixed = RunNoteTheme.fixed
                 val isPushed = case.pushedDetailRoute || case.pushedFootprintsRoute
+                val supportsStartRunFab = !isPushed &&
+                    (case.selectedTab == CompanionTab.Dashboard || case.selectedTab == CompanionTab.Activities)
                 val primaryFab = when {
                     case.pushedDetailRoute -> RunNotePrimaryFabState.Hidden
-                    case.pushedFootprintsRoute && case.recordingInProgress -> RunNotePrimaryFabState.RecordingInProgress(
+                    case.recordingInProgress && (!isPushed || case.pushedFootprintsRoute) -> RunNotePrimaryFabState.RecordingInProgress(
                         text = "● 记录中 · 3.42 km · 返回",
                         railShortText = "● 记录中\n3.42 km",
                         onClick = {},
                     )
-                    case.pushedFootprintsRoute -> RunNotePrimaryFabState.Hidden
-                    case.recordingInProgress -> RunNotePrimaryFabState.RecordingInProgress(
-                        text = "● 记录中 · 3.42 km · 返回",
-                        railShortText = "● 记录中\n3.42 km",
-                        onClick = {},
-                    )
-                    else -> RunNotePrimaryFabState.StartRun(onClick = {})
+                    supportsStartRunFab -> RunNotePrimaryFabState.StartRun(onClick = {})
+                    else -> RunNotePrimaryFabState.Hidden
                 }
                 val topBarActions = when {
                     case.pushedDetailRoute -> emptyList()
@@ -296,8 +293,10 @@ class B3ShellBaselineTest {
         }
         if (case.recordingInProgress) {
             composeRule.onNodeWithTag("recording_return_strip").assertIsDisplayed()
-        } else {
+        } else if (case.selectedTab == CompanionTab.Dashboard || case.selectedTab == CompanionTab.Activities) {
             composeRule.onNodeWithTag("nav_record").assertIsDisplayed()
+        } else {
+            composeRule.onNodeWithTag("nav_record").assertDoesNotExist()
         }
     }
 
