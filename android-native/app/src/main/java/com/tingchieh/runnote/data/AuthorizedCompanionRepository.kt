@@ -52,6 +52,17 @@ interface CompanionRepository {
     suspend fun getFootprints(dateFrom: String, dateTo: String, mode: FootprintMode): FootprintCollectionData
     suspend fun getAllFootprints(mode: FootprintMode): AllFootprintsData
     suspend fun getFootprintProvinces(year: Int? = null): ProvinceSummaryData
+    suspend fun getProfile(): UserProfile
+    suspend fun updateProfile(
+        displayName: String? = null,
+        bio: String? = null,
+        timezone: String? = null,
+    ): UserProfile
+    suspend fun uploadAvatar(bytes: ByteArray, mime: String): Avatar
+    suspend fun deleteAvatar(): Avatar
+    suspend fun changeUsername(username: String): UserProfile
+    suspend fun changePassword(current: String, new: String)
+    suspend fun getAvatarBytes(avatarUrl: String): ByteArray? = null
 }
 
 /**
@@ -316,6 +327,74 @@ class AuthorizedCompanionRepository(
             )
         }
 
+    override suspend fun getProfile(): UserProfile =
+        withAuthorizedSession { session ->
+            api.getProfile(
+                serverUrl = session.serverUrl,
+                accessToken = session.accessToken,
+            )
+        }
+
+    override suspend fun updateProfile(
+        displayName: String?,
+        bio: String?,
+        timezone: String?,
+    ): UserProfile = withAuthorizedSession { session ->
+        api.updateProfile(
+            serverUrl = session.serverUrl,
+            accessToken = session.accessToken,
+            displayName = displayName,
+            bio = bio,
+            timezone = timezone,
+        )
+    }
+
+    override suspend fun uploadAvatar(bytes: ByteArray, mime: String): Avatar =
+        withAuthorizedSession { session ->
+            api.uploadAvatar(
+                serverUrl = session.serverUrl,
+                accessToken = session.accessToken,
+                bytes = bytes,
+                mime = mime,
+            )
+        }
+
+    override suspend fun deleteAvatar(): Avatar =
+        withAuthorizedSession { session ->
+            api.deleteAvatar(
+                serverUrl = session.serverUrl,
+                accessToken = session.accessToken,
+            )
+        }
+
+    override suspend fun changeUsername(username: String): UserProfile =
+        withAuthorizedSession { session ->
+            api.changeUsername(
+                serverUrl = session.serverUrl,
+                accessToken = session.accessToken,
+                username = username,
+            )
+        }
+
+    override suspend fun changePassword(current: String, new: String) =
+        withAuthorizedSession { session ->
+            api.changePassword(
+                serverUrl = session.serverUrl,
+                accessToken = session.accessToken,
+                currentPassword = current,
+                newPassword = new,
+            )
+        }
+
+    override suspend fun getAvatarBytes(avatarUrl: String): ByteArray? =
+        withAuthorizedSession { session ->
+            api.getAvatarBytes(
+                serverUrl = session.serverUrl,
+                accessToken = session.accessToken,
+                avatarUrl = avatarUrl,
+            )
+        }
+
     private suspend fun <T> withAuthorizedSession(
         block: suspend (StoredAuthSession) -> T,
     ): T {
@@ -327,7 +406,10 @@ class AuthorizedCompanionRepository(
 
         return try {
             block(initialSession)
-        } catch (_: CompanionApiException.Unauthorized) {
+        } catch (unauthorized: CompanionApiException.Unauthorized) {
+            // Wrong current password on PATCH /api/v1/me/password returns 401 INVALID_CREDENTIALS;
+            // the Bearer session itself is still valid, so do not refresh or sign the user out.
+            if (unauthorized.code == CODE_INVALID_CREDENTIALS) throw unauthorized
             when (
                 val refresh = authRepository.refreshSessionForAccessToken(
                     failedAccessToken = initialSession.accessToken,
@@ -339,6 +421,7 @@ class AuthorizedCompanionRepository(
                     try {
                         block(refresh.session)
                     } catch (retryUnauthorized: CompanionApiException.Unauthorized) {
+                        if (retryUnauthorized.code == CODE_INVALID_CREDENTIALS) throw retryUnauthorized
                         if (
                             authRepository.clearSessionIfMatchingAccessToken(
                                 accessToken = refresh.session.accessToken,
@@ -368,5 +451,6 @@ class AuthorizedCompanionRepository(
 
     companion object {
         private const val EXPIRED_MESSAGE = "登录已过期，请重新登录"
+        private const val CODE_INVALID_CREDENTIALS = "INVALID_CREDENTIALS"
     }
 }

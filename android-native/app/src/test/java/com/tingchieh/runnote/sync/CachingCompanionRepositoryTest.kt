@@ -6,6 +6,7 @@ import com.tingchieh.runnote.data.ActivityListData
 import com.tingchieh.runnote.data.ActivityRouteData
 import com.tingchieh.runnote.data.AllFootprintStatus
 import com.tingchieh.runnote.data.AllFootprintsData
+import com.tingchieh.runnote.data.Avatar
 import com.tingchieh.runnote.data.CachingCompanionRepository
 import com.tingchieh.runnote.data.CompanionApiException
 import com.tingchieh.runnote.data.CompanionRepository
@@ -17,6 +18,7 @@ import com.tingchieh.runnote.data.ProvinceSummaryData
 import com.tingchieh.runnote.data.RoutePoint
 import com.tingchieh.runnote.data.SummaryData
 import com.tingchieh.runnote.data.TrendsData
+import com.tingchieh.runnote.data.UserProfile
 import com.tingchieh.runnote.testing.activity
 import com.tingchieh.runnote.testing.inMemoryCache
 import com.tingchieh.runnote.testing.synced
@@ -64,6 +66,14 @@ class CachingCompanionRepositoryTest {
         override suspend fun getFootprints(dateFrom: String, dateTo: String, mode: FootprintMode): FootprintCollectionData = answer(null)
         override suspend fun getAllFootprints(mode: FootprintMode) = answer(all)
         override suspend fun getFootprintProvinces(year: Int?): ProvinceSummaryData = answer(null)
+        override suspend fun getProfile(): UserProfile = answer(null)
+        override suspend fun updateProfile(displayName: String?, bio: String?, timezone: String?): UserProfile = answer(null)
+        override suspend fun uploadAvatar(bytes: ByteArray, mime: String): Avatar = answer(null)
+        override suspend fun deleteAvatar(): Avatar = answer(null)
+        override suspend fun changeUsername(username: String): UserProfile = answer(null)
+        override suspend fun changePassword(current: String, new: String) {
+            failure?.let { throw it }
+        }
     }
 
     private lateinit var cache: AccountCacheStore

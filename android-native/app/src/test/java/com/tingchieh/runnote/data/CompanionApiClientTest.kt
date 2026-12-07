@@ -266,4 +266,144 @@ class CompanionApiClientTest {
         }.exceptionOrNull()
         assertTrue(invalid is CompanionApiException.InvalidResponse)
     }
+
+    @Test
+    fun profileUpdateAvatarUsernameAndPasswordSucceedAndValidateRequests() = runTest {
+        val userId = "11111111-1111-4111-8111-111111111111"
+        val userJson = """
+            {
+              "data": {
+                "id": "$userId",
+                "email": "runner@example.test",
+                "username": "runner_one",
+                "username_changed_at": "2026-12-01T00:00:00Z",
+                "display_name": "晨跑选手",
+                "timezone": "Asia/Shanghai",
+                "bio": "每周跑四次",
+                "profile_is_public": false,
+                "is_admin": false,
+                "avatar_url": "/api/v1/me/avatar?v=abcd1234",
+                "created_at": "2026-01-01T00:00:00Z"
+              },
+              "error": null
+            }
+        """.trimIndent()
+
+        // 1. GET /api/v1/me
+        server.enqueue(MockResponse().setResponseCode(200).setBody(userJson))
+        // 2. PATCH /api/v1/me
+        server.enqueue(MockResponse().setResponseCode(200).setBody(userJson.replace("晨跑选手", "夜跑选手")))
+        // 3. PUT /api/v1/me/avatar
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"data":{"avatar_url":"/api/v1/me/avatar?v=new999"},"error":null}"""))
+        // 4. DELETE /api/v1/me/avatar
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"data":{"avatar_url":null},"error":null}"""))
+        // 5. PATCH /api/v1/me/username
+        server.enqueue(MockResponse().setResponseCode(200).setBody(userJson.replace("runner_one", "runner_two")))
+        // 6. PATCH /api/v1/me/password
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"data":{"password_changed":true},"error":null}"""))
+        // 7. GET /api/v1/me/avatar?v=abcd1234
+        val pngBytes = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47)
+        server.enqueue(MockResponse().setResponseCode(200).setBody(okio.Buffer().write(pngBytes)))
+
+        val baseUrl = server.url("/").toString().trimEnd('/')
+
+        val profile = api.getProfile(baseUrl, "tok-1")
+        assertEquals("晨跑选手", profile.displayName)
+        assertEquals("每周跑四次", profile.bio)
+        assertEquals("/api/v1/me/avatar?v=abcd1234", profile.avatarUrl)
+        val getReq = server.takeRequest()
+        assertEquals("GET", getReq.method)
+        assertEquals("/api/v1/me", getReq.path)
+
+        val updated = api.updateProfile(baseUrl, "tok-1", displayName = "夜跑选手", bio = null, timezone = null)
+        assertEquals("夜跑选手", updated.displayName)
+        val patchReq = server.takeRequest()
+        assertEquals("PATCH", patchReq.method)
+        assertEquals("/api/v1/me", patchReq.path)
+        val patchBody = patchReq.body.readUtf8()
+        assertTrue(patchBody.contains("display_name"))
+        assertFalse(patchBody.contains("timezone"))
+
+        val uploaded = api.uploadAvatar(baseUrl, "tok-1", pngBytes, "image/png")
+        assertEquals("/api/v1/me/avatar?v=new999", uploaded.avatarUrl)
+        val putReq = server.takeRequest()
+        assertEquals("PUT", putReq.method)
+        assertEquals("/api/v1/me/avatar", putReq.path)
+        assertTrue(putReq.getHeader("Content-Type")!!.startsWith("multipart/form-data"))
+        assertTrue(putReq.body.readUtf8().contains("name=\"file\""))
+
+        val deleted = api.deleteAvatar(baseUrl, "tok-1")
+        assertNull(deleted.avatarUrl)
+        val delReq = server.takeRequest()
+        assertEquals("DELETE", delReq.method)
+        assertEquals("/api/v1/me/avatar", delReq.path)
+
+        val renamed = api.changeUsername(baseUrl, "tok-1", "runner_two")
+        assertEquals("runner_two", renamed.username)
+        val userReq = server.takeRequest()
+        assertEquals("PATCH", userReq.method)
+        assertEquals("/api/v1/me/username", userReq.path)
+
+        api.changePassword(baseUrl, "tok-1", "CurrentPass1234", "NewPassword1234")
+        val pwReq = server.takeRequest()
+        assertEquals("PATCH", pwReq.method)
+        assertEquals("/api/v1/me/password", pwReq.path)
+
+        val fetchedAvatar = api.getAvatarBytes(baseUrl, "tok-1", "/api/v1/me/avatar?v=abcd1234")
+        assertTrue(fetchedAvatar != null && fetchedAvatar.contentEquals(pngBytes))
+        val avatarReq = server.takeRequest()
+        assertEquals("Bearer tok-1", avatarReq.getHeader("Authorization"))
+        assertEquals("/api/v1/me/avatar?v=abcd1234", avatarReq.path)
+
+        // Same-origin safety for avatar URL resolution
+        assertEquals("$baseUrl/api/v1/me/avatar?v=1", resolveAvatarUrl(baseUrl, "/api/v1/me/avatar?v=1"))
+        assertNull(resolveAvatarUrl(baseUrl, "https://evil.example/avatar.png"))
+        assertNull(resolveAvatarUrl(baseUrl, "//evil.example/avatar.png"))
+    }
+
+    @Test
+    fun profileEndpointsMap4xxAndNetworkErrors() = runTest {
+        val baseUrl = server.url("/").toString().trimEnd('/')
+
+        // 409 cooldown on username
+        server.enqueue(
+            MockResponse().setResponseCode(409).setBody(
+                """{"data":null,"error":{"code":"USERNAME_COOLDOWN","message":"用户名暂不可修改，可于 2027-01-01 后再次修改"}}""",
+            ),
+        )
+        val cooldown = runCatching { api.changeUsername(baseUrl, "tok", "runner_new") }.exceptionOrNull()
+        assertTrue(cooldown is CompanionApiException.ServerError)
+        assertEquals(409, (cooldown as CompanionApiException.ServerError).statusCode)
+        assertEquals("USERNAME_COOLDOWN", cooldown.code)
+        assertTrue(cooldown.message.contains("2027-01-01"))
+
+        // 413 image too large
+        server.enqueue(
+            MockResponse().setResponseCode(413).setBody(
+                """{"data":null,"error":{"code":"IMAGE_TOO_LARGE","message":"图片不能超过 5 MiB"}}""",
+            ),
+        )
+        val tooLarge = runCatching { api.uploadAvatar(baseUrl, "tok", byteArrayOf(1, 2), "image/png") }.exceptionOrNull()
+        assertTrue(tooLarge is CompanionApiException.ServerError)
+        assertEquals(413, (tooLarge as CompanionApiException.ServerError).statusCode)
+
+        // 401 INVALID_CREDENTIALS on changePassword
+        server.enqueue(
+            MockResponse().setResponseCode(401).setBody(
+                """{"data":null,"error":{"code":"INVALID_CREDENTIALS","message":"邮箱或密码不正确"}}""",
+            ),
+        )
+        val wrongPw = runCatching { api.changePassword(baseUrl, "tok", "OldPassword1234", "NewPassword1234") }.exceptionOrNull()
+        assertTrue(wrongPw is CompanionApiException.Unauthorized)
+        assertEquals("INVALID_CREDENTIALS", (wrongPw as CompanionApiException.Unauthorized).code)
+
+        // 404 avatar bytes returns null gracefully
+        server.enqueue(MockResponse().setResponseCode(404))
+        assertNull(api.getAvatarBytes(baseUrl, "tok", "/api/v1/me/avatar?v=missing"))
+
+        // Network failure after shutdown
+        server.shutdown()
+        val netErr = runCatching { api.getProfile(baseUrl, "tok") }.exceptionOrNull()
+        assertTrue(netErr is CompanionApiException.NetworkError)
+    }
 }

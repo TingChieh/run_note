@@ -103,6 +103,12 @@ class RecordingShellUiTest {
             throw CompanionApiException.NetworkError("offline")
         override suspend fun getAllFootprints(mode: FootprintMode): AllFootprintsData = throw CompanionApiException.NetworkError("offline")
         override suspend fun getFootprintProvinces(year: Int?): ProvinceSummaryData = throw CompanionApiException.NetworkError("offline")
+        override suspend fun getProfile() = throw CompanionApiException.NetworkError("offline")
+        override suspend fun updateProfile(displayName: String?, bio: String?, timezone: String?) = throw CompanionApiException.NetworkError("offline")
+        override suspend fun uploadAvatar(bytes: ByteArray, mime: String) = throw CompanionApiException.NetworkError("offline")
+        override suspend fun deleteAvatar() = throw CompanionApiException.NetworkError("offline")
+        override suspend fun changeUsername(username: String) = throw CompanionApiException.NetworkError("offline")
+        override suspend fun changePassword(current: String, new: String) = throw CompanionApiException.NetworkError("offline")
     }
 
     @Test

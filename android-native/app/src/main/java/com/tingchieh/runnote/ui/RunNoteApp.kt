@@ -10,6 +10,7 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tingchieh.runnote.auth.AuthUiState
 import com.tingchieh.runnote.auth.AuthViewModel
+import com.tingchieh.runnote.auth.MobileUser
 import com.tingchieh.runnote.data.CompanionRepository
 import com.tingchieh.runnote.health.HealthDataSource
 import com.tingchieh.runnote.recording.RecordingPhase
@@ -22,6 +23,7 @@ import com.tingchieh.runnote.ui.screens.RestoringSessionScreen
 import com.tingchieh.runnote.ui.screens.SignedInPlaceholderScreen
 import com.tingchieh.runnote.ui.server.ServerSettingsRoute
 import com.tingchieh.runnote.ui.server.ServerSettingsSupport
+import com.tingchieh.runnote.ui.theme.AppearancePreferenceStore
 
 @Composable
 fun RunNoteApp(
@@ -33,6 +35,7 @@ fun RunNoteApp(
     openRecordingRequest: Int = 0,
     serverSettings: ServerSettingsSupport? = null,
     dailyHealthSupport: DailyHealthSupport? = null,
+    appearanceStore: AppearancePreferenceStore? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     RunNoteAppContent(
@@ -52,9 +55,12 @@ fun RunNoteApp(
         openRecordingRequest = openRecordingRequest,
         onRefreshSession = viewModel::refreshSession,
         onLogout = viewModel::logout,
+        onProfileUpdated = viewModel::onProfileUpdated,
+        onPasswordChanged = viewModel::onPasswordChanged,
         serverSettings = serverSettings,
         onSwitchServer = viewModel::switchServer,
         dailyHealthSupport = dailyHealthSupport,
+        appearanceStore = appearanceStore,
     )
 }
 
@@ -79,6 +85,9 @@ fun RunNoteAppContent(
     serverSettings: ServerSettingsSupport? = null,
     onSwitchServer: (String?) -> Boolean = { false },
     dailyHealthSupport: DailyHealthSupport? = null,
+    appearanceStore: AppearancePreferenceStore? = null,
+    onProfileUpdated: (MobileUser) -> Unit = {},
+    onPasswordChanged: () -> Unit = {},
 ) {
     when (uiState) {
         is AuthUiState.Restoring -> {
@@ -133,6 +142,9 @@ fun RunNoteAppContent(
                         serverSettings = serverSettings,
                         onSwitchServer = onSwitchServer,
                         dailyHealthSupport = dailyHealthSupport,
+                        appearanceStore = appearanceStore,
+                        onProfileUpdated = onProfileUpdated,
+                        onPasswordChanged = onPasswordChanged,
                     )
                 }
             } else {

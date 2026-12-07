@@ -94,6 +94,14 @@ class AuthorizedCompanionRepositoryTest {
         override suspend fun getFootprints(serverUrl: String, accessToken: String, dateFrom: String, dateTo: String, mode: FootprintMode): FootprintCollectionData = error("unused")
         override suspend fun getAllFootprints(serverUrl: String, accessToken: String, mode: FootprintMode): AllFootprintsData = error("unused")
         override suspend fun getFootprintProvinces(serverUrl: String, accessToken: String, year: Int?): ProvinceSummaryData = error("unused")
+        override suspend fun getProfile(serverUrl: String, accessToken: String): UserProfile = error("unused")
+        override suspend fun updateProfile(serverUrl: String, accessToken: String, displayName: String?, bio: String?, timezone: String?): UserProfile = error("unused")
+        override suspend fun uploadAvatar(serverUrl: String, accessToken: String, bytes: ByteArray, mime: String): Avatar = error("unused")
+        override suspend fun deleteAvatar(serverUrl: String, accessToken: String): Avatar = error("unused")
+        override suspend fun changeUsername(serverUrl: String, accessToken: String, username: String): UserProfile = error("unused")
+        override suspend fun changePassword(serverUrl: String, accessToken: String, currentPassword: String, newPassword: String) {
+            error("unused")
+        }
     }
 
     private fun sampleUser() = MobileUser(
@@ -295,5 +303,72 @@ class AuthorizedCompanionRepositoryTest {
         assertTrue(outcome.exceptionOrNull() is CompanionApiException.Unauthorized)
         assertFalse("Superseded 401 refresh must not fire onSessionExpired", expiredCalled)
         assertEquals("acc-new-login", store.readSession()?.accessToken)
+    }
+
+    @Test
+    fun wrongCurrentPasswordInvalidCredentials401DoesNotRefreshOrExpireSession() = runTest {
+        val store = MemoryTokenStore(sampleSession(access = "acc-valid", refresh = "ref-1"))
+        val authApi = FakeAuthApi { error("refresh must not be called for INVALID_CREDENTIALS") }
+        val authRepo = MobileAuthRepository(authApi, store, "Test", "2.8.0", allowDebugLoopbackHttp = false)
+        var expiredCalled = false
+
+        val companionApi = object : StubCompanionApi({ sampleSummary() }) {
+            override suspend fun changePassword(
+                serverUrl: String,
+                accessToken: String,
+                currentPassword: String,
+                newPassword: String,
+            ) {
+                throw CompanionApiException.Unauthorized(code = "INVALID_CREDENTIALS", message = "邮箱或密码不正确")
+            }
+        }
+        val repo = AuthorizedCompanionRepository(
+            api = companionApi,
+            authRepository = authRepo,
+            onSessionExpired = { _, _ -> expiredCalled = true },
+        )
+
+        val err = runCatching { repo.changePassword("WrongPassword12", "NewPassword1234") }.exceptionOrNull()
+        assertTrue(err is CompanionApiException.Unauthorized)
+        assertEquals("INVALID_CREDENTIALS", (err as CompanionApiException.Unauthorized).code)
+        assertEquals(0, authApi.refreshCalls)
+        assertFalse(expiredCalled)
+        assertNotNull(store.readSession())
+    }
+
+    @Test
+    fun changePasswordWithExpiredBearerTokenRefreshesAndRetries() = runTest {
+        val store = MemoryTokenStore(sampleSession(access = "acc-expired", refresh = "ref-1"))
+        val authApi = FakeAuthApi {
+            MobileAuthData(
+                accessToken = "acc-fresh",
+                accessExpiresAt = "2026-12-03T11:00:00Z",
+                refreshToken = "ref-2",
+                refreshExpiresAt = "2027-03-03T11:00:00Z",
+                user = sampleUser(),
+            )
+        }
+        val authRepo = MobileAuthRepository(authApi, store, "Test", "2.8.0", allowDebugLoopbackHttp = false)
+        var attempts = 0
+
+        val companionApi = object : StubCompanionApi({ sampleSummary() }) {
+            override suspend fun changePassword(
+                serverUrl: String,
+                accessToken: String,
+                currentPassword: String,
+                newPassword: String,
+            ) {
+                attempts++
+                if (accessToken == "acc-expired") {
+                    throw CompanionApiException.Unauthorized(code = "AUTH_REQUIRED", message = "请先登录")
+                }
+                assertEquals("acc-fresh", accessToken)
+            }
+        }
+        val repo = AuthorizedCompanionRepository(api = companionApi, authRepository = authRepo)
+
+        repo.changePassword("CurrentPass1234", "NewPassword1234")
+        assertEquals(2, attempts)
+        assertEquals(1, authApi.refreshCalls)
     }
 }
