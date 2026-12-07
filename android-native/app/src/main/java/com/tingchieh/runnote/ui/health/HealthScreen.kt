@@ -13,6 +13,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -28,6 +33,7 @@ import com.tingchieh.runnote.ui.components.RunNoteSecondaryButton
 import com.tingchieh.runnote.ui.components.RunNoteSkeletonBlock
 import com.tingchieh.runnote.ui.components.RunNoteStatusStrip
 import com.tingchieh.runnote.ui.components.StatusStripTone
+import com.tingchieh.runnote.ui.navigation.runNoteScrollBottomPadding
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 import java.time.ZoneId
 
@@ -48,16 +54,28 @@ fun HealthScreen(
     modifier: Modifier = Modifier,
     zone: ZoneId = ZoneId.systemDefault(),
     showBackButton: Boolean = true,
+    scrollToTopTrigger: Int = 0,
 ) {
     val colors = RunNoteTheme.colors
+    val scrollState = rememberScrollState()
+    val reduceMotion = RunNoteTheme.reduceMotion
+    var lastHandledScrollTrigger by remember { mutableIntStateOf(scrollToTopTrigger) }
+    LaunchedEffect(scrollToTopTrigger) {
+        if (scrollToTopTrigger > lastHandledScrollTrigger) {
+            lastHandledScrollTrigger = scrollToTopTrigger
+            if (reduceMotion) scrollState.scrollTo(0) else scrollState.animateScrollTo(0)
+        }
+    }
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(colors.surfaceBackground)
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(
-                horizontal = RunNoteTheme.layout.appPageMarginPhone,
-                vertical = RunNoteTheme.spacing.space4,
+                start = RunNoteTheme.layout.appPageMarginPhone,
+                top = RunNoteTheme.spacing.space4,
+                end = RunNoteTheme.layout.appPageMarginPhone,
+                bottom = runNoteScrollBottomPadding(),
             )
             .testTag("health_screen"),
         horizontalAlignment = Alignment.CenterHorizontally,

@@ -29,7 +29,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -73,9 +75,18 @@ fun ActivitiesScreen(
     onLoadMore: () -> Unit,
     onActivityClick: (String) -> Unit,
     modifier: Modifier = Modifier,
+    scrollToTopTrigger: Int = 0,
 ) {
     val colors = RunNoteTheme.colors
     val listState = rememberLazyListState()
+    val reduceMotion = RunNoteTheme.reduceMotion
+    var lastHandledScrollTrigger by remember { mutableIntStateOf(scrollToTopTrigger) }
+    LaunchedEffect(scrollToTopTrigger) {
+        if (scrollToTopTrigger > lastHandledScrollTrigger) {
+            lastHandledScrollTrigger = scrollToTopTrigger
+            if (reduceMotion) listState.scrollToItem(0) else listState.animateScrollToItem(0)
+        }
+    }
 
     val entries = remember(state.items) { buildMonthGroupedEntries(state.items) }
 

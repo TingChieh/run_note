@@ -25,9 +25,10 @@ private object NoHealthSource : HealthDataSource {
 }
 
 /**
- * Binds the daily screen to the foreground lifecycle. Both view models live in this navigation
- * entry: leaving the screen drops every Health Connect value, and backgrounding clears them too
- * (the wellbeing draft is written to the account's local store first).
+ * Binds the daily screen to the foreground lifecycle. Tab switches save this navigation entry so
+ * both view models survive across tabs; leaving the Health tab or backgrounding the app fires
+ * `ON_STOP`, which drops every Health Connect value in memory (after writing any wellbeing draft
+ * to the account's local store).
  */
 @Composable
 fun DailyHealthRoute(
@@ -37,6 +38,7 @@ fun DailyHealthRoute(
     onOpenMedications: ((LocalDate) -> Unit)? = null,
     onOpenTrends: (() -> Unit)? = null,
     onOpenReport: (() -> Unit)? = null,
+    scrollToTopTrigger: Int = 0,
 ) {
     val healthViewModel: HealthViewModel = viewModel(factory = HealthViewModel.factory(healthSource ?: NoHealthSource))
     val dailyViewModel: DailyHealthViewModel = viewModel(
@@ -95,5 +97,6 @@ fun DailyHealthRoute(
             onOpenTrends = onOpenTrends,
             onOpenReport = onOpenReport,
         ),
+        scrollToTopTrigger = scrollToTopTrigger,
     )
 }

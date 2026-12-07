@@ -476,11 +476,11 @@ class ScreenshotComparatorTest {
     }
 
     @Test
-    fun checkedInRootManifestMatchesExact77BaselinesBidirectionally() {
-        assertEquals(19, B3ShellBaselineTest.EXPECTED_BASELINE_PATHS.size)
+    fun checkedInRootManifestMatchesExactBaselinesBidirectionally() {
+        assertEquals(25, B3ShellBaselineTest.EXPECTED_BASELINE_PATHS.size)
         assertEquals(58, B4ComponentsBaselineTest.EXPECTED_BASELINE_PATHS.size)
         val expectedAll = B3ShellBaselineTest.EXPECTED_BASELINE_PATHS + B4ComponentsBaselineTest.EXPECTED_BASELINE_PATHS
-        assertEquals(77, expectedAll.size)
+        assertEquals(83, expectedAll.size)
 
         ScreenshotBaselineSupport.verifyDirectoryManifest("shell", B3ShellBaselineTest.EXPECTED_BASELINE_PATHS)
         ScreenshotBaselineSupport.verifyDirectoryManifest("components", B4ComponentsBaselineTest.EXPECTED_BASELINE_PATHS)

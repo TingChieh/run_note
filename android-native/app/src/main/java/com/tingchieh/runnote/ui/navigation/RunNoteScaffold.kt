@@ -46,6 +46,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.movableContentOf
@@ -96,9 +97,10 @@ fun resolveWindowWidthClass(width: Dp): RunNoteWindowWidthClass = when {
 val LocalRunNoteWindowWidthClass = staticCompositionLocalOf { RunNoteWindowWidthClass.Compact }
 
 /**
- * True when [RunNoteScaffold] displays a bottom-right floating action button in Compact width.
- * Scrollable tab screens add bottom clearance so scrolled-to-bottom content never stays obscured
- * beneath the Extended FAB.
+ * True when [RunNoteScaffold] displays a bottom-right floating action button or recording pill in
+ * the [Scaffold] slot (Compact top-level tabs, or pushed screens such as Footprints when the
+ * NavigationRail is hidden and a live recording pill remains visible). Scrollable screens add
+ * bottom clearance so scrolled-to-bottom content never stays obscured beneath the FAB/pill.
  */
 val LocalRunNoteCompactFabVisible = staticCompositionLocalOf { false }
 
@@ -168,11 +170,17 @@ fun RunNoteScaffold(
     fullScreenContent: Boolean,
     modifier: Modifier = Modifier,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+    topBarScrollResetTrigger: Int = 0,
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
     val isImeVisible = WindowInsets.ime.getBottom(density) > 0
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    LaunchedEffect(topBarScrollResetTrigger) {
+        if (topBarScrollResetTrigger > 0) {
+            scrollBehavior.state.contentOffset = 0f
+        }
+    }
     val currentContent by rememberUpdatedState(content)
     val movableContent = remember {
         movableContentOf { currentContent() }
@@ -188,7 +196,7 @@ fun RunNoteScaffold(
         val showRail = showNavigationChrome && !fullScreenContent && widthClass != RunNoteWindowWidthClass.Compact
         val showBottomBar = showNavigationChrome && !fullScreenContent &&
             widthClass == RunNoteWindowWidthClass.Compact && !isImeVisible
-        val showCompactFab = !fullScreenContent && widthClass == RunNoteWindowWidthClass.Compact &&
+        val showScaffoldFab = !fullScreenContent && !showRail &&
             primaryFab !is RunNotePrimaryFabState.Hidden
 
         val topBarInsets = if (showRail) {
@@ -204,7 +212,7 @@ fun RunNoteScaffold(
 
         CompositionLocalProvider(
             LocalRunNoteWindowWidthClass provides widthClass,
-            LocalRunNoteCompactFabVisible provides showCompactFab,
+            LocalRunNoteCompactFabVisible provides showScaffoldFab,
         ) {
             Row(modifier = Modifier.fillMaxSize()) {
                 if (showRail) {
@@ -252,7 +260,7 @@ fun RunNoteScaffold(
                             }
                         },
                         floatingActionButton = {
-                            if (showCompactFab) {
+                            if (showScaffoldFab) {
                                 CompactPrimaryFab(state = primaryFab)
                             }
                         },

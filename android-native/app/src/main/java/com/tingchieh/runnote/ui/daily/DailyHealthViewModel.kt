@@ -105,7 +105,38 @@ class DailyHealthViewModel(
         val today = LocalDate.now(clock)
         val current = _uiState.value
         if (today != current.today) {
-            _uiState.update { it.copy(today = today, earliest = today.minusDays(HealthPolicy.HISTORY_DAYS)) }
+            val earliest = today.minusDays(HealthPolicy.HISTORY_DAYS)
+            val followedToday = current.date == current.today
+            val nextDate = when {
+                followedToday -> today
+                current.date.isBefore(earliest) -> earliest
+                current.date.isAfter(today) -> today
+                else -> current.date
+            }
+            val busySaving = (current.wellbeing as? WellbeingSectionState.Editing)?.busy == true
+            if (nextDate != current.date && !busySaving) {
+                persistJob?.cancel()
+                persistSurvivingClear(current)
+                _uiState.update {
+                    it.copy(
+                        date = nextDate,
+                        today = today,
+                        earliest = earliest,
+                        wellbeing = WellbeingSectionState.Loading,
+                        cloud = it.cloud.copy(
+                            day = CloudDayState.Unknown,
+                            message = null,
+                            error = null,
+                            timezoneConflict = false,
+                            confirm = null,
+                        ),
+                    )
+                }
+                loadWellbeing()
+                loadCloudDay()
+                return
+            }
+            _uiState.update { it.copy(today = today, earliest = earliest) }
         }
         if (current.wellbeing is WellbeingSectionState.LoadFailed) loadWellbeing()
     }

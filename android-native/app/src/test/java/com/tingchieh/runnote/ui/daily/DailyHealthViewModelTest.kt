@@ -581,6 +581,34 @@ class DailyHealthViewModelTest {
     }
 
     @Test
+    fun dayRolloverFollowsNewTodayAndRefetchesWellbeingWhilePreservingExplicitPastDay() = runTest(dispatcher) {
+        val nextDay = today.plusDays(1)
+        val mutableClock = MutableZoneClock(clock.instant(), shanghai)
+        wellbeing.store(nextDay, WellbeingPayload(mapOf(WellbeingRating.ENERGY to 8), null, null, "新的一天"))
+        val vm = viewModel(zoneClock = mutableClock)
+        assertEquals(today, vm.uiState.value.date)
+
+        // 1. Selected day was old today: crossing midnight follows new today and refetches wellbeing
+        mutableClock.currentInstant = clock.instant().plusSeconds(86_400)
+        vm.onVisible()
+        advanceUntilIdle()
+        assertEquals(nextDay, vm.uiState.value.today)
+        assertEquals(nextDay, vm.uiState.value.date)
+        assertEquals("新的一天", vm.editing.form.note)
+        assertEquals(8, vm.editing.form.ratings[WellbeingRating.ENERGY])
+
+        // 2. Selected day is an explicit past day within window: another day rollover keeps it selected
+        vm.previousDay()
+        advanceUntilIdle()
+        assertEquals(today, vm.uiState.value.date)
+        mutableClock.currentInstant = clock.instant().plusSeconds(2 * 86_400)
+        vm.onVisible()
+        advanceUntilIdle()
+        assertEquals(today.plusDays(2), vm.uiState.value.today)
+        assertEquals(today, vm.uiState.value.date)
+    }
+
+    @Test
     fun aDraftIsWrittenEvenWhenTheScreenIsClearedRightAfterHiding() = runTest(dispatcher) {
         val owner = ViewModelStore()
         val vm = ViewModelProvider(owner, DailyHealthViewModel.factory(ACCOUNT_A, support()))[DailyHealthViewModel::class.java]

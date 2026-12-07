@@ -5,9 +5,12 @@ import android.graphics.Canvas
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.Density
 import com.tingchieh.runnote.auth.AuthUiState
 import com.tingchieh.runnote.data.ActivityItem
 import com.tingchieh.runnote.data.ActivityListData
@@ -25,6 +28,11 @@ import com.tingchieh.runnote.data.SummaryData
 import com.tingchieh.runnote.data.TemporalQuality
 import com.tingchieh.runnote.data.TrendBucket
 import com.tingchieh.runnote.data.TrendsData
+import com.tingchieh.runnote.health.HealthAvailability
+import com.tingchieh.runnote.health.HealthDataSource
+import com.tingchieh.runnote.health.HealthDayWindow
+import com.tingchieh.runnote.health.HealthMetric
+import com.tingchieh.runnote.health.HealthReading
 import com.tingchieh.runnote.map.LocalMapRendererMode
 import com.tingchieh.runnote.map.MapRendererMode
 import com.tingchieh.runnote.recording.DeviceLocationStatus
@@ -171,24 +179,62 @@ class ShellScreenshotTest {
         return RecordingSupport(controller, uploader, device, isOnline = { true })
     }
 
-    private fun captureShell(name: String, darkTheme: Boolean, expectRail: Boolean) {
+    private fun syntheticHealthSource(): HealthDataSource = object : HealthDataSource {
+        override fun availability() = HealthAvailability.UNSUPPORTED
+        override suspend fun grantedPermissions() = emptySet<String>()
+        override suspend fun read(metric: HealthMetric, window: HealthDayWindow): HealthReading? = null
+    }
+
+    private fun captureShell(
+        name: String,
+        darkTheme: Boolean,
+        expectRail: Boolean,
+        healthAvailable: Boolean = true,
+        fontScale: Float = 1.0f,
+        expectNavChrome: Boolean = true,
+        expectStartRunFab: Boolean = expectNavChrome,
+        expectRecordingPill: Boolean = false,
+        afterMount: () -> Unit = {},
+    ) {
         composeRule.setContent {
-            CompositionLocalProvider(LocalMapRendererMode provides MapRendererMode.LocalCanvasFallback) {
-                RunNoteTheme(darkTheme = darkTheme, useSystemColor = false) {
+            val baseDensity = LocalDensity.current
+            val activeDensity = if (fontScale == 1.0f) {
+                baseDensity
+            } else {
+                Density(density = baseDensity.density, fontScale = fontScale)
+            }
+            CompositionLocalProvider(
+                LocalMapRendererMode provides MapRendererMode.LocalCanvasFallback,
+                LocalDensity provides activeDensity,
+            ) {
+                RunNoteTheme(darkTheme = darkTheme, useSystemColor = false, reduceMotion = true) {
                     CompanionShell(
                         authState = AuthUiState.Authenticated(session("11111111-1111-4111-8111-111111111111")),
                         repository = syntheticRepository(),
                         onRefreshSession = {},
                         onLogout = {},
+                        healthDataSource = if (healthAvailable) syntheticHealthSource() else null,
                         recordingSupport = syntheticRecordingSupport(),
                     )
                 }
             }
         }
         composeRule.waitForIdle()
+        afterMount()
+        composeRule.waitForIdle()
+
         composeRule.onNodeWithTag("shell_top_bar").assertIsDisplayed()
-        composeRule.onNodeWithTag("nav_record").assertIsDisplayed()
-        if (expectRail) {
+        if (expectRecordingPill) {
+            composeRule.onNodeWithTag("recording_return_strip").assertIsDisplayed()
+        } else if (expectStartRunFab) {
+            composeRule.onNodeWithTag("nav_record").assertIsDisplayed()
+        } else {
+            composeRule.onNodeWithTag("nav_record").assertDoesNotExist()
+        }
+        if (!expectNavChrome) {
+            composeRule.onNodeWithTag("companion_bottom_nav").assertDoesNotExist()
+            composeRule.onNodeWithTag("companion_nav_rail").assertDoesNotExist()
+        } else if (expectRail) {
             composeRule.onNodeWithTag("companion_nav_rail").assertIsDisplayed()
             composeRule.onNodeWithTag("companion_bottom_nav").assertDoesNotExist()
         } else {
@@ -230,6 +276,67 @@ class ShellScreenshotTest {
     @Test
     @Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
     fun compactDarkScreenshot() = captureShell("shell_compact_390x844_dark", darkTheme = true, expectRail = false)
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
+    fun compactHealthTabLightScreenshot() = captureShell(
+        name = "shell_compact_390x844_health_tab_light",
+        darkTheme = false,
+        expectRail = false,
+        expectStartRunFab = false,
+        afterMount = {
+            composeRule.onNodeWithTag("nav_tab_health").performClick()
+        },
+    )
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
+    fun compactHealthTabDarkScreenshot() = captureShell(
+        name = "shell_compact_390x844_health_tab_dark",
+        darkTheme = true,
+        expectRail = false,
+        expectStartRunFab = false,
+        afterMount = {
+            composeRule.onNodeWithTag("nav_tab_health").performClick()
+        },
+    )
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
+    fun compactFootprintsPushedRecordingLightScreenshot() = captureShell(
+        name = "shell_compact_390x844_footprints_pushed_recording_light",
+        darkTheme = false,
+        expectRail = false,
+        expectNavChrome = false,
+        expectRecordingPill = true,
+        afterMount = {
+            composeRule.onNodeWithTag("nav_record").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("record_start").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("record_back").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("today_footprint_card").performClick()
+        },
+    )
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
+    fun compactThreeTabsHealthUnavailableLightScreenshot() = captureShell(
+        name = "shell_compact_390x844_three_tabs_no_health_light",
+        darkTheme = false,
+        expectRail = false,
+        healthAvailable = false,
+    )
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w320dp-h720dp-xxhdpi")
+    fun compact320FontScale200LightScreenshot() = captureShell(
+        name = "shell_compact_320x720_fs2_light",
+        darkTheme = false,
+        expectRail = false,
+        fontScale = 2.0f,
+    )
 
     @Test
     @Config(sdk = [35], qualifiers = "w768dp-h1024dp-mdpi")

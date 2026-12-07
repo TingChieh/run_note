@@ -4,9 +4,9 @@ import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
 
-/** A fixed instant whose time zone the test can change, like a device crossing time zones. */
-class MutableZoneClock(private val instant: Instant, var zoneId: ZoneId) : Clock() {
+/** A clock whose instant or time zone tests can advance (midnight rollover or time-zone change). */
+class MutableZoneClock(var currentInstant: Instant, var zoneId: ZoneId) : Clock() {
     override fun getZone(): ZoneId = zoneId
-    override fun withZone(zone: ZoneId): Clock = MutableZoneClock(instant, zone)
-    override fun instant(): Instant = instant
+    override fun withZone(zone: ZoneId): Clock = MutableZoneClock(currentInstant, zone)
+    override fun instant(): Instant = currentInstant
 }
