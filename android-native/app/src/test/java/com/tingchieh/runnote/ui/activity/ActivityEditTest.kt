@@ -1,6 +1,9 @@
 package com.tingchieh.runnote.ui.activity
 
 import androidx.activity.ComponentActivity
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.SheetState
+import androidx.compose.material3.SheetValue
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -8,7 +11,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -57,6 +63,8 @@ import com.tingchieh.runnote.ui.companion.ActivityDetailViewModel
 import com.tingchieh.runnote.ui.companion.Loadable
 import com.tingchieh.runnote.ui.companion.RouteLoadState
 import com.tingchieh.runnote.ui.companion.ShoeBindingLoadState
+import com.tingchieh.runnote.ui.navigation.LocalRunNoteWindowWidthClass
+import com.tingchieh.runnote.ui.navigation.RunNoteWindowWidthClass
 import com.tingchieh.runnote.ui.screens.ActivityDetailScreen
 import com.tingchieh.runnote.ui.screens.CompanionShell
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
@@ -72,6 +80,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -223,6 +232,322 @@ class ActivityEditTest {
         assertNull(patch.category)
         assertNull(patch.notes)
         assertNull(patch.tags)
+    }
+
+    @Test
+    fun editSupportCountsSupplementaryUnicodeByCodePoints() {
+        val runnerEmoji = "\uD83C\uDFC3" // 🏃 = 1 codepoint, 2 UTF-16 code units
+        val atLimit = ActivityEditFormState(
+            title = runnerEmoji.repeat(ActivityEditSupport.MAX_TITLE_LENGTH),
+            category = runnerEmoji.repeat(ActivityEditSupport.MAX_CATEGORY_LENGTH),
+            notes = runnerEmoji.repeat(ActivityEditSupport.MAX_NOTES_LENGTH),
+            tagsInput = runnerEmoji.repeat(ActivityEditSupport.MAX_TAG_LENGTH),
+            visibility = ActivityVisibility.PRIVATE,
+        )
+        assertEquals(240, atLimit.title.length)
+        assertEquals(120, ActivityEditSupport.codePointLength(atLimit.title))
+        assertTrue(ActivityEditSupport.validate(atLimit).isValid)
+
+        assertFalse(ActivityEditSupport.validate(atLimit.copy(title = runnerEmoji.repeat(121))).isValid)
+        assertFalse(ActivityEditSupport.validate(atLimit.copy(category = runnerEmoji.repeat(31))).isValid)
+        assertFalse(ActivityEditSupport.validate(atLimit.copy(notes = runnerEmoji.repeat(5001))).isValid)
+        assertFalse(ActivityEditSupport.validate(atLimit.copy(tagsInput = runnerEmoji.repeat(31))).isValid)
+    }
+
+    // --- State restoration tests (P2-1 & P3-6) ---
+
+    @Test
+    fun editDraftAndUnsavedGuardSurviveStateRestorationWithoutGhostState() {
+        val restorationTester = StateRestorationTester(composeRule)
+        var backCalls = 0
+        val uiState = ActivityDetailUiState(
+            activityId = actId1,
+            activity = Loadable.Content(sampleActivity(hasRoute = false)),
+            route = RouteLoadState.NoRoute,
+            shoeBinding = ShoeBindingLoadState.Content(ShoeBindingData(null)),
+            categorySuggestions = listOf("有氧", "节奏"),
+        )
+
+        restorationTester.setContent {
+            CompositionLocalProvider(LocalMapRendererMode provides MapRendererMode.LocalCanvasFallback) {
+                RunNoteTheme(darkTheme = false) {
+                    ActivityDetailScreen(
+                        state = uiState,
+                        onBack = { backCalls++ },
+                        onRetryDetail = {},
+                        onRetryRoute = {},
+                    )
+                }
+            }
+        }
+
+        // Open Edit and modify all fields (including supplementary emoji to check codepoint counter)
+        composeRule.onNodeWithTag("activity_detail_more_button").performClick()
+        composeRule.onNodeWithTag("activity_detail_action_edit").performClick()
+        composeRule.onNodeWithTag("activity_edit_title_input").performTextReplacement("\uD83C\uDFC3\uD83C\uDFC3")
+        composeRule.onNodeWithText("2/120").assertExists()
+        composeRule.onNodeWithTag("activity_edit_category_input").performTextReplacement("比赛")
+        composeRule.onNodeWithTag("activity_edit_visibility_public")
+            .performScrollTo()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.onNodeWithTag("activity_edit_tags_input")
+            .performScrollTo()
+            .performTextReplacement("马拉松，PB")
+        composeRule.onNodeWithTag("activity_edit_notes_input")
+            .performScrollTo()
+            .performTextReplacement("配速稳定")
+
+        // Emulate Activity recreation / rotation
+        restorationTester.emulateSavedInstanceStateRestore()
+        composeRule.waitForIdle()
+
+        // Editor stays open and ALL modified draft fields survive restoration
+        composeRule.onNodeWithTag("activity_edit_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("activity_edit_title_input").assertTextContains("\uD83C\uDFC3\uD83C\uDFC3")
+        composeRule.onNodeWithTag("activity_edit_category_input").assertTextContains("比赛")
+        composeRule.onNodeWithTag("activity_edit_category_chip_比赛").assertIsSelected()
+        composeRule.onNodeWithTag("activity_edit_tags_input").assertTextContains("马拉松，PB")
+        composeRule.onNodeWithTag("activity_edit_notes_input").assertTextContains("配速稳定")
+
+        // Attempting to leave after restoration still prompts "放弃修改？"
+        composeRule.onNodeWithTag("activity_edit_cancel_button")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.onNodeWithTag("activity_edit_discard_dialog").assertIsDisplayed()
+        composeRule.onNodeWithText("放弃修改？").assertIsDisplayed()
+
+        // Confirm discard closes editor cleanly and next back reaches onBack (no ghost interception)
+        composeRule.onNodeWithTag("activity_edit_discard_confirm")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.onNodeWithTag("activity_edit_sheet").assertDoesNotExist()
+        composeRule.onNodeWithTag("activity_detail_back_button").performClick()
+        assertEquals(1, backCalls)
+    }
+
+    @Test
+    fun shoeSaveRetryAffordanceSurvivesStateRestoration() {
+        val restorationTester = StateRestorationTester(composeRule)
+        val shoes = sampleShoes()
+        var failBind = true
+        var uiState by mutableStateOf(
+            ActivityDetailUiState(
+                activityId = actId1,
+                activity = Loadable.Content(sampleActivity(hasRoute = false)),
+                route = RouteLoadState.NoRoute,
+                shoeBinding = ShoeBindingLoadState.Content(ShoeBindingData(null)),
+                activeShoes = ActiveShoesLoadState.Content(shoes),
+            ),
+        )
+
+        restorationTester.setContent {
+            CompositionLocalProvider(LocalMapRendererMode provides MapRendererMode.LocalCanvasFallback) {
+                RunNoteTheme(darkTheme = false) {
+                    ActivityDetailScreen(
+                        state = uiState,
+                        onBack = {},
+                        onRetryDetail = {},
+                        onRetryRoute = {},
+                        onBindShoe = { shoeId, onDone ->
+                            if (failBind) {
+                                uiState = uiState.copy(shoeSaveError = "网络超时")
+                            } else {
+                                val ref = shoeId?.let { id ->
+                                    shoes.firstOrNull { it.id == id }?.let { ShoeRef(it.id, it.name, it.retiredOn) }
+                                }
+                                uiState = uiState.copy(
+                                    shoeBinding = ShoeBindingLoadState.Content(ShoeBindingData(ref)),
+                                    shoeSaveError = null,
+                                )
+                                onDone()
+                            }
+                        },
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("activity_detail_shoe_row").performScrollTo().performClick()
+        composeRule.onNodeWithTag("shoe_picker_item_$shoeId1")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.onNodeWithTag("shoe_picker_save_error").assertIsDisplayed()
+
+        // Recreate while error is visible -> retry button survives and retries the same shoe
+        restorationTester.emulateSavedInstanceStateRestore()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("shoe_picker_save_error").assertIsDisplayed()
+        failBind = false
+        composeRule.onNodeWithText("重试").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.onNodeWithTag("activity_shoe_picker_sheet").assertDoesNotExist()
+        composeRule.onNodeWithText("飞马 41", useUnmergedTree = true).assertExists()
+    }
+
+    // --- Stable ModalBottomSheet SheetState test (P2-3) ---
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Test
+    fun bottomSheetStatesDoNotResetWhenUnsavedChangesOrSavingToggles() {
+        var isSaving by mutableStateOf(false)
+        var hasUnsaved by mutableStateOf(false)
+        var dismissRequests = 0
+        val observedEditStates = mutableListOf<SheetState>()
+        val observedShoeStates = mutableListOf<SheetState>()
+
+        composeRule.setContent {
+            RunNoteTheme(darkTheme = false) {
+                val editSheetState = rememberStableEditSheetState(
+                    isSaving = isSaving,
+                    hasUnsavedChanges = hasUnsaved,
+                    onRequestDismiss = { dismissRequests++ },
+                )
+                val shoeSheetState = rememberStableShoePickerSheetState(
+                    isSaving = isSaving,
+                )
+                observedEditStates += editSheetState
+                observedShoeStates += shoeSheetState
+            }
+        }
+        composeRule.waitForIdle()
+        val initialEditState = observedEditStates.last()
+        val initialShoeState = observedShoeStates.last()
+
+        // First keystroke flips hasUnsaved: SheetState instance MUST remain identical
+        hasUnsaved = true
+        composeRule.waitForIdle()
+        assertSame(initialEditState, observedEditStates.last())
+        assertSame(initialShoeState, observedShoeStates.last())
+
+        // Entering saving state: SheetState instance MUST remain identical
+        isSaving = true
+        composeRule.waitForIdle()
+        assertSame(initialEditState, observedEditStates.last())
+        assertSame(initialShoeState, observedShoeStates.last())
+
+        // Leaving saving state: still same instance
+        isSaving = false
+        composeRule.waitForIdle()
+        assertSame(initialEditState, observedEditStates.last())
+        assertSame(initialShoeState, observedShoeStates.last())
+    }
+
+    // --- Unsaved-leave tests for system Back, CompanionShell top back, and Expanded side panel (P3-2 & P3-3) ---
+
+    @Test
+    fun systemBackOnCompactEditSheetPromptsUnsavedDiscard() {
+        val uiState = ActivityDetailUiState(
+            activityId = actId1,
+            activity = Loadable.Content(sampleActivity(hasRoute = false)),
+            route = RouteLoadState.NoRoute,
+            shoeBinding = ShoeBindingLoadState.Content(ShoeBindingData(null)),
+        )
+
+        composeRule.setContent {
+            CompositionLocalProvider(LocalMapRendererMode provides MapRendererMode.LocalCanvasFallback) {
+                RunNoteTheme(darkTheme = false) {
+                    ActivityDetailScreen(
+                        state = uiState,
+                        onBack = {},
+                        onRetryDetail = {},
+                        onRetryRoute = {},
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("activity_detail_more_button").performClick()
+        composeRule.onNodeWithTag("activity_detail_action_edit").performClick()
+        composeRule.onNodeWithTag("activity_edit_title_input").performTextReplacement("系统返回草稿")
+        composeRule.waitForIdle()
+
+        val dispatchTopBack: () -> Unit = {
+            composeRule.runOnUiThread {
+                val activeDialog = org.robolectric.shadows.ShadowDialog.getShownDialogs()
+                    .lastOrNull { it.isShowing }
+                val dispatcher = (activeDialog as? androidx.activity.ComponentDialog)?.onBackPressedDispatcher
+                    ?: composeRule.activity.onBackPressedDispatcher
+                dispatcher.onBackPressed()
+            }
+            composeRule.waitForIdle()
+        }
+
+        // System Back delivered to the focused ModalBottomSheet dialog triggers "放弃修改？"
+        dispatchTopBack()
+        composeRule.onNodeWithTag("activity_edit_discard_dialog").assertIsDisplayed()
+        composeRule.onNodeWithText("放弃修改？").assertIsDisplayed()
+
+        // Continue editing keeps sheet visible and preserves draft
+        composeRule.onNodeWithTag("activity_edit_discard_cancel")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.onNodeWithTag("activity_edit_discard_dialog").assertDoesNotExist()
+        composeRule.onNodeWithTag("activity_edit_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("activity_edit_title_input").assertTextContains("系统返回草稿")
+
+        // System Back again -> Discard closes edit sheet cleanly
+        dispatchTopBack()
+        composeRule.onNodeWithTag("activity_edit_discard_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("activity_edit_discard_confirm")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.onNodeWithTag("activity_edit_sheet").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w840dp-h900dp-mdpi")
+    fun expandedSidePanelPromptsUnsavedDiscardOnShellTopBackAndSystemBackAndIgnoresDuplicateOpenEdit() {
+        val repo = MutableFakeRepository(
+            mutableListOf(sampleActivity(id = actId1, title = "河畔晨跑", hasRoute = false)),
+        )
+        val fixedClock = Clock.fixed(Instant.parse("2026-12-07T08:00:00Z"), ZoneId.of("Asia/Shanghai"))
+
+        composeRule.setContent {
+            CompositionLocalProvider(
+                LocalMapRendererMode provides MapRendererMode.LocalCanvasFallback,
+                LocalRunNoteWindowWidthClass provides RunNoteWindowWidthClass.Expanded,
+            ) {
+                RunNoteTheme(darkTheme = false) {
+                    CompanionShell(
+                        authState = AuthUiState.Authenticated(session = sampleSession()),
+                        repository = repo,
+                        onRefreshSession = {},
+                        onLogout = {},
+                        dashboardClock = fixedClock,
+                    )
+                }
+            }
+        }
+
+        // Open Records -> Detail -> Expanded Edit side panel
+        composeRule.onNodeWithTag("nav_tab_activities").performClick()
+        composeRule.onNodeWithTag("activity_row_$actId1").performClick()
+        composeRule.onNodeWithTag("activity_detail_more_button").performClick()
+        composeRule.onNodeWithTag("activity_detail_action_edit").performClick()
+        composeRule.onNodeWithTag("activity_edit_panel").assertIsDisplayed()
+
+        // Edit title in side panel
+        composeRule.onNodeWithTag("activity_edit_title_input").performTextReplacement("宽屏草稿")
+
+        // P3-3: Selecting More -> 编辑 while draft is open must NOT overwrite draft
+        composeRule.onNodeWithTag("activity_detail_more_button").performClick()
+        composeRule.onNodeWithTag("activity_detail_action_edit").performClick()
+        composeRule.onNodeWithText("宽屏草稿").assertExists()
+
+        // Shell TopAppBar back prompts "放弃修改？" without popping detail
+        composeRule.onNodeWithTag("activity_detail_back_button").performClick()
+        composeRule.onNodeWithTag("activity_edit_discard_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("activity_edit_discard_cancel").performClick()
+        composeRule.onNodeWithTag("activity_edit_panel").assertIsDisplayed()
+        composeRule.onNodeWithText("宽屏草稿").assertExists()
+
+        // System Back in Expanded side panel also prompts "放弃修改？"
+        composeRule.runOnUiThread {
+            composeRule.activity.onBackPressedDispatcher.onBackPressed()
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("activity_edit_discard_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("activity_edit_discard_confirm").performClick()
+        composeRule.onNodeWithTag("activity_edit_panel").assertDoesNotExist()
+        composeRule.onNodeWithTag("activity_detail_screen").assertIsDisplayed()
+
+        // Next TopAppBar back pops cleanly to Records
+        composeRule.onNodeWithTag("activity_detail_back_button").performClick()
+        composeRule.onNodeWithTag("activities_screen").assertIsDisplayed()
     }
 
     // --- ViewModel mutation & duplicate-submit tests ---
@@ -568,8 +893,8 @@ class ActivityEditTest {
     fun shellEditAndDeleteRefreshTodayRecordsAndFootprintsWithoutStaleState() {
         val repo = MutableFakeRepository(
             mutableListOf(
-                sampleActivity(id = actId1, title = "河畔晨跑", hasRoute = false),
-                sampleActivity(id = actId2, title = "公园夜跑", hasRoute = false),
+                sampleActivity(id = actId1, title = "河畔晨跑", category = "节奏", hasRoute = false),
+                sampleActivity(id = actId2, title = "公园夜跑", category = "有氧", hasRoute = false),
             ),
         )
         val fixedClock = Clock.fixed(Instant.parse("2026-12-07T08:00:00Z"), ZoneId.of("Asia/Shanghai"))
@@ -628,6 +953,9 @@ class ActivityEditTest {
         composeRule.onNodeWithTag("activities_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("activity_row_$actId1").assertDoesNotExist()
         composeRule.onNodeWithTag("activity_row_$actId2").assertIsDisplayed()
+        // P3-5: deleting the last activity in category "节奏" removes its stale filter chip
+        composeRule.onNodeWithTag("category_chip_节奏").assertDoesNotExist()
+        composeRule.onNodeWithTag("category_chip_有氧").assertExists()
         assertTrue("Today summary should refresh after delete", repo.summaryCalls.get() > summaryBeforeDelete)
     }
 

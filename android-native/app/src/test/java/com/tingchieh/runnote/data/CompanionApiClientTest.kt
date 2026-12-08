@@ -793,4 +793,83 @@ class CompanionApiClientTest {
         assertTrue(runCatching { api.bindActivityShoe(baseUrl, "tok", activityId, "not-a-uuid") }.exceptionOrNull() is CompanionApiException.Validation)
         assertTrue(runCatching { api.getActiveShoes(baseUrl, "tok", limit = 0) }.exceptionOrNull() is CompanionApiException.Validation)
     }
+
+    @Test
+    fun updateActivityCountsSupplementaryUnicodeCodePointsAtLimits() = runTest {
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val activityId = "11111111-1111-4111-8111-111111111111"
+        val emoji = "\uD83C\uDFC3" // 🏃 = 1 Unicode codepoint, 2 UTF-16 code units
+        val title120 = emoji.repeat(120)
+        val category30 = emoji.repeat(30)
+        val tag30 = emoji.repeat(30)
+        val notes5000 = emoji.repeat(5000)
+
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """
+                {
+                  "data": {
+                    "id": "$activityId",
+                    "title": "$title120",
+                    "notes": "$notes5000",
+                    "category": "$category30",
+                    "tags": ["$tag30"],
+                    "activity_date": "2026-12-07",
+                    "timezone": "Asia/Shanghai",
+                    "started_at": "2026-12-07T00:00:00Z",
+                    "ended_at": "2026-12-07T00:30:00Z",
+                    "distance_m": "5000.000",
+                    "elapsed_seconds": "1800.000",
+                    "avg_pace_seconds_per_km": "360.0",
+                    "temporal_quality": "complete",
+                    "quality_summary": {"warnings": []},
+                    "metrics_version": "v2",
+                    "visibility": "private",
+                    "allow_shared_route": false,
+                    "has_route": false,
+                    "created_at": "2026-12-07T01:00:00Z"
+                  },
+                  "error": null
+                }
+                """.trimIndent(),
+            ),
+        )
+
+        // Exactly at limits in codepoints (double the UTF-16 length) succeeds
+        val updated = api.updateActivity(
+            serverUrl = baseUrl,
+            accessToken = "tok-unicode",
+            activityId = activityId,
+            payload = ActivityUpdatePayload(
+                title = title120,
+                category = category30,
+                notes = notes5000,
+                tags = listOf(tag30),
+            ),
+        )
+        assertEquals(title120, updated.title)
+        assertEquals(120, updated.title.codePointCount(0, updated.title.length))
+
+        // Exceeding by 1 codepoint fails client-side validation
+        assertTrue(
+            runCatching {
+                api.updateActivity(baseUrl, "tok", activityId, ActivityUpdatePayload(title = emoji.repeat(121)))
+            }.exceptionOrNull() is CompanionApiException.Validation,
+        )
+        assertTrue(
+            runCatching {
+                api.updateActivity(baseUrl, "tok", activityId, ActivityUpdatePayload(category = emoji.repeat(31)))
+            }.exceptionOrNull() is CompanionApiException.Validation,
+        )
+        assertTrue(
+            runCatching {
+                api.updateActivity(baseUrl, "tok", activityId, ActivityUpdatePayload(tags = listOf(emoji.repeat(31))))
+            }.exceptionOrNull() is CompanionApiException.Validation,
+        )
+        assertTrue(
+            runCatching {
+                api.updateActivity(baseUrl, "tok", activityId, ActivityUpdatePayload(notes = emoji.repeat(5001)))
+            }.exceptionOrNull() is CompanionApiException.Validation,
+        )
+    }
 }

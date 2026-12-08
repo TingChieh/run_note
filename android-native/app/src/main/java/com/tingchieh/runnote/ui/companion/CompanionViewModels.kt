@@ -890,6 +890,7 @@ class ActivitiesViewModel(
         if (current.selectedCategory == null && affectedYear != null) {
             ensureCalendarTotalsForYears(setOf(affectedYear), forceReload = true)
         }
+        viewModelScope.launch { fetchCategories() }
         if (remaining.isEmpty() && nextHasMore) {
             loadMore()
         }

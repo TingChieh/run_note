@@ -1,5 +1,7 @@
 package com.tingchieh.runnote.ui.activity
 
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
 import com.tingchieh.runnote.data.ActivityItem
 import com.tingchieh.runnote.data.ActivityUpdatePayload
 import com.tingchieh.runnote.data.ActivityVisibility
@@ -10,6 +12,36 @@ data class ActivityEditFormState(
     val notes: String,
     val tagsInput: String,
     val visibility: ActivityVisibility,
+)
+
+val ActivityEditFormStateSaver: Saver<ActivityEditFormState?, Any> = listSaver(
+    save = { form ->
+        if (form == null) {
+            emptyList()
+        } else {
+            listOf(
+                form.title,
+                form.category,
+                form.notes,
+                form.tagsInput,
+                form.visibility.wireValue,
+            )
+        }
+    },
+    restore = { saved ->
+        if (saved.size < 5) {
+            null
+        } else {
+            ActivityEditFormState(
+                title = saved[0] as String,
+                category = saved[1] as String,
+                notes = saved[2] as String,
+                tagsInput = saved[3] as String,
+                visibility = ActivityVisibility.fromWire(saved[4] as String)
+                    ?: ActivityVisibility.PRIVATE,
+            )
+        }
+    },
 )
 
 data class ActivityEditValidation(
@@ -57,22 +89,25 @@ object ActivityEditSupport {
             .distinct()
     }
 
+    fun codePointLength(value: String): Int = value.codePointCount(0, value.length)
+
     fun validate(form: ActivityEditFormState): ActivityEditValidation {
         val trimmedTitle = form.title.trim()
+        val titleCodePoints = codePointLength(trimmedTitle)
         val titleError = when {
-            trimmedTitle.isEmpty() -> "请输入活动标题"
-            trimmedTitle.length > MAX_TITLE_LENGTH -> "标题不能超过 $MAX_TITLE_LENGTH 个字符"
+            titleCodePoints == 0 -> "请输入活动标题"
+            titleCodePoints > MAX_TITLE_LENGTH -> "标题不能超过 $MAX_TITLE_LENGTH 个字符"
             else -> null
         }
 
         val trimmedCategory = form.category.trim()
-        val categoryError = if (trimmedCategory.length > MAX_CATEGORY_LENGTH) {
+        val categoryError = if (codePointLength(trimmedCategory) > MAX_CATEGORY_LENGTH) {
             "分类不能超过 $MAX_CATEGORY_LENGTH 个字符"
         } else {
             null
         }
 
-        val notesError = if (form.notes.length > MAX_NOTES_LENGTH) {
+        val notesError = if (codePointLength(form.notes) > MAX_NOTES_LENGTH) {
             "备注不能超过 $MAX_NOTES_LENGTH 个字符"
         } else {
             null
@@ -81,7 +116,7 @@ object ActivityEditSupport {
         val parsedTags = parseTags(form.tagsInput)
         val tagsError = when {
             parsedTags.size > MAX_TAGS_COUNT -> "标签最多 $MAX_TAGS_COUNT 个"
-            parsedTags.any { it.length > MAX_TAG_LENGTH } -> "单个标签不能超过 $MAX_TAG_LENGTH 个字符"
+            parsedTags.any { codePointLength(it) > MAX_TAG_LENGTH } -> "单个标签不能超过 $MAX_TAG_LENGTH 个字符"
             else -> null
         }
 

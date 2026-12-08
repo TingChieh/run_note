@@ -27,12 +27,14 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetState
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -42,7 +44,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -83,6 +88,32 @@ import com.tingchieh.runnote.ui.theme.RunNoteTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+internal fun rememberStableEditSheetState(
+    isSaving: Boolean,
+    hasUnsavedChanges: Boolean,
+    onRequestDismiss: () -> Unit,
+): SheetState {
+    val latestIsSaving by rememberUpdatedState(isSaving)
+    val latestHasUnsavedChanges by rememberUpdatedState(hasUnsavedChanges)
+    val latestOnRequestDismiss by rememberUpdatedState(onRequestDismiss)
+    val confirmValueChange = remember {
+        { target: SheetValue ->
+            if (target == SheetValue.Hidden && (latestIsSaving || latestHasUnsavedChanges)) {
+                if (!latestIsSaving) latestOnRequestDismiss()
+                false
+            } else {
+                true
+            }
+        }
+    }
+    return rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = confirmValueChange,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 fun ActivityEditBottomSheet(
     activity: ActivityItem,
     form: ActivityEditFormState,
@@ -95,20 +126,26 @@ fun ActivityEditBottomSheet(
     onRequestDismiss: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val sheetState = rememberModalBottomSheetState(
-        skipPartiallyExpanded = true,
-        confirmValueChange = { target ->
-            if (target == SheetValue.Hidden && (isSaving || hasUnsavedChanges)) {
-                if (!isSaving) onRequestDismiss()
-                false
-            } else {
-                true
-            }
-        },
+    val scope = rememberCoroutineScope()
+    val latestIsSaving by rememberUpdatedState(isSaving)
+    val latestHasUnsavedChanges by rememberUpdatedState(hasUnsavedChanges)
+    val latestOnRequestDismiss by rememberUpdatedState(onRequestDismiss)
+    val sheetState = rememberStableEditSheetState(
+        isSaving = isSaving,
+        hasUnsavedChanges = hasUnsavedChanges,
+        onRequestDismiss = onRequestDismiss,
     )
 
     ModalBottomSheet(
-        onDismissRequest = onRequestDismiss,
+        onDismissRequest = {
+            if (latestIsSaving || latestHasUnsavedChanges) {
+                // Material 3's ModalBottomSheet back handler animates sheetState.hide() before
+                // calling onDismissRequest without consulting confirmValueChange; re-show the sheet
+                // so choosing "继续编辑" (or an in-flight save) never leaves a hidden sheet.
+                scope.launch { sheetState.show() }
+            }
+            latestOnRequestDismiss()
+        },
         sheetState = sheetState,
         shape = RunNoteTheme.androidShapes.bottomSheetTop,
         containerColor = scheme.surfaceContainerLow,
@@ -116,7 +153,7 @@ fun ActivityEditBottomSheet(
         modifier = Modifier.testTag("activity_edit_sheet"),
     ) {
         BackHandler(enabled = true) {
-            onRequestDismiss()
+            latestOnRequestDismiss()
         }
         ActivityEditFormContent(
             activity = activity,
@@ -170,17 +207,21 @@ internal fun ActivityEditFormContent(
         )
     }
 
-    val titleError = if (attemptedSubmit || form.title.trim().length > ActivityEditSupport.MAX_TITLE_LENGTH) {
+    val titleCodePoints = ActivityEditSupport.codePointLength(form.title.trim())
+    val categoryCodePoints = ActivityEditSupport.codePointLength(form.category.trim())
+    val notesCodePoints = ActivityEditSupport.codePointLength(form.notes)
+
+    val titleError = if (attemptedSubmit || titleCodePoints > ActivityEditSupport.MAX_TITLE_LENGTH) {
         validation.titleError
     } else {
         null
     }
-    val categoryError = if (attemptedSubmit || form.category.trim().length > ActivityEditSupport.MAX_CATEGORY_LENGTH) {
+    val categoryError = if (attemptedSubmit || categoryCodePoints > ActivityEditSupport.MAX_CATEGORY_LENGTH) {
         validation.categoryError
     } else {
         null
     }
-    val notesError = if (attemptedSubmit || form.notes.length > ActivityEditSupport.MAX_NOTES_LENGTH) {
+    val notesError = if (attemptedSubmit || notesCodePoints > ActivityEditSupport.MAX_NOTES_LENGTH) {
         validation.notesError
     } else {
         null
@@ -259,7 +300,7 @@ internal fun ActivityEditFormContent(
                 onValueChange = { onFormChange(form.copy(title = it)) },
                 label = "标题",
                 enabled = !isSaving,
-                supportingText = "${form.title.trim().length}/${ActivityEditSupport.MAX_TITLE_LENGTH}",
+                supportingText = "$titleCodePoints/${ActivityEditSupport.MAX_TITLE_LENGTH}",
                 errorText = titleError,
                 singleLine = true,
                 imeAction = ImeAction.Next,
@@ -274,7 +315,7 @@ internal fun ActivityEditFormContent(
                     label = "分类（选填）",
                     enabled = !isSaving,
                     placeholder = "例如：有氧、长距离",
-                    supportingText = "${form.category.trim().length}/${ActivityEditSupport.MAX_CATEGORY_LENGTH}",
+                    supportingText = "$categoryCodePoints/${ActivityEditSupport.MAX_CATEGORY_LENGTH}",
                     errorText = categoryError,
                     singleLine = true,
                     imeAction = ImeAction.Next,
@@ -336,7 +377,7 @@ internal fun ActivityEditFormContent(
                 onValueChange = { onFormChange(form.copy(notes = it)) },
                 label = "备注（选填）",
                 enabled = !isSaving,
-                supportingText = "${form.notes.length}/${ActivityEditSupport.MAX_NOTES_LENGTH}",
+                supportingText = "$notesCodePoints/${ActivityEditSupport.MAX_NOTES_LENGTH}",
                 errorText = notesError,
                 singleLine = false,
                 maxLines = 6,
@@ -420,6 +461,7 @@ fun ActivityEditDiscardDialog(
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ActivityDeleteConfirmDialog(
     activityTitle: String,
@@ -428,22 +470,55 @@ fun ActivityDeleteConfirmDialog(
     onConfirmDelete: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    BasicAlertDialog(
         onDismissRequest = { if (!isDeleting) onDismiss() },
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        title = {
+        modifier = Modifier.testTag("activity_delete_dialog"),
+    ) {
+        ActivityDeleteConfirmDialogCard(
+            activityTitle = activityTitle,
+            isDeleting = isDeleting,
+            errorMessage = errorMessage,
+            onConfirmDelete = onConfirmDelete,
+            onDismiss = onDismiss,
+        )
+    }
+}
+
+@Composable
+internal fun ActivityDeleteConfirmDialogCard(
+    activityTitle: String,
+    isDeleting: Boolean,
+    errorMessage: String?,
+    onConfirmDelete: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        shape = RunNoteTheme.androidShapes.extraLarge,
+        color = scheme.surfaceContainerHigh,
+        contentColor = scheme.onSurface,
+        tonalElevation = RunNoteTheme.androidElevation.level0,
+        shadowElevation = RunNoteTheme.androidElevation.level3,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(RunNoteTheme.androidSpacing.space6),
+            verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space4),
+        ) {
             Text(
                 text = "删除活动",
                 style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = scheme.onSurface,
+                modifier = Modifier.semantics { heading() },
             )
-        },
-        text = {
             Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3)) {
                 Text(
                     text = "确定要删除「$activityTitle」吗？此操作无法撤销。",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = scheme.onSurfaceVariant,
                 )
                 if (!errorMessage.isNullOrBlank()) {
                     RunNoteInlineBanner(
@@ -453,28 +528,47 @@ fun ActivityDeleteConfirmDialog(
                     )
                 }
             }
-        },
-        confirmButton = {
-            RunNoteButton(
-                text = if (isDeleting) "删除中…" else "删除",
-                onClick = onConfirmDelete,
-                emphasis = RunNoteButtonEmphasis.Filled,
-                danger = true,
-                enabled = !isDeleting,
-                loading = isDeleting,
-                modifier = Modifier.testTag("activity_delete_confirm"),
-            )
-        },
-        dismissButton = {
-            RunNoteButton(
-                text = "取消",
-                onClick = onDismiss,
-                emphasis = RunNoteButtonEmphasis.Text,
-                enabled = !isDeleting,
-                modifier = Modifier.testTag("activity_delete_cancel"),
-            )
-        },
-        modifier = Modifier.testTag("activity_delete_dialog"),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(
+                    RunNoteTheme.androidSpacing.space2,
+                    Alignment.End,
+                ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RunNoteButton(
+                    text = "取消",
+                    onClick = onDismiss,
+                    emphasis = RunNoteButtonEmphasis.Text,
+                    enabled = !isDeleting,
+                    modifier = Modifier.testTag("activity_delete_cancel"),
+                )
+                RunNoteButton(
+                    text = if (isDeleting) "删除中…" else "删除",
+                    onClick = onConfirmDelete,
+                    emphasis = RunNoteButtonEmphasis.Filled,
+                    danger = true,
+                    enabled = !isDeleting,
+                    loading = isDeleting,
+                    modifier = Modifier.testTag("activity_delete_confirm"),
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun rememberStableShoePickerSheetState(
+    isSaving: Boolean,
+): SheetState {
+    val latestIsSaving by rememberUpdatedState(isSaving)
+    val confirmValueChange = remember {
+        { target: SheetValue -> !(target == SheetValue.Hidden && latestIsSaving) }
+    }
+    return rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = confirmValueChange,
     )
 }
 
@@ -492,15 +586,19 @@ fun ActivityShoePickerSheet(
     onDismiss: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val sheetState = rememberModalBottomSheetState(
-        skipPartiallyExpanded = true,
-        confirmValueChange = { target ->
-            !(target == SheetValue.Hidden && isSaving)
-        },
-    )
+    val scope = rememberCoroutineScope()
+    val latestIsSaving by rememberUpdatedState(isSaving)
+    val latestOnDismiss by rememberUpdatedState(onDismiss)
+    val sheetState = rememberStableShoePickerSheetState(isSaving = isSaving)
 
     ModalBottomSheet(
-        onDismissRequest = { if (!isSaving) onDismiss() },
+        onDismissRequest = {
+            if (latestIsSaving) {
+                scope.launch { sheetState.show() }
+            } else {
+                latestOnDismiss()
+            }
+        },
         sheetState = sheetState,
         shape = RunNoteTheme.androidShapes.bottomSheetTop,
         containerColor = scheme.surfaceContainerLow,
@@ -515,8 +613,8 @@ fun ActivityShoePickerSheet(
             onRetryLoadShoes = onRetryLoadShoes,
             onSelectShoe = onSelectShoe,
             onUnbindShoe = onUnbindShoe,
-            onRetryLastSave = onRetryLastSave,
             onClose = { if (!isSaving) onDismiss() },
+            onRetryLastSave = onRetryLastSave,
         )
     }
 }
@@ -530,9 +628,9 @@ internal fun ActivityShoePickerContent(
     onRetryLoadShoes: () -> Unit,
     onSelectShoe: (String) -> Unit,
     onUnbindShoe: () -> Unit,
-    onRetryLastSave: (() -> Unit)? = null,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    onRetryLastSave: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
 

@@ -71,6 +71,7 @@ import com.tingchieh.runnote.ui.activity.ActivityEditBottomSheet
 import com.tingchieh.runnote.ui.activity.ActivityEditDiscardDialog
 import com.tingchieh.runnote.ui.activity.ActivityEditFormContent
 import com.tingchieh.runnote.ui.activity.ActivityEditFormState
+import com.tingchieh.runnote.ui.activity.ActivityEditFormStateSaver
 import com.tingchieh.runnote.ui.activity.ActivityEditSupport
 import com.tingchieh.runnote.ui.activity.ActivityFullScreenMapOverlay
 import com.tingchieh.runnote.ui.activity.ActivityShoePickerSheet
@@ -131,23 +132,26 @@ fun ActivityDetailScreen(
     val detailScrollState = rememberScrollState()
 
     var showFullScreenMap by rememberSaveable(state.activityId) { mutableStateOf(false) }
-    var showEdit by rememberSaveable(state.activityId) { mutableStateOf(false) }
-    var showDiscardConfirm by remember(state.activityId) { mutableStateOf(false) }
+    var editForm by rememberSaveable(state.activityId, stateSaver = ActivityEditFormStateSaver) {
+        mutableStateOf<ActivityEditFormState?>(null)
+    }
+    val showEdit = editForm != null
+    var showDiscardConfirm by rememberSaveable(state.activityId) { mutableStateOf(false) }
     var showDeleteDialog by rememberSaveable(state.activityId) { mutableStateOf(false) }
     var showShoePicker by rememberSaveable(state.activityId) { mutableStateOf(false) }
     var moreMenuExpanded by remember { mutableStateOf(false) }
 
-    var editForm by remember(state.activityId) { mutableStateOf<ActivityEditFormState?>(null) }
-    var lastShoeAction by remember(state.activityId) { mutableStateOf<Pair<Boolean, String?>?>(null) }
+    var hasLastShoeAction by rememberSaveable(state.activityId) { mutableStateOf(false) }
+    var lastShoeTargetId by rememberSaveable(state.activityId) { mutableStateOf<String?>(null) }
 
     val loadedActivity = (state.activity as? Loadable.Content)?.data
     val loadedRoute = (state.route as? RouteLoadState.Content)?.route
     val currentBoundShoe = (state.shoeBinding as? ShoeBindingLoadState.Content)?.binding?.shoe
 
-    val hasUnsavedChanges = remember(showEdit, loadedActivity, editForm) {
+    val hasUnsavedChanges = remember(loadedActivity, editForm) {
         val current = loadedActivity
         val form = editForm
-        showEdit && current != null && form != null && ActivityEditSupport.hasUnsavedChanges(current, form)
+        current != null && form != null && ActivityEditSupport.hasUnsavedChanges(current, form)
     }
 
     LaunchedEffect(showFullScreenMap) {
@@ -165,17 +169,16 @@ fun ActivityDetailScreen(
 
     val openEdit: () -> Unit = {
         val activity = loadedActivity
-        if (activity != null) {
+        // Never overwrite an already-open draft (e.g. Expanded side panel + More -> 编辑).
+        if (activity != null && editForm == null) {
             onClearEditError()
             editForm = ActivityEditSupport.fromActivity(activity)
             showDiscardConfirm = false
-            showEdit = true
         }
     }
 
     val closeEditImmediately: () -> Unit = {
         showDiscardConfirm = false
-        showEdit = false
         editForm = null
         onClearEditError()
     }
@@ -200,7 +203,8 @@ fun ActivityDetailScreen(
     val openShoePickerSheet: () -> Unit = {
         if (loadedActivity != null) {
             onClearShoeSaveError()
-            lastShoeAction = null
+            hasLastShoeAction = false
+            lastShoeTargetId = null
             onOpenShoePicker()
             showShoePicker = true
         }
@@ -249,10 +253,8 @@ fun ActivityDetailScreen(
         return
     }
 
-    if (showEdit && useExpandedSidePanel) {
-        BackHandler(enabled = true) {
-            requestCloseEdit()
-        }
+    BackHandler(enabled = showEdit) {
+        requestCloseEdit()
     }
 
     Column(
@@ -517,7 +519,7 @@ fun ActivityDetailScreen(
         )
     }
 
-    if (showDiscardConfirm) {
+    if (showDiscardConfirm && showEdit) {
         ActivityEditDiscardDialog(
             onConfirmDiscard = closeEditImmediately,
             onContinueEditing = { showDiscardConfirm = false },
@@ -551,23 +553,27 @@ fun ActivityDetailScreen(
             saveError = state.shoeSaveError,
             onRetryLoadShoes = onOpenShoePicker,
             onSelectShoe = { shoeId ->
-                lastShoeAction = true to shoeId
+                hasLastShoeAction = true
+                lastShoeTargetId = shoeId
                 onBindShoe(shoeId) {
                     showShoePicker = false
                 }
             },
             onUnbindShoe = {
-                lastShoeAction = true to null
+                hasLastShoeAction = true
+                lastShoeTargetId = null
                 onBindShoe(null) {
                     showShoePicker = false
                 }
             },
-            onRetryLastSave = lastShoeAction?.let { (_, targetShoeId) ->
+            onRetryLastSave = if (hasLastShoeAction) {
                 {
-                    onBindShoe(targetShoeId) {
+                    onBindShoe(lastShoeTargetId) {
                         showShoePicker = false
                     }
                 }
+            } else {
+                null
             },
             onDismiss = {
                 showShoePicker = false

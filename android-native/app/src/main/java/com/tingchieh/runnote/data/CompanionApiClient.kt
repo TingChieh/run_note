@@ -334,23 +334,24 @@ class OkHttpCompanionApi(
         val bodyObj = buildJsonObject {
             payload.title?.let { raw ->
                 val trimmed = raw.trim()
-                if (trimmed.isEmpty()) {
+                val titleLen = trimmed.codePointCount(0, trimmed.length)
+                if (titleLen == 0) {
                     throw CompanionApiException.Validation(message = "标题不能为空")
                 }
-                if (trimmed.length > MAX_TITLE_LENGTH) {
+                if (titleLen > MAX_TITLE_LENGTH) {
                     throw CompanionApiException.Validation(message = "标题不能超过 $MAX_TITLE_LENGTH 个字符")
                 }
                 put("title", trimmed)
             }
             payload.notes?.let { notes ->
-                if (notes.length > MAX_NOTES_LENGTH) {
+                if (notes.codePointCount(0, notes.length) > MAX_NOTES_LENGTH) {
                     throw CompanionApiException.Validation(message = "备注不能超过 $MAX_NOTES_LENGTH 个字符")
                 }
                 put("notes", notes)
             }
             payload.category?.let { raw ->
                 val trimmed = raw.trim()
-                if (trimmed.length > MAX_CATEGORY_LENGTH) {
+                if (trimmed.codePointCount(0, trimmed.length) > MAX_CATEGORY_LENGTH) {
                     throw CompanionApiException.Validation(message = "分类不能超过 $MAX_CATEGORY_LENGTH 个字符")
                 }
                 put("category", trimmed)
@@ -361,7 +362,8 @@ class OkHttpCompanionApi(
                     throw CompanionApiException.Validation(message = "标签最多 $MAX_TAGS_COUNT 个")
                 }
                 for (tag in normalized) {
-                    if (tag.isEmpty() || tag.length > MAX_TAG_LENGTH) {
+                    val tagLen = tag.codePointCount(0, tag.length)
+                    if (tagLen == 0 || tagLen > MAX_TAG_LENGTH) {
                         throw CompanionApiException.Validation(message = "单个标签长度需在 1–$MAX_TAG_LENGTH 个字符之间")
                     }
                 }

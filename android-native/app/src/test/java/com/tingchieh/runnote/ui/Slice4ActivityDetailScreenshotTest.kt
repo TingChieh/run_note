@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -34,7 +35,7 @@ import com.tingchieh.runnote.map.BasemapStatus
 import com.tingchieh.runnote.map.LocalMapRendererMode
 import com.tingchieh.runnote.map.MapRendererMode
 import com.tingchieh.runnote.testing.ScreenshotBaselineSupport
-import com.tingchieh.runnote.ui.activity.ActivityDeleteConfirmDialog
+import com.tingchieh.runnote.ui.activity.ActivityDeleteConfirmDialogCard
 import com.tingchieh.runnote.ui.activity.ActivityEditFormContent
 import com.tingchieh.runnote.ui.activity.ActivityEditSupport
 import com.tingchieh.runnote.ui.activity.ActivityFullScreenMapOverlay
@@ -336,15 +337,50 @@ class Slice4ActivityDetailScreenshotTest {
                     .fillMaxSize()
                     .background(MaterialTheme.colorScheme.surface),
             ) {
-                ActivityDeleteConfirmDialog(
-                    activityTitle = "滨江清晨有氧跑",
-                    isDeleting = false,
-                    errorMessage = null,
-                    onConfirmDelete = {},
-                    onDismiss = {},
+                ActivityDetailScreen(
+                    state = fullState(hasRoute = true),
+                    onBack = {},
+                    onRetryDetail = {},
+                    onRetryRoute = {},
+                    initialMapBasemapStatus = BasemapStatus.Failed,
                 )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.scrim.copy(alpha = RunNoteTheme.opacity.scrim))
+                        .padding(RunNoteTheme.androidSpacing.space6),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ActivityDeleteConfirmDialogCard(
+                        activityTitle = "滨江清晨有氧跑",
+                        isDeleting = false,
+                        errorMessage = null,
+                        onConfirmDelete = {},
+                        onDismiss = {},
+                    )
+                }
             }
         }
+        // Verify the captured PNG renders scrim backdrop + bright light dialog card + visible dialog content.
+        val png = File(outDir, "detail_delete_dialog_390_light.png")
+        val decoded = android.graphics.BitmapFactory.decodeFile(png.absolutePath)
+        fun lumaOf(pixel: Int): Int =
+            (((pixel shr 16) and 0xFF) + ((pixel shr 8) and 0xFF) + (pixel and 0xFF)) / 3
+        val scrimLuma = lumaOf(decoded.getPixel(4, 4))
+        val dialogCenterLuma = lumaOf(decoded.getPixel(decoded.width / 2, decoded.height / 2))
+        assertTrue("Expected dimmed scrim around dialog, scrimLuma=$scrimLuma", scrimLuma in 50..180)
+        assertTrue("Expected light dialog card surface at center, centerLuma=$dialogCenterLuma", dialogCenterLuma > 190)
+        var nonUniformPixels = 0
+        val centerPixel = decoded.getPixel(decoded.width / 2, decoded.height / 2)
+        for (y in decoded.height / 3 until (decoded.height * 2) / 3 step 4) {
+            for (x in decoded.width / 6 until (decoded.width * 5) / 6 step 4) {
+                if (decoded.getPixel(x, y) != centerPixel) nonUniformPixels++
+            }
+        }
+        assertTrue(
+            "Delete dialog card must render visible text and buttons, nonUniformPixels=$nonUniformPixels",
+            nonUniformPixels > 400,
+        )
     }
 
     @Test
