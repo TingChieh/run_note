@@ -22,7 +22,7 @@
 - **多源导入**：GPX、TCX、小米运动健康，支持批量导入；文件哈希与指纹去重，质量问题会给出提示。
 - **服务端权威指标**：距离、用时、配速全部由后端计算与聚合，前端只负责呈现，数据口径始终一致。
 - **数据汇总与个人记录**：查看年度日历、周/月趋势、连续跑步记录、个人最佳成绩和历年数据。登录后可从个人记录打开月度或年度跑步回顾，导出分享图，也可查看包含跑步里程碑和足迹动画的年度故事。[跑步回顾](docs/92-running-recap.md) · [年度故事](docs/93-annual-running-story.md)
-- **票据化数据汇总**：数据汇总页（`/dashboard` 与 `/`）采用与年度回顾存根海报同源的 Receipt-first 设计语言，用票据纸张、虚线撕裂线、点线账目行、方框状态章与打卡分格柱状图呈现年度里程、记录和趋势；保留深浅色、响应式与无障碍数据表。[设计说明](docs/108-receipt-first-dashboard-phase1.md)
+- **票据化 Web 界面**：Web 端采用与年度回顾存根海报同源的 Receipt-first 设计语言，用票据纸张、虚线撕裂线、点线账目行、方框状态章与打卡分格柱状图呈现里程、记录和趋势。数据汇总页最先改版，随后推广到跑步记录与详情、足迹、个人记录与回顾、设置、常跑路线、实时记录、同跑地图、AI 助手、身心健康、管理与隐私政策页；保留深浅色、响应式与无障碍数据表。[数据汇总设计](docs/108-receipt-first-dashboard-phase1.md) · [其余页面](docs/107-editorial-receipt-remaining-web.md)
 - **Health Connect 与本地对齐（Android）**：读取 12 项 Health Connect 只读指标（含睡眠分期、HRV、SpO2、VO2 max、体重、体脂），在设备本地匹配 RunNote 活动并按需预览回填缺失的距离、消耗、步数和心率；不覆盖已有值或 GPS 距离，也不自动新建活动。每日汇总上传默认关闭，开启后仅上传白名单聚合值，可随时删除或关闭。[Health Connect 同步](docs/108-health-connect-sync.md)
 - **跑步日记**：在自己的跑步详情记录心情、主观疲劳（RPE）、天气和备注，每篇可添加最多六张私人照片。[跑步日记](docs/94-running-diary.md)
 - **足迹地图与城市探索**：叠加全部轨迹，查看热力图和点亮的地区，通过城市图鉴与探索详情回看跑过的地方。OpenFreeMap 底图加载失败时自动降级为本地背景。
@@ -83,21 +83,21 @@
 
 ## Android 客户端（Companion）
 
-Web 端仍是 RunNote 的主要支持体验。仓库同时包含基于 Capacitor 8 的历史 Android Companion 工程（`capacitor/`，最低要求 Android 10 / API 29、系统 WebView 116+），通过 `server.url` 复用现有 SvelteKit UI，不改动 Web SSR 架构、服务端指标权威或数据库 Schema。原生 Kotlin / Jetpack Compose Android 客户端位于 `android-native/`。
+Web 端仍是 RunNote 的主要支持体验。Android 客户端自 `2.7.4` 起改为原生 Kotlin / Jetpack Compose 实现（`android-native/`），发布的 APK 由它构建，沿用 `com.tingchieh.runnote` 应用 ID 与同一发布签名，可原地升级（原生客户端使用独立登录，升级后需重新登录）。基于 Capacitor 8 的历史工程已移到 `capacitor/` 并冻结，不再作为发布产物。
 
-- **当前基线**：Phase 0–3 代码已合入 `main`；最新公开 APK 为 `v2.7.1`（`20701999`，2026-11-28），当前 `main` 还包含尚未发布的 Health Connect 扩展与票据化数据汇总。
-- **已合入代码的能力**：
-  - **容器与基础适配**：应用身份与品牌资源（`com.tingchieh.runnote`）、构建时 HTTPS 来源校验与导航白名单、系统状态栏明暗同步、返回键/手势导航、原生断网提示与 DocumentsUI 文件导入（GPX / TCX / 小米运动健康）。
-  - **只读健康数据、离线缓存与增量同步**：12 项只读 Health Connect 权限（无写入、后台读取、运动轨迹、血压或体温权限），覆盖睡眠分期、HRV、SpO2、VO2 max、体重与体脂；活动页可在本地匹配并预览回填空缺指标，不覆盖已有值或 GPS 距离；基于 IndexedDB 的按账号隔离只读离线缓存（不含身心健康日记、敏感凭据、原始轨迹文件或离线底图瓦片）以及退出/切号清理；基于 `GET /api/v1/activities/sync` 的增量同步与断网重试。[Health Connect 同步](docs/108-health-connect-sync.md)
-  - **原生运动记录**：跨平台记录界面（`/activities/record`、`/workspace/activities/record`）、基于 Android 位置前台服务（`foregroundServiceType="location"`，不声明 `ACCESS_BACKGROUND_LOCATION`）的锁屏/后台 GPS 采集与锁屏脱敏通知、暂停/继续分段、崩溃恢复、账号绑定本地上传队列，以及复用 `POST /api/v1/gpx-imports`（`Idempotency-Key`）的幂等上传与退避重试。
-  - **自托管服务器地址（原生客户端）**：在应用内填写并校验自托管 RunNote 地址（普通主机强制 HTTPS，HTTP 仅限调试版回环地址），切换前检查 `/api/v1/health/ready` 并确认；切换会清除本机会话凭据与离线缓存并要求重新登录，无需重新构建 APK。不提供自签名证书绕过。[自托管服务器地址](docs/109-self-hosted-server-url.md)
-- **当前分发与验证状态**：`v2.7.1` 签名 APK 已在 GitHub Releases 发布（仅侧载，未上架应用商店）；该 APK 早于本次 Health Connect 扩展，下一次正式构建仍需完成以下门禁：
-  - 下一版本的签名 Release APK 构建与签收；
-  - 覆盖 Phase 1–3 的完整真机验收（含 Phase 1 真机视觉检查、Phase 2 Health Connect 真机授权/拒绝/撤销/无数据验收、Phase 3 真机离线记录与恢复闭环）及主流国产 ROM 后台保活/杀进程实测；
-  - Google Play 后台定位 / 前台位置服务政策、Data Safety 声明与商店审查；
-  - 全量真实后端 Playwright E2E 回归验证。
-- **移动端专属 UI**：面向手机端的专属界面与导航方案已作为设计方向获批，**尚未开始实现或合入代码**。
-- **阶段记录**：[Phase 0 技术验证](docs/95-android-capacitor-phase0.md) · [Phase 1 只读 Companion](docs/97-android-capacitor-phase1.md) · [Phase 2 健康桥接与离线缓存](docs/98-android-capacitor-phase2.md) · [Phase 3 原生运动记录](docs/99-android-capacitor-phase3.md)
+- **当前版本**：App `2.8.0`（`versionCode 20800999`，2026-12-05），签名 APK 已在 GitHub Releases 发布（仅侧载，未上架应用商店）。`main` 上 `2.8.0` 之后合入的移动端改版尚未发布。
+- **原生客户端能力**：
+  - **登录与只读 Companion**：移动端 Bearer 登录，数据汇总、跑步记录、活动详情地图与足迹。
+  - **Health Connect、离线缓存与增量同步**：12 项只读 Health Connect 指标（无写入、后台读取、运动轨迹、血压或体温权限），按账号隔离的离线缓存与增量同步，退出或切换账号时清理。[Health Connect 同步](docs/108-health-connect-sync.md)
+  - **原生 GPS 记录**：位置前台服务（不声明 `ACCESS_BACKGROUND_LOCATION`）、锁屏脱敏通知、暂停/继续、进程恢复，以及复用 `POST /api/v1/gpx-imports`（`Idempotency-Key`）的离线幂等上传。
+  - **自托管服务器地址**：在应用内填写并校验自托管 RunNote 地址（普通主机强制 HTTPS，HTTP 仅限调试版回环地址），切换前检查 `/api/v1/health/ready` 并确认；切换会清除本机会话凭据与离线缓存并要求重新登录。不提供自签名证书绕过。[自托管服务器地址](docs/109-self-hosted-server-url.md)
+  - **健康与身心（仅站主）**：按日查看 Health Connect 睡眠与恢复摘要并填写身心记录；用药与库存、服药副作用、7/14/30 天趋势图，以及身心记录总结与 CSV 导出。写入仅在线进行，Health Connect 读数不自动填入表单，云端每日汇总默认关闭。[每日页](docs/110-native-health-wellbeing-daily.md) · [用药](docs/111-native-medications.md) · [副作用](docs/112-native-symptoms.md) · [趋势](docs/113-native-wellbeing-trends.md) · [总结与导出](docs/114-native-wellbeing-report.md)
+- **移动端专属 UI（进行中）**：已完成设计基础（Android 令牌拆分、品牌/Material You 主题、自适应导航外壳、Material 3 基础组件与截图基线）。正在按切片改版界面：一级导航调整为「今天 / 记录 / 健康 / 我的」，足迹改为从「今天」与「记录」进入。切片 0–3（导航结构，登录、服务器设置与「我的」，今天，记录列表）已合入 `main`，切片 4（活动详情、编辑、删除与跑鞋绑定）在 PR 审查中，目标与跑鞋等后续切片尚未开始。
+- **正式发布前仍需完成**：
+  - 覆盖登录、Health Connect（授权/拒绝/撤销/无数据）、离线记录与恢复的完整真机验收，以及主流国产 ROM 后台保活/杀进程实测；
+  - Google Play 前台位置服务政策、Data Safety 声明与商店审查；
+  - 全量真实后端 E2E 回归验证。
+- **历史记录**：Capacitor 阶段 [Phase 0](docs/95-android-capacitor-phase0.md) · [Phase 1](docs/97-android-capacitor-phase1.md) · [Phase 2](docs/98-android-capacitor-phase2.md) · [Phase 3](docs/99-android-capacitor-phase3.md)
 
 ## 技术栈与架构
 
@@ -147,6 +147,7 @@ pnpm dev
 
 - **可选 AI 助手**。在后端环境配置 `AI_BASE_URL`、`AI_MODEL` 和 `AI_API_KEY` 后才可发送新问题。设 `AI_ASSISTANT_ENABLED=false` 可停用新提问，已保存的会话仍可查看。密钥仅放在服务端环境（本地使用 Git 忽略的根目录 `.env`），严禁放入 `PUBLIC_*` 变量或提交到仓库。[配置示例](.env.example) · [助手设计](docs/engineering/runnote-ai-assistant-design.md)
 - **数据库升级**。使用新界面前，目标数据库需升到发布版本的 Alembic head，其中包含 `0032_running_diary`、`0033_ai_assistant`、`0034_drop_ai_reports`、`0035_mobile_sessions` 和 `0036_health_daily_summaries`（`0034_drop_ai_reports` 会删除旧版 `ai_reports` 表且不可逆；`0036_health_daily_summaries` 新建隔离的私有健康偏好与每日汇总表）。已有数据库在生产迁移前须备份并演练恢复。这些迁移均带有降级保护（表含数据或已删除不可逆表时会拒绝降级）。跨迁移回退需要前向修复，或按部署文档恢复迁移前备份，后者会丢失备份后的写入。[生产部署](docs/66-production-deployment.md)
+- **版本与发布**。Web（前端、后端与服务端发布包）与 Android App 使用独立版本号，分别记录在 [`versions/web`](versions/web) 与 [`versions/app`](versions/app)，由 `scripts/version.py --target web|app` 同步各自清单。正式发布只在维护者推送 `web-v*` 或 `app-v*` 标签时进行，合并到 `main` 不会自动发布。[发布流程](docs/102-release-pipeline.md)
 - **流式代理**。反向代理需要即时转发 `text/event-stream`，避免缓冲或压缩缓冲。项目 Caddy 配置为助手消息端点设置了 `flush_interval -1` 和 60 秒响应头超时，后端先发 SSE 响应头再等待模型。SvelteKit 代理为此端点留出 195 秒，覆盖后端单轮流式截止时间（默认 90 秒，最多 180 秒）。[Caddy 配置](infra/native/Caddyfile) · [助手设计](docs/engineering/runnote-ai-assistant-design.md)
 
 ## 测试
