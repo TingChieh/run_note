@@ -80,6 +80,8 @@ import com.tingchieh.runnote.ui.companion.Loadable
 import com.tingchieh.runnote.ui.companion.RouteLoadState
 import com.tingchieh.runnote.ui.companion.ShoeBindingLoadState
 import com.tingchieh.runnote.ui.components.RunNoteBannerTone
+import com.tingchieh.runnote.ui.components.RunNoteButton
+import com.tingchieh.runnote.ui.components.RunNoteButtonEmphasis
 import com.tingchieh.runnote.ui.components.RunNoteCard
 import com.tingchieh.runnote.ui.components.RunNoteDisclosure
 import com.tingchieh.runnote.ui.components.RunNoteDivider
@@ -124,6 +126,7 @@ fun ActivityDetailScreen(
     externalBackRequestTrigger: Int = 0,
     onEditSavedConsumed: () -> Unit = {},
     onShoeSavedConsumed: () -> Unit = {},
+    onManageShoes: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val fixed = RunNoteTheme.fixed
@@ -470,6 +473,7 @@ fun ActivityDetailScreen(
                                     onOpenFullScreenMap = { showFullScreenMap = true },
                                     onOpenShoePicker = openShoePickerSheet,
                                     onRetryShoeBinding = onRetryShoeBinding,
+                                    onManageShoes = onManageShoes,
                                 )
                             }
                         }
@@ -567,8 +571,18 @@ fun ActivityDetailScreen(
         )
     }
 
+    val manageShoesFromPicker: (() -> Unit)? = onManageShoes?.let { manage ->
+        {
+            // Close first: the flag is saved state and would reopen the sheet on the way back.
+            showShoePicker = false
+            onClearShoeSaveError()
+            manage()
+        }
+    }
+
     if (showShoePicker && loadedActivity != null) {
         ActivityShoePickerSheet(
+            onManageShoes = manageShoesFromPicker,
             currentShoe = currentBoundShoe,
             activeShoes = state.activeShoes,
             isSaving = state.isSavingShoe,
@@ -617,6 +631,7 @@ private fun ActivityDetailBody(
     onOpenFullScreenMap: () -> Unit,
     onOpenShoePicker: () -> Unit,
     onRetryShoeBinding: () -> Unit,
+    onManageShoes: (() -> Unit)?,
 ) {
     val scheme = MaterialTheme.colorScheme
     val density = LocalDensity.current
@@ -930,7 +945,7 @@ private fun ActivityDetailBody(
 
         RunNoteDivider()
 
-        // 5. Shoe Row (no dead "管理跑鞋 →" link; Shoes page is Slice 7)
+        // 5. Shoe Row, with the way into shoe management
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -973,6 +988,16 @@ private fun ActivityDetailBody(
                         itemModifier = Modifier.testTag("activity_detail_shoe_row"),
                     )
                 }
+            }
+            if (onManageShoes != null) {
+                RunNoteButton(
+                    text = "管理跑鞋 →",
+                    onClick = onManageShoes,
+                    emphasis = RunNoteButtonEmphasis.Text,
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = RunNoteTheme.dimens.touchMin)
+                        .testTag("activity_detail_manage_shoes"),
+                )
             }
         }
 

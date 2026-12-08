@@ -62,6 +62,13 @@ interface CompanionApi {
         accessToken: String,
     ): RunningGoalsData
 
+    suspend fun putGoal(
+        serverUrl: String,
+        accessToken: String,
+        period: GoalPeriod,
+        targetKm: Double,
+    ): Double
+
     suspend fun getActivities(
         serverUrl: String,
         accessToken: String,
@@ -120,6 +127,41 @@ interface CompanionApi {
         limit: Int = 100,
         offset: Int = 0,
     ): ShoeListData
+
+    suspend fun getShoes(
+        serverUrl: String,
+        accessToken: String,
+        status: ShoeStatus,
+        limit: Int = 100,
+        offset: Int = 0,
+    ): ShoeListData
+
+    suspend fun getShoe(
+        serverUrl: String,
+        accessToken: String,
+        shoeId: String,
+    ): ShoeItem
+
+    suspend fun createShoe(
+        serverUrl: String,
+        accessToken: String,
+        draft: ShoeDraft,
+    ): ShoeItem
+
+    /** PATCH: [draft] replaces every editable field, [retired] retires or reactivates. */
+    suspend fun updateShoe(
+        serverUrl: String,
+        accessToken: String,
+        shoeId: String,
+        draft: ShoeDraft? = null,
+        retired: Boolean? = null,
+    ): ShoeItem
+
+    suspend fun deleteShoe(
+        serverUrl: String,
+        accessToken: String,
+        shoeId: String,
+    )
 
     suspend fun getFootprints(
         serverUrl: String,
@@ -260,6 +302,28 @@ class OkHttpCompanionApi(
     ): RunningGoalsData {
         val data = getEnvelopeData(serverUrl, PATH_RUNNING_GOALS, emptyMap(), accessToken)
         return parseRunningGoals(data.requireObject())
+    }
+
+    override suspend fun putGoal(
+        serverUrl: String,
+        accessToken: String,
+        period: GoalPeriod,
+        targetKm: Double,
+    ): Double {
+        if (!(targetKm > 0.0 && targetKm <= MAX_GOAL_KM)) {
+            throw CompanionApiException.Validation(message = "请输入有效的目标公里数")
+        }
+        val data = requestEnvelopeData(
+            method = "PUT",
+            serverUrl = serverUrl,
+            path = "$PATH_RUNNING_GOALS/${period.wireValue}",
+            queryParams = emptyMap(),
+            accessToken = accessToken,
+            body = buildJsonObject { put("target_km", targetKm) }.toString().toRequestBody(JSON_UTF8_MEDIA_TYPE),
+        )
+        val obj = data.requireObject()
+        if (obj.requireString("period") != period.wireValue) throw CompanionApiException.InvalidResponse()
+        return obj.optionalGoalTargetKm("target_km") ?: throw CompanionApiException.InvalidResponse()
     }
 
     override suspend fun getActivities(
@@ -460,6 +524,14 @@ class OkHttpCompanionApi(
         accessToken: String,
         limit: Int,
         offset: Int,
+    ): ShoeListData = getShoes(serverUrl, accessToken, ShoeStatus.ACTIVE, limit, offset)
+
+    override suspend fun getShoes(
+        serverUrl: String,
+        accessToken: String,
+        status: ShoeStatus,
+        limit: Int,
+        offset: Int,
     ): ShoeListData {
         if (limit !in 1..100 || offset !in 0..1_000_000) {
             throw CompanionApiException.Validation(message = "跑鞋分页参数无效")
@@ -468,7 +540,7 @@ class OkHttpCompanionApi(
             serverUrl = serverUrl,
             path = PATH_ME_SHOES,
             queryParams = mapOf(
-                "status" to "active",
+                "status" to status.wireValue,
                 "order" to "reminder",
                 "limit" to limit.toString(),
                 "offset" to offset.toString(),
@@ -476,6 +548,98 @@ class OkHttpCompanionApi(
             accessToken = accessToken,
         )
         return parseShoeList(data.requireObject(), expectedLimit = limit, expectedOffset = offset)
+    }
+
+    override suspend fun getShoe(
+        serverUrl: String,
+        accessToken: String,
+        shoeId: String,
+    ): ShoeItem {
+        requireShoeId(shoeId)
+        val data = getEnvelopeData(serverUrl, "$PATH_ME_SHOES/$shoeId", emptyMap(), accessToken)
+        return parseExpectedShoe(data, shoeId)
+    }
+
+    override suspend fun createShoe(
+        serverUrl: String,
+        accessToken: String,
+        draft: ShoeDraft,
+    ): ShoeItem {
+        val data = requestEnvelopeData(
+            method = "POST",
+            serverUrl = serverUrl,
+            path = PATH_ME_SHOES,
+            queryParams = emptyMap(),
+            accessToken = accessToken,
+            body = shoeBody(draft, retired = null),
+        )
+        return parseShoeItem(data.requireObject())
+    }
+
+    override suspend fun updateShoe(
+        serverUrl: String,
+        accessToken: String,
+        shoeId: String,
+        draft: ShoeDraft?,
+        retired: Boolean?,
+    ): ShoeItem {
+        requireShoeId(shoeId)
+        if (draft == null && retired == null) {
+            throw CompanionApiException.Validation(message = "未做任何修改")
+        }
+        val data = requestEnvelopeData(
+            method = "PATCH",
+            serverUrl = serverUrl,
+            path = "$PATH_ME_SHOES/$shoeId",
+            queryParams = emptyMap(),
+            accessToken = accessToken,
+            body = shoeBody(draft, retired),
+        )
+        return parseExpectedShoe(data, shoeId)
+    }
+
+    override suspend fun deleteShoe(
+        serverUrl: String,
+        accessToken: String,
+        shoeId: String,
+    ) {
+        requireShoeId(shoeId)
+        val data = requestEnvelopeData(
+            method = "DELETE",
+            serverUrl = serverUrl,
+            path = "$PATH_ME_SHOES/$shoeId",
+            queryParams = emptyMap(),
+            accessToken = accessToken,
+            body = null,
+        )
+        if (!data.requireObject().requireBoolean("deleted")) {
+            throw CompanionApiException.InvalidResponse()
+        }
+    }
+
+    private fun shoeBody(draft: ShoeDraft?, retired: Boolean?): RequestBody = buildJsonObject {
+        if (draft != null) {
+            put("name", draft.name)
+            put("brand", draft.brand)
+            put("model", draft.model)
+            put("notes", draft.notes)
+            put("purchased_on", draft.purchasedOn)
+            put("initial_distance_m", draft.initialDistanceM)
+            put("replacement_distance_m", draft.replacementDistanceM)
+        }
+        if (retired != null) put("retired", retired)
+    }.toString().toRequestBody(JSON_UTF8_MEDIA_TYPE)
+
+    private fun requireShoeId(id: String) {
+        runCatching { UUID.fromString(id) }.getOrElse {
+            throw CompanionApiException.NotFound(message = "跑鞋不存在")
+        }
+    }
+
+    private fun parseExpectedShoe(data: JsonElement, shoeId: String): ShoeItem {
+        val shoe = parseShoeItem(data.requireObject())
+        if (shoe.id != shoeId) throw CompanionApiException.InvalidResponse()
+        return shoe
     }
 
     override suspend fun getFootprints(
@@ -1421,6 +1585,7 @@ class OkHttpCompanionApi(
         private const val MAX_CATEGORY_LENGTH = 30
         private const val MAX_TAG_LENGTH = 30
         private const val MAX_TAGS_COUNT = 10
+        private const val MAX_GOAL_KM = 100_000.0
         private val ACTIVITY_MONTH_REGEX =
             Regex("^([1-9][0-9]{3}|0[1-9][0-9]{2}|00[1-9][0-9]|000[1-9])-(0[1-9]|1[0-2])$")
     }

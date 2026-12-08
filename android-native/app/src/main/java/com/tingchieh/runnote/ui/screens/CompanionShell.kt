@@ -77,6 +77,9 @@ import com.tingchieh.runnote.ui.daily.DAILY_PRIVACY_SUMMARY
 import com.tingchieh.runnote.ui.daily.DailyHealthRoute
 import com.tingchieh.runnote.ui.daily.DailyHealthSupport
 import com.tingchieh.runnote.ui.daily.WellbeingRetryEffects
+import com.tingchieh.runnote.ui.goals.GoalsScreen
+import com.tingchieh.runnote.ui.goals.GoalsViewModel
+import com.tingchieh.runnote.ui.goals.goalsSummaryText
 import com.tingchieh.runnote.ui.health.HealthPrivacySheet
 import com.tingchieh.runnote.ui.health.HealthRoute
 import com.tingchieh.runnote.ui.health.openHealthSettings
@@ -95,6 +98,12 @@ import com.tingchieh.runnote.ui.recording.formatKm
 import com.tingchieh.runnote.ui.report.WellbeingReportRoute
 import com.tingchieh.runnote.ui.server.ServerSettingsRoute
 import com.tingchieh.runnote.ui.server.ServerSettingsSupport
+import com.tingchieh.runnote.ui.shoes.ShoeDetailScreen
+import com.tingchieh.runnote.ui.shoes.ShoeDetailState
+import com.tingchieh.runnote.ui.shoes.ShoeEditSheet
+import com.tingchieh.runnote.ui.shoes.ShoesScreen
+import com.tingchieh.runnote.ui.shoes.ShoesViewModel
+import com.tingchieh.runnote.ui.shoes.shoesSummaryText
 import com.tingchieh.runnote.ui.theme.AppearancePreferenceStore
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 import com.tingchieh.runnote.ui.trends.WellbeingTrendsRoute
@@ -128,6 +137,10 @@ private const val ROUTE_APPEARANCE = "appearance"
 private const val ROUTE_PROFILE = "profile"
 private const val ROUTE_USERNAME = "profile/username"
 private const val ROUTE_PASSWORD = "profile/password"
+private const val ROUTE_GOALS = "goals"
+private const val ROUTE_SHOES = "shoes"
+private const val ARG_SHOE_ID = "shoeId"
+private const val ROUTE_SHOE_DETAIL = "shoes/{$ARG_SHOE_ID}"
 
 private val TOP_LEVEL_ROUTES: Set<String> = CompanionTab.entries.mapTo(mutableSetOf()) { it.route }
 
@@ -159,7 +172,8 @@ fun CompanionShell(
         currentRoute == ROUTE_MEDICATIONS || currentRoute == ROUTE_TRENDS ||
         currentRoute == ROUTE_REPORT || currentRoute == ROUTE_RECORD || currentRoute == ROUTE_SERVER ||
         currentRoute == ROUTE_APPEARANCE || currentRoute == ROUTE_PROFILE ||
-        currentRoute == ROUTE_USERNAME || currentRoute == ROUTE_PASSWORD
+        currentRoute == ROUTE_USERNAME || currentRoute == ROUTE_PASSWORD ||
+        currentRoute == ROUTE_GOALS || currentRoute == ROUTE_SHOES || currentRoute == ROUTE_SHOE_DETAIL
     val isFullScreenRecord = currentRoute == ROUTE_RECORD
 
     // Scope all companion ViewModels to the authenticated session store (owned by AuthViewModel
@@ -214,6 +228,18 @@ fun CompanionShell(
     LaunchedEffect(authState.session.user.timezone) {
         activitiesVm.updateTimezone(authState.session.user.timezone)
     }
+    val goalsVm: GoalsViewModel = viewModel(
+        viewModelStoreOwner = activeStoreOwner,
+        key = "goals_$sessionKey",
+        factory = GoalsViewModel.factory(repository, onWeeklyGoalSaved = dashboardVm::applySavedWeeklyGoal),
+    )
+    val goalsState by goalsVm.uiState.collectAsStateWithLifecycle()
+    val shoesVm: ShoesViewModel = viewModel(
+        viewModelStoreOwner = activeStoreOwner,
+        key = "shoes_$sessionKey",
+        factory = ShoesViewModel.factory(repository),
+    )
+    val shoesState by shoesVm.uiState.collectAsStateWithLifecycle()
     var showActivitiesFilterSheet by rememberSaveable(sessionKey) { mutableStateOf(false) }
     var detailTitle by remember(sessionKey) { mutableStateOf<String?>(null) }
     var detailHasContent by remember(sessionKey) { mutableStateOf(false) }
@@ -401,6 +427,16 @@ fun CompanionShell(
 
     val openPassword: () -> Unit = {
         navController.navigate(ROUTE_PASSWORD) { launchSingleTop = true }
+    }
+
+    val openGoals: () -> Unit = {
+        goalsVm.resetForm()
+        navController.navigate(ROUTE_GOALS) { launchSingleTop = true }
+    }
+
+    val openShoes: () -> Unit = {
+        shoesVm.resetForm()
+        navController.navigate(ROUTE_SHOES) { launchSingleTop = true }
     }
 
     val appearancePreference = appearanceStore?.preference?.collectAsStateWithLifecycle()?.value
@@ -703,6 +739,21 @@ fun CompanionShell(
             navigationBackTag = "password_back",
             onNavigateBack = { navController.popBackStack() },
         )
+        ROUTE_GOALS -> RunNoteTopBarConfig(
+            title = "跑步目标",
+            navigationBackTag = "goals_back",
+            onNavigateBack = { navController.popBackStack() },
+        )
+        ROUTE_SHOES -> RunNoteTopBarConfig(
+            title = "跑鞋",
+            navigationBackTag = "shoes_back",
+            onNavigateBack = { navController.popBackStack() },
+        )
+        ROUTE_SHOE_DETAIL -> RunNoteTopBarConfig(
+            title = "跑鞋详情",
+            navigationBackTag = "shoe_detail_back",
+            onNavigateBack = { navController.popBackStack() },
+        )
         else -> {
             val activeTab = visibleTabs.firstOrNull { it.route == currentRoute } ?: CompanionTab.Dashboard
             RunNoteTopBarConfig(
@@ -893,6 +944,10 @@ fun CompanionShell(
                 }
 
                 composable(CompanionTab.Account.route) {
+                    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+                        goalsVm.load()
+                        shoesVm.loadLists()
+                    }
                     AccountScreen(
                         state = authState,
                         onRefreshSession = onRefreshSession,
@@ -909,7 +964,72 @@ fun CompanionShell(
                         onOpenAppearance = openAppearance,
                         appearanceSummary = appearancePreference?.let { formatAppearanceSummary(it) },
                         loadAvatarBytes = { url -> repository.getAvatarBytes(url) },
+                        onOpenShoes = openShoes,
+                        shoesSummary = shoesSummaryText(shoesState.lists),
+                        onOpenGoals = openGoals,
+                        goalsSummary = goalsSummaryText(goalsState.goals),
                     )
+                }
+
+                composable(ROUTE_GOALS) {
+                    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { goalsVm.load() }
+                    GoalsScreen(
+                        state = goalsState,
+                        onInput = goalsVm::onInput,
+                        onSave = goalsVm::save,
+                        onRetry = goalsVm::load,
+                    )
+                }
+
+                composable(ROUTE_SHOES) {
+                    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { shoesVm.loadLists() }
+                    ShoesScreen(
+                        state = shoesState,
+                        onRetry = shoesVm::loadLists,
+                        onAddShoe = shoesVm::startCreate,
+                        onOpenShoe = { shoeId ->
+                            shoesVm.resetForm()
+                            navController.navigate("shoes/$shoeId") { launchSingleTop = true }
+                        },
+                    )
+                    shoesState.editor?.takeIf { it.shoeId == null }?.let { editor ->
+                        ShoeEditSheet(
+                            editor = editor,
+                            onFormChange = shoesVm::onFormChange,
+                            onSave = shoesVm::saveEditor,
+                            onClose = shoesVm::closeEditor,
+                        )
+                    }
+                }
+
+                composable(
+                    route = ROUTE_SHOE_DETAIL,
+                    arguments = listOf(navArgument(ARG_SHOE_ID) { type = NavType.StringType }),
+                ) { entry ->
+                    val shoeId = entry.arguments?.getString(ARG_SHOE_ID).orEmpty()
+                    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { shoesVm.openShoe(shoeId) }
+                    val detail = shoesState.detail?.takeIf { it.shoeId == shoeId } ?: ShoeDetailState(shoeId)
+                    LaunchedEffect(detail.isDeleted) {
+                        // Only while this page is the one on screen; the user may have left already.
+                        if (detail.isDeleted && navController.currentBackStackEntry?.id == entry.id) {
+                            navController.popBackStack()
+                        }
+                    }
+                    ShoeDetailScreen(
+                        state = detail,
+                        onRetry = { shoesVm.openShoe(shoeId) },
+                        onEdit = shoesVm::startEdit,
+                        onSetRetired = shoesVm::setRetired,
+                        onDelete = shoesVm::deleteShoe,
+                    )
+                    shoesState.editor?.takeIf { it.shoeId == shoeId }?.let { editor ->
+                        ShoeEditSheet(
+                            editor = editor,
+                            onFormChange = shoesVm::onFormChange,
+                            onSave = shoesVm::saveEditor,
+                            onClose = shoesVm::closeEditor,
+                        )
+                    }
                 }
 
                 if (appearanceStore != null) {
@@ -1067,6 +1187,7 @@ fun CompanionShell(
                     LaunchedEffect(state.isDeleted) {
                         if (state.isDeleted) navController.popBackStack()
                     }
+                    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { detailVm.refreshShoeBinding() }
                     ActivityDetailScreen(
                         state = state,
                         onBack = { navController.popBackStack() },
@@ -1108,6 +1229,7 @@ fun CompanionShell(
                         externalBackRequestTrigger = detailBackRequestTrigger,
                         onEditSavedConsumed = detailVm::consumeEditSaved,
                         onShoeSavedConsumed = detailVm::consumeShoeSaved,
+                        onManageShoes = openShoes,
                     )
                 }
             }

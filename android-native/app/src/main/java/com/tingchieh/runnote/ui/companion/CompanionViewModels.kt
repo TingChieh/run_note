@@ -241,6 +241,15 @@ class DashboardViewModel(
         viewModelScope.launch { fetchWeeklyGoal(keepContentOnError = false) }
     }
 
+    /**
+     * Applies the server-confirmed weekly target at once, so Today never shows progress against the
+     * old one, and discards any goal read still in flight from before the save.
+     */
+    fun applySavedWeeklyGoal(targetKm: Double) {
+        goalToken.incrementAndGet()
+        _uiState.update { it.copy(weeklyGoalKm = Loadable.Content(targetKm)) }
+    }
+
     fun retryStreaks() {
         if (syncDateIfChanged()) return
         _uiState.update { it.copy(streaks = Loadable.Loading) }
@@ -1348,6 +1357,7 @@ class ActivityDetailViewModel(
             val result = runCatching { repository.bindActivityShoe(activityId, shoeId) }
             result.fold(
                 onSuccess = { binding ->
+                    shoeToken.incrementAndGet()
                     _uiState.update {
                         it.copy(
                             shoeBinding = ShoeBindingLoadState.Content(binding),
@@ -1367,6 +1377,20 @@ class ActivityDetailViewModel(
                     }
                 },
             )
+        }
+    }
+
+    /**
+     * Re-reads the binding after shoe management may have renamed, retired or deleted it. The row
+     * keeps its current content while loading and if the read fails.
+     */
+    fun refreshShoeBinding() {
+        if (_uiState.value.shoeBinding !is ShoeBindingLoadState.Content || _uiState.value.isSavingShoe) return
+        val token = shoeToken.incrementAndGet()
+        viewModelScope.launch {
+            val binding = runCatching { repository.getActivityShoe(activityId) }.getOrNull() ?: return@launch
+            if (shoeToken.get() != token) return@launch
+            _uiState.update { it.copy(shoeBinding = ShoeBindingLoadState.Content(binding)) }
         }
     }
 

@@ -1,5 +1,10 @@
 package com.tingchieh.runnote.ui.navigation
 
+import com.tingchieh.runnote.data.ShoeStatus
+import com.tingchieh.runnote.data.ShoeListData
+import com.tingchieh.runnote.data.ShoeItem
+import com.tingchieh.runnote.data.ShoeDraft
+import com.tingchieh.runnote.data.GoalPeriod
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.ViewGroup
@@ -198,6 +203,12 @@ class CompanionTabHealthTest {
         override suspend fun deleteActivity(activityId: String) = error("unused")
         override suspend fun getActivityShoe(activityId: String) = com.tingchieh.runnote.data.ShoeBindingData(null)
         override suspend fun bindActivityShoe(activityId: String, shoeId: String?) = com.tingchieh.runnote.data.ShoeBindingData(null)
+        override suspend fun putGoal(period: GoalPeriod, targetKm: Double): Double = error("unused")
+        override suspend fun getShoes(status: ShoeStatus, limit: Int, offset: Int): ShoeListData = error("unused")
+        override suspend fun getShoe(shoeId: String): ShoeItem = error("unused")
+        override suspend fun createShoe(draft: ShoeDraft): ShoeItem = error("unused")
+        override suspend fun updateShoe(shoeId: String, draft: ShoeDraft?, retired: Boolean?): ShoeItem = error("unused")
+        override suspend fun deleteShoe(shoeId: String): Unit = error("unused")
         override suspend fun getActiveShoes(limit: Int, offset: Int) = com.tingchieh.runnote.data.ShoeListData(emptyList(), 0, limit, offset)
 
         override suspend fun getFootprints(dateFrom: String, dateTo: String, mode: FootprintMode) =

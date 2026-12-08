@@ -66,6 +66,10 @@ fun AccountScreen(
     appearanceSummary: String? = null,
     preloadedAvatarBitmap: ImageBitmap? = null,
     loadAvatarBytes: (suspend (String) -> ByteArray?)? = null,
+    onOpenShoes: (() -> Unit)? = null,
+    shoesSummary: String? = null,
+    onOpenGoals: (() -> Unit)? = null,
+    goalsSummary: String? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val fixed = RunNoteTheme.fixed
@@ -229,6 +233,39 @@ fun AccountScreen(
                             onClick = onOpenAppearance,
                             modifier = Modifier.testTag("account_open_appearance"),
                         )
+                    }
+                }
+            }
+
+            // Running section
+            if (onOpenShoes != null || onOpenGoals != null) {
+                Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2)) {
+                    RunNoteSectionHeader(title = "跑步", compact = true)
+                    RunNoteCard(
+                        level = RunNoteSurfaceLevel.Low,
+                        contentPadding = PaddingValues(),
+                    ) {
+                        Column {
+                            if (onOpenShoes != null) {
+                                RunNoteListRow(
+                                    headline = "跑鞋",
+                                    supportingText = shoesSummary,
+                                    trailingContent = { TrailingChevron() },
+                                    onClick = onOpenShoes,
+                                    showDivider = onOpenGoals != null,
+                                    itemModifier = Modifier.testTag("account_open_shoes"),
+                                )
+                            }
+                            if (onOpenGoals != null) {
+                                RunNoteListRow(
+                                    headline = "周/月/年目标",
+                                    supportingText = goalsSummary,
+                                    trailingContent = { TrailingChevron() },
+                                    onClick = onOpenGoals,
+                                    itemModifier = Modifier.testTag("account_open_goals"),
+                                )
+                            }
+                        }
                     }
                 }
             }

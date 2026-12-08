@@ -88,7 +88,25 @@ data class RunningGoalsData(
     val week: Double? = null,
     val month: Double? = null,
     val year: Double? = null,
-)
+) {
+    fun target(period: GoalPeriod): Double? = when (period) {
+        GoalPeriod.WEEK -> week
+        GoalPeriod.MONTH -> month
+        GoalPeriod.YEAR -> year
+    }
+
+    fun with(period: GoalPeriod, targetKm: Double): RunningGoalsData = when (period) {
+        GoalPeriod.WEEK -> copy(week = targetKm)
+        GoalPeriod.MONTH -> copy(month = targetKm)
+        GoalPeriod.YEAR -> copy(year = targetKm)
+    }
+}
+
+enum class GoalPeriod(val wireValue: String) {
+    WEEK("week"),
+    MONTH("month"),
+    YEAR("year"),
+}
 
 @Serializable
 enum class TemporalQuality(val wireValue: String) {

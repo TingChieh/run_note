@@ -593,6 +593,7 @@ fun ActivityShoePickerSheet(
     onUnbindShoe: () -> Unit,
     onRetryLastSave: (() -> Unit)?,
     onDismiss: () -> Unit,
+    onManageShoes: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
@@ -624,6 +625,7 @@ fun ActivityShoePickerSheet(
             onUnbindShoe = onUnbindShoe,
             onClose = { if (!isSaving) onDismiss() },
             onRetryLastSave = onRetryLastSave,
+            onManageShoes = onManageShoes,
         )
     }
 }
@@ -640,6 +642,7 @@ internal fun ActivityShoePickerContent(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     onRetryLastSave: (() -> Unit)? = null,
+    onManageShoes: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
 
@@ -776,6 +779,17 @@ internal fun ActivityShoePickerContent(
                 enabled = !isSaving,
                 fullWidth = true,
                 modifier = Modifier.testTag("shoe_picker_unbind_button"),
+            )
+        }
+
+        if (onManageShoes != null) {
+            RunNoteButton(
+                text = "管理跑鞋 →",
+                onClick = onManageShoes,
+                emphasis = RunNoteButtonEmphasis.Text,
+                enabled = !isSaving,
+                fullWidth = true,
+                modifier = Modifier.testTag("shoe_picker_manage_shoes"),
             )
         }
     }
