@@ -319,6 +319,147 @@ class ActivitiesFilterTest {
         assertNull(vm.uiState.value.refreshErrorEvent)
     }
 
+    @Test
+    fun refreshInvalidatesOlderYearCalendarsRefetchesOnPaginationAndFallsBackOnFailure() = runTest {
+        val item2026 = sampleActivity("11111111-1111-4111-8111-111111111111", "2026-12-07", "有氧", 5_200.0)
+        val item2025 = sampleActivity("22222222-2222-4222-8222-222222222222", "2025-12-20", "有氧", 8_000.0)
+        var server2026Total = 5_200.0
+        var server2025Total = 8_000.0
+        var failActivities = false
+        var failCalendar2025 = false
+        val calendarCalls = mutableListOf<Int>()
+
+        val repo = object : StubRepository() {
+            override suspend fun getActivities(
+                limit: Int,
+                offset: Int,
+                category: String?,
+                activityMonth: String?,
+            ): ActivityListData {
+                if (failActivities) throw CompanionApiException.NetworkError("网络超时")
+                return if (offset == 0) {
+                    ActivityListData(listOf(item2026), total = 2, limit = limit, offset = 0)
+                } else {
+                    ActivityListData(listOf(item2025), total = 2, limit = limit, offset = offset)
+                }
+            }
+
+            override suspend fun getCalendar(year: Int): CalendarData {
+                calendarCalls += year
+                if (year == 2025 && failCalendar2025) {
+                    throw CompanionApiException.NetworkError("2025 日历失败")
+                }
+                val dist = if (year == 2026) server2026Total else server2025Total
+                val count = if (dist > 10_000.0) 4 else 1
+                return CalendarData(
+                    year = year,
+                    metric = "distance",
+                    days = listOf(CalendarDayData("$year-12-07", count, dist, 1_800.0, count, 0)),
+                    activityCount = count,
+                    distanceM = dist,
+                )
+            }
+        }
+
+        val clock = Clock.fixed(Instant.parse("2026-12-08T02:00:00Z"), ZoneId.of("UTC"))
+        val vm = ActivitiesViewModel(repo, timezoneId = "Asia/Shanghai", clock = clock, autoLoad = true)
+        advanceUntilIdle()
+        // Paginate to page 2 so 2025 calendar total is loaded alongside 2026
+        vm.loadMore()
+        advanceUntilIdle()
+        assertEquals(MonthTotalSummary(1, 5_200.0), vm.uiState.value.calendarMonthTotals["2026-12"])
+        assertEquals(MonthTotalSummary(1, 8_000.0), vm.uiState.value.calendarMonthTotals["2025-12"])
+
+        // Mutate server totals; if refresh itself fails, keep existing rows and totals untouched
+        server2026Total = 15_000.0
+        server2025Total = 22_000.0
+        failActivities = true
+        vm.refresh()
+        advanceUntilIdle()
+        assertEquals(2, vm.uiState.value.items.size)
+        assertEquals(MonthTotalSummary(1, 5_200.0), vm.uiState.value.calendarMonthTotals["2026-12"])
+        assertEquals(MonthTotalSummary(1, 8_000.0), vm.uiState.value.calendarMonthTotals["2025-12"])
+
+        // Successful refresh (page 1 has 2026 only): 2026 refetched fresh, 2025 evicted immediately
+        failActivities = false
+        vm.refresh()
+        advanceUntilIdle()
+        assertEquals(MonthTotalSummary(4, 15_000.0), vm.uiState.value.calendarMonthTotals["2026-12"])
+        assertNull("Older year 2025 must be evicted on refresh", vm.uiState.value.calendarMonthTotals["2025-12"])
+
+        // Paginate back to page 2 (2025): lazily refetches 2025 with fresh server totals
+        vm.loadMore()
+        advanceUntilIdle()
+        assertEquals(MonthTotalSummary(4, 22_000.0), vm.uiState.value.calendarMonthTotals["2025-12"])
+        assertEquals(2, calendarCalls.count { it == 2025 })
+
+        // Invalidate & refresh when 2025 calendar refetch fails: stays absent -> UI falls back to "已加载 N 次"
+        failCalendar2025 = true
+        vm.invalidateAndRefresh()
+        advanceUntilIdle()
+        assertNull(vm.uiState.value.calendarMonthTotals["2025-12"])
+        vm.loadMore()
+        advanceUntilIdle()
+        assertNull(
+            "Failed lazy calendar refetch must not leave stale totals behind",
+            vm.uiState.value.calendarMonthTotals["2025-12"],
+        )
+    }
+
+    @Test
+    fun categoryFilteredRefreshInvalidatesCalendarsAndRefetchesWhenFilterCleared() = runTest {
+        val item2026 = sampleActivity("11111111-1111-4111-8111-111111111111", "2026-12-07", "有氧", 5_200.0)
+        var serverCount = 3
+        var serverDist = 17_200.0
+        var calendarCalls = 0
+
+        val repo = object : StubRepository() {
+            override suspend fun getActivityCategories(): List<String> = listOf("有氧")
+            override suspend fun getActivities(
+                limit: Int,
+                offset: Int,
+                category: String?,
+                activityMonth: String?,
+            ): ActivityListData = ActivityListData(listOf(item2026), total = 1, limit = limit, offset = 0)
+
+            override suspend fun getCalendar(year: Int): CalendarData {
+                calendarCalls++
+                return CalendarData(
+                    year = year,
+                    metric = "distance",
+                    days = listOf(CalendarDayData("$year-12-07", serverCount, serverDist, 1_800.0, serverCount, 0)),
+                    activityCount = serverCount,
+                    distanceM = serverDist,
+                )
+            }
+        }
+
+        val clock = Clock.fixed(Instant.parse("2026-12-08T02:00:00Z"), ZoneId.of("UTC"))
+        val vm = ActivitiesViewModel(repo, timezoneId = "Asia/Shanghai", clock = clock, autoLoad = true)
+        advanceUntilIdle()
+        assertEquals(MonthTotalSummary(3, 17_200.0), vm.uiState.value.calendarMonthTotals["2026-12"])
+        assertEquals(1, calendarCalls)
+
+        // Filter by category, mutate server calendar totals, then refresh (e.g. pull-to-refresh or sync)
+        vm.selectCategory("有氧")
+        advanceUntilIdle()
+        serverCount = 5
+        serverDist = 28_000.0
+        vm.refresh()
+        advanceUntilIdle()
+        assertTrue(
+            "Refresh while category-filtered must still clear cached calendarMonthTotals",
+            vm.uiState.value.calendarMonthTotals.isEmpty(),
+        )
+        assertEquals(1, calendarCalls)
+
+        // Clearing category filter refetches 2026 calendar and populates fresh totals
+        vm.clearFilters()
+        advanceUntilIdle()
+        assertEquals(2, calendarCalls)
+        assertEquals(MonthTotalSummary(5, 28_000.0), vm.uiState.value.calendarMonthTotals["2026-12"])
+    }
+
     private fun sampleActivity(
         id: String,
         date: String,

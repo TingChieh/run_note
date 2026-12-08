@@ -18,11 +18,14 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
@@ -1291,6 +1294,16 @@ class CompanionScreensUiTest {
     @Test
     fun recordsPreservesFilterStateWithoutRefetchWhenOpeningDetailAndReturning() {
         var activitiesFetches = 0
+        val easyItems = (1..25).map { idx ->
+            sampleActivity1().copy(
+                id = "%08d-1111-4111-8111-111111111111".format(Locale.ROOT, idx),
+                title = "有氧长跑 $idx",
+                category = "有氧",
+                activityDate = "2026-10-%02d".format(Locale.ROOT, (28 - idx).coerceAtLeast(1)),
+            )
+        }
+        val targetRow = easyItems[21] // Page 2 item (#22)
+        val allItems = easyItems + sampleActivity2Incomplete().copy(category = "间歇")
         val repo = object : CompanionRepository by fakeRepository() {
             override suspend fun getActivityCategories(): List<String> = listOf("有氧", "间歇")
             override suspend fun getActivities(
@@ -1302,10 +1315,11 @@ class CompanionScreensUiTest {
                 if (limit == com.tingchieh.runnote.ui.companion.ActivitiesViewModel.PAGE_SIZE) {
                     activitiesFetches++
                 }
-                val all = listOf(sampleActivity1(), sampleActivity2Incomplete())
-                val filtered = all.filter { category == null || it.category == category }
+                val filtered = allItems.filter { category == null || it.category == category }
                 return ActivityListData(filtered.drop(offset).take(limit), filtered.size, limit, offset)
             }
+            override suspend fun getActivityDetail(activityId: String): ActivityItem =
+                allItems.firstOrNull { it.id == activityId } ?: sampleActivity1()
         }
 
         composeRule.setContent {
@@ -1327,14 +1341,23 @@ class CompanionScreensUiTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("records_filter_action").assertIsDisplayed()
 
-        // Select category "有氧"
+        // Select category "有氧" -> loads page 1 (20 of 25)
         composeRule.onNodeWithTag("category_chip_有氧").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("category_chip_有氧").assertIsSelected()
-        val fetchesAfterFilter = activitiesFetches
 
-        // Open Activity Detail and press Back
-        composeRule.onNodeWithTag("activity_row_$sampleId1").performClick()
+        // Scroll to bottom to trigger page 2 load and scroll to page-2 target row (#22)
+        composeRule.onNode(hasScrollToNodeAction())
+            .performScrollToNode(hasTestTag("activity_row_${easyItems[19].id}"))
+        composeRule.waitForIdle()
+        composeRule.onNode(hasScrollToNodeAction())
+            .performScrollToNode(hasTestTag("activity_row_${targetRow.id}"))
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("activity_row_${targetRow.id}").assertIsDisplayed()
+        val fetchesBeforeDetail = activitiesFetches
+
+        // Open Activity Detail from page-2 scrolled row and press Back
+        composeRule.onNodeWithTag("activity_row_${targetRow.id}").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("activity_detail_screen").assertIsDisplayed()
 
@@ -1342,9 +1365,204 @@ class CompanionScreensUiTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("activities_screen").assertIsDisplayed()
 
-        // Filter state preserved and NO refetch happened on back navigation
+        // Page-2 row & scroll position preserved immediately (no reset to top) and NO refetch on back
+        composeRule.onNodeWithTag("activity_row_${targetRow.id}").assertIsDisplayed()
+        assertEquals(
+            "Returning from detail must not refetch valid filtered/paginated list",
+            fetchesBeforeDetail,
+            activitiesFetches,
+        )
+        // Scrolling back to top confirms the category filter chip is still selected
+        composeRule.onNode(hasScrollToNodeAction())
+            .performScrollToNode(hasTestTag("activities_filter_section"))
         composeRule.onNodeWithTag("category_chip_有氧").assertIsSelected()
-        assertEquals("Returning from detail must not refetch valid filtered list", fetchesAfterFilter, activitiesFetches)
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w360dp-h540dp-xxhdpi")
+    fun recordsFilterSheetScrollsOnShortScreenAt200PercentFontWithManyCategories() {
+        val manyCategories = (1..14).map { "分类$it" }
+        var selectedCategory: String? = null
+        var selectedMonth: ActivitiesMonthFilter = ActivitiesMonthFilter.All
+        val repo = object : CompanionRepository by fakeRepository() {
+            override suspend fun getActivityCategories(): List<String> = manyCategories
+            override suspend fun getActivities(
+                limit: Int,
+                offset: Int,
+                category: String?,
+                activityMonth: String?,
+            ): ActivityListData {
+                selectedCategory = category
+                return ActivityListData(listOf(sampleActivity1()), 1, limit, offset)
+            }
+        }
+
+        composeRule.setContent {
+            val baseDensity = LocalDensity.current
+            CompositionLocalProvider(
+                LocalMapRendererMode provides MapRendererMode.LocalCanvasFallback,
+                LocalDensity provides Density(baseDensity.density, fontScale = 2.0f),
+            ) {
+                RunNoteTheme(darkTheme = false) {
+                    CompanionShell(
+                        authState = AuthUiState.Authenticated(session = sampleSession()),
+                        repository = repo,
+                        onRefreshSession = {},
+                        onLogout = {},
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Open Records tab -> open Filter BottomSheet via TopAppBar action
+        composeRule.onNodeWithTag("nav_tab_activities").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("records_filter_action").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("activities_filter_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("filter_sheet_scroll_body").assertExists()
+        // Pinned "完成" button remains reachable even on a short 540dp screen at 200% font
+        composeRule.onNodeWithTag("filter_sheet_done").assertIsDisplayed()
+
+        // Scroll inside sheet body to reach lower category chip (#14) and activate it
+        composeRule.onNodeWithTag("filter_sheet_category_分类14")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        assertEquals("分类14", selectedCategory)
+
+        // Scroll back to month options and select LastMonth
+        composeRule.onNodeWithTag("filter_sheet_month_last")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+
+        // Reset button appears in pinned header and clears filters
+        composeRule.onNodeWithTag("filter_sheet_reset")
+            .assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        assertEquals(null, selectedCategory)
+        assertEquals(ActivitiesMonthFilter.All, selectedMonth)
+
+        // Pinned "完成" dismisses the filter sheet
+        composeRule.onNodeWithTag("filter_sheet_done")
+            .assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("activities_filter_sheet").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w360dp-h540dp-xxhdpi")
+    fun recordsMonthPickerScrollsOnShortScreenAt200PercentFont() {
+        var pickedMonth: ActivitiesMonthFilter = ActivitiesMonthFilter.All
+        composeRule.setContent {
+            val baseDensity = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(baseDensity.density, fontScale = 2.0f)) {
+                RunNoteTheme(darkTheme = false) {
+                    ActivitiesScreen(
+                        state = ActivitiesUiState(
+                            isInitialLoading = false,
+                            items = listOf(sampleActivity1()),
+                            total = 1,
+                            selectedMonth = pickedMonth,
+                            referenceMonth = java.time.YearMonth.of(2026, 12),
+                        ),
+                        onRefresh = {},
+                        onRetry = {},
+                        onSelectCategory = {},
+                        onSelectMonth = { pickedMonth = it },
+                        onLoadMore = {},
+                        onActivityClick = {},
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("month_chip_pick").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("month_picker_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("month_picker_scroll_body").assertExists()
+
+        // Scroll to the bottom month button (12月) and pick it on a short 540dp viewport at 200% font
+        composeRule.onNodeWithTag("month_picker_month_12")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp)
+            .performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(ActivitiesMonthFilter.Picked(java.time.YearMonth.of(2026, 12)), pickedMonth)
+    }
+
+    @Test
+    fun recordsKeepsSelectedCategoryChipVisibleWhenCategoriesListIsEmptyOrStale() {
+        composeRule.setContent {
+            RunNoteTheme(darkTheme = false) {
+                ActivitiesScreen(
+                    state = ActivitiesUiState(
+                        isInitialLoading = false,
+                        items = emptyList(),
+                        total = 0,
+                        categories = emptyList(),
+                        selectedCategory = "越野",
+                        referenceMonth = java.time.YearMonth.of(2026, 12),
+                    ),
+                    onRefresh = {},
+                    onRetry = {},
+                    onSelectCategory = {},
+                    onLoadMore = {},
+                    onActivityClick = {},
+                    showFilterSheet = true,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("category_chip_越野").assertIsDisplayed().assertIsSelected()
+        composeRule.onNodeWithTag("filter_sheet_category_越野").assertIsDisplayed().assertIsSelected()
+    }
+
+    @Test
+    fun records390dpFontScale200StacksHeaderAndRowsWithoutOverlap() {
+        val longTitleRun = sampleActivity1().copy(
+            title = "世纪公园清晨十公里有氧耐力进阶训练记录",
+            visibility = ActivityVisibility.PUBLIC,
+            temporalQuality = TemporalQuality.INCOMPLETE,
+        )
+        composeRule.setContent {
+            val baseDensity = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(baseDensity.density, fontScale = 2.0f)) {
+                RunNoteTheme(darkTheme = false) {
+                    ActivitiesScreen(
+                        state = ActivitiesUiState(
+                            isInitialLoading = false,
+                            items = listOf(longTitleRun),
+                            total = 1,
+                            categories = listOf("有氧", "间歇"),
+                            calendarMonthTotals = mapOf("2026-10" to MonthTotalSummary(12, 108_400.0)),
+                            referenceMonth = java.time.YearMonth.of(2026, 12),
+                        ),
+                        onRefresh = {},
+                        onRetry = {},
+                        onSelectCategory = {},
+                        onLoadMore = {},
+                        onActivityClick = {},
+                    )
+                }
+            }
+        }
+
+        val screenBounds = composeRule.onNodeWithTag("activities_screen").getBoundsInRoot()
+        val headerBounds = composeRule.onNodeWithTag("month_header_2026-10").getBoundsInRoot()
+        val rowBounds = composeRule.onNodeWithTag("activity_row_$sampleId1").getBoundsInRoot()
+        assertTrue(headerBounds.right <= screenBounds.right + 1.dp)
+        assertTrue(rowBounds.right <= screenBounds.right + 1.dp)
+        assertTrue("Sticky header must stay above first row", headerBounds.bottom <= rowBounds.top + 1.dp)
+        composeRule.onNodeWithText("12 次 · 108.4 km").assertIsDisplayed()
+        composeRule.onNodeWithText("5.1", useUnmergedTree = true).assertExists()
     }
 
     @Test

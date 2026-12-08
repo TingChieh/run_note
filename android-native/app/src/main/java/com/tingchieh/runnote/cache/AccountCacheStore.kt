@@ -151,7 +151,7 @@ class AccountCacheStore(
     fun removeActivity(lease: CacheLease, activityId: String) {
         guarded(lease) { dao ->
             dao.deleteActivity(lease.accountKey, activityId)
-            dao.deleteSnapshotsWithPrefix(lease.accountKey, "${ACTIVITY_PAGE_SNAPSHOT_PREFIX}%")
+            dao.deleteSnapshotsWithPrefix(lease.accountKey, ACTIVITY_PAGE_SNAPSHOT_PREFIX)
         }
     }
 
@@ -176,7 +176,7 @@ class AccountCacheStore(
         serverTime: String,
     ): Boolean = guarded(lease) { dao ->
         dao.deleteActivities(lease.accountKey)
-        dao.deleteSnapshotsWithPrefix(lease.accountKey, "${ACTIVITY_PAGE_SNAPSHOT_PREFIX}%")
+        dao.deleteSnapshotsWithPrefix(lease.accountKey, ACTIVITY_PAGE_SNAPSHOT_PREFIX)
         dao.upsertActivities(activities.map { it.toEntity(lease.accountKey) })
         dao.upsertSyncState(SyncStateEntity(lease.accountKey, dataVersion, serverTime, clock()))
         true
@@ -203,7 +203,7 @@ class AccountCacheStore(
         dao.upsertActivities(changed.map { it.toEntity(lease.accountKey) })
         existing.filter { it !in active && it !in delivered }
             .forEach { dao.deleteActivity(lease.accountKey, it) }
-        dao.deleteSnapshotsWithPrefix(lease.accountKey, "${ACTIVITY_PAGE_SNAPSHOT_PREFIX}%")
+        dao.deleteSnapshotsWithPrefix(lease.accountKey, ACTIVITY_PAGE_SNAPSHOT_PREFIX)
         dao.upsertSyncState(SyncStateEntity(lease.accountKey, dataVersion, serverTime, clock()))
         DeltaResult.APPLIED
     } ?: DeltaResult.STALE_LEASE

@@ -5,8 +5,17 @@ import android.graphics.Canvas
 import android.os.Build
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
@@ -19,7 +28,9 @@ import com.tingchieh.runnote.ui.companion.ActivitiesUiState
 import com.tingchieh.runnote.ui.companion.MonthTotalSummary
 import com.tingchieh.runnote.ui.navigation.LocalRunNoteWindowWidthClass
 import com.tingchieh.runnote.ui.navigation.RunNoteWindowWidthClass
+import com.tingchieh.runnote.ui.screens.ActivitiesFilterSheetContent
 import com.tingchieh.runnote.ui.screens.ActivitiesScreen
+import com.tingchieh.runnote.ui.screens.MonthPickerSheetContent
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -336,4 +347,103 @@ class Slice3RecordsScreenshotTest {
             widthClass = RunNoteWindowWidthClass.Expanded,
             content = renderRecords(fullState()),
         )
+
+    @Test
+    fun records390Fs2Light() =
+        capture(
+            "records_390_fs2_light",
+            dark = false,
+            fontScale = 2.0f,
+            content = renderRecords(fullState()),
+        )
+
+    @Test
+    fun records390FilterSheetLight() =
+        capture("records_390_filter_sheet_light", dark = false) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.surface),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                Surface(
+                    shape = RunNoteTheme.androidShapes.bottomSheetTop,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    ActivitiesFilterSheetContent(
+                        state = fullState().copy(
+                            categories = listOf("有氧", "长距离", "节奏", "恢复", "间歇", "马拉松", "越野", "跑道"),
+                            selectedCategory = "有氧",
+                            selectedMonth = ActivitiesMonthFilter.CurrentMonth,
+                        ),
+                        onSelectCategory = {},
+                        onSelectMonth = {},
+                        onOpenMonthPicker = {},
+                        onClearFilters = {},
+                        onDismiss = {},
+                        modifier = Modifier.padding(top = RunNoteTheme.androidSpacing.space4),
+                    )
+                }
+            }
+        }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w360dp-h540dp-xxhdpi")
+    fun records360ShortFs2FilterSheetLight() =
+        capture("records_360_short_fs2_filter_sheet_light", dark = false, fontScale = 2.0f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.surface),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                Surface(
+                    shape = RunNoteTheme.androidShapes.bottomSheetTop,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    ActivitiesFilterSheetContent(
+                        state = fullState().copy(
+                            categories = (1..12).map { "分类$it" },
+                            selectedCategory = "分类3",
+                            selectedMonth = ActivitiesMonthFilter.LastMonth,
+                        ),
+                        onSelectCategory = {},
+                        onSelectMonth = {},
+                        onOpenMonthPicker = {},
+                        onClearFilters = {},
+                        onDismiss = {},
+                        modifier = Modifier.padding(top = RunNoteTheme.androidSpacing.space4),
+                    )
+                }
+            }
+        }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w360dp-h540dp-xxhdpi")
+    fun records360ShortFs2MonthPickerLight() =
+        capture("records_360_short_fs2_month_picker_light", dark = false, fontScale = 2.0f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.surface),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                Surface(
+                    shape = RunNoteTheme.androidShapes.bottomSheetTop,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    MonthPickerSheetContent(
+                        referenceMonth = refMonth,
+                        currentSelection = YearMonth.of(2026, 11),
+                        hasMonthFilter = true,
+                        onPickMonth = {},
+                        onClearMonth = {},
+                        modifier = Modifier.padding(top = RunNoteTheme.androidSpacing.space4),
+                    )
+                }
+            }
+        }
 }

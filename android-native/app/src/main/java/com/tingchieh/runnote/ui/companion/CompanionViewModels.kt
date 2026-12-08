@@ -850,9 +850,6 @@ class ActivitiesViewModel(
 
     /** Clean invalidation hook for future edit/delete slices and post-sync reloads. */
     fun invalidateAndRefresh() {
-        cachedCalendarsByYear.clear()
-        inFlightCalendarYears.clear()
-        calendarToken.incrementAndGet()
         refresh()
     }
 
@@ -1046,12 +1043,18 @@ class ActivitiesViewModel(
         if (listToken.get() != token) return
         result.fold(
             onSuccess = { page ->
+                if (forceReloadCalendars) {
+                    cachedCalendarsByYear.clear()
+                    inFlightCalendarYears.clear()
+                    calendarToken.incrementAndGet()
+                }
                 _uiState.update { state ->
                     state.copy(
                         items = page.items,
                         total = page.total,
                         hasExactTotal = true,
                         hasMore = page.items.isNotEmpty() && page.hasMore,
+                        calendarMonthTotals = if (forceReloadCalendars) emptyMap() else state.calendarMonthTotals,
                         isInitialLoading = false,
                         isRefreshing = false,
                         isLoadingMore = false,
@@ -1062,7 +1065,7 @@ class ActivitiesViewModel(
                     )
                 }
                 if (category == null) {
-                    ensureCalendarTotalsForItems(page.items, forceReload = forceReloadCalendars)
+                    ensureCalendarTotalsForItems(page.items, forceReload = false)
                 }
             },
             onFailure = { err ->

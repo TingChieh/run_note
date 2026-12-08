@@ -109,7 +109,10 @@ interface CacheDao {
     @Query("SELECT * FROM cached_snapshots WHERE account_key = :accountKey AND snapshot_key = :snapshotKey")
     fun snapshot(accountKey: String, snapshotKey: String): CachedSnapshotEntity?
 
-    @Query("DELETE FROM cached_snapshots WHERE account_key = :accountKey AND snapshot_key LIKE :prefix")
+    @Query(
+        "DELETE FROM cached_snapshots WHERE account_key = :accountKey " +
+            "AND substr(snapshot_key, 1, length(:prefix)) = :prefix",
+    )
     fun deleteSnapshotsWithPrefix(accountKey: String, prefix: String)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

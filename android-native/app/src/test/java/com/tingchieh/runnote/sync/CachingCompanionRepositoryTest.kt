@@ -346,4 +346,31 @@ class CachingCompanionRepositoryTest {
         assertEquals(0, octEmpty.total)
         assertTrue(octEmpty.items.isEmpty())
     }
+
+    @Test
+    fun exactPrefixSnapshotInvalidationDoesNotDeleteUnderscoreWildcardSiblings() = runTest {
+        val lease = cache.currentLease()!!
+        val pageKey = CachingCompanionRepository.activityPageSnapshotKey(20, 0, null, null)
+        val wildcardSiblingKey = "activitiesXpage:custom"
+        val dummyPage = ActivityListData(emptyList(), 0, 20, 0)
+
+        cache.writeSnapshot(lease, pageKey, ActivityListData.serializer(), dummyPage)
+        cache.writeSnapshot(lease, wildcardSiblingKey, ActivityListData.serializer(), dummyPage)
+
+        // Full sync clears exact `activities_page:` snapshots without treating `_` as a SQL wildcard
+        cache.replaceActivities(
+            lease = lease,
+            activities = listOf(synced(1)),
+            dataVersion = 1L,
+            serverTime = "2026-12-08T00:00:00Z",
+        )
+        assertEquals(null, cache.readSnapshot(lease, pageKey, ActivityListData.serializer()))
+        assertEquals(dummyPage, cache.readSnapshot(lease, wildcardSiblingKey, ActivityListData.serializer())?.value)
+
+        // removeActivity also deletes only exact `activities_page:` prefix
+        cache.writeSnapshot(lease, pageKey, ActivityListData.serializer(), dummyPage)
+        cache.removeActivity(lease, uuid(1))
+        assertEquals(null, cache.readSnapshot(lease, pageKey, ActivityListData.serializer()))
+        assertEquals(dummyPage, cache.readSnapshot(lease, wildcardSiblingKey, ActivityListData.serializer())?.value)
+    }
 }

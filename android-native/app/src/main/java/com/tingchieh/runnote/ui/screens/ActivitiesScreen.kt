@@ -6,7 +6,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -24,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -195,13 +195,13 @@ fun ActivitiesScreen(
             .background(scheme.surface)
             .testTag("activities_screen"),
     ) {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = Modifier.fillMaxSize()) {
             val density = LocalDensity.current
-            val isNarrowHighFontScale =
-                maxWidth < RunNoteTheme.dimens.paneListWidth &&
+            val isCompactHighFontScale =
+                widthClass == RunNoteWindowWidthClass.Compact &&
                     density.fontScale >= RunNoteTheme.androidTypography.METRIC_MAX_FONT_SCALE
 
-            val dividerStartInset = if (isNarrowHighFontScale) {
+            val dividerStartInset = if (isCompactHighFontScale) {
                 horizontalMargin
             } else {
                 horizontalMargin + RunNoteTheme.dimens.activityRowLeading + RunNoteTheme.androidSpacing.space3
@@ -287,7 +287,7 @@ fun ActivitiesScreen(
                                     key = group.key,
                                     title = group.title,
                                     summaryText = group.summaryText,
-                                    stacked = isNarrowHighFontScale,
+                                    stacked = isCompactHighFontScale,
                                     horizontalMargin = horizontalMargin,
                                 )
                             }
@@ -311,7 +311,7 @@ fun ActivitiesScreen(
                                         ActivityListRow(
                                             activity = activity,
                                             onClick = { onActivityClick(activity.id) },
-                                            stacked = isNarrowHighFontScale,
+                                            stacked = isCompactHighFontScale,
                                             horizontalPadding = horizontalMargin,
                                         )
                                     }
@@ -440,7 +440,10 @@ private fun RecordsFilterSection(
         verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
     ) {
         // Category chips row (shown when categories exist or a category is active)
-        if (state.categories.isNotEmpty() || state.selectedCategory != null) {
+        val displayedCategories = remember(state.categories, state.selectedCategory) {
+            displayedCategoriesFor(state.categories, state.selectedCategory)
+        }
+        if (displayedCategories.isNotEmpty()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -455,7 +458,7 @@ private fun RecordsFilterSection(
                     onClick = { onSelectCategory(null) },
                     modifier = Modifier.testTag("category_chip_all"),
                 )
-                state.categories.forEach { category ->
+                displayedCategories.forEach { category ->
                     RunNoteFilterChip(
                         label = category,
                         selected = state.selectedCategory == category,
@@ -598,19 +601,24 @@ private fun StickyMonthHeader(
                                 horizontal = horizontalMargin,
                                 vertical = RunNoteTheme.androidSpacing.space2,
                             ),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             text = title,
                             style = MaterialTheme.typography.titleSmall,
                             color = scheme.primary,
-                            modifier = Modifier.semantics { heading() },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f)
+                                .semantics { heading() },
                         )
                         Text(
                             text = summaryText,
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant,
+                            maxLines = 1,
                         )
                     }
                 }
@@ -779,7 +787,7 @@ private fun PaginationFooter(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ActivitiesFilterBottomSheet(
     state: ActivitiesUiState,
@@ -800,37 +808,77 @@ private fun ActivitiesFilterBottomSheet(
         contentColor = scheme.onSurface,
         modifier = Modifier.testTag("activities_filter_sheet"),
     ) {
+        ActivitiesFilterSheetContent(
+            state = state,
+            onSelectCategory = onSelectCategory,
+            onSelectMonth = onSelectMonth,
+            onOpenMonthPicker = onOpenMonthPicker,
+            onClearFilters = onClearFilters,
+            onDismiss = onDismiss,
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ActivitiesFilterSheetContent(
+    state: ActivitiesUiState,
+    onSelectCategory: (String?) -> Unit,
+    onSelectMonth: (ActivitiesMonthFilter) -> Unit,
+    onOpenMonthPicker: () -> Unit,
+    onClearFilters: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val displayedCategories = remember(state.categories, state.selectedCategory) {
+        displayedCategoriesFor(state.categories, state.selectedCategory)
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(
+                start = RunNoteTheme.androidSpacing.space6,
+                end = RunNoteTheme.androidSpacing.space6,
+                bottom = RunNoteTheme.androidSpacing.space6,
+            ),
+    ) {
+        // Pinned sheet header
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = RunNoteTheme.androidSpacing.space3),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "筛选记录",
+                style = MaterialTheme.typography.titleLarge,
+                color = scheme.onSurface,
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { heading() },
+            )
+            if (state.hasActiveFilter) {
+                RunNoteButton(
+                    text = "重置",
+                    onClick = onClearFilters,
+                    emphasis = RunNoteButtonEmphasis.Text,
+                    modifier = Modifier.testTag("filter_sheet_reset"),
+                )
+            }
+        }
+
+        // Vertically scrollable filter body so short viewports, many categories, and 200% font never clip
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(
-                    start = RunNoteTheme.androidSpacing.space6,
-                    end = RunNoteTheme.androidSpacing.space6,
-                    bottom = RunNoteTheme.androidSpacing.space6,
-                ),
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState())
+                .testTag("filter_sheet_scroll_body"),
             verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space4),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "筛选记录",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = scheme.onSurface,
-                    modifier = Modifier.semantics { heading() },
-                )
-                if (state.hasActiveFilter) {
-                    RunNoteButton(
-                        text = "重置",
-                        onClick = onClearFilters,
-                        emphasis = RunNoteButtonEmphasis.Text,
-                        modifier = Modifier.testTag("filter_sheet_reset"),
-                    )
-                }
-            }
-
             // Month filter group
             Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2)) {
                 Text(
@@ -871,7 +919,7 @@ private fun ActivitiesFilterBottomSheet(
             }
 
             // Category filter group
-            if (state.categories.isNotEmpty() || state.selectedCategory != null) {
+            if (displayedCategories.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2)) {
                     Text(
                         text = "分类",
@@ -889,7 +937,7 @@ private fun ActivitiesFilterBottomSheet(
                             onClick = { onSelectCategory(null) },
                             modifier = Modifier.testTag("filter_sheet_category_all"),
                         )
-                        state.categories.forEach { category ->
+                        displayedCategories.forEach { category ->
                             RunNoteFilterChip(
                                 label = category,
                                 selected = state.selectedCategory == category,
@@ -901,14 +949,22 @@ private fun ActivitiesFilterBottomSheet(
                 }
             }
 
-            RunNoteButton(
-                text = "完成",
-                onClick = onDismiss,
-                emphasis = RunNoteButtonEmphasis.Filled,
-                fullWidth = true,
-                modifier = Modifier.testTag("filter_sheet_done"),
-            )
+            Spacer(modifier = Modifier.height(RunNoteTheme.androidSpacing.space2))
         }
+
+        // Pinned footer action
+        HorizontalDivider(
+            thickness = RunNoteTheme.borders.hairline,
+            color = scheme.outlineVariant,
+        )
+        Spacer(modifier = Modifier.height(RunNoteTheme.androidSpacing.space3))
+        RunNoteButton(
+            text = "完成",
+            onClick = onDismiss,
+            emphasis = RunNoteButtonEmphasis.Filled,
+            fullWidth = true,
+            modifier = Modifier.testTag("filter_sheet_done"),
+        )
     }
 }
 
@@ -924,12 +980,6 @@ private fun MonthPickerBottomSheet(
 ) {
     val scheme = MaterialTheme.colorScheme
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var pickerYear by rememberSaveable {
-        mutableIntStateOf(
-            (currentSelection?.year ?: referenceMonth.year)
-                .coerceIn(ActivitiesFilterSupport.MIN_YEAR, ActivitiesFilterSupport.MAX_YEAR),
-        )
-    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -939,37 +989,80 @@ private fun MonthPickerBottomSheet(
         contentColor = scheme.onSurface,
         modifier = Modifier.testTag("month_picker_sheet"),
     ) {
+        MonthPickerSheetContent(
+            referenceMonth = referenceMonth,
+            currentSelection = currentSelection,
+            hasMonthFilter = hasMonthFilter,
+            onPickMonth = onPickMonth,
+            onClearMonth = onClearMonth,
+        )
+    }
+}
+
+@Composable
+internal fun MonthPickerSheetContent(
+    referenceMonth: YearMonth,
+    currentSelection: YearMonth?,
+    hasMonthFilter: Boolean,
+    onPickMonth: (YearMonth) -> Unit,
+    onClearMonth: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val density = LocalDensity.current
+    val columns = if (density.fontScale >= RunNoteTheme.androidTypography.METRIC_MAX_FONT_SCALE) 3 else 4
+    val rows = 12 / columns
+    var pickerYear by rememberSaveable {
+        mutableIntStateOf(
+            (currentSelection?.year ?: referenceMonth.year)
+                .coerceIn(ActivitiesFilterSupport.MIN_YEAR, ActivitiesFilterSupport.MAX_YEAR),
+        )
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(
+                start = RunNoteTheme.androidSpacing.space6,
+                end = RunNoteTheme.androidSpacing.space6,
+                bottom = RunNoteTheme.androidSpacing.space6,
+            ),
+    ) {
+        // Pinned header
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = RunNoteTheme.androidSpacing.space3),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "选择月份",
+                style = MaterialTheme.typography.titleLarge,
+                color = scheme.onSurface,
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { heading() },
+            )
+            if (hasMonthFilter) {
+                RunNoteButton(
+                    text = "清除",
+                    onClick = onClearMonth,
+                    emphasis = RunNoteButtonEmphasis.Text,
+                    modifier = Modifier.testTag("month_picker_clear"),
+                )
+            }
+        }
+
+        // Scrollable year stepper + months grid
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(
-                    start = RunNoteTheme.androidSpacing.space6,
-                    end = RunNoteTheme.androidSpacing.space6,
-                    bottom = RunNoteTheme.androidSpacing.space6,
-                ),
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState())
+                .testTag("month_picker_scroll_body"),
             verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space4),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "选择月份",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = scheme.onSurface,
-                    modifier = Modifier.semantics { heading() },
-                )
-                if (hasMonthFilter) {
-                    RunNoteButton(
-                        text = "清除",
-                        onClick = onClearMonth,
-                        emphasis = RunNoteButtonEmphasis.Text,
-                        modifier = Modifier.testTag("month_picker_clear"),
-                    )
-                }
-            }
-
             // Year stepper
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1016,15 +1109,15 @@ private fun MonthPickerBottomSheet(
                 }
             }
 
-            // 3 x 4 months grid
+            // Months grid (3x4 standard, 4x3 at high font scale)
             Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2)) {
-                for (rowIdx in 0 until 3) {
+                for (rowIdx in 0 until rows) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
                     ) {
-                        for (colIdx in 0 until 4) {
-                            val month = rowIdx * 4 + colIdx + 1
+                        for (colIdx in 0 until columns) {
+                            val month = rowIdx * columns + colIdx + 1
                             val candidate = YearMonth.of(pickerYear, month)
                             val isSelected = currentSelection == candidate
                             Surface(
@@ -1073,6 +1166,18 @@ private fun MonthPickerBottomSheet(
 
             Spacer(modifier = Modifier.height(RunNoteTheme.androidSpacing.space1))
         }
+    }
+}
+
+private fun displayedCategoriesFor(
+    categories: List<String>,
+    selectedCategory: String?,
+): List<String> {
+    val active = selectedCategory?.takeIf { it.isNotBlank() }
+    return if (active != null && active !in categories) {
+        categories + active
+    } else {
+        categories
     }
 }
 
