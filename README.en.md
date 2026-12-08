@@ -40,8 +40,8 @@ Turn GPX / TCX / Mi Fitness runs into calendars, trends, footprint maps and shar
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/assets/2026-11-28-receipt-first-dashboard/after-dashboard-1440-light.png" alt="Receipt-first dashboard (light)"></td>
-    <td width="50%"><img src="docs/assets/2026-11-28-receipt-first-dashboard/after-dashboard-1440-dark.png" alt="Receipt-first dashboard (dark)"></td>
+    <td width="50%"><img src="docs/assets/dashboard-light.png" alt="Receipt-first dashboard (light)"></td>
+    <td width="50%"><img src="docs/assets/dashboard-dark.png" alt="Receipt-first dashboard (dark)"></td>
   </tr>
   <tr>
     <td align="center">Receipt-first dashboard</td>
@@ -72,7 +72,7 @@ Turn GPX / TCX / Mi Fitness runs into calendars, trends, footprint maps and shar
   &nbsp;
   <img src="docs/assets/wall-classic.png" alt="Route wall · classic" height="380">
   &nbsp;
-  <img src="docs/assets/wall-sport.png" alt="Route wall · sport" height="380">
+  <img src="docs/assets/wall-gallery.png" alt="Route wall · minimal gallery" height="380">
   &nbsp;
   <img src="docs/assets/phone-activity.png" alt="Mobile" height="380">
 </p>

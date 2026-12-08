@@ -38,8 +38,8 @@
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/assets/2026-11-28-receipt-first-dashboard/after-dashboard-1440-light.png" alt="数据汇总（票据化，浅色）"></td>
-    <td width="50%"><img src="docs/assets/2026-11-28-receipt-first-dashboard/after-dashboard-1440-dark.png" alt="数据汇总（票据化，深色）"></td>
+    <td width="50%"><img src="docs/assets/dashboard-light.png" alt="数据汇总（票据化，浅色）"></td>
+    <td width="50%"><img src="docs/assets/dashboard-dark.png" alt="数据汇总（票据化，深色）"></td>
   </tr>
   <tr>
     <td align="center">数据汇总（票据化）</td>
@@ -70,7 +70,7 @@
   &nbsp;
   <img src="docs/assets/wall-classic.png" alt="足迹墙 · 经典足迹" height="380">
   &nbsp;
-  <img src="docs/assets/wall-sport.png" alt="足迹墙 · 运动海报" height="380">
+  <img src="docs/assets/wall-gallery.png" alt="足迹墙 · 极简画廊" height="380">
   &nbsp;
   <img src="docs/assets/phone-activity.png" alt="手机端" height="380">
 </p>
