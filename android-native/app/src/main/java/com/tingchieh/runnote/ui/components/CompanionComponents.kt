@@ -1,6 +1,5 @@
 package com.tingchieh.runnote.ui.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -46,7 +45,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -800,62 +798,6 @@ private fun ActivityStatusIcons(
                     .size(RunNoteTheme.iconSizes.stepper)
                     .testTag("activity_visibility_icon_$activityId"),
             )
-        }
-    }
-}
-
-@Composable
-fun UnderlineTabStrip(
-    tabs: List<String>,
-    selectedIndex: Int,
-    onSelect: (Int) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = RunNoteTheme.colors
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .border(
-                border = BorderStroke(RunNoteTheme.borders.hairline, colors.borderDefault),
-                shape = RunNoteTheme.shapes.sheet,
-            )
-            .clip(RunNoteTheme.shapes.sheet)
-            .background(colors.surfaceWell),
-        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space1),
-    ) {
-        tabs.forEachIndexed { idx, label ->
-            val isSelected = idx == selectedIndex
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .clickable(role = Role.Tab) { onSelect(idx) }
-                    .defaultMinSize(minHeight = RunNoteTheme.touchTargets.minAndroid)
-                    .semantics { selected = isSelected }
-                    .testTag("underline_tab_$idx"),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = RunNoteTheme.spacing.space2),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = label,
-                        style = if (isSelected) RunNoteTheme.typography.labelSemibold else RunNoteTheme.typography.label,
-                        color = if (isSelected) colors.textDefault else colors.textMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(RunNoteTheme.borders.rule)
-                        .background(if (isSelected) colors.borderRule else Color.Transparent),
-                )
-            }
         }
     }
 }
