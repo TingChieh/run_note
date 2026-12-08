@@ -122,6 +122,8 @@ fun ActivityDetailScreen(
     externalEditTrigger: Int = 0,
     externalDeleteTrigger: Int = 0,
     externalBackRequestTrigger: Int = 0,
+    onEditSavedConsumed: () -> Unit = {},
+    onShoeSavedConsumed: () -> Unit = {},
 ) {
     val scheme = MaterialTheme.colorScheme
     val fixed = RunNoteTheme.fixed
@@ -151,7 +153,9 @@ fun ActivityDetailScreen(
     val hasUnsavedChanges = remember(loadedActivity, editForm) {
         val current = loadedActivity
         val form = editForm
-        current != null && form != null && ActivityEditSupport.hasUnsavedChanges(current, form)
+        // Treat a restored draft while detail is still Loading/Error as unsaved so Back never
+        // silently discards edits before the server baseline has reloaded.
+        form != null && (current == null || ActivityEditSupport.hasUnsavedChanges(current, form))
     }
 
     LaunchedEffect(showFullScreenMap) {
@@ -215,6 +219,24 @@ fun ActivityDetailScreen(
             showFullScreenMap -> showFullScreenMap = false
             showEdit -> requestCloseEdit()
             else -> onBack()
+        }
+    }
+
+    // The onDone callbacks below belong to the composition that started the request. After a
+    // recreation only these state events reach the visible screen.
+    LaunchedEffect(state.editSaved) {
+        if (state.editSaved) {
+            closeEditImmediately()
+            onEditSavedConsumed()
+        }
+    }
+    LaunchedEffect(state.isDeleted) {
+        if (state.isDeleted) showDeleteDialog = false
+    }
+    LaunchedEffect(state.shoeSaved) {
+        if (state.shoeSaved) {
+            showShoePicker = false
+            onShoeSavedConsumed()
         }
     }
 

@@ -270,7 +270,7 @@ class OkHttpCompanionApi(
         category: String?,
         activityMonth: String?,
     ): ActivityListData {
-        if (category != null && category.length > MAX_CATEGORY_LENGTH) {
+        if (category != null && category.codePointCount(0, category.length) > MAX_CATEGORY_LENGTH) {
             throw CompanionApiException.Validation(message = "分类筛选长度不能超过 $MAX_CATEGORY_LENGTH 个字符")
         }
         if (activityMonth != null && !ACTIVITY_MONTH_REGEX.matches(activityMonth)) {

@@ -1232,10 +1232,14 @@ data class ActivityDetailUiState(
     val categorySuggestions: List<String> = emptyList(),
     val isSavingEdit: Boolean = false,
     val editError: String? = null,
+    // One-shot success events: they outlive recreation and are consumed by the visible screen.
+    val editSaved: Boolean = false,
     val isDeleting: Boolean = false,
     val deleteError: String? = null,
+    val isDeleted: Boolean = false,
     val isSavingShoe: Boolean = false,
     val shoeSaveError: String? = null,
+    val shoeSaved: Boolean = false,
 )
 
 class ActivityDetailViewModel(
@@ -1348,6 +1352,7 @@ class ActivityDetailViewModel(
                             shoeBinding = ShoeBindingLoadState.Content(binding),
                             isSavingShoe = false,
                             shoeSaveError = null,
+                            shoeSaved = true,
                         )
                     }
                     onSuccess(binding)
@@ -1362,6 +1367,10 @@ class ActivityDetailViewModel(
                 },
             )
         }
+    }
+
+    fun consumeShoeSaved() {
+        _uiState.update { it.copy(shoeSaved = false) }
     }
 
     fun clearShoeSaveError() {
@@ -1389,6 +1398,7 @@ class ActivityDetailViewModel(
                             categorySuggestions = nextCats,
                             isSavingEdit = false,
                             editError = null,
+                            editSaved = true,
                         )
                     }
                     onSuccess(updated)
@@ -1405,6 +1415,10 @@ class ActivityDetailViewModel(
         }
     }
 
+    fun consumeEditSaved() {
+        _uiState.update { it.copy(editSaved = false) }
+    }
+
     fun clearEditError() {
         _uiState.update { it.copy(editError = null) }
     }
@@ -1418,7 +1432,7 @@ class ActivityDetailViewModel(
             val result = runCatching { repository.deleteActivity(activityId) }
             result.fold(
                 onSuccess = {
-                    _uiState.update { it.copy(isDeleting = false, deleteError = null) }
+                    _uiState.update { it.copy(isDeleting = false, deleteError = null, isDeleted = true) }
                     onSuccess()
                 },
                 onFailure = { err ->

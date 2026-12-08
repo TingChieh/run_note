@@ -5,15 +5,18 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.SheetValue
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -23,6 +26,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import com.tingchieh.runnote.auth.AuthUiState
 import com.tingchieh.runnote.auth.MobileUser
 import com.tingchieh.runnote.auth.StoredAuthSession
@@ -87,6 +95,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
@@ -550,6 +559,335 @@ class ActivityEditTest {
         composeRule.onNodeWithTag("activities_screen").assertIsDisplayed()
     }
 
+    // --- Round 2 P2-1: Delete dialog buttons must never collapse at 320x640dp / landscape 200% ---
+    // The font scale must come from @Config: a Dialog window reads density from its own resources,
+    // so a LocalDensity override around the dialog never reaches its content.
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w320dp-h640dp-mdpi", fontScale = 2.0f)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun deleteDialogKeepsButtonsClickableAt320dp200PercentWith120CharTitle() {
+        assertDeleteDialogButtonsUsable(errorMessage = null)
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w320dp-h640dp-mdpi", fontScale = 2.0f)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun deleteDialogKeepsButtonsClickableAt320dp200PercentWith120CharTitleAndError() {
+        assertDeleteDialogButtonsUsable(errorMessage = "删除失败：网络连接超时，请检查网络后重试")
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w844dp-h390dp-land-mdpi", fontScale = 2.0f)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun deleteDialogKeepsButtonsClickableInLandscape200PercentWithLongTitleAndError() {
+        assertDeleteDialogButtonsUsable(errorMessage = "删除失败：网络连接超时，请检查网络后重试")
+    }
+
+    private fun assertDeleteDialogButtonsUsable(errorMessage: String?) {
+        val longTitle120 = "滨江清晨长距离有氧耐力训练测试".repeat(8)
+        assertEquals(120, ActivityEditSupport.codePointLength(longTitle120))
+        assertEquals(2.0f, composeRule.activity.resources.configuration.fontScale, 0f)
+        var cancelClicks = 0
+        var confirmClicks = 0
+
+        composeRule.setContent {
+            RunNoteTheme(darkTheme = false) {
+                ActivityDeleteConfirmDialog(
+                    activityTitle = longTitle120,
+                    isDeleting = false,
+                    errorMessage = errorMessage,
+                    onConfirmDelete = { confirmClicks++ },
+                    onDismiss = { cancelClicks++ },
+                )
+            }
+        }
+
+        listOf("activity_delete_cancel", "activity_delete_confirm").forEach { tag ->
+            val button = composeRule.onNodeWithTag(tag)
+            button.assertIsDisplayed()
+            val height = button.getUnclippedBoundsInRoot().height
+            assertTrue("$tag must stay >=48dp tall, got $height", height >= 48.dp)
+            button.performClick()
+        }
+        composeRule.waitForIdle()
+        assertEquals(1, cancelClicks)
+        assertEquals(1, confirmClicks)
+    }
+
+    // --- Round 2 P3-1, P3-2, P3-3: Recreation during in-flight delete/edit & restored draft on Error ---
+
+    @Test
+    fun rotationDuringInFlightDeletePopsDetailAndLeavesRecords() {
+        val deleteGate = CompletableDeferred<Unit>()
+        val repo = MutableFakeRepository(
+            mutableListOf(
+                sampleActivity(id = actId1, title = "待删晨跑", hasRoute = false),
+                sampleActivity(id = actId2, title = "保留夜跑", hasRoute = false),
+            ),
+            deleteGate = deleteGate,
+        )
+        val fixedClock = Clock.fixed(Instant.parse("2026-12-07T08:00:00Z"), ZoneId.of("Asia/Shanghai"))
+        val retainedStore = ViewModelStore()
+        val retainedOwner = object : ViewModelStoreOwner {
+            override val viewModelStore: ViewModelStore = retainedStore
+        }
+        val restorationTester = StateRestorationTester(composeRule)
+
+        try {
+            restorationTester.setContent {
+                CompositionLocalProvider(
+                    LocalViewModelStoreOwner provides retainedOwner,
+                    LocalMapRendererMode provides MapRendererMode.LocalCanvasFallback,
+                ) {
+                    RunNoteTheme(darkTheme = false) {
+                        CompanionShell(
+                            authState = AuthUiState.Authenticated(session = sampleSession()),
+                            repository = repo,
+                            onRefreshSession = {},
+                            onLogout = {},
+                            sessionViewModelStoreOwner = retainedOwner,
+                            dashboardClock = fixedClock,
+                        )
+                    }
+                }
+            }
+
+            composeRule.onNodeWithTag("nav_tab_activities").performClick()
+            composeRule.onNodeWithTag("activity_row_$actId1").performClick()
+            composeRule.onNodeWithTag("activity_detail_screen").assertIsDisplayed()
+
+            // Start in-flight delete
+            composeRule.onNodeWithTag("activity_detail_more_button").performClick()
+            composeRule.onNodeWithTag("activity_detail_action_delete").performClick()
+            composeRule.onNodeWithTag("activity_delete_confirm")
+                .performSemanticsAction(SemanticsActions.OnClick)
+            composeRule.waitForIdle()
+
+            // Rotate / recreate composition while delete is still in flight (ViewModelStore survives)
+            restorationTester.emulateSavedInstanceStateRestore()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("activity_detail_screen").assertIsDisplayed()
+
+            // Server delete finishes after rotation -> new NavController must pop detail back to Records
+            deleteGate.complete(Unit)
+            composeRule.waitForIdle()
+            assertTrue(
+                "Expected deleteActivity to have completed; deleteCalls=${repo.deleteCalls.get()}, remaining=${repo.activities.map { it.id }}",
+                repo.activities.none { it.id == actId1 },
+            )
+
+            composeRule.onNodeWithTag("activity_detail_screen").assertDoesNotExist()
+            composeRule.onNodeWithTag("activities_screen").assertIsDisplayed()
+            composeRule.onNodeWithTag("activity_row_$actId1").assertDoesNotExist()
+            composeRule.onNodeWithTag("activity_row_$actId2").assertIsDisplayed()
+        } finally {
+            retainedStore.clear()
+        }
+    }
+
+    @Test
+    fun rotationDuringInFlightEditSaveClosesEditorInNewComposition() {
+        val updateGate = CompletableDeferred<Unit>()
+        val repo = MutableFakeRepository(
+            mutableListOf(sampleActivity(id = actId1, title = "旋转前标题", hasRoute = false)),
+            updateGate = updateGate,
+        )
+        val fixedClock = Clock.fixed(Instant.parse("2026-12-07T08:00:00Z"), ZoneId.of("Asia/Shanghai"))
+        val retainedStore = ViewModelStore()
+        val retainedOwner = object : ViewModelStoreOwner {
+            override val viewModelStore: ViewModelStore = retainedStore
+        }
+        val restorationTester = StateRestorationTester(composeRule)
+
+        try {
+            restorationTester.setContent {
+                CompositionLocalProvider(
+                    LocalViewModelStoreOwner provides retainedOwner,
+                    LocalMapRendererMode provides MapRendererMode.LocalCanvasFallback,
+                ) {
+                    RunNoteTheme(darkTheme = false) {
+                        CompanionShell(
+                            authState = AuthUiState.Authenticated(session = sampleSession()),
+                            repository = repo,
+                            onRefreshSession = {},
+                            onLogout = {},
+                            sessionViewModelStoreOwner = retainedOwner,
+                            dashboardClock = fixedClock,
+                        )
+                    }
+                }
+            }
+
+            composeRule.onNodeWithTag("nav_tab_activities").performClick()
+            composeRule.onNodeWithTag("activity_row_$actId1").performClick()
+            composeRule.onNodeWithTag("activity_detail_more_button").performClick()
+            composeRule.onNodeWithTag("activity_detail_action_edit").performClick()
+            composeRule.onNodeWithTag("activity_edit_title_input").performTextReplacement("旋转保存标题")
+            composeRule.onNodeWithTag("activity_edit_save_button")
+                .performSemanticsAction(SemanticsActions.OnClick)
+            composeRule.waitForIdle()
+
+            // Rotate / recreate while edit save is in flight
+            restorationTester.emulateSavedInstanceStateRestore()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("activity_edit_sheet").assertIsDisplayed()
+
+            // Save completes after rotation -> editor closes cleanly in the new composition
+            updateGate.complete(Unit)
+            composeRule.waitForIdle()
+            assertEquals("旋转保存标题", repo.activities.first().title)
+
+            composeRule.onNodeWithTag("activity_edit_sheet").assertDoesNotExist()
+            composeRule.onNodeWithTag("activity_detail_title").assertTextEquals("旋转保存标题")
+        } finally {
+            retainedStore.clear()
+        }
+    }
+
+    @Test
+    fun editSaveStillClosesEditorAfterProcessDeathFollowingAnEarlierSave() {
+        val repo = MutableFakeRepository(
+            mutableListOf(sampleActivity(id = actId1, title = "原始标题", hasRoute = false)),
+        )
+        val fixedClock = Clock.fixed(Instant.parse("2026-12-07T08:00:00Z"), ZoneId.of("Asia/Shanghai"))
+        var store = ViewModelStore()
+        var killProcess = false
+        val owner = object : ViewModelStoreOwner {
+            override val viewModelStore: ViewModelStore get() = store
+        }
+        val restorationTester = StateRestorationTester(composeRule)
+
+        try {
+            restorationTester.setContent {
+                // Disposal runs after instance state is saved and before it is restored, which is
+                // where a dead process loses its ViewModels.
+                DisposableEffect(Unit) {
+                    onDispose {
+                        if (killProcess) {
+                            killProcess = false
+                            store = ViewModelStore()
+                        }
+                    }
+                }
+                CompositionLocalProvider(
+                    LocalViewModelStoreOwner provides owner,
+                    LocalMapRendererMode provides MapRendererMode.LocalCanvasFallback,
+                ) {
+                    RunNoteTheme(darkTheme = false) {
+                        CompanionShell(
+                            authState = AuthUiState.Authenticated(session = sampleSession()),
+                            repository = repo,
+                            onRefreshSession = {},
+                            onLogout = {},
+                            sessionViewModelStoreOwner = owner,
+                            dashboardClock = fixedClock,
+                        )
+                    }
+                }
+            }
+            fun editTitleAndSave(title: String) {
+                composeRule.onNodeWithTag("activity_detail_more_button").performClick()
+                composeRule.onNodeWithTag("activity_detail_action_edit").performClick()
+                composeRule.onNodeWithTag("activity_edit_title_input").performTextReplacement(title)
+                composeRule.onNodeWithTag("activity_edit_save_button")
+                    .performSemanticsAction(SemanticsActions.OnClick)
+                composeRule.waitForIdle()
+            }
+
+            composeRule.onNodeWithTag("nav_tab_activities").performClick()
+            composeRule.onNodeWithTag("activity_row_$actId1").performClick()
+            editTitleAndSave("第一次保存")
+            composeRule.onNodeWithTag("activity_edit_sheet").assertDoesNotExist()
+
+            // Process death: saved instance state survives, every ViewModel is new.
+            composeRule.onNodeWithTag("activity_detail_more_button").performClick()
+            composeRule.onNodeWithTag("activity_detail_action_edit").performClick()
+            composeRule.onNodeWithTag("activity_edit_title_input").performTextReplacement("未保存草稿")
+            val deadStore = store
+            killProcess = true
+            restorationTester.emulateSavedInstanceStateRestore()
+            composeRule.waitForIdle()
+            assertTrue("ViewModels must be new after process death", store !== deadStore)
+
+            composeRule.onNodeWithTag("activity_edit_title_input").assertTextContains("未保存草稿")
+            composeRule.onNodeWithTag("activity_edit_title_input").performTextReplacement("第二次保存")
+            composeRule.onNodeWithTag("activity_edit_save_button")
+                .performSemanticsAction(SemanticsActions.OnClick)
+            composeRule.waitForIdle()
+            assertEquals("第二次保存", repo.activities.first().title)
+            composeRule.onNodeWithTag("activity_edit_sheet").assertDoesNotExist()
+        } finally {
+            store.clear()
+        }
+    }
+
+    @Test
+    fun restoredEditDraftWhileDetailIsErrorPromptsBeforeDiscarding() {
+        val restorationTester = StateRestorationTester(composeRule)
+        var uiState by mutableStateOf(
+            ActivityDetailUiState(
+                activityId = actId1,
+                activity = Loadable.Content(sampleActivity(hasRoute = false)),
+                route = RouteLoadState.NoRoute,
+                shoeBinding = ShoeBindingLoadState.Content(ShoeBindingData(null)),
+            ),
+        )
+        var backCalls = 0
+
+        restorationTester.setContent {
+            CompositionLocalProvider(LocalMapRendererMode provides MapRendererMode.LocalCanvasFallback) {
+                RunNoteTheme(darkTheme = false) {
+                    ActivityDetailScreen(
+                        state = uiState,
+                        onBack = { backCalls++ },
+                        onRetryDetail = {},
+                        onRetryRoute = {},
+                    )
+                }
+            }
+        }
+
+        // Open edit and enter draft
+        composeRule.onNodeWithTag("activity_detail_more_button").performClick()
+        composeRule.onNodeWithTag("activity_detail_action_edit").performClick()
+        composeRule.onNodeWithTag("activity_edit_title_input").performTextReplacement("进程重建草稿")
+
+        // Simulate process death where detail reload fails (Loadable.Error) while editForm is restored
+        uiState = uiState.copy(activity = Loadable.Error("网络连接失败"))
+        restorationTester.emulateSavedInstanceStateRestore()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("activity_detail_error").assertIsDisplayed()
+
+        // Back must NOT silently discard the restored draft; it must prompt "放弃修改？"
+        composeRule.runOnUiThread {
+            composeRule.activity.onBackPressedDispatcher.onBackPressed()
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("activity_edit_discard_dialog").assertIsDisplayed()
+        assertEquals(0, backCalls)
+
+        // Continuing keeps the restored draft so retrying detail brings the editor back with edits intact
+        composeRule.onNodeWithTag("activity_edit_discard_cancel")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        uiState = uiState.copy(activity = Loadable.Content(sampleActivity(hasRoute = false)))
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("activity_edit_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("activity_edit_title_input").assertTextContains("进程重建草稿")
+
+        // In Error state again, confirming discard clears the draft and allows subsequent Back to leave
+        uiState = uiState.copy(activity = Loadable.Error("网络连接失败"))
+        composeRule.waitForIdle()
+        composeRule.runOnUiThread {
+            composeRule.activity.onBackPressedDispatcher.onBackPressed()
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("activity_edit_discard_confirm")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.onNodeWithTag("activity_detail_back_button").performClick()
+        assertEquals(1, backCalls)
+    }
+
     // --- ViewModel mutation & duplicate-submit tests ---
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -961,9 +1299,12 @@ class ActivityEditTest {
 
     private open class MutableFakeRepository(
         val activities: MutableList<ActivityItem>,
+        private val updateGate: CompletableDeferred<Unit>? = null,
+        private val deleteGate: CompletableDeferred<Unit>? = null,
     ) : CompanionRepository {
         val summaryCalls = AtomicInteger(0)
         val footprintProvincesCalls = AtomicInteger(0)
+        val deleteCalls = AtomicInteger(0)
         var currentShoe: ShoeRef? = null
 
         override suspend fun getSummary(dateFrom: String?, dateTo: String?): SummaryData {
@@ -1023,6 +1364,7 @@ class ActivityEditTest {
         )
 
         override suspend fun updateActivity(activityId: String, payload: ActivityUpdatePayload): ActivityItem {
+            updateGate?.await()
             val idx = activities.indexOfFirst { it.id == activityId }
             if (idx < 0) throw CompanionApiException.NotFound()
             val cur = activities[idx]
@@ -1038,6 +1380,8 @@ class ActivityEditTest {
         }
 
         override suspend fun deleteActivity(activityId: String) {
+            deleteCalls.incrementAndGet()
+            deleteGate?.await()
             activities.removeAll { it.id == activityId }
         }
 

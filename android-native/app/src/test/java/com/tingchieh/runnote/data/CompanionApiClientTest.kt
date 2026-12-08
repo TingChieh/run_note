@@ -872,4 +872,28 @@ class CompanionApiClientTest {
             }.exceptionOrNull() is CompanionApiException.Validation,
         )
     }
+
+    @Test
+    fun getActivitiesCountsSupplementaryUnicodeCodePointsForCategoryFilter() = runTest {
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val emoji = "\uD83C\uDFC3" // 🏃 = 1 Unicode codepoint, 2 UTF-16 code units
+        val cat30 = emoji.repeat(30)
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"data":{"items":[],"total":0,"limit":20,"offset":0},"error":null,"meta":{"request_id":"r-cat"}}"""),
+        )
+
+        val list = api.getActivities(baseUrl, "tok", limit = 20, offset = 0, category = cat30, activityMonth = null)
+        assertEquals(0, list.total)
+        val req = server.takeRequest()
+        assertEquals(cat30, req.requestUrl?.queryParameter("category"))
+
+        assertTrue(
+            runCatching {
+                api.getActivities(baseUrl, "tok", limit = 20, offset = 0, category = emoji.repeat(31), activityMonth = null)
+            }.exceptionOrNull() is CompanionApiException.Validation,
+        )
+    }
 }

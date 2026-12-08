@@ -2,14 +2,15 @@ package com.tingchieh.runnote.ui
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color as AndroidColor
 import android.os.Build
 import android.view.ViewGroup
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -17,10 +18,14 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import com.tingchieh.runnote.data.ActivityItem
 import com.tingchieh.runnote.data.ActivityRouteData
 import com.tingchieh.runnote.data.ActivityVisibility
@@ -35,7 +40,6 @@ import com.tingchieh.runnote.map.BasemapStatus
 import com.tingchieh.runnote.map.LocalMapRendererMode
 import com.tingchieh.runnote.map.MapRendererMode
 import com.tingchieh.runnote.testing.ScreenshotBaselineSupport
-import com.tingchieh.runnote.ui.activity.ActivityDeleteConfirmDialogCard
 import com.tingchieh.runnote.ui.activity.ActivityEditFormContent
 import com.tingchieh.runnote.ui.activity.ActivityEditSupport
 import com.tingchieh.runnote.ui.activity.ActivityFullScreenMapOverlay
@@ -56,6 +60,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
 import java.io.File
 import java.io.FileOutputStream
 
@@ -177,6 +182,7 @@ class Slice4ActivityDetailScreenshotTest {
         fontScale: Float = 1.0f,
         widthClass: RunNoteWindowWidthClass = RunNoteWindowWidthClass.Compact,
         skipSurfaceLumaCheck: Boolean = false,
+        includeActiveDialog: Boolean = false,
         beforeCapture: () -> Unit = {},
         content: @Composable () -> Unit,
     ) {
@@ -214,8 +220,31 @@ class Slice4ActivityDetailScreenshotTest {
             val root = composeRule.activity.findViewById<ViewGroup>(android.R.id.content)
             val width = root.width.coerceAtLeast(1)
             val height = root.height.coerceAtLeast(1)
-            bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
-                root.draw(Canvas(it))
+            bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bmp ->
+                val canvas = Canvas(bmp)
+                root.draw(canvas)
+                if (includeActiveDialog) {
+                    val dialog = ShadowDialog.getShownDialogs().lastOrNull { it.isShowing }
+                    val dialogWindow = requireNotNull(dialog?.window) {
+                        "Expected an active Dialog window to capture"
+                    }
+                    val decorView = dialogWindow.decorView
+                    assertTrue(
+                        "Expected production Dialog decorView to have non-zero size, got ${decorView.width}x${decorView.height}",
+                        decorView.width > 0 && decorView.height > 0,
+                    )
+                    val attrs = dialogWindow.attributes
+                    if ((attrs.flags and WindowManager.LayoutParams.FLAG_DIM_BEHIND) != 0) {
+                        val dimAlpha = (attrs.dimAmount.coerceIn(0f, 1f) * 255f).toInt()
+                        canvas.drawColor(AndroidColor.argb(dimAlpha, 0, 0, 0))
+                    }
+                    val dx = ((width - decorView.width) / 2f).coerceAtLeast(0f)
+                    val dy = ((height - decorView.height) / 2f).coerceAtLeast(0f)
+                    canvas.save()
+                    canvas.translate(dx, dy)
+                    decorView.draw(canvas)
+                    canvas.restore()
+                }
             }
         }
         val shot = requireNotNull(bitmap)
@@ -331,45 +360,47 @@ class Slice4ActivityDetailScreenshotTest {
 
     @Test
     fun detailDeleteConfirmDialogLight390() {
-        capture("detail_delete_dialog_390_light", dark = false, skipSurfaceLumaCheck = true) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.surface),
-            ) {
-                ActivityDetailScreen(
-                    state = fullState(hasRoute = true),
-                    onBack = {},
-                    onRetryDetail = {},
-                    onRetryRoute = {},
-                    initialMapBasemapStatus = BasemapStatus.Failed,
+        capture(
+            name = "detail_delete_dialog_390_light",
+            dark = false,
+            skipSurfaceLumaCheck = true,
+            includeActiveDialog = true,
+            beforeCapture = {
+                composeRule.onNodeWithTag("activity_detail_more_button").performClick()
+                composeRule.onNodeWithTag("activity_detail_action_delete").performClick()
+                composeRule.waitForIdle()
+                composeRule.onNodeWithTag("activity_delete_dialog").assertIsDisplayed()
+                composeRule.onNodeWithTag("activity_delete_cancel").assertIsDisplayed()
+                composeRule.onNodeWithTag("activity_delete_confirm").assertIsDisplayed()
+                val cancelHeight = composeRule.onNodeWithTag("activity_delete_cancel").getUnclippedBoundsInRoot().height
+                val confirmHeight = composeRule.onNodeWithTag("activity_delete_confirm").getUnclippedBoundsInRoot().height
+                assertTrue(
+                    "Cancel button must keep ~40dp visual height inside production BasicAlertDialog, got $cancelHeight",
+                    cancelHeight >= 39.5.dp,
                 )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.scrim.copy(alpha = RunNoteTheme.opacity.scrim))
-                        .padding(RunNoteTheme.androidSpacing.space6),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    ActivityDeleteConfirmDialogCard(
-                        activityTitle = "滨江清晨有氧跑",
-                        isDeleting = false,
-                        errorMessage = null,
-                        onConfirmDelete = {},
-                        onDismiss = {},
-                    )
-                }
-            }
+                assertTrue(
+                    "Confirm delete button must keep ~40dp visual height inside production BasicAlertDialog, got $confirmHeight",
+                    confirmHeight >= 39.5.dp,
+                )
+            },
+        ) {
+            ActivityDetailScreen(
+                state = fullState(hasRoute = true),
+                onBack = {},
+                onRetryDetail = {},
+                onRetryRoute = {},
+                initialMapBasemapStatus = BasemapStatus.Failed,
+            )
         }
-        // Verify the captured PNG renders scrim backdrop + bright light dialog card + visible dialog content.
+        // Verify the captured PNG renders the production BasicAlertDialog window over the dimmed detail screen.
         val png = File(outDir, "detail_delete_dialog_390_light.png")
         val decoded = android.graphics.BitmapFactory.decodeFile(png.absolutePath)
         fun lumaOf(pixel: Int): Int =
             (((pixel shr 16) and 0xFF) + ((pixel shr 8) and 0xFF) + (pixel and 0xFF)) / 3
         val scrimLuma = lumaOf(decoded.getPixel(4, 4))
         val dialogCenterLuma = lumaOf(decoded.getPixel(decoded.width / 2, decoded.height / 2))
-        assertTrue("Expected dimmed scrim around dialog, scrimLuma=$scrimLuma", scrimLuma in 50..180)
-        assertTrue("Expected light dialog card surface at center, centerLuma=$dialogCenterLuma", dialogCenterLuma > 190)
+        assertTrue("Expected dimmed scrim around production dialog, scrimLuma=$scrimLuma", scrimLuma in 30..180)
+        assertTrue("Expected light production dialog card surface at center, centerLuma=$dialogCenterLuma", dialogCenterLuma > 190)
         var nonUniformPixels = 0
         val centerPixel = decoded.getPixel(decoded.width / 2, decoded.height / 2)
         for (y in decoded.height / 3 until (decoded.height * 2) / 3 step 4) {
@@ -378,9 +409,63 @@ class Slice4ActivityDetailScreenshotTest {
             }
         }
         assertTrue(
-            "Delete dialog card must render visible text and buttons, nonUniformPixels=$nonUniformPixels",
+            "Production delete dialog must render visible text and buttons, nonUniformPixels=$nonUniformPixels",
             nonUniformPixels > 400,
         )
+        assertDangerButtonPainted("detail_delete_dialog_390_light")
+    }
+
+    // Worst case for the action row. The font scale comes from @Config because a Dialog window
+    // ignores the LocalDensity override that capture(fontScale = ...) installs.
+    @Test
+    @Config(sdk = [35], qualifiers = "w320dp-h640dp-mdpi", fontScale = 2.0f)
+    fun detailDeleteConfirmDialogLongTitle320LargeFont() {
+        val longTitle120 = "滨江清晨长距离有氧耐力训练测试".repeat(8)
+        val base = fullState(hasRoute = false)
+        val activity = (base.activity as Loadable.Content).data.copy(title = longTitle120)
+        capture(
+            name = "detail_delete_dialog_320_200_long_title",
+            dark = false,
+            skipSurfaceLumaCheck = true,
+            includeActiveDialog = true,
+            beforeCapture = {
+                composeRule.onNodeWithTag("activity_detail_more_button").performClick()
+                composeRule.onNodeWithTag("activity_detail_action_delete").performClick()
+                composeRule.waitForIdle()
+                listOf("activity_delete_cancel", "activity_delete_confirm").forEach { tag ->
+                    composeRule.onNodeWithTag(tag).assertIsDisplayed()
+                    val height = composeRule.onNodeWithTag(tag).getUnclippedBoundsInRoot().height
+                    assertTrue("$tag must stay >=48dp tall, got $height", height >= 48.dp)
+                }
+            },
+        ) {
+            ActivityDetailScreen(
+                state = base.copy(
+                    activity = Loadable.Content(activity),
+                    deleteError = "删除失败：网络连接超时，请检查网络后重试",
+                ),
+                onBack = {},
+                onRetryDetail = {},
+                onRetryRoute = {},
+            )
+        }
+        assertDangerButtonPainted("detail_delete_dialog_320_200_long_title")
+    }
+
+    /** The filled red 删除 button must be in the captured pixels, not only in the semantics tree. */
+    private fun assertDangerButtonPainted(name: String) {
+        val shot = android.graphics.BitmapFactory.decodeFile(File(outDir, "$name.png").absolutePath)
+        var redPixels = 0
+        for (y in 0 until shot.height step 2) {
+            for (x in 0 until shot.width step 2) {
+                val pixel = shot.getPixel(x, y)
+                val red = AndroidColor.red(pixel)
+                if (red > 140 && red - AndroidColor.green(pixel) > 90 && red - AndroidColor.blue(pixel) > 90) {
+                    redPixels++
+                }
+            }
+        }
+        assertTrue("$name must show the filled danger button, redPixels=$redPixels", redPixels > 300)
     }
 
     @Test

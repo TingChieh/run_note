@@ -484,6 +484,7 @@ fun ActivityDeleteConfirmDialog(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ActivityDeleteConfirmDialogCard(
     activityTitle: String,
@@ -508,33 +509,41 @@ internal fun ActivityDeleteConfirmDialogCard(
                 .padding(RunNoteTheme.androidSpacing.space6),
             verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space4),
         ) {
-            Text(
-                text = "删除活动",
-                style = MaterialTheme.typography.headlineSmall,
-                color = scheme.onSurface,
-                modifier = Modifier.semantics { heading() },
-            )
-            Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space4),
+            ) {
                 Text(
-                    text = "确定要删除「$activityTitle」吗？此操作无法撤销。",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = scheme.onSurfaceVariant,
+                    text = "删除活动",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = scheme.onSurface,
+                    modifier = Modifier.semantics { heading() },
                 )
-                if (!errorMessage.isNullOrBlank()) {
-                    RunNoteInlineBanner(
-                        message = errorMessage,
-                        tone = RunNoteBannerTone.Error,
-                        modifier = Modifier.testTag("activity_delete_error"),
+                Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3)) {
+                    Text(
+                        text = "确定要删除「$activityTitle」吗？此操作无法撤销。",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = scheme.onSurfaceVariant,
                     )
+                    if (!errorMessage.isNullOrBlank()) {
+                        RunNoteInlineBanner(
+                            message = errorMessage,
+                            tone = RunNoteBannerTone.Error,
+                            modifier = Modifier.testTag("activity_delete_error"),
+                        )
+                    }
                 }
             }
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(
                     RunNoteTheme.androidSpacing.space2,
                     Alignment.End,
                 ),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
             ) {
                 RunNoteButton(
                     text = "取消",

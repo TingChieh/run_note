@@ -1032,6 +1032,11 @@ fun CompanionShell(
                         detailTitle = loadedActivity?.title
                         detailHasContent = loadedActivity != null
                     }
+                    // Leave from state, not from the delete callback: after a recreation the callback
+                    // still holds the previous NavController.
+                    LaunchedEffect(state.isDeleted) {
+                        if (state.isDeleted) navController.popBackStack()
+                    }
                     ActivityDetailScreen(
                         state = state,
                         onBack = { navController.popBackStack() },
@@ -1063,7 +1068,6 @@ fun CompanionShell(
                                 dashboardVm.refresh()
                                 footprintsVm.refresh()
                                 requestSync()
-                                navController.popBackStack()
                             }
                         },
                         onClearDeleteError = detailVm::clearDeleteError,
@@ -1072,6 +1076,8 @@ fun CompanionShell(
                         externalEditTrigger = detailEditTrigger,
                         externalDeleteTrigger = detailDeleteTrigger,
                         externalBackRequestTrigger = detailBackRequestTrigger,
+                        onEditSavedConsumed = detailVm::consumeEditSaved,
+                        onShoeSavedConsumed = detailVm::consumeShoeSaved,
                     )
                 }
             }
