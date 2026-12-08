@@ -111,6 +111,7 @@ fun FootprintsScreen(
     var basemapRetry by remember { mutableIntStateOf(0) }
     var handleHeightPx by remember { mutableIntStateOf(0) }
     var summaryHeightPx by remember { mutableIntStateOf(0) }
+    var sheetContentHeightPx by remember { mutableIntStateOf(0) }
     var topControlsHeightPx by remember { mutableIntStateOf(0) }
 
     val content = state.content as? FootprintsContentState.Content
@@ -132,9 +133,18 @@ fun FootprintsScreen(
             bottomInset + pillClearance).coerceAtMost(screenHeight * SHEET_PEEK_MAX_FRACTION)
         val sheetMaxHeight = max(screenHeight * SHEET_EXPANDED_MAX_FRACTION, peekHeight)
         val topControlsHeight = with(density) { topControlsHeightPx.toDp() }
+        // What the sheet hides now: framing, attribution and map controls all stay above it.
+        val sheetCovers = if (sheetState.targetValue == SheetValue.Expanded) {
+            max(peekHeight, handleHeight + with(density) { sheetContentHeightPx.toDp() })
+        } else {
+            peekHeight
+        }
+        val coveredTop = topControlsHeight + WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
+        // On very short windows keep a strip to fit into rather than padding away the whole map.
+        val minimumStrip = RunNoteTheme.dimens.touchMin * 3
         val mapPadding = MapEdgePadding(
-            top = (topControlsHeight + WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()).value,
-            bottom = peekHeight.value,
+            top = coveredTop.value,
+            bottom = sheetCovers.coerceAtMost(max(peekHeight, screenHeight - coveredTop - minimumStrip)).value,
         )
 
         BottomSheetScaffold(
@@ -154,6 +164,7 @@ fun FootprintsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = sheetMaxHeight - handleHeight)
+                        .onSizeChanged { sheetContentHeightPx = it.height }
                         .testTag("footprints_sheet"),
                 ) {
                     FootprintsSheetSummary(
@@ -209,7 +220,7 @@ fun FootprintsScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(bottom = peekHeight)
+                        .padding(bottom = sheetCovers)
                         .windowInsetsPadding(
                             WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
                         )

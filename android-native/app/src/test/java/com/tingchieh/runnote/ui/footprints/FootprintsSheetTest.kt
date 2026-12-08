@@ -53,6 +53,8 @@ import com.tingchieh.runnote.map.LocalBasemapStyleFetcher
 import com.tingchieh.runnote.map.LocalMapRendererMode
 import com.tingchieh.runnote.map.MapRendererMode
 import com.tingchieh.runnote.map.MapViewport
+import com.tingchieh.runnote.map.MapViewportMath
+import com.tingchieh.runnote.map.TrackGeometry
 import com.tingchieh.runnote.testing.session
 import com.tingchieh.runnote.ui.companion.FootprintScope
 import com.tingchieh.runnote.ui.companion.FootprintsContentState
@@ -237,6 +239,33 @@ class FootprintsSheetTest {
         click("footprints_zoom_out")
         click("footprints_zoom_in")
         assertEquals(126.48, camera().longitude, 0.05)
+    }
+
+    @Test
+    fun expandedSheetCoversNeitherTheControlsNorWhatFitAllFrames() {
+        val collection = footprintCollection(FootprintMode.HEATMAP, unsupportedSegmentCount = 2)
+        state = footprintState(
+            content = FootprintsContentState.Content(collection),
+            mode = FootprintMode.HEATMAP,
+        )
+        setScreen()
+        val atPeek = camera()
+        click("footprints_sheet_summary")
+        assertEquals("expanding alone leaves the camera alone", atPeek, camera())
+
+        val sheetTop = bounds("footprints_sheet_summary").top
+        listOf("footprints_fit_all", "footprints_zoom_in", "footprints_zoom_out").forEach {
+            compose.onNodeWithTag(it).assertIsDisplayed()
+            assertTrue("$it stays above the sheet", bounds(it).bottom <= sheetTop)
+        }
+
+        click("footprints_fit_all")
+        val data = requireNotNull(TrackGeometry.footprintBounds(collection.tracks, collection.heatmapCells))
+        val fitted = camera()
+        val southEdge = bounds("footprints_screen").height.value / 2 +
+            (MapViewportMath.worldY(data.south) - MapViewportMath.worldY(fitted.latitude)) *
+            MapViewportMath.worldSizeDp(fitted.zoom)
+        assertTrue("data ends at $southEdge dp, sheet starts at $sheetTop", southEdge <= sheetTop.value)
     }
 
     @Test
