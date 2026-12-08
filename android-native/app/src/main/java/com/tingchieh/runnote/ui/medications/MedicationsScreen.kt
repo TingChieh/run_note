@@ -107,7 +107,9 @@ fun MedicationsScreen(
     modifier: Modifier = Modifier,
 ) {
     val colors = RunNoteTheme.colors
-    BackHandler(enabled = state.editor != null && !state.busy, onBack = actions.onCloseEditor)
+    // Stays enabled while a save is in flight: back is then swallowed (closeEditor ignores it)
+    // instead of falling through to the NavHost and leaving the page mid-save.
+    BackHandler(enabled = state.editor != null, onBack = actions.onCloseEditor)
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()

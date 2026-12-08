@@ -1,6 +1,6 @@
 package com.tingchieh.runnote.ui.server
 
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -53,10 +53,18 @@ import com.tingchieh.runnote.ui.components.RunNoteSurfaceLevel
 import com.tingchieh.runnote.ui.components.RunNoteTextField
 import com.tingchieh.runnote.ui.navigation.runNoteScrollBottomPadding
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Hosts [ServerSettingsScreen] with its ViewModel. [onClose] runs after Cancel, back, or a
  * completed switch. [viewModelKey] separates the login-screen and signed-in instances.
+ *
+ * Inside the signed-in shell back belongs to the NavHost, which previews the pop itself. The
+ * [standalone] login-screen page owns back: [onBackProgress] receives the Android 14+ gesture
+ * progress so the caller can preview the login screen, releasing closes once (as Cancel does), and
+ * a cancelled gesture calls [onBackCancelled] and closes nothing. Older Android versions and the
+ * 3-button back send no progress and close at once, as before. [standaloneBackEnabled] goes false
+ * once the page is closing, so a back press during its exit animation is the login screen's.
  */
 @Composable
 fun ServerSettingsRoute(
@@ -67,6 +75,9 @@ fun ServerSettingsRoute(
     viewModelKey: String = "server_settings",
     recordingInProgress: Boolean = false,
     standalone: Boolean = false,
+    standaloneBackEnabled: Boolean = true,
+    onBackProgress: suspend (Float) -> Unit = {},
+    onBackCancelled: () -> Unit = {},
 ) {
     val vm: ServerSettingsViewModel = viewModel(
         key = viewModelKey,
@@ -80,7 +91,17 @@ fun ServerSettingsRoute(
     LaunchedEffect(state.step) {
         if (state.step == ServerSettingsStep.Done) close()
     }
-    if (standalone) BackHandler(onBack = close)
+    if (standalone) {
+        PredictiveBackHandler(enabled = standaloneBackEnabled) { gesture ->
+            try {
+                gesture.collect { event -> onBackProgress(event.progress) }
+            } catch (cancelled: CancellationException) {
+                onBackCancelled()
+                throw cancelled
+            }
+            close()
+        }
+    }
     ServerSettingsScreen(
         state = state,
         onInputChange = vm::onInputChange,
