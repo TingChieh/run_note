@@ -225,6 +225,7 @@ class ShellScreenshotTest {
         expectNavChrome: Boolean = true,
         expectStartRunFab: Boolean = expectNavChrome,
         expectRecordingPill: Boolean = false,
+        topBarTag: String = "shell_top_bar",
         afterMount: () -> Unit = {},
     ) {
         composeRule.setContent {
@@ -254,7 +255,7 @@ class ShellScreenshotTest {
         afterMount()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("shell_top_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag(topBarTag).assertIsDisplayed()
         if (expectRecordingPill) {
             composeRule.onNodeWithTag("recording_return_strip").assertIsDisplayed()
         } else if (expectStartRunFab) {
@@ -340,6 +341,7 @@ class ShellScreenshotTest {
         expectRail = false,
         expectNavChrome = false,
         expectRecordingPill = true,
+        topBarTag = "footprints_top_controls",
         afterMount = {
             composeRule.onNodeWithTag("nav_record").performClick()
             composeRule.waitForIdle()

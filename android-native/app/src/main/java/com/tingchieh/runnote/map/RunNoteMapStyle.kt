@@ -45,6 +45,8 @@ object RunNoteMapStyle {
 
     fun basemapStyleUrl(darkTheme: Boolean): String = OPENFREEMAP_BASE_URL + basemapStyleName(darkTheme)
 
+    fun basemapStyleUrl(style: BasemapStyle): String = OPENFREEMAP_BASE_URL + style.styleName
+
     fun footprintPaletteHex(colors: RunNoteFixedColors): List<String> = listOf(
         TrackGeometry.colorToCssHex(colors.mapFootprintRoute1),
         TrackGeometry.colorToCssHex(colors.mapFootprintRoute2),
@@ -538,8 +540,31 @@ object RunNoteMapStyle {
     }
 }
 
+/** The public OpenFreeMap styles, the same set the web client offers. */
+enum class BasemapStyle(val styleName: String) {
+    POSITRON("positron"),
+    DARK("dark"),
+    LIBERTY("liberty"),
+    ;
+
+    companion object {
+        fun forTheme(darkTheme: Boolean): BasemapStyle = if (darkTheme) DARK else POSITRON
+    }
+}
+
+/** The user's basemap choice; [AUTO] follows the app appearance. */
+enum class BasemapChoice(val label: String, private val fixedStyle: BasemapStyle?) {
+    AUTO("自动（跟随外观）", null),
+    POSITRON("浅色 · Positron", BasemapStyle.POSITRON),
+    DARK("深色 · Dark", BasemapStyle.DARK),
+    LIBERTY("彩色 · Liberty", BasemapStyle.LIBERTY),
+    ;
+
+    fun resolve(darkTheme: Boolean): BasemapStyle = fixedStyle ?: BasemapStyle.forTheme(darkTheme)
+}
+
 interface BasemapStyleFetcher {
-    suspend fun fetchStyleJson(darkTheme: Boolean): String?
+    suspend fun fetchStyleJson(style: BasemapStyle): String?
 }
 
 class OpenFreeMapStyleFetcher(
@@ -547,9 +572,9 @@ class OpenFreeMapStyleFetcher(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : BasemapStyleFetcher {
 
-    override suspend fun fetchStyleJson(darkTheme: Boolean): String? = withContext(ioDispatcher) {
+    override suspend fun fetchStyleJson(style: BasemapStyle): String? = withContext(ioDispatcher) {
         val request = Request.Builder()
-            .url(RunNoteMapStyle.basemapStyleUrl(darkTheme))
+            .url(RunNoteMapStyle.basemapStyleUrl(style))
             .header("Accept", "application/json")
             .get()
             .build()

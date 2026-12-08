@@ -26,6 +26,7 @@ import com.tingchieh.runnote.health.HealthPolicy
 import com.tingchieh.runnote.ui.activities.ActivitiesFilterSupport
 import com.tingchieh.runnote.ui.activities.ActivitiesMonthFilter
 import com.tingchieh.runnote.ui.health.HealthRowState
+import com.tingchieh.runnote.ui.footprints.FootprintsViewState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -1540,6 +1541,9 @@ class FootprintsViewModel(
 
     private val _uiState = MutableStateFlow(FootprintsUiState(selectedYear = initialYear))
     val uiState: StateFlow<FootprintsUiState> = _uiState.asStateFlow()
+
+    /** Camera, sheet and basemap choice; held here so they outlive the pushed Footprints page. */
+    val viewState = FootprintsViewState()
 
     init {
         if (autoLoad) {

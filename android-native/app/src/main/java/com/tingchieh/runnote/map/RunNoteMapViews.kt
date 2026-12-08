@@ -10,6 +10,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,6 +51,8 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -61,6 +64,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -68,9 +72,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.tingchieh.runnote.R
 import com.tingchieh.runnote.data.ActivityRouteData
 import com.tingchieh.runnote.data.FootprintCollectionData
-import com.tingchieh.runnote.data.FootprintHeatmapCell
 import com.tingchieh.runnote.data.FootprintMode
-import com.tingchieh.runnote.data.FootprintTrackFeature
 import com.tingchieh.runnote.data.RoutePoint
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 import com.tingchieh.runnote.ui.theme.generated.RunNoteFixedColors
@@ -164,7 +166,7 @@ fun RunNoteRouteMap(
             return@LaunchedEffect
         }
         basemapStatus = BasemapStatus.Loading
-        val fetched = basemapFetcher.fetchStyleJson(darkTheme)
+        val fetched = basemapFetcher.fetchStyleJson(BasemapStyle.forTheme(darkTheme))
         val merged = fetched?.let {
             RunNoteMapStyle.mergeExternalBasemapStyle(
                 externalStyleJson = it,
@@ -363,40 +365,43 @@ fun RunNoteRouteMap(
     }
 }
 
+/**
+ * Full-bleed footprint map. It stays mounted while [collection] is loading, empty or replaced, so
+ * [camera] survives mode and range switches; the camera only moves to the data the first time, or
+ * when asked through [FootprintCameraState.request].
+ */
 @Composable
 fun RunNoteFootprintMap(
-    collection: FootprintCollectionData,
+    collection: FootprintCollectionData?,
+    camera: FootprintCameraState,
     modifier: Modifier = Modifier,
+    contentPadding: MapEdgePadding = MapEdgePadding(),
+    basemap: BasemapChoice = BasemapChoice.AUTO,
     darkTheme: Boolean = RunNoteTheme.isDark,
+    basemapRetryToken: Int = 0,
     initialBasemapStatus: BasemapStatus = BasemapStatus.Loading,
+    onBasemapStatusChange: (BasemapStatus) -> Unit = {},
 ) {
-    val colors = RunNoteTheme.colors
     val fixed = RunNoteTheme.fixed
     val rendererMode = LocalMapRendererMode.current
     val basemapFetcher = LocalBasemapStyleFetcher.current
+    val basemapStyle = basemap.resolve(darkTheme)
 
-    var basemapStatus by remember(collection) { mutableStateOf(initialBasemapStatus) }
-    var retryToken by remember { mutableIntStateOf(0) }
-    var mergedExternalStyle by remember(collection, darkTheme, retryToken) { mutableStateOf<String?>(null) }
+    var basemapStatus by remember { mutableStateOf(initialBasemapStatus) }
+    var externalStyleJson by remember(basemapStyle, basemapRetryToken) { mutableStateOf<String?>(null) }
     var nativeInitFailed by remember { mutableStateOf(false) }
 
     val paletteHex = remember(fixed) { RunNoteMapStyle.footprintPaletteHex(fixed) }
     val tracksGeoJson = remember(collection, paletteHex) {
-        if (collection.mode == FootprintMode.TRACKS) {
-            TrackGeometry.buildFootprintTracksGeoJson(collection.tracks, paletteHex)
-        } else {
-            null
-        }
+        collection?.takeIf { it.mode == FootprintMode.TRACKS }
+            ?.let { TrackGeometry.buildFootprintTracksGeoJson(it.tracks, paletteHex) }
     }
     val heatmapGeoJson = remember(collection) {
-        if (collection.mode == FootprintMode.HEATMAP) {
-            TrackGeometry.buildFootprintHeatmapGeoJson(collection.heatmapCells)
-        } else {
-            null
-        }
+        collection?.takeIf { it.mode == FootprintMode.HEATMAP }
+            ?.let { TrackGeometry.buildFootprintHeatmapGeoJson(it.heatmapCells) }
     }
     val bounds = remember(collection) {
-        TrackGeometry.footprintBounds(collection.tracks, collection.heatmapCells)
+        collection?.let { TrackGeometry.footprintBounds(it.tracks, it.heatmapCells) }
     }
     val localStyleJson = remember(fixed, darkTheme, tracksGeoJson, heatmapGeoJson) {
         RunNoteMapStyle.buildLocalStyleJson(
@@ -406,14 +411,9 @@ fun RunNoteFootprintMap(
             footprintHeatmapGeoJson = heatmapGeoJson,
         )
     }
-
-    LaunchedEffect(darkTheme, retryToken, collection, rendererMode) {
-        if (rendererMode == MapRendererMode.LocalCanvasFallback) {
-            return@LaunchedEffect
-        }
-        basemapStatus = BasemapStatus.Loading
-        val fetched = basemapFetcher.fetchStyleJson(darkTheme)
-        val merged = fetched?.let {
+    // Local data is merged on the device; switching data never downloads the style again.
+    val mergedExternalStyle = remember(externalStyleJson, fixed, darkTheme, tracksGeoJson, heatmapGeoJson) {
+        externalStyleJson?.let {
             RunNoteMapStyle.mergeExternalBasemapStyle(
                 externalStyleJson = it,
                 colors = fixed,
@@ -422,89 +422,80 @@ fun RunNoteFootprintMap(
                 footprintHeatmapGeoJson = heatmapGeoJson,
             )
         }
-        if (merged != null) {
-            mergedExternalStyle = merged
-        } else {
-            mergedExternalStyle = null
-            basemapStatus = BasemapStatus.Failed
-        }
     }
+
+    LaunchedEffect(basemapStyle, basemapRetryToken, rendererMode) {
+        if (rendererMode == MapRendererMode.LocalCanvasFallback) {
+            if (basemapRetryToken > 0) basemapStatus = BasemapStatus.Ready
+            return@LaunchedEffect
+        }
+        basemapStatus = BasemapStatus.Loading
+        val fetched = basemapFetcher.fetchStyleJson(basemapStyle)
+        externalStyleJson = fetched
+        if (fetched == null) basemapStatus = BasemapStatus.Failed
+    }
+    LaunchedEffect(externalStyleJson, mergedExternalStyle) {
+        if (externalStyleJson != null && mergedExternalStyle == null) basemapStatus = BasemapStatus.Failed
+    }
+    val latestOnStatus by rememberUpdatedState(onBasemapStatusChange)
+    LaunchedEffect(basemapStatus) { latestOnStatus(basemapStatus) }
 
     val accessibilityLabel = remember(collection) {
-        when (collection.mode) {
-            FootprintMode.TRACKS -> "足迹轨迹叠加地图，共 ${collection.visibleActivityCount} 条活动路线"
-            FootprintMode.HEATMAP -> "运动热力图，共 ${collection.heatmapCells.size} 个网格，最高 ${collection.maxCount} 次"
+        when {
+            collection == null || bounds == null -> "足迹地图，当前没有可显示的轨迹"
+            collection.mode == FootprintMode.TRACKS ->
+                "足迹轨迹叠加地图，共 ${collection.visibleActivityCount} 条活动路线"
+            else -> "运动热力图，共 ${collection.heatmapCells.size} 个网格，最高 ${collection.maxCount} 次"
         }
     }
 
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2),
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(fixed.mapLocalBackground)
+            .semantics { contentDescription = accessibilityLabel }
+            .testTag("footprint_map_container"),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(RunNoteTheme.layout.mapHeightAppDetail)
-                .clip(RunNoteTheme.shapes.sheet)
-                .background(fixed.mapLocalBackground)
-                .border(
-                    width = RunNoteTheme.borders.hairline,
-                    color = colors.borderDefault,
-                    shape = RunNoteTheme.shapes.sheet,
-                )
-                .semantics { contentDescription = accessibilityLabel }
-                .testTag("footprint_map_container"),
-        ) {
-            if (rendererMode == MapRendererMode.MapLibreNative && !nativeInitFailed) {
-                NativeMapLibreSurface(
-                    localStyleJson = localStyleJson,
-                    externalMergedStyleJson = mergedExternalStyle,
-                    bounds = bounds,
-                    colors = fixed,
-                    includeEndpointPins = false,
-                    onExternalReady = { basemapStatus = BasemapStatus.Ready },
-                    onExternalFailed = {
-                        mergedExternalStyle = null
-                        basemapStatus = BasemapStatus.Failed
-                    },
-                    onNativeUnavailable = {
-                        nativeInitFailed = true
-                        basemapStatus = BasemapStatus.Failed
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                LocalFootprintCanvas(
-                    mode = collection.mode,
-                    tracks = collection.tracks,
-                    cells = collection.heatmapCells,
-                    bounds = bounds,
-                    colors = fixed,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag("footprint_map_canvas_fallback"),
-                )
-            }
-        }
-
-        if (basemapStatus == BasemapStatus.Failed) {
-            BasemapFallbackNotice(
-                onRetry = {
-                    if (rendererMode == MapRendererMode.LocalCanvasFallback) {
-                        basemapStatus = BasemapStatus.Ready
-                    } else {
-                        retryToken += 1
-                    }
+        if (rendererMode == MapRendererMode.MapLibreNative && !nativeInitFailed) {
+            NativeMapLibreSurface(
+                localStyleJson = localStyleJson,
+                externalMergedStyleJson = mergedExternalStyle,
+                bounds = bounds,
+                colors = fixed,
+                includeEndpointPins = false,
+                camera = camera,
+                contentPadding = contentPadding,
+                onExternalReady = { basemapStatus = BasemapStatus.Ready },
+                onExternalFailed = {
+                    externalStyleJson = null
+                    basemapStatus = BasemapStatus.Failed
                 },
+                onNativeUnavailable = {
+                    nativeInitFailed = true
+                    basemapStatus = BasemapStatus.Failed
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            LocalFootprintCanvas(
+                collection = collection,
+                bounds = bounds,
+                camera = camera,
+                contentPadding = contentPadding,
+                colors = fixed,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("footprint_map_canvas_fallback"),
             )
         }
     }
 }
 
 @Composable
-private fun BasemapFallbackNotice(
+internal fun BasemapFallbackNotice(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    message: String = "底图暂不可用，轨迹仍可查看。",
 ) {
     val colors = RunNoteTheme.colors
     Row(
@@ -516,7 +507,7 @@ private fun BasemapFallbackNotice(
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Text(
-            text = "底图暂不可用，轨迹仍可查看。",
+            text = message,
             style = RunNoteTheme.typography.label,
             color = colors.textMuted,
             modifier = Modifier.weight(1f),
@@ -551,6 +542,8 @@ private fun NativeMapLibreSurface(
     onNativeUnavailable: () -> Unit,
     modifier: Modifier = Modifier,
     interactive: Boolean = true,
+    camera: FootprintCameraState? = null,
+    contentPadding: MapEdgePadding = MapEdgePadding(),
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -576,6 +569,31 @@ private fun NativeMapLibreSurface(
     var appliedStyle by remember(mapView) { mutableStateOf<String?>(null) }
     val hasExternalStyle by rememberUpdatedState(externalMergedStyleJson != null)
     val latestOnExternalFailed by rememberUpdatedState(onExternalFailed)
+    val latestBounds by rememberUpdatedState(bounds)
+    val latestPadding by rememberUpdatedState(contentPadding)
+    // With a hoisted camera, positions are only recorded once the map shows a meaningful one.
+    var positioned by remember(mapView) { mutableStateOf(false) }
+
+    fun frame(map: MapLibreMap, target: GeoBounds?) {
+        if (camera == null) {
+            if (target != null && fittedBounds != target) {
+                fitCamera(map, target, density)
+                fittedBounds = target
+            }
+            return
+        }
+        if (positioned) return
+        val saved = camera.viewport
+        if (saved != null) {
+            map.moveCamera(
+                CameraUpdateFactory.newLatLngZoom(LatLng(saved.latitude, saved.longitude), saved.zoom),
+            )
+            positioned = true
+        } else if (target != null && fitCamera(map, target, density, latestPadding)) {
+            positioned = true
+            camera.viewport = map.currentViewport()
+        }
+    }
 
     LaunchedEffect(mapView, gestureConfig) {
         mapView.isClickable = gestureConfig.disallowParentScrollIntercept
@@ -638,10 +656,19 @@ private fun NativeMapLibreSurface(
             map.uiSettings.isQuickZoomGesturesEnabled = gestureConfig.quickZoomEnabled
             map.uiSettings.isRotateGesturesEnabled = gestureConfig.rotateEnabled
             map.uiSettings.isTiltGesturesEnabled = gestureConfig.tiltEnabled
+            if (camera != null) {
+                map.addOnCameraIdleListener {
+                    if (positioned) camera.viewport = map.currentViewport()
+                }
+            }
             mapLibreMap = map
         }
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
+            if (camera != null && positioned) {
+                // A fling may still be running, so the idle listener has not reported it yet.
+                mapLibreMap?.currentViewport()?.let { camera.viewport = it }
+            }
             runCatching {
                 mapView.onPause()
                 mapView.onStop()
@@ -656,10 +683,7 @@ private fun NativeMapLibreSurface(
     LaunchedEffect(mapLibreMap, targetStyleJson, bounds, colors) {
         val map = mapLibreMap ?: return@LaunchedEffect
         if (appliedStyle == targetStyleJson) {
-            if (bounds != null && fittedBounds != bounds) {
-                fitCamera(map, bounds, density)
-                fittedBounds = bounds
-            }
+            frame(map, bounds)
             return@LaunchedEffect
         }
         appliedStyle = targetStyleJson
@@ -686,13 +710,34 @@ private fun NativeMapLibreSurface(
                     ),
                 )
             }
-            if (bounds != null && fittedBounds != bounds) {
-                fitCamera(map, bounds, density)
-                fittedBounds = bounds
-            }
+            frame(map, latestBounds)
             if (isExternal) {
                 onExternalReady()
             }
+        }
+    }
+
+    if (camera != null) {
+        val action = camera.pendingAction
+        LaunchedEffect(mapLibreMap, action) {
+            val map = mapLibreMap ?: return@LaunchedEffect
+            when (action) {
+                null -> return@LaunchedEffect
+                MapCameraAction.FitAll -> latestBounds?.let {
+                    if (fitCamera(map, it, density, latestPadding)) positioned = true
+                }
+                MapCameraAction.ZoomIn -> map.moveCamera(CameraUpdateFactory.zoomIn())
+                MapCameraAction.ZoomOut -> map.moveCamera(CameraUpdateFactory.zoomOut())
+            }
+            if (positioned) camera.viewport = map.currentViewport()
+            camera.consumeAction()
+        }
+        // The OpenStreetMap attribution and MapLibre logo must stay visible above the bottom sheet.
+        LaunchedEffect(mapLibreMap, contentPadding.bottom) {
+            val ui = mapLibreMap?.uiSettings ?: return@LaunchedEffect
+            val bottom = ((contentPadding.bottom + 8f) * density).toInt()
+            ui.setLogoMargins((8f * density).toInt(), 0, 0, bottom)
+            ui.setAttributionMargins((100f * density).toInt(), 0, 0, bottom)
         }
     }
 
@@ -702,15 +747,37 @@ private fun NativeMapLibreSurface(
     )
 }
 
-private fun fitCamera(map: MapLibreMap, bounds: GeoBounds, density: Float) {
-    val paddingPx = (36f * density).toInt()
+/** Breathing room around fitted data, shared by the native map and the local canvas. */
+private const val FIT_MARGIN_DP = 36f
+
+private fun MapLibreMap.currentViewport(): MapViewport? {
+    val position = cameraPosition
+    val target = position.target ?: return null
+    return MapViewport(latitude = target.latitude, longitude = target.longitude, zoom = position.zoom)
+}
+
+private fun fitCamera(
+    map: MapLibreMap,
+    bounds: GeoBounds,
+    density: Float,
+    insets: MapEdgePadding = MapEdgePadding(),
+): Boolean {
+    fun px(inset: Float) = ((FIT_MARGIN_DP + inset) * density).toInt()
     val latLngBounds = LatLngBounds.Builder()
         .include(LatLng(bounds.south, bounds.west))
         .include(LatLng(bounds.north, bounds.east))
         .build()
-    runCatching {
-        map.moveCamera(CameraUpdateFactory.newLatLngBounds(latLngBounds, paddingPx))
-    }
+    return runCatching {
+        map.moveCamera(
+            CameraUpdateFactory.newLatLngBounds(
+                latLngBounds,
+                px(insets.left),
+                px(insets.top),
+                px(insets.right),
+                px(insets.bottom),
+            ),
+        )
+    }.isSuccess
 }
 
 private fun createEndpointMarkerBitmap(
@@ -874,10 +941,10 @@ private fun EndpointBadgePill(text: String, bg: Color, fg: Color) {
 
 @Composable
 private fun LocalFootprintCanvas(
-    mode: FootprintMode,
-    tracks: List<FootprintTrackFeature>,
-    cells: List<FootprintHeatmapCell>,
+    collection: FootprintCollectionData?,
     bounds: GeoBounds?,
+    camera: FootprintCameraState,
+    contentPadding: MapEdgePadding,
     colors: RunNoteFixedColors,
     modifier: Modifier = Modifier,
 ) {
@@ -891,30 +958,79 @@ private fun LocalFootprintCanvas(
             colors.mapFootprintRoute6,
         )
     }
-    val padding = RunNoteTheme.spacing.space6
     val lineStroke = RunNoteTheme.borders.statusStrip
+    val density = LocalDensity.current.density
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    val latestPadding by rememberUpdatedState(contentPadding)
 
-    Canvas(modifier = modifier.background(colors.mapLocalBackground)) {
-        if (bounds == null) return@Canvas
-        val projector = MercatorProjector(bounds, size.width, size.height, padding.toPx())
+    fun fitted(target: GeoBounds) = MapViewportMath.fit(
+        bounds = target,
+        widthDp = size.width / density,
+        heightDp = size.height / density,
+        padding = MapEdgePadding(
+            left = latestPadding.left + FIT_MARGIN_DP,
+            top = latestPadding.top + FIT_MARGIN_DP,
+            right = latestPadding.right + FIT_MARGIN_DP,
+            bottom = latestPadding.bottom + FIT_MARGIN_DP,
+        ),
+    )
 
-        when (mode) {
+    LaunchedEffect(bounds, size) {
+        if (camera.viewport == null && bounds != null && size != IntSize.Zero) {
+            camera.viewport = fitted(bounds)
+        }
+    }
+    val action = camera.pendingAction
+    LaunchedEffect(action, size) {
+        if (action == null || size == IntSize.Zero) return@LaunchedEffect
+        val current = camera.viewport
+        when (action) {
+            MapCameraAction.FitAll -> bounds?.let { camera.viewport = fitted(it) }
+            MapCameraAction.ZoomIn -> current?.let { camera.viewport = MapViewportMath.zoomBy(it, 1.0) }
+            MapCameraAction.ZoomOut -> current?.let { camera.viewport = MapViewportMath.zoomBy(it, -1.0) }
+        }
+        camera.consumeAction()
+    }
+
+    Canvas(
+        modifier = modifier
+            .background(colors.mapLocalBackground)
+            .onSizeChanged { size = it }
+            .pointerInput(camera) {
+                detectTransformGestures { _, pan, zoom, _ ->
+                    val current = camera.viewport ?: return@detectTransformGestures
+                    val moved = MapViewportMath.pan(current, pan.x / density, pan.y / density)
+                    camera.viewport = MapViewportMath.zoomBy(moved, ln(zoom.toDouble()) / ln(2.0))
+                }
+            },
+    ) {
+        val viewport = camera.viewport ?: return@Canvas
+        if (collection == null) return@Canvas
+        val worldPx = MapViewportMath.worldSizeDp(viewport.zoom) * density
+        val centerX = MapViewportMath.worldX(viewport.longitude)
+        val centerY = MapViewportMath.worldY(viewport.latitude)
+        fun project(point: RoutePoint) = Offset(
+            (this.size.width / 2f + (MapViewportMath.worldX(point.lon) - centerX) * worldPx).toFloat(),
+            (this.size.height / 2f + (MapViewportMath.worldY(point.lat) - centerY) * worldPx).toFloat(),
+        )
+
+        when (collection.mode) {
             FootprintMode.TRACKS -> {
-                tracks.forEachIndexed { idx, track ->
+                collection.tracks.forEachIndexed { idx, track ->
                     val color = palette[idx % palette.size].copy(alpha = 0.85f)
                     for (line in track.lines) {
                         if (line.size == 1) {
                             drawCircle(
                                 color = color,
                                 radius = lineStroke.toPx(),
-                                center = projector.project(line.first()),
+                                center = project(line.first()),
                             )
                         } else if (line.size >= 2) {
                             val path = Path()
-                            val p0 = projector.project(line.first())
+                            val p0 = project(line.first())
                             path.moveTo(p0.x, p0.y)
                             for (i in 1 until line.size) {
-                                val pt = projector.project(line[i])
+                                val pt = project(line[i])
                                 path.lineTo(pt.x, pt.y)
                             }
                             drawPath(
@@ -931,7 +1047,7 @@ private fun LocalFootprintCanvas(
                 }
             }
             FootprintMode.HEATMAP -> {
-                for (cell in cells) {
+                for (cell in collection.heatmapCells) {
                     if (cell.ring.size < 4) continue
                     val fillColor = when {
                         cell.count >= 16 -> colors.mapHeat16
@@ -941,10 +1057,10 @@ private fun LocalFootprintCanvas(
                         else -> colors.mapHeat1
                     }.copy(alpha = 0.8f)
                     val path = Path()
-                    val first = projector.project(cell.ring.first())
+                    val first = project(cell.ring.first())
                     path.moveTo(first.x, first.y)
                     for (i in 1 until cell.ring.size) {
-                        val pt = projector.project(cell.ring[i])
+                        val pt = project(cell.ring[i])
                         path.lineTo(pt.x, pt.y)
                     }
                     path.close()

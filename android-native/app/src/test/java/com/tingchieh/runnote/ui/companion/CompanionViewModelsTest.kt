@@ -21,6 +21,8 @@ import com.tingchieh.runnote.data.TemporalQuality
 import com.tingchieh.runnote.data.TrendBucket
 import com.tingchieh.runnote.data.TrendsData
 import com.tingchieh.runnote.data.UserProfile
+import com.tingchieh.runnote.map.BasemapChoice
+import com.tingchieh.runnote.map.MapViewport
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -339,6 +341,33 @@ class CompanionViewModelsTest {
         advanceUntilIdle()
         assertTrue(vm.uiState.value.provinces is Loadable.Content)
         assertEquals(1, (vm.uiState.value.provinces as Loadable.Content).data.provinces.size)
+    }
+
+    @Test
+    fun footprintsViewStateOutlivesModeRangeAndRefresh() = runTest {
+        val vm = FootprintsViewModel(FakeCompanionRepository(), initialYear = 2026)
+        advanceUntilIdle()
+        val chosen = MapViewport(latitude = 31.23, longitude = 121.47, zoom = 13.0)
+        val viewState = vm.viewState
+        viewState.camera.viewport = chosen
+        viewState.sheetExpanded = true
+        viewState.basemap = BasemapChoice.LIBERTY
+
+        vm.selectMode(FootprintMode.HEATMAP)
+        advanceUntilIdle()
+        vm.selectYear(2025)
+        advanceUntilIdle()
+        vm.previousYear()
+        vm.selectAllYears()
+        vm.refresh()
+        advanceUntilIdle()
+
+        assertTrue(vm.viewState === viewState)
+        assertEquals(chosen, viewState.camera.viewport)
+        assertTrue(viewState.sheetExpanded)
+        assertEquals(BasemapChoice.LIBERTY, viewState.basemap)
+        // A new session gets a new ViewModel, so no camera position carries across accounts.
+        assertNull(FootprintsViewModel(FakeCompanionRepository(), autoLoad = false).viewState.camera.viewport)
     }
 
     @Test

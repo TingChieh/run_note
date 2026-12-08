@@ -143,7 +143,7 @@ class B3ShellBaselineTest {
                                 ),
                             )
                         }
-                        if (case.pushedFootprintsRoute || case.selectedTab == CompanionTab.Dashboard || case.selectedTab == CompanionTab.Activities) {
+                        if (case.selectedTab == CompanionTab.Dashboard || case.selectedTab == CompanionTab.Activities) {
                             add(
                                 RunNoteTopBarAction(
                                     iconRes = R.drawable.ic_rn_refresh,
@@ -161,12 +161,8 @@ class B3ShellBaselineTest {
                         navigationBackTag = "activity_detail_back_button",
                         onNavigateBack = {},
                     )
-                    case.pushedFootprintsRoute -> RunNoteTopBarConfig(
-                        title = "足迹",
-                        navigationBackTag = "footprints_back",
-                        onNavigateBack = {},
-                        actions = topBarActions,
-                    )
+                    // Footprints is edge to edge and floats its own controls (see FootprintsSheetTest).
+                    case.pushedFootprintsRoute -> null
                     else -> RunNoteTopBarConfig(
                         title = case.selectedTab.label,
                         actions = topBarActions,
@@ -181,6 +177,7 @@ class B3ShellBaselineTest {
                     primaryFab = primaryFab,
                     showNavigationChrome = !isPushed,
                     fullScreenContent = false,
+                    edgeToEdgeContent = case.pushedFootprintsRoute,
                 ) {
                     val widthClass = LocalRunNoteWindowWidthClass.current
                     val compactFabVisible = LocalRunNoteCompactFabVisible.current
@@ -260,7 +257,11 @@ class B3ShellBaselineTest {
     }
 
     private fun assertShellAssertions(case: ShellCase) {
-        composeRule.onNodeWithTag("shell_top_bar").assertIsDisplayed()
+        if (case.pushedFootprintsRoute) {
+            composeRule.onNodeWithTag("shell_top_bar").assertDoesNotExist()
+        } else {
+            composeRule.onNodeWithTag("shell_top_bar").assertIsDisplayed()
+        }
         composeRule.onNodeWithTag("shell_baseline_body").assertIsDisplayed()
         composeRule.onNodeWithTag("shell_panel_${case.fileName}").assertIsDisplayed()
         if (case.pushedDetailRoute) {
@@ -272,7 +273,6 @@ class B3ShellBaselineTest {
         if (case.pushedFootprintsRoute) {
             composeRule.onNodeWithTag("companion_bottom_nav").assertDoesNotExist()
             composeRule.onNodeWithTag("companion_nav_rail").assertDoesNotExist()
-            composeRule.onNodeWithTag("footprints_back").assertIsDisplayed()
             if (case.recordingInProgress) {
                 composeRule.onNodeWithTag("recording_return_strip").assertIsDisplayed()
             } else {

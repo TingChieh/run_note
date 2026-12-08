@@ -113,6 +113,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
@@ -351,7 +352,7 @@ class RunNoteScaffoldNavigationTest {
         // Push Footprints from Records top bar, verify bottom nav hidden, and pop back to Records
         composeRule.onNodeWithTag("records_footprints_action").performClick()
         composeRule.onNodeWithTag("footprints_screen").assertIsDisplayed()
-        composeRule.onNodeWithTag("shell_top_bar_title").assertTextEquals("足迹")
+        composeRule.onNodeWithTag("footprints_title").assertTextEquals("足迹")
         composeRule.onNodeWithTag("companion_bottom_nav").assertDoesNotExist()
         composeRule.onNodeWithTag("footprints_back")
             .assertIsDisplayed()
@@ -919,7 +920,9 @@ class RunNoteScaffoldNavigationTest {
         composeRule.onNodeWithTag("companion_nav_rail").assertDoesNotExist()
     }
 
+    // Native graphics: the footprints sheet's rounded clip cannot be hit-tested by the legacy shadow.
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Config(sdk = [35], qualifiers = "w390dp-h720dp-xxhdpi")
     fun compactBottomScrollClearsExtendedFabOnScrollableTabs() {
         val multiActivities = (1..15).map { idx ->
@@ -1026,6 +1029,8 @@ class RunNoteScaffoldNavigationTest {
         composeRule.onNodeWithTag("records_footprints_action").performClick()
         composeRule.waitForIdle()
         val pillBoundsOnFootprints = composeRule.onNodeWithTag("recording_return_strip").getBoundsInRoot()
+        composeRule.onNodeWithTag("footprints_sheet_summary").performClick()
+        composeRule.waitForIdle()
         repeat(4) {
             composeRule.onNode(hasScrollAction()).performTouchInput { swipeUp() }
             composeRule.waitForIdle()
