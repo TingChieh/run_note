@@ -15,6 +15,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [App 2.8.1] - 2026-12-08
+
+### Changed
+- **Native Android navigation shell IA** (#227): migrated top-level navigation to four bottom tabs / rail destinations (`今天` Today, `记录` Records, `健康` Health, and `我的` Account, falling back to three tabs when health is unavailable), moved Footprints to a pushed full-screen route reachable from Today and Records, scoped the StartRun FAB to Today and Records, kept the live fixed-yellow recording pill visible across all tabs and Footprints, and added repeated-tap scroll-to-top and midnight rollover handling.
+- **Native Android login, server settings, and My hub** (#228): redesigned Login, Server Settings (with bare-host URL normalization, live target preview, connectivity check, and recording-in-progress switch lock), and the My account hub in native Material 3.
+- **Native Android Today dashboard** (#229): redesigned Today in native Material 3 with localized date header, weekly distance hero and weekly goal progress, 7-day interactive distance bars (including cross-year calendar support), foreground-only today health summary (4 metrics cleared on leave/background), recent 3 runs, footprints summary card, yearly total, offline cache snapshots (`calendar`, `streaks`, `goals`), and an expanded two-column layout.
+- **Native Android Records list** (#230): redesigned Records with native Material 3 list rows, category and month filter chips, a Year+Month picker sheet, sticky month headers with cached calendar totals, automatic pagination with retry preserving loaded rows, offline banner/cache support, and 320dp + 200% font scale and TalkBack accessibility support.
+- **Native Android Activity Detail** (#231): redesigned Activity Detail with a 280dp static map hero that opens an edge-to-edge full-screen interactive map, core and 7-item detail metric grids, and data quality warnings.
+- **Native Android Health & wellbeing** (#234): redesigned the Health tab with a 30-day date bar, 4 key metrics expandable to all 12 grouped Health Connect metrics (keeping private health data local-only on device), single-action permission/error recovery states, 0–10 sliders for the six existing wellbeing ratings (`开心程度`, `焦虑`, `精力`, `注意力`, `日常功能`, `睡眠质量`), an hour/minute sleep duration picker and night wake-up stepper, and moved the optional opt-in daily cloud summary copy under `数据与隐私`.
+- **Native Android Footprints** (#236): redesigned Footprints as an edge-to-edge full-screen map with floating controls (route/heatmap mode, all/yearly range, basemap picker including Liberty, fit/zoom/refresh) and a non-modal nested-scroll bottom sheet showing summary counts, recent routes, and province list, preserving camera and sheet state per session without changing geometry, aggregation, or basemap privacy behavior.
+- **Native Android recording screen visual alignment** (#238): aligned `RecordScreen` layout, typography, spacing, surfaces, button sizes, and tokens with the native Material 3 redesign (strictly visual; recording state machine, foreground service, GPS tracking, upload queue, notifications, hold-to-finish timing, and fixed recording safety surfaces are unchanged).
+
+### Added
+- **Native Android appearance & profile management** (#228): added an Appearance page (theme mode selector and API 31+ Material You dynamic color toggle, enabled by default, while keeping fixed data and safety colors unchanged) and Profile management (display name, bio, IANA timezone, Photo Picker avatar upload/delete, username change, and password change without persisting credentials or avatars to offline cache).
+- **Native Android activity editing, deletion, and shoe binding** (#231): added native activity edit, deletion with confirmation dialog, and active shoe binding from Activity Detail.
+- **Native Android running goals and shoes management** (#237): added Running Goals (weekly, monthly, and yearly distance targets with immediate Today update on weekly goal save) and Shoes management (active/retired list, detail, create/edit, retire/reactivate, and confirmed delete when unused) under My, plus `管理跑鞋 →` links from Activity Detail's shoe row and picker.
+
+### Upgrade notes
+- No database migration or server-side change is required when upgrading from `2.8.0`.
+- Native Android APK installs upgrade in place with the same `com.tingchieh.runnote` application id and release keystore (`versionCode 20801999`); users may need to sign in again if the native session is invalid.
+
 ## [Web 2.8.0] - 2026-12-05
 
 > Legacy combined `v2.8.0` release baseline (shared with App `2.8.0` prior to splitting Web and App version streams).
