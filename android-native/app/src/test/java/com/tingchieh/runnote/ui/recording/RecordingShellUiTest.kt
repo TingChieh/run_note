@@ -98,7 +98,7 @@ class RecordingShellUiTest {
         override suspend fun getCalendar(year: Int): com.tingchieh.runnote.data.CalendarData = throw CompanionApiException.NetworkError("offline")
         override suspend fun getStreaks(): com.tingchieh.runnote.data.StreaksData = throw CompanionApiException.NetworkError("offline")
         override suspend fun getGoals(): com.tingchieh.runnote.data.RunningGoalsData = throw CompanionApiException.NetworkError("offline")
-        override suspend fun getActivities(limit: Int, offset: Int, category: String?): ActivityListData = ActivityListData(emptyList(), 0, limit, offset)
+        override suspend fun getActivities(limit: Int, offset: Int, category: String?, activityMonth: String?): ActivityListData = ActivityListData(emptyList(), 0, limit, offset)
         override suspend fun getActivityCategories(): List<String> = emptyList()
         override suspend fun getActivityDetail(activityId: String): ActivityItem = throw CompanionApiException.NotFound()
         override suspend fun getActivityRoute(activityId: String): ActivityRouteData = throw CompanionApiException.NotFound()

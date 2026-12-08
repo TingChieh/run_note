@@ -532,4 +532,70 @@ class CompanionApiClientTest {
         )
         assertTrue(runCatching { api.getStreaks(baseUrl, "tok") }.exceptionOrNull() is CompanionApiException.InvalidResponse)
     }
+
+    @Test
+    fun getActivitiesEncodesActivityMonthAndCategoryAndValidatesInputs() = runTest {
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val emptyListBody = """{"data":{"items":[],"total":0,"limit":20,"offset":0},"error":null}"""
+        server.enqueue(MockResponse().setResponseCode(200).setBody(emptyListBody))
+        server.enqueue(MockResponse().setResponseCode(200).setBody(emptyListBody))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"data":{"items":[],"total":0,"limit":10,"offset":20},"error":null}"""))
+
+        // 1) Both category (CJK + space + symbol) and activity_month encoded properly
+        api.getActivities(
+            serverUrl = baseUrl,
+            accessToken = "tok-1",
+            limit = 20,
+            offset = 0,
+            category = "有氧 & 间歇",
+            activityMonth = "2026-12",
+        )
+        val req1 = server.takeRequest()
+        assertEquals("20", req1.requestUrl!!.queryParameter("limit"))
+        assertEquals("0", req1.requestUrl!!.queryParameter("offset"))
+        assertEquals("有氧 & 间歇", req1.requestUrl!!.queryParameter("category"))
+        assertEquals("2026-12", req1.requestUrl!!.queryParameter("activity_month"))
+        assertTrue("category should be percent-encoded on wire", req1.path!!.contains("category=%E6%9C%89%E6%B0%A7"))
+        assertTrue("activity_month should be sent verbatim", req1.path!!.contains("activity_month=2026-12"))
+
+        // 2) Only activity_month, no category parameter
+        api.getActivities(
+            serverUrl = baseUrl,
+            accessToken = "tok-1",
+            limit = 20,
+            offset = 0,
+            category = null,
+            activityMonth = "2025-01",
+        )
+        val req2 = server.takeRequest()
+        assertNull(req2.requestUrl!!.queryParameter("category"))
+        assertEquals("2025-01", req2.requestUrl!!.queryParameter("activity_month"))
+
+        // 3) Unfiltered paginated request omits category and activity_month
+        api.getActivities(
+            serverUrl = baseUrl,
+            accessToken = "tok-1",
+            limit = 10,
+            offset = 20,
+            category = null,
+            activityMonth = null,
+        )
+        val req3 = server.takeRequest()
+        assertEquals("/api/v1/activities?limit=10&offset=20", req3.path)
+
+        // 4) Client-side validation rejects malformed activity_month and overlong category
+        for (badMonth in listOf("2026-13", "2026-00", "2026-1", "0000-01", "2026/12", "not-a-month")) {
+            assertTrue(
+                "Expected Validation for bad month '$badMonth'",
+                runCatching {
+                    api.getActivities(baseUrl, "tok-1", activityMonth = badMonth)
+                }.exceptionOrNull() is CompanionApiException.Validation,
+            )
+        }
+        assertTrue(
+            runCatching {
+                api.getActivities(baseUrl, "tok-1", category = "a".repeat(31))
+            }.exceptionOrNull() is CompanionApiException.Validation,
+        )
+    }
 }

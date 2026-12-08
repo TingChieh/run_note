@@ -157,7 +157,7 @@ class ShellScreenshotTest {
 
         override suspend fun getGoals() = com.tingchieh.runnote.data.RunningGoalsData(week = 30.0)
 
-        override suspend fun getActivities(limit: Int, offset: Int, category: String?) =
+        override suspend fun getActivities(limit: Int, offset: Int, category: String?, activityMonth: String?) =
             ActivityListData(listOf(syntheticActivity()), 1, limit, offset)
 
         override suspend fun getActivityCategories() = listOf("有氧")

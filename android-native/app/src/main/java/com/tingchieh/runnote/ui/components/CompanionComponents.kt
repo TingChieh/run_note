@@ -21,9 +21,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,6 +37,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -47,8 +50,11 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import com.tingchieh.runnote.R
 import com.tingchieh.runnote.data.ActivityItem
+import com.tingchieh.runnote.data.ActivityVisibility
 import com.tingchieh.runnote.data.CompanionFormatters
 import com.tingchieh.runnote.data.TemporalQuality
 import com.tingchieh.runnote.data.TrendBucket
@@ -469,161 +475,331 @@ fun ActivityListRow(
     activity: ActivityItem,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    stacked: Boolean = false,
+    horizontalPadding: Dp = RunNoteTheme.dimens.pageMarginCompact,
 ) {
-    val colors = RunNoteTheme.colors
+    val scheme = MaterialTheme.colorScheme
+    val fixed = RunNoteTheme.fixed
+    val density = LocalDensity.current
+    val cappedMetricDensity = Density(
+        density = density.density,
+        fontScale = density.fontScale.coerceAtMost(RunNoteTheme.androidTypography.METRIC_MAX_FONT_SCALE),
+    )
+
     val monthDay = CompanionFormatters.formatMonthDay(activity.activityDate)
     val weekday = CompanionFormatters.formatWeekdayZh(activity.activityDate)
     val distanceVal = CompanionFormatters.formatDistanceValue(activity.distanceM)
     val durationVal = CompanionFormatters.formatDuration(activity.primaryDurationSeconds)
     val paceVal = CompanionFormatters.formatPaceValue(activity.avgPaceSecondsPerKm)
+    val paceDisplay = CompanionFormatters.formatPace(activity.avgPaceSecondsPerKm)
     val startTime = CompanionFormatters.formatStartTime(activity.startedAt, activity.timezone)
+    val hasQualityWarning =
+        activity.temporalQuality != TemporalQuality.COMPLETE || activity.qualityWarnings.isNotEmpty()
+    val nonPrivateVisibility = activity.visibility.takeIf { it != ActivityVisibility.PRIVATE }
 
     val spokenRow = buildString {
-        append(activity.title)
-        append("，")
         append(activity.activityDate)
         if (weekday.isNotEmpty()) append(" $weekday")
+        if (startTime != CompanionFormatters.MISSING_VALUE) append(" $startTime")
+        append("，")
+        append(activity.title)
+        if (activity.category.isNotBlank()) {
+            append("，分类：")
+            append(activity.category)
+        }
         append("，")
         append(CompanionFormatters.talkBackMetric("距离", distanceVal, "公里"))
         append("，")
         append(CompanionFormatters.talkBackMetric("用时", durationVal))
         append("，")
         append(CompanionFormatters.talkBackMetric("配速", paceVal, "每公里"))
+        if (activity.hasRoute) {
+            append("，含路线轨迹")
+        }
+        if (hasQualityWarning) {
+            val detail = if (activity.temporalQuality != TemporalQuality.COMPLETE) {
+                CompanionFormatters.qualityLabel(activity.temporalQuality)
+            } else {
+                activity.qualityWarnings.firstOrNull()?.let { CompanionFormatters.warningLabel(it) }
+            }
+            append("，数据质量提示")
+            if (!detail.isNullOrBlank()) {
+                append("：")
+                append(detail)
+            }
+        }
+        if (nonPrivateVisibility != null) {
+            append("，可见性：")
+            append(CompanionFormatters.visibilityLabel(nonPrivateVisibility))
+        }
+    }
+
+    val metaParts = buildList {
+        if (startTime != CompanionFormatters.MISSING_VALUE) add(startTime)
+        if (activity.category.isNotBlank()) add(activity.category)
+    }
+
+    val visibilityIconRes = when (nonPrivateVisibility) {
+        ActivityVisibility.PUBLIC -> R.drawable.ic_rn_globe
+        ActivityVisibility.UNLISTED -> R.drawable.ic_rn_link
+        ActivityVisibility.PRIVATE, null -> null
     }
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clickable(role = Role.Button, onClick = onClick)
-            .defaultMinSize(minHeight = RunNoteTheme.layout.topNavigationHeight)
-            .padding(vertical = RunNoteTheme.spacing.space3)
+            .defaultMinSize(minHeight = RunNoteTheme.dimens.listItemHeight2)
+            .padding(
+                horizontal = horizontalPadding,
+                vertical = RunNoteTheme.androidSpacing.space3,
+            )
             .semantics(mergeDescendants = true) { contentDescription = spokenRow }
             .testTag("activity_row_${activity.id}"),
-        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2),
+        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space3),
-        ) {
-            // Left date column
-            Column(
-                modifier = Modifier.width(RunNoteTheme.touchTargets.minAndroid),
-                verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space1),
-            ) {
-                Text(
-                    text = monthDay,
-                    style = RunNoteTheme.typography.metaMono,
-                    color = colors.textDefault,
-                )
-                if (weekday.isNotEmpty()) {
-                    Text(
-                        text = weekday,
-                        style = RunNoteTheme.typography.caption,
-                        color = colors.textMuted,
-                    )
-                }
+        if (stacked) {
+            val stackedMeta = buildList {
+                add(if (weekday.isNotEmpty()) "$monthDay $weekday" else monthDay)
+                if (startTime != CompanionFormatters.MISSING_VALUE) add(startTime)
+                if (activity.category.isNotBlank()) add(activity.category)
             }
-
-            // Route/manual thumbnail badge
-            Box(
-                modifier = Modifier
-                    .size(
-                        width = RunNoteTheme.touchTargets.minAndroid,
-                        height = RunNoteTheme.spacing.space8 + RunNoteTheme.spacing.space2,
-                    )
-                    .clip(RunNoteTheme.shapes.sheet)
-                    .background(colors.mapRouteThumbnail),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painter = painterResource(
-                        id = if (activity.hasRoute) R.drawable.ic_rn_route else R.drawable.ic_rn_clock,
-                    ),
-                    contentDescription = null,
-                    tint = colors.brandPrimary,
-                    modifier = Modifier.size(RunNoteTheme.iconSizes.control),
-                )
-            }
-
-            // Title + meta + metrics
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space1),
-            ) {
-                Text(
-                    text = activity.title,
-                    style = RunNoteTheme.typography.labelSemibold,
-                    color = colors.textDefault,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                val metaParts = buildList {
-                    if (startTime != CompanionFormatters.MISSING_VALUE) add("$startTime 开始")
-                    if (activity.category.isNotBlank()) add(activity.category)
-                    if (activity.temporalQuality != TemporalQuality.COMPLETE) {
-                        add(CompanionFormatters.qualityLabel(activity.temporalQuality))
-                    }
-                }
-                if (metaParts.isNotEmpty()) {
-                    Text(
-                        text = metaParts.joinToString(" · "),
-                        style = RunNoteTheme.typography.caption,
-                        color = if (activity.temporalQuality != TemporalQuality.COMPLETE) {
-                            colors.statusWarning
-                        } else {
-                            colors.textMuted
-                        },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+            Text(
+                text = stackedMeta.joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = activity.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = scheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            CompositionLocalProvider(LocalDensity provides cappedMetricDensity) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space3),
-                    verticalAlignment = Alignment.Bottom,
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Row(
                         verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space1),
+                        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
                     ) {
                         Text(
                             text = distanceVal,
-                            style = RunNoteTheme.typography.metaMono,
-                            color = colors.textDefault,
+                            style = RunNoteTheme.androidTypography.metricSmall,
+                            color = scheme.onSurface,
+                            maxLines = 1,
                         )
                         if (distanceVal != CompanionFormatters.MISSING_VALUE) {
                             Text(
                                 text = "km",
-                                style = RunNoteTheme.typography.unitMono,
-                                color = colors.brandPrimary,
+                                style = RunNoteTheme.androidTypography.unit,
+                                color = scheme.primary,
+                                maxLines = 1,
                             )
                         }
                     }
+                    ActivityStatusIcons(
+                        activityId = activity.id,
+                        hasRoute = activity.hasRoute,
+                        hasQualityWarning = hasQualityWarning,
+                        visibilityIconRes = visibilityIconRes,
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
                         text = durationVal,
-                        style = RunNoteTheme.typography.metaMono,
-                        color = colors.textMuted,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
                     )
-                    Row(
-                        verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space1),
+                    Text(
+                        text = paceDisplay,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
+            ) {
+                // Leading date column (48dp token)
+                CompositionLocalProvider(LocalDensity provides cappedMetricDensity) {
+                    Column(
+                        modifier = Modifier
+                            .width(RunNoteTheme.dimens.activityRowLeading)
+                            .padding(top = RunNoteTheme.androidSpacing.space1),
+                        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
                     ) {
                         Text(
-                            text = paceVal,
-                            style = RunNoteTheme.typography.metaMono,
-                            color = colors.textMuted,
+                            text = monthDay,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = scheme.onSurface,
+                            maxLines = 1,
                         )
-                        if (paceVal != CompanionFormatters.MISSING_VALUE) {
+                        if (weekday.isNotEmpty()) {
                             Text(
-                                text = "/km",
-                                style = RunNoteTheme.typography.unitMono,
-                                color = colors.brandPrimary,
+                                text = weekday,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+
+                // Text + metrics column
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
+                ) {
+                    // Row 1: title + primary distance
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
+                    ) {
+                        Text(
+                            text = activity.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = scheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        CompositionLocalProvider(LocalDensity provides cappedMetricDensity) {
+                            Row(
+                                verticalAlignment = Alignment.Bottom,
+                                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
+                            ) {
+                                Text(
+                                    text = distanceVal,
+                                    style = RunNoteTheme.androidTypography.metricSmall,
+                                    color = scheme.onSurface,
+                                    maxLines = 1,
+                                )
+                                if (distanceVal != CompanionFormatters.MISSING_VALUE) {
+                                    Text(
+                                        text = "km",
+                                        style = RunNoteTheme.androidTypography.unit,
+                                        color = scheme.primary,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Row 2: time + category + status icons (route, quality warning, non-private visibility)
+                    if (metaParts.isNotEmpty() || activity.hasRoute || hasQualityWarning || visibilityIconRes != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
+                        ) {
+                            if (metaParts.isNotEmpty()) {
+                                Text(
+                                    text = metaParts.joinToString(" · "),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            } else {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                            ActivityStatusIcons(
+                                activityId = activity.id,
+                                hasRoute = activity.hasRoute,
+                                hasQualityWarning = hasQualityWarning,
+                                visibilityIconRes = visibilityIconRes,
+                            )
+                        }
+                    }
+
+                    // Row 3: secondary metrics (duration + pace)
+                    CompositionLocalProvider(LocalDensity provides cappedMetricDensity) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = durationVal,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = paceDisplay,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
                             )
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ActivityStatusIcons(
+    activityId: String,
+    hasRoute: Boolean,
+    hasQualityWarning: Boolean,
+    visibilityIconRes: Int?,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val fixed = RunNoteTheme.fixed
+    if (!hasRoute && !hasQualityWarning && visibilityIconRes == null) return
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
+    ) {
+        if (hasRoute) {
+            Icon(
+                painter = painterResource(id = R.drawable.ic_rn_route),
+                contentDescription = null,
+                tint = scheme.onSurfaceVariant,
+                modifier = Modifier
+                    .size(RunNoteTheme.iconSizes.stepper)
+                    .testTag("activity_route_icon_$activityId"),
+            )
+        }
+        if (hasQualityWarning) {
+            Icon(
+                painter = painterResource(id = R.drawable.ic_rn_warning),
+                contentDescription = null,
+                tint = fixed.warning,
+                modifier = Modifier
+                    .size(RunNoteTheme.iconSizes.stepper)
+                    .testTag("activity_quality_warning_$activityId"),
+            )
+        }
+        if (visibilityIconRes != null) {
+            Icon(
+                painter = painterResource(id = visibilityIconRes),
+                contentDescription = null,
+                tint = scheme.onSurfaceVariant,
+                modifier = Modifier
+                    .size(RunNoteTheme.iconSizes.stepper)
+                    .testTag("activity_visibility_icon_$activityId"),
+            )
         }
     }
 }

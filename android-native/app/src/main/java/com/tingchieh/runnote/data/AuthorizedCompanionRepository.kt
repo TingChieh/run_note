@@ -48,7 +48,12 @@ interface CompanionRepository {
     suspend fun getCalendar(year: Int): CalendarData
     suspend fun getStreaks(): StreaksData
     suspend fun getGoals(): RunningGoalsData
-    suspend fun getActivities(limit: Int = 20, offset: Int = 0, category: String? = null): ActivityListData
+    suspend fun getActivities(
+        limit: Int = 20,
+        offset: Int = 0,
+        category: String? = null,
+        activityMonth: String? = null,
+    ): ActivityListData
     suspend fun getActivityCategories(): List<String>
     suspend fun getActivityDetail(activityId: String): ActivityItem
     suspend fun getActivityRoute(activityId: String): ActivityRouteData
@@ -286,7 +291,12 @@ class AuthorizedCompanionRepository(
             )
         }
 
-    override suspend fun getActivities(limit: Int, offset: Int, category: String?): ActivityListData =
+    override suspend fun getActivities(
+        limit: Int,
+        offset: Int,
+        category: String?,
+        activityMonth: String?,
+    ): ActivityListData =
         withAuthorizedSession { session ->
             api.getActivities(
                 serverUrl = session.serverUrl,
@@ -294,6 +304,7 @@ class AuthorizedCompanionRepository(
                 limit = limit,
                 offset = offset,
                 category = category,
+                activityMonth = activityMonth,
             )
         }
 

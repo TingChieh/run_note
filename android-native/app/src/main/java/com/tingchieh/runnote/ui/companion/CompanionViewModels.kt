@@ -20,6 +20,8 @@ import com.tingchieh.runnote.health.HealthAvailability
 import com.tingchieh.runnote.health.HealthDataSource
 import com.tingchieh.runnote.health.HealthMetric
 import com.tingchieh.runnote.health.HealthPolicy
+import com.tingchieh.runnote.ui.activities.ActivitiesFilterSupport
+import com.tingchieh.runnote.ui.activities.ActivitiesMonthFilter
 import com.tingchieh.runnote.ui.health.HealthRowState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -35,6 +37,7 @@ import kotlinx.coroutines.launch
 import java.time.Clock
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.temporal.TemporalAdjusters
 import java.util.concurrent.atomic.AtomicBoolean
@@ -703,30 +706,58 @@ class DashboardViewModel(
 
 // --- Activities List ---
 
+data class MonthTotalSummary(
+    val count: Int,
+    val distanceM: Double,
+)
+
 data class ActivitiesUiState(
     val items: List<ActivityItem> = emptyList(),
     val total: Int = 0,
+    val hasExactTotal: Boolean = true,
     val hasMore: Boolean = false,
     val categories: List<String> = emptyList(),
     val selectedCategory: String? = null,
+    val selectedMonth: ActivitiesMonthFilter = ActivitiesMonthFilter.All,
+    val referenceMonth: YearMonth = YearMonth.now(),
+    val calendarMonthTotals: Map<String, MonthTotalSummary> = emptyMap(),
     val isInitialLoading: Boolean = true,
     val isRefreshing: Boolean = false,
     val isLoadingMore: Boolean = false,
     val errorMessage: String? = null,
     val refreshError: String? = null,
+    val refreshErrorEvent: RefreshErrorEvent? = null,
     val loadMoreError: String? = null,
+    val filterChangeGeneration: Int = 0,
 ) {
     val isEmpty: Boolean
         get() = !isInitialLoading && errorMessage == null && items.isEmpty()
+
+    val activeActivityMonth: String?
+        get() = ActivitiesFilterSupport.encodeActivityMonth(selectedMonth, referenceMonth)
+
+    val hasActiveFilter: Boolean
+        get() = selectedCategory != null || selectedMonth !is ActivitiesMonthFilter.All
 }
 
 class ActivitiesViewModel(
     private val repository: CompanionRepository,
+    timezoneId: String = ZoneId.systemDefault().id,
+    private val clock: Clock = Clock.systemDefaultZone(),
     autoLoad: Boolean = true,
 ) : ViewModel() {
 
+    private var userZone: ZoneId = ActivitiesFilterSupport.resolveZone(timezoneId, clock.zone)
+
     private val listToken = AtomicLong(0L)
-    private val _uiState = MutableStateFlow(ActivitiesUiState())
+    private val calendarToken = AtomicLong(0L)
+    private val refreshErrorCounter = AtomicLong(0L)
+    private val cachedCalendarsByYear = mutableMapOf<Int, CalendarData>()
+    private val inFlightCalendarYears = mutableSetOf<Int>()
+
+    private val _uiState = MutableStateFlow(
+        ActivitiesUiState(referenceMonth = currentReferenceMonth()),
+    )
     val uiState: StateFlow<ActivitiesUiState> = _uiState.asStateFlow()
 
     init {
@@ -735,28 +766,71 @@ class ActivitiesViewModel(
         }
     }
 
+    private fun currentReferenceMonth(): YearMonth =
+        ActivitiesFilterSupport.currentYearMonth(clock, userZone)
+
+    fun updateTimezone(timezoneId: String) {
+        val resolved = ActivitiesFilterSupport.resolveZone(timezoneId, clock.zone)
+        if (resolved == userZone) return
+        userZone = resolved
+        val nextRef = currentReferenceMonth()
+        val prevState = _uiState.value
+        val prevEncoded = prevState.activeActivityMonth
+        val nextEncoded = ActivitiesFilterSupport.encodeActivityMonth(prevState.selectedMonth, nextRef)
+        _uiState.update { it.copy(referenceMonth = nextRef) }
+        if (prevEncoded != nextEncoded) {
+            reloadForFilterChange()
+        }
+    }
+
+    fun syncMonthIfChanged(): Boolean {
+        val nextRef = currentReferenceMonth()
+        val prevState = _uiState.value
+        if (nextRef == prevState.referenceMonth) return false
+        val prevEncoded = prevState.activeActivityMonth
+        val nextEncoded = ActivitiesFilterSupport.encodeActivityMonth(prevState.selectedMonth, nextRef)
+        _uiState.update { it.copy(referenceMonth = nextRef) }
+        if (prevEncoded != nextEncoded) {
+            reloadForFilterChange()
+            return true
+        }
+        return false
+    }
+
     fun loadInitial() {
+        val refMonth = currentReferenceMonth()
         val category = _uiState.value.selectedCategory
+        val activityMonth = ActivitiesFilterSupport.encodeActivityMonth(_uiState.value.selectedMonth, refMonth)
         _uiState.update {
             it.copy(
+                referenceMonth = refMonth,
                 isInitialLoading = true,
                 isRefreshing = false,
                 isLoadingMore = false,
                 errorMessage = null,
                 refreshError = null,
+                refreshErrorEvent = null,
                 loadMoreError = null,
             )
         }
         viewModelScope.launch {
             launch { fetchCategories() }
-            fetchFirstPage(category = category, refreshing = false)
+            fetchFirstPage(
+                category = category,
+                activityMonth = activityMonth,
+                refreshing = false,
+                forceReloadCalendars = false,
+            )
         }
     }
 
     fun refresh() {
+        val refMonth = currentReferenceMonth()
         val category = _uiState.value.selectedCategory
+        val activityMonth = ActivitiesFilterSupport.encodeActivityMonth(_uiState.value.selectedMonth, refMonth)
         _uiState.update {
             it.copy(
+                referenceMonth = refMonth,
                 isRefreshing = true,
                 isLoadingMore = false,
                 refreshError = null,
@@ -765,15 +839,112 @@ class ActivitiesViewModel(
         }
         viewModelScope.launch {
             launch { fetchCategories() }
-            fetchFirstPage(category = category, refreshing = true)
+            fetchFirstPage(
+                category = category,
+                activityMonth = activityMonth,
+                refreshing = true,
+                forceReloadCalendars = true,
+            )
+        }
+    }
+
+    /** Clean invalidation hook for future edit/delete slices and post-sync reloads. */
+    fun invalidateAndRefresh() {
+        refresh()
+    }
+
+    /**
+     * Clean removal path prepared for activity deletion returns: drops the row, refreshes
+     * affected month totals, and auto-loads the next page when the current list empties.
+     */
+    fun onActivityRemoved(activityId: String) {
+        val current = _uiState.value
+        val removed = current.items.firstOrNull { it.id == activityId }
+        if (removed == null) {
+            invalidateAndRefresh()
+            return
+        }
+        val remaining = current.items.filterNot { it.id == activityId }
+        val nextTotal = (current.total - 1).coerceAtLeast(remaining.size)
+        val nextHasMore = current.hasMore && remaining.size < nextTotal
+        val affectedYear = CompanionFormatters.parseLocalDate(removed.activityDate)?.year
+        val nextCalendarTotals = if (affectedYear != null) {
+            cachedCalendarsByYear.remove(affectedYear)
+            inFlightCalendarYears.remove(affectedYear)
+            val yearPrefix = "%04d-".format(java.util.Locale.ROOT, affectedYear)
+            current.calendarMonthTotals.filterKeys { !it.startsWith(yearPrefix) }
+        } else {
+            current.calendarMonthTotals
+        }
+        _uiState.update {
+            it.copy(
+                items = remaining,
+                total = nextTotal,
+                hasMore = nextHasMore,
+                calendarMonthTotals = nextCalendarTotals,
+            )
+        }
+        if (current.selectedCategory == null && affectedYear != null) {
+            ensureCalendarTotalsForYears(setOf(affectedYear), forceReload = true)
+        }
+        if (remaining.isEmpty() && nextHasMore) {
+            loadMore()
+        }
+    }
+
+    fun dismissRefreshError(eventId: Long) {
+        _uiState.update { state ->
+            if (state.refreshErrorEvent?.id == eventId) {
+                state.copy(refreshErrorEvent = null)
+            } else {
+                state
+            }
         }
     }
 
     fun selectCategory(category: String?) {
-        if (category == _uiState.value.selectedCategory) return
+        val normalized = ActivitiesFilterSupport.normalizeCategory(category)
+        if (normalized == _uiState.value.selectedCategory) return
         _uiState.update {
             it.copy(
-                selectedCategory = category,
+                selectedCategory = normalized,
+                filterChangeGeneration = it.filterChangeGeneration + 1,
+            )
+        }
+        reloadForFilterChange()
+    }
+
+    fun selectMonth(month: ActivitiesMonthFilter) {
+        if (month == _uiState.value.selectedMonth) return
+        _uiState.update {
+            it.copy(
+                selectedMonth = month,
+                referenceMonth = currentReferenceMonth(),
+                filterChangeGeneration = it.filterChangeGeneration + 1,
+            )
+        }
+        reloadForFilterChange()
+    }
+
+    fun clearFilters() {
+        if (!_uiState.value.hasActiveFilter) return
+        _uiState.update {
+            it.copy(
+                selectedCategory = null,
+                selectedMonth = ActivitiesMonthFilter.All,
+                referenceMonth = currentReferenceMonth(),
+                filterChangeGeneration = it.filterChangeGeneration + 1,
+            )
+        }
+        reloadForFilterChange()
+    }
+
+    private fun reloadForFilterChange() {
+        val state = _uiState.value
+        val category = state.selectedCategory
+        val activityMonth = state.activeActivityMonth
+        _uiState.update {
+            it.copy(
                 items = emptyList(),
                 total = 0,
                 hasMore = false,
@@ -782,11 +953,17 @@ class ActivitiesViewModel(
                 isLoadingMore = false,
                 errorMessage = null,
                 refreshError = null,
+                refreshErrorEvent = null,
                 loadMoreError = null,
             )
         }
         viewModelScope.launch {
-            fetchFirstPage(category = category, refreshing = false)
+            fetchFirstPage(
+                category = category,
+                activityMonth = activityMonth,
+                refreshing = false,
+                forceReloadCalendars = false,
+            )
         }
     }
 
@@ -798,6 +975,7 @@ class ActivitiesViewModel(
         val token = listToken.get()
         val nextOffset = current.items.size
         val category = current.selectedCategory
+        val activityMonth = current.activeActivityMonth
         _uiState.update { it.copy(isLoadingMore = true, loadMoreError = null) }
         viewModelScope.launch {
             val result = runCatching {
@@ -805,6 +983,7 @@ class ActivitiesViewModel(
                     limit = PAGE_SIZE,
                     offset = nextOffset,
                     category = category,
+                    activityMonth = activityMonth,
                 )
             }
             if (listToken.get() != token) return@launch
@@ -816,10 +995,14 @@ class ActivitiesViewModel(
                         state.copy(
                             items = merged,
                             total = page.total,
-                            hasMore = page.offset + page.items.size < page.total,
+                            hasExactTotal = true,
+                            hasMore = page.items.isNotEmpty() && (page.offset + page.items.size < page.total),
                             isLoadingMore = false,
                             loadMoreError = null,
                         )
+                    }
+                    if (category == null) {
+                        ensureCalendarTotalsForItems(page.items, forceReload = false)
                     }
                 },
                 onFailure = { err ->
@@ -842,55 +1025,172 @@ class ActivitiesViewModel(
         }
     }
 
-    private suspend fun fetchFirstPage(category: String?, refreshing: Boolean) {
+    private suspend fun fetchFirstPage(
+        category: String?,
+        activityMonth: String?,
+        refreshing: Boolean,
+        forceReloadCalendars: Boolean,
+    ) {
         val token = listToken.incrementAndGet()
         val result = runCatching {
             repository.getActivities(
                 limit = PAGE_SIZE,
                 offset = 0,
                 category = category,
+                activityMonth = activityMonth,
             )
         }
         if (listToken.get() != token) return
         result.fold(
             onSuccess = { page ->
+                if (forceReloadCalendars) {
+                    cachedCalendarsByYear.clear()
+                    inFlightCalendarYears.clear()
+                    calendarToken.incrementAndGet()
+                }
                 _uiState.update { state ->
                     state.copy(
                         items = page.items,
                         total = page.total,
-                        hasMore = page.hasMore,
+                        hasExactTotal = true,
+                        hasMore = page.items.isNotEmpty() && page.hasMore,
+                        calendarMonthTotals = if (forceReloadCalendars) emptyMap() else state.calendarMonthTotals,
                         isInitialLoading = false,
                         isRefreshing = false,
                         isLoadingMore = false,
                         errorMessage = null,
                         refreshError = null,
+                        refreshErrorEvent = null,
                         loadMoreError = null,
                     )
                 }
+                if (category == null) {
+                    ensureCalendarTotalsForItems(page.items, forceReload = false)
+                }
             },
             onFailure = { err ->
+                val message = errorMessage(err)
                 _uiState.update { state ->
                     val keepExisting = refreshing && state.items.isNotEmpty()
                     state.copy(
                         isInitialLoading = false,
                         isRefreshing = false,
                         isLoadingMore = false,
-                        errorMessage = if (keepExisting) null else errorMessage(err),
-                        refreshError = if (keepExisting) errorMessage(err) else null,
+                        errorMessage = if (keepExisting) null else message,
+                        refreshError = if (keepExisting) message else null,
+                        refreshErrorEvent = if (keepExisting) {
+                            RefreshErrorEvent(
+                                id = refreshErrorCounter.incrementAndGet(),
+                                message = "刷新失败",
+                            )
+                        } else {
+                            null
+                        },
                     )
                 }
             },
         )
     }
 
+    private fun ensureCalendarTotalsForItems(items: List<ActivityItem>, forceReload: Boolean) {
+        val years = items.mapNotNullTo(LinkedHashSet()) { item ->
+            CompanionFormatters.parseLocalDate(item.activityDate)?.year
+                ?.takeIf { it in ActivitiesFilterSupport.MIN_YEAR..ActivitiesFilterSupport.MAX_YEAR }
+        }
+        ensureCalendarTotalsForYears(years, forceReload = forceReload)
+    }
+
+    private fun ensureCalendarTotalsForYears(years: Set<Int>, forceReload: Boolean) {
+        if (years.isEmpty()) return
+        val token = if (forceReload) {
+            years.forEach {
+                cachedCalendarsByYear.remove(it)
+                inFlightCalendarYears.remove(it)
+            }
+            calendarToken.incrementAndGet()
+        } else {
+            calendarToken.get()
+        }
+        val missingYears = years.filter { year ->
+            year !in cachedCalendarsByYear && year !in inFlightCalendarYears
+        }
+        if (missingYears.isEmpty()) {
+            val cachedUpdates = buildMonthTotalsFromCalendars(
+                years.mapNotNull { cachedCalendarsByYear[it] },
+            )
+            if (cachedUpdates.isNotEmpty()) {
+                _uiState.update { state ->
+                    state.copy(calendarMonthTotals = state.calendarMonthTotals + cachedUpdates)
+                }
+            }
+            return
+        }
+        missingYears.forEach { year ->
+            inFlightCalendarYears.add(year)
+            viewModelScope.launch {
+                val result = runCatching { repository.getCalendar(year) }
+                inFlightCalendarYears.remove(year)
+                if (calendarToken.get() != token) return@launch
+                result.fold(
+                    onSuccess = { calendar ->
+                        cachedCalendarsByYear[year] = calendar
+                        val yearPrefix = "%04d-".format(java.util.Locale.ROOT, year)
+                        val monthTotals = buildMonthTotalsFromCalendars(listOf(calendar))
+                        _uiState.update { state ->
+                            val withoutOldYear = state.calendarMonthTotals.filterKeys { !it.startsWith(yearPrefix) }
+                            state.copy(calendarMonthTotals = withoutOldYear + monthTotals)
+                        }
+                    },
+                    onFailure = {
+                        if (forceReload) {
+                            val yearPrefix = "%04d-".format(java.util.Locale.ROOT, year)
+                            _uiState.update { state ->
+                                state.copy(
+                                    calendarMonthTotals = state.calendarMonthTotals.filterKeys {
+                                        !it.startsWith(yearPrefix)
+                                    },
+                                )
+                            }
+                        }
+                    },
+                )
+            }
+        }
+    }
+
     companion object {
         const val PAGE_SIZE = 20
 
-        fun factory(repository: CompanionRepository): ViewModelProvider.Factory =
+        internal fun buildMonthTotalsFromCalendars(
+            calendars: List<CalendarData>,
+        ): Map<String, MonthTotalSummary> {
+            val counts = LinkedHashMap<String, Int>()
+            val distances = LinkedHashMap<String, Double>()
+            calendars.forEach { cal ->
+                cal.days.forEach { day ->
+                    val key = CompanionFormatters.monthKey(day.date)
+                    counts[key] = (counts[key] ?: 0) + day.activityCount
+                    distances[key] = (distances[key] ?: 0.0) + day.distanceM
+                }
+            }
+            return counts.mapValues { (key, count) ->
+                MonthTotalSummary(count = count, distanceM = distances[key] ?: 0.0)
+            }
+        }
+
+        fun factory(
+            repository: CompanionRepository,
+            timezoneId: String = ZoneId.systemDefault().id,
+            clock: Clock = Clock.systemDefaultZone(),
+        ): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                    ActivitiesViewModel(repository) as T
+                    ActivitiesViewModel(
+                        repository = repository,
+                        timezoneId = timezoneId,
+                        clock = clock,
+                    ) as T
             }
     }
 }

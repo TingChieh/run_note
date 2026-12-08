@@ -64,15 +64,29 @@ interface CacheDao {
     @Query(
         "SELECT * FROM cached_activities WHERE account_key = :accountKey " +
             "AND (:category IS NULL OR category = :category) " +
+            "AND (:monthStart IS NULL OR (activity_date >= :monthStart AND activity_date < :monthEndExclusive)) " +
             "ORDER BY activity_date DESC, activity_id DESC LIMIT :limit OFFSET :offset",
     )
-    fun activityPage(accountKey: String, category: String?, limit: Int, offset: Int): List<CachedActivityEntity>
+    fun activityPage(
+        accountKey: String,
+        category: String?,
+        monthStart: String?,
+        monthEndExclusive: String?,
+        limit: Int,
+        offset: Int,
+    ): List<CachedActivityEntity>
 
     @Query(
         "SELECT COUNT(*) FROM cached_activities WHERE account_key = :accountKey " +
-            "AND (:category IS NULL OR category = :category)",
+            "AND (:category IS NULL OR category = :category) " +
+            "AND (:monthStart IS NULL OR (activity_date >= :monthStart AND activity_date < :monthEndExclusive))",
     )
-    fun activityCount(accountKey: String, category: String?): Int
+    fun activityCount(
+        accountKey: String,
+        category: String?,
+        monthStart: String?,
+        monthEndExclusive: String?,
+    ): Int
 
     @Query("SELECT * FROM cached_activities WHERE account_key = :accountKey AND activity_id = :activityId")
     fun activity(accountKey: String, activityId: String): CachedActivityEntity?
@@ -94,6 +108,12 @@ interface CacheDao {
 
     @Query("SELECT * FROM cached_snapshots WHERE account_key = :accountKey AND snapshot_key = :snapshotKey")
     fun snapshot(accountKey: String, snapshotKey: String): CachedSnapshotEntity?
+
+    @Query(
+        "DELETE FROM cached_snapshots WHERE account_key = :accountKey " +
+            "AND substr(snapshot_key, 1, length(:prefix)) = :prefix",
+    )
+    fun deleteSnapshotsWithPrefix(accountKey: String, prefix: String)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun upsertSyncState(row: SyncStateEntity)

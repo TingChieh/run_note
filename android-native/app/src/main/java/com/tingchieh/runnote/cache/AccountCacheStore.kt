@@ -10,6 +10,7 @@ import com.tingchieh.runnote.data.SyncedActivity
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.time.YearMonth
 
 /**
  * Permission to touch one account's rows. A lease dies as soon as the cache is purged or switched
@@ -93,7 +94,7 @@ class AccountCacheStore(
         guarded(lease) { dao -> dao.syncState(lease.accountKey) }
 
     fun activityCount(lease: CacheLease): Int? =
-        guarded(lease) { dao -> dao.activityCount(lease.accountKey, null) }
+        guarded(lease) { dao -> dao.activityCount(lease.accountKey, null, null, null) }
 
     /** Null until a first full sync has completed: "never synced" is not the same as "empty". */
     fun readActivityPage(
@@ -101,19 +102,38 @@ class AccountCacheStore(
         category: String?,
         limit: Int,
         offset: Int,
-    ): CachedValue<ActivityListData>? = guarded(lease) { dao ->
-        val state = dao.syncState(lease.accountKey) ?: return@guarded null
-        val items = dao.activityPage(lease.accountKey, category, limit, offset)
-            .map { json.decodeFromString(ActivityItem.serializer(), it.payload) }
-        CachedValue(
-            ActivityListData(
-                items = items,
-                total = dao.activityCount(lease.accountKey, category),
+        activityMonth: String? = null,
+    ): CachedValue<ActivityListData>? {
+        val monthBounds = if (activityMonth == null) {
+            null
+        } else {
+            monthDateBoundsIso(activityMonth) ?: return null
+        }
+        return guarded(lease) { dao ->
+            val state = dao.syncState(lease.accountKey) ?: return@guarded null
+            val items = dao.activityPage(
+                accountKey = lease.accountKey,
+                category = category,
+                monthStart = monthBounds?.first,
+                monthEndExclusive = monthBounds?.second,
                 limit = limit,
                 offset = offset,
-            ),
-            state.lastSuccessMs,
-        )
+            ).map { json.decodeFromString(ActivityItem.serializer(), it.payload) }
+            CachedValue(
+                ActivityListData(
+                    items = items,
+                    total = dao.activityCount(
+                        accountKey = lease.accountKey,
+                        category = category,
+                        monthStart = monthBounds?.first,
+                        monthEndExclusive = monthBounds?.second,
+                    ),
+                    limit = limit,
+                    offset = offset,
+                ),
+                state.lastSuccessMs,
+            )
+        }
     }
 
     fun readActivity(lease: CacheLease, activityId: String): CachedValue<ActivityItem>? =
@@ -129,7 +149,10 @@ class AccountCacheStore(
     }
 
     fun removeActivity(lease: CacheLease, activityId: String) {
-        guarded(lease) { dao -> dao.deleteActivity(lease.accountKey, activityId) }
+        guarded(lease) { dao ->
+            dao.deleteActivity(lease.accountKey, activityId)
+            dao.deleteSnapshotsWithPrefix(lease.accountKey, ACTIVITY_PAGE_SNAPSHOT_PREFIX)
+        }
     }
 
     fun <T> readSnapshot(lease: CacheLease, key: String, serializer: KSerializer<T>): CachedValue<T>? =
@@ -153,6 +176,7 @@ class AccountCacheStore(
         serverTime: String,
     ): Boolean = guarded(lease) { dao ->
         dao.deleteActivities(lease.accountKey)
+        dao.deleteSnapshotsWithPrefix(lease.accountKey, ACTIVITY_PAGE_SNAPSHOT_PREFIX)
         dao.upsertActivities(activities.map { it.toEntity(lease.accountKey) })
         dao.upsertSyncState(SyncStateEntity(lease.accountKey, dataVersion, serverTime, clock()))
         true
@@ -179,6 +203,7 @@ class AccountCacheStore(
         dao.upsertActivities(changed.map { it.toEntity(lease.accountKey) })
         existing.filter { it !in active && it !in delivered }
             .forEach { dao.deleteActivity(lease.accountKey, it) }
+        dao.deleteSnapshotsWithPrefix(lease.accountKey, ACTIVITY_PAGE_SNAPSHOT_PREFIX)
         dao.upsertSyncState(SyncStateEntity(lease.accountKey, dataVersion, serverTime, clock()))
         DeltaResult.APPLIED
     } ?: DeltaResult.STALE_LEASE
@@ -230,7 +255,16 @@ class AccountCacheStore(
 
     companion object {
         const val DATABASE_NAME = "runnote_cache.db"
+        const val ACTIVITY_PAGE_SNAPSHOT_PREFIX = "activities_page:"
         private val TABLES = listOf("cached_activities", "cached_snapshots", "sync_state")
+        private val ACTIVITY_MONTH_PATTERN =
+            Regex("^([1-9][0-9]{3}|0[1-9][0-9]{2}|00[1-9][0-9]|000[1-9])-(0[1-9]|1[0-2])$")
+
+        internal fun monthDateBoundsIso(activityMonth: String): Pair<String, String>? {
+            if (!ACTIVITY_MONTH_PATTERN.matches(activityMonth)) return null
+            val ym = runCatching { YearMonth.parse(activityMonth) }.getOrNull() ?: return null
+            return ym.atDay(1).toString() to ym.plusMonths(1).atDay(1).toString()
+        }
 
         /** The cache lives outside Android backup, with deleted rows overwritten on disk. */
         fun openDatabase(

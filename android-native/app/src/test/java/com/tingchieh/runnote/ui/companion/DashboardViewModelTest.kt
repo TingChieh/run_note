@@ -154,7 +154,7 @@ class DashboardViewModelTest {
         override suspend fun getStreaks(): StreaksData = streaksResult()
         override suspend fun getGoals(): RunningGoalsData = goalsResult()
 
-        override suspend fun getActivities(limit: Int, offset: Int, category: String?): ActivityListData {
+        override suspend fun getActivities(limit: Int, offset: Int, category: String?, activityMonth: String?): ActivityListData {
             recentLimits += limit
             return recentResult(limit)
         }

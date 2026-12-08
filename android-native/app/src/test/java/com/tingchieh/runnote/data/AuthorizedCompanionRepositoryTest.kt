@@ -90,6 +90,7 @@ class AuthorizedCompanionRepositoryTest {
             limit: Int,
             offset: Int,
             category: String?,
+            activityMonth: String?,
         ): ActivityListData = error("unused")
 
         override suspend fun getActivityCategories(serverUrl: String, accessToken: String): List<String> = emptyList()
