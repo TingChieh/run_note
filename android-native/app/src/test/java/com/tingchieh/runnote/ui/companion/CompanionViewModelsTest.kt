@@ -99,7 +99,7 @@ class CompanionViewModelsTest {
             com.tingchieh.runnote.data.StreaksData("2026-10-13", 0, 0, 0, 0, emptyList())
         override suspend fun getGoals(): com.tingchieh.runnote.data.RunningGoalsData =
             com.tingchieh.runnote.data.RunningGoalsData()
-        override suspend fun getActivities(limit: Int, offset: Int, category: String?): ActivityListData =
+        override suspend fun getActivities(limit: Int, offset: Int, category: String?, activityMonth: String?): ActivityListData =
             ActivityListData(emptyList(), 0, limit, offset)
         override suspend fun getActivityCategories(): List<String> = emptyList()
         override suspend fun getActivityDetail(activityId: String): ActivityItem = error("unimplemented")
@@ -139,7 +139,7 @@ class CompanionViewModelsTest {
                 throw CompanionApiException.NetworkError("日历接口超时")
             }
 
-            override suspend fun getActivities(limit: Int, offset: Int, category: String?): ActivityListData =
+            override suspend fun getActivities(limit: Int, offset: Int, category: String?, activityMonth: String?): ActivityListData =
                 ActivityListData(listOf(sampleActivity()), 1, limit, offset)
         }
 
@@ -167,7 +167,7 @@ class CompanionViewModelsTest {
         var failPage2 = true
         val repo = object : FakeCompanionRepository() {
             override suspend fun getActivityCategories(): List<String> = listOf("有氧", "间歇")
-            override suspend fun getActivities(limit: Int, offset: Int, category: String?): ActivityListData {
+            override suspend fun getActivities(limit: Int, offset: Int, category: String?, activityMonth: String?): ActivityListData {
                 if (category == "间歇") {
                     return ActivityListData(emptyList(), 0, limit, offset)
                 }
@@ -381,7 +381,7 @@ class CompanionViewModelsTest {
         var loadMoreAttempts = 0
 
         val repo = object : FakeCompanionRepository() {
-            override suspend fun getActivities(limit: Int, offset: Int, category: String?): ActivityListData {
+            override suspend fun getActivities(limit: Int, offset: Int, category: String?, activityMonth: String?): ActivityListData {
                 if (offset == 0) {
                     if (failRefresh) {
                         throw CompanionApiException.NetworkError("刷新超时")

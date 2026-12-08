@@ -184,7 +184,7 @@ class RunNoteScaffoldNavigationTest {
             week = emptyList(),
         )
         override suspend fun getGoals() = com.tingchieh.runnote.data.RunningGoalsData(week = 25.0)
-        override suspend fun getActivities(limit: Int, offset: Int, category: String?): ActivityListData {
+        override suspend fun getActivities(limit: Int, offset: Int, category: String?, activityMonth: String?): ActivityListData {
             val filtered = if (category == null) activities else activities.filter { it.category == category }
             val slice = filtered.drop(offset).take(limit)
             return ActivityListData(slice, filtered.size, limit, offset)

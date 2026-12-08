@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -18,6 +19,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -187,8 +189,17 @@ fun CompanionShell(
     val activitiesVm: ActivitiesViewModel = viewModel(
         viewModelStoreOwner = activeStoreOwner,
         key = "activities_$sessionKey",
-        factory = ActivitiesViewModel.factory(repository),
+        factory = ActivitiesViewModel.factory(
+            repository = repository,
+            timezoneId = authState.session.user.timezone,
+            clock = dashboardClock,
+        ),
     )
+    val activitiesState by activitiesVm.uiState.collectAsStateWithLifecycle()
+    LaunchedEffect(authState.session.user.timezone) {
+        activitiesVm.updateTimezone(authState.session.user.timezone)
+    }
+    var showActivitiesFilterSheet by rememberSaveable(sessionKey) { mutableStateOf(false) }
     val footprintsVm: FootprintsViewModel = viewModel(
         viewModelStoreOwner = activeStoreOwner,
         key = "footprints_$sessionKey",
@@ -262,6 +273,25 @@ fun CompanionShell(
         dashboardVm.dismissRefreshError(event.id)
         if (result == SnackbarResult.ActionPerformed) {
             dashboardVm.refresh()
+            requestSync()
+        }
+    }
+
+    val isOnActivitiesRoute = currentRoute == CompanionTab.Activities.route
+    LaunchedEffect(activitiesState.refreshErrorEvent, isOnActivitiesRoute, isFullScreenRecord) {
+        val event = activitiesState.refreshErrorEvent ?: return@LaunchedEffect
+        if (isFullScreenRecord || !isOnActivitiesRoute) {
+            activitiesVm.dismissRefreshError(event.id)
+            return@LaunchedEffect
+        }
+        val result = snackbarHostState.showSnackbar(
+            message = event.message,
+            actionLabel = "重试",
+            duration = SnackbarDuration.Short,
+        )
+        activitiesVm.dismissRefreshError(event.id)
+        if (result == SnackbarResult.ActionPerformed) {
+            activitiesVm.refresh()
             requestSync()
         }
     }
@@ -488,6 +518,18 @@ fun CompanionShell(
         else -> null
     }
 
+    val filterTopBarAction: RunNoteTopBarAction? = if (currentRoute == CompanionTab.Activities.route) {
+        RunNoteTopBarAction(
+            iconRes = R.drawable.ic_rn_filter,
+            contentDescription = if (activitiesState.hasActiveFilter) "筛选（已启用筛选）" else "筛选",
+            testTag = "records_filter_action",
+            tint = if (activitiesState.hasActiveFilter) MaterialTheme.colorScheme.primary else null,
+            onClick = { showActivitiesFilterSheet = true },
+        )
+    } else {
+        null
+    }
+
     val footprintsTopBarAction: RunNoteTopBarAction? = if (currentRoute == CompanionTab.Activities.route) {
         RunNoteTopBarAction(
             iconRes = R.drawable.ic_rn_map,
@@ -557,7 +599,7 @@ fun CompanionShell(
             RunNoteTopBarConfig(
                 title = activeTab.label,
                 subtitle = if (activeTab == CompanionTab.Dashboard) dashboardState.todaySubtitle else null,
-                actions = listOfNotNull(footprintsTopBarAction, syncAction, refreshAction),
+                actions = listOfNotNull(filterTopBarAction, footprintsTopBarAction, syncAction, refreshAction),
             )
         }
     }
@@ -666,17 +708,25 @@ fun CompanionShell(
                 }
 
                 composable(CompanionTab.Activities.route) {
-                    val state by activitiesVm.uiState.collectAsStateWithLifecycle()
+                    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { activitiesVm.syncMonthIfChanged() }
                     ActivitiesScreen(
-                        state = state,
+                        state = activitiesState,
                         onRefresh = {
                             activitiesVm.refresh()
                             requestSync()
                         },
                         onRetry = activitiesVm::loadInitial,
                         onSelectCategory = activitiesVm::selectCategory,
+                        onSelectMonth = activitiesVm::selectMonth,
+                        onClearFilters = activitiesVm::clearFilters,
                         onLoadMore = activitiesVm::loadMore,
                         onActivityClick = openActivityDetail,
+                        isOffline = (syncState?.isOffline == true) || servingCache,
+                        lastSyncLabel = syncState?.let { formatSyncTime(it.lastSuccessAtMs) },
+                        showFilterSheet = showActivitiesFilterSheet,
+                        onDismissFilterSheet = { showActivitiesFilterSheet = false },
+                        onDismissRefreshError = activitiesVm::dismissRefreshError,
+                        externalSnackbarManaged = true,
                         scrollToTopTrigger = activitiesScrollToTopTrigger,
                     )
                 }

@@ -67,6 +67,7 @@ interface CompanionApi {
         limit: Int = 20,
         offset: Int = 0,
         category: String? = null,
+        activityMonth: String? = null,
     ): ActivityListData
 
     suspend fun getActivityCategories(
@@ -233,11 +234,19 @@ class OkHttpCompanionApi(
         limit: Int,
         offset: Int,
         category: String?,
+        activityMonth: String?,
     ): ActivityListData {
+        if (category != null && category.length > MAX_CATEGORY_LENGTH) {
+            throw CompanionApiException.Validation(message = "分类筛选长度不能超过 $MAX_CATEGORY_LENGTH 个字符")
+        }
+        if (activityMonth != null && !ACTIVITY_MONTH_REGEX.matches(activityMonth)) {
+            throw CompanionApiException.Validation(message = "月份筛选格式无效，应为 YYYY-MM")
+        }
         val params = buildMap {
             put("limit", limit.toString())
             put("offset", offset.toString())
             if (category != null) put("category", category)
+            if (activityMonth != null) put("activity_month", activityMonth)
         }
         val data = getEnvelopeData(serverUrl, PATH_ACTIVITIES, params, accessToken)
         return parseActivityList(data.requireObject(), expectedLimit = limit, expectedOffset = offset)
@@ -1143,5 +1152,8 @@ class OkHttpCompanionApi(
         private val JSON_UTF8_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         private val IMAGE_PNG_MEDIA_TYPE = "image/png".toMediaType()
         private const val MAX_AVATAR_DOWNLOAD_BYTES = 6 * 1024 * 1024
+        private const val MAX_CATEGORY_LENGTH = 30
+        private val ACTIVITY_MONTH_REGEX =
+            Regex("^([1-9][0-9]{3}|0[1-9][0-9]{2}|00[1-9][0-9]|000[1-9])-(0[1-9]|1[0-2])$")
     }
 }

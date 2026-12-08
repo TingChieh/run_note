@@ -61,6 +61,7 @@ class CachingCompanionRepositoryTest {
         var goals: RunningGoalsData? = null
         var all: AllFootprintsData? = null
         var activities = ActivityListData(emptyList(), 0, 20, 0)
+        var activitiesProvider: ((Int, Int, String?, String?) -> ActivityListData)? = null
         private fun <T> answer(value: T?): T {
             failure?.let { throw it }
             return value ?: error("not stubbed")
@@ -70,7 +71,10 @@ class CachingCompanionRepositoryTest {
         override suspend fun getCalendar(year: Int): CalendarData = answer(calendars[year])
         override suspend fun getStreaks(): StreaksData = answer(streaks)
         override suspend fun getGoals(): RunningGoalsData = answer(goals)
-        override suspend fun getActivities(limit: Int, offset: Int, category: String?) = answer(activities)
+        override suspend fun getActivities(limit: Int, offset: Int, category: String?, activityMonth: String?): ActivityListData {
+            failure?.let { throw it }
+            return activitiesProvider?.invoke(limit, offset, category, activityMonth) ?: activities
+        }
         override suspend fun getActivityCategories(): List<String> = answer(listOf("有氧"))
         override suspend fun getActivityDetail(activityId: String): ActivityItem = answer(activity(1))
         override suspend fun getActivityRoute(activityId: String): ActivityRouteData = answer(null)
@@ -231,5 +235,115 @@ class CachingCompanionRepositoryTest {
 
         // Uncached year fails cleanly offline
         assertTrue(runCatching { repo.getCalendar(2025) }.exceptionOrNull() is CompanionApiException.NetworkError)
+    }
+
+    @Test
+    fun activityPageSnapshotKeysAreCollisionFreeAcrossFiltersAndDoNotBleedOffline() = runTest {
+        val decEasy = activity(1).copy(activityDate = "2026-12-07", category = "有氧")
+        val novInterval = activity(2).copy(activityDate = "2026-11-15", category = "间歇")
+        val allItems = listOf(decEasy, novInterval)
+
+        remote.activitiesProvider = { limit, offset, category, activityMonth ->
+            val filtered = allItems.filter { item ->
+                (category == null || item.category == category) &&
+                    (activityMonth == null || item.activityDate.startsWith("$activityMonth-"))
+            }
+            ActivityListData(
+                items = filtered.drop(offset).take(limit),
+                total = filtered.size,
+                limit = limit,
+                offset = offset,
+            )
+        }
+
+        // Verify collision-free snapshot keys for tricky inputs
+        val keys = setOf(
+            CachingCompanionRepository.activityPageSnapshotKey(20, 0, null, null),
+            CachingCompanionRepository.activityPageSnapshotKey(20, 0, "", null),
+            CachingCompanionRepository.activityPageSnapshotKey(20, 0, "_", null),
+            CachingCompanionRepository.activityPageSnapshotKey(20, 0, "null", null),
+            CachingCompanionRepository.activityPageSnapshotKey(20, 0, "有氧", "2026-12"),
+            CachingCompanionRepository.activityPageSnapshotKey(20, 0, "有氧:m=v=2026-12", null),
+            CachingCompanionRepository.activityPageSnapshotKey(20, 20, "有氧", "2026-12"),
+        )
+        assertEquals("Every distinct filter/page combination must have a unique cache key", 7, keys.size)
+
+        // Online fetch for filtered query ONLY (category="有氧", month="2026-12")
+        val onlineFiltered = repo.getActivities(limit = 20, offset = 0, category = "有氧", activityMonth = "2026-12")
+        assertEquals(listOf(decEasy.id), onlineFiltered.items.map { it.id })
+        assertEquals(1, onlineFiltered.total)
+
+        // Go offline without full sync: exact filtered query succeeds from snapshot,
+        // while unfiltered or different month/category/offset MUST NOT bleed and must fail.
+        remote.failure = CompanionApiException.NetworkError("断网")
+        val offlineFiltered = repo.getActivities(limit = 20, offset = 0, category = "有氧", activityMonth = "2026-12")
+        assertEquals(listOf(decEasy.id), offlineFiltered.items.map { it.id })
+        assertTrue(repo.servingCache.value)
+
+        assertTrue(
+            "Unfiltered query must not bleed from filtered snapshot",
+            runCatching { repo.getActivities(limit = 20, offset = 0, category = null, activityMonth = null) }.isFailure,
+        )
+        assertTrue(
+            "Different month must not bleed from 2026-12 snapshot",
+            runCatching { repo.getActivities(limit = 20, offset = 0, category = "有氧", activityMonth = "2026-11") }.isFailure,
+        )
+        assertTrue(
+            "Page 2 must not bleed from page 1 snapshot",
+            runCatching { repo.getActivities(limit = 20, offset = 20, category = "有氧", activityMonth = "2026-12") }.isFailure,
+        )
+    }
+
+    @Test
+    fun syncedCacheFiltersByMonthCategoryAndPaginationWithoutBleedAndInvalidatesSnapshots() = runTest {
+        val dec1 = activity(1).copy(activityDate = "2026-12-07", category = "有氧")
+        val dec2 = activity(2).copy(activityDate = "2026-12-01", category = "有氧")
+        val decInterval = activity(3).copy(activityDate = "2026-12-05", category = "间歇")
+        val nov1 = activity(4).copy(activityDate = "2026-11-30", category = "有氧")
+        val jan2027 = activity(5).copy(activityDate = "2027-01-01", category = "有氧")
+
+        // Store a stale snapshot before sync
+        remote.activities = ActivityListData(listOf(dec1), total = 99, limit = 1, offset = 0)
+        repo.getActivities(limit = 1, offset = 0, category = "有氧", activityMonth = "2026-12")
+
+        // Sync authoritative rows (also invalidates old page snapshots)
+        val lease = cache.currentLease()!!
+        cache.replaceActivities(
+            lease = lease,
+            activities = listOf(dec1, dec2, decInterval, nov1, jan2027).map {
+                com.tingchieh.runnote.data.SyncedActivity(item = it, updatedAt = "2027-01-02T00:00:00Z")
+            },
+            dataVersion = 2L,
+            serverTime = "2027-01-02T00:00:00Z",
+        )
+        val snapKey = CachingCompanionRepository.activityPageSnapshotKey(1, 0, "有氧", "2026-12")
+        assertEquals(null, cache.readSnapshot(lease, snapKey, ActivityListData.serializer()))
+
+        // Offline queries read filtered synced rows with accurate total & pagination
+        remote.failure = CompanionApiException.NetworkError("断网")
+
+        val decEasyPage1 = repo.getActivities(limit = 1, offset = 0, category = "有氧", activityMonth = "2026-12")
+        assertEquals(2, decEasyPage1.total)
+        assertTrue(decEasyPage1.hasMore)
+        assertEquals(listOf(dec1.id), decEasyPage1.items.map { it.id })
+
+        val decEasyPage2 = repo.getActivities(limit = 1, offset = 1, category = "有氧", activityMonth = "2026-12")
+        assertEquals(2, decEasyPage2.total)
+        assertFalse(decEasyPage2.hasMore)
+        assertEquals(listOf(dec2.id), decEasyPage2.items.map { it.id })
+
+        // Month-only filter (2026-12) includes all categories in Dec 2026, excludes Nov 30 and Jan 1
+        val decAll = repo.getActivities(limit = 20, offset = 0, category = null, activityMonth = "2026-12")
+        assertEquals(3, decAll.total)
+        assertEquals(listOf(dec1.id, decInterval.id, dec2.id), decAll.items.map { it.id })
+
+        // Unfiltered returns all 5 rows
+        val unfiltered = repo.getActivities(limit = 20, offset = 0, category = null, activityMonth = null)
+        assertEquals(5, unfiltered.total)
+
+        // Month with no rows returns empty without bleeding other months
+        val octEmpty = repo.getActivities(limit = 20, offset = 0, category = null, activityMonth = "2026-10")
+        assertEquals(0, octEmpty.total)
+        assertTrue(octEmpty.items.isEmpty())
     }
 }

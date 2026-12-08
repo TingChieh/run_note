@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -22,6 +23,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -69,6 +71,7 @@ import com.tingchieh.runnote.health.SleepDaySummary
 import com.tingchieh.runnote.map.BasemapStatus
 import com.tingchieh.runnote.map.LocalMapRendererMode
 import com.tingchieh.runnote.map.MapRendererMode
+import com.tingchieh.runnote.ui.activities.ActivitiesMonthFilter
 import com.tingchieh.runnote.ui.companion.ActivitiesUiState
 import com.tingchieh.runnote.ui.companion.ActivityDetailUiState
 import com.tingchieh.runnote.ui.companion.DashboardUiState
@@ -76,6 +79,7 @@ import com.tingchieh.runnote.ui.companion.FootprintScope
 import com.tingchieh.runnote.ui.companion.FootprintsContentState
 import com.tingchieh.runnote.ui.companion.FootprintsUiState
 import com.tingchieh.runnote.ui.companion.Loadable
+import com.tingchieh.runnote.ui.companion.MonthTotalSummary
 import com.tingchieh.runnote.ui.companion.RefreshErrorEvent
 import com.tingchieh.runnote.ui.companion.RouteLoadState
 import com.tingchieh.runnote.ui.companion.SevenDayBar
@@ -228,7 +232,7 @@ class CompanionScreensUiTest {
         )
         override suspend fun getStreaks(): StreaksData = StreaksData("2026-10-13", 2, 4, 3, 5, emptyList())
         override suspend fun getGoals(): RunningGoalsData = RunningGoalsData(week = 30.0)
-        override suspend fun getActivities(limit: Int, offset: Int, category: String?): ActivityListData =
+        override suspend fun getActivities(limit: Int, offset: Int, category: String?, activityMonth: String?): ActivityListData =
             ActivityListData(listOf(sampleActivity1(), sampleActivity2Incomplete()), 2, limit, offset)
         override suspend fun getActivityCategories(): List<String> = listOf("有氧")
         override suspend fun getActivityDetail(activityId: String): ActivityItem =
@@ -834,7 +838,7 @@ class CompanionScreensUiTest {
             override suspend fun getCalendar(year: Int): CalendarData = CalendarData(year, "distance", emptyList(), 1, 7_400.0)
             override suspend fun getStreaks(): StreaksData = StreaksData("2026-10-13", 1, 1, 1, 1, emptyList())
             override suspend fun getGoals(): RunningGoalsData = RunningGoalsData(week = 30.0)
-            override suspend fun getActivities(limit: Int, offset: Int, category: String?): ActivityListData {
+            override suspend fun getActivities(limit: Int, offset: Int, category: String?, activityMonth: String?): ActivityListData {
                 val title = if (sessionCounter <= 1) "首次登录记录" else "重新登录新记录"
                 return ActivityListData(listOf(sampleActivity1().copy(title = title)), 1, limit, offset)
             }
@@ -906,6 +910,7 @@ class CompanionScreensUiTest {
                         total = 1,
                         hasMore = false,
                         refreshError = "网络超时，请重试",
+                        refreshErrorEvent = RefreshErrorEvent(1L, "刷新失败"),
                     ),
                     onRefresh = { refreshRetried = true },
                     onRetry = {},
@@ -916,8 +921,10 @@ class CompanionScreensUiTest {
             }
         }
 
-        composeRule.onNodeWithTag("activities_refresh_error").assertIsDisplayed()
-        composeRule.onNodeWithText("重试刷新").performClick()
+        // Loaded rows remain visible while refresh failure Snackbar offers Retry -> onRefresh
+        composeRule.onNodeWithTag("activity_row_$sampleId1").assertIsDisplayed()
+        composeRule.onNodeWithText("刷新失败").assertIsDisplayed()
+        composeRule.onNodeWithText("重试").performClick()
         assertTrue("Retry button on refresh failure must invoke onRefresh", refreshRetried)
         assertTrue("Retry button on refresh failure must not invoke onLoadMore", !loadMoreCalled)
     }
@@ -1084,5 +1091,300 @@ class CompanionScreensUiTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("dashboard_open_health").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("连接 Health Connect 查看睡眠与恢复", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun recordsLoadingEmptyErrorAndOfflineStatesRenderDistinctCopy() {
+        // 1) First-load skeleton
+        var currentState by mutableStateOf(
+            ActivitiesUiState(isInitialLoading = true, referenceMonth = java.time.YearMonth.of(2026, 12)),
+        )
+        var retried = false
+        var cleared = false
+        composeRule.setContent {
+            RunNoteTheme(darkTheme = false) {
+                ActivitiesScreen(
+                    state = currentState,
+                    onRefresh = {},
+                    onRetry = { retried = true },
+                    onSelectCategory = {},
+                    onLoadMore = {},
+                    onActivityClick = {},
+                    onClearFilters = { cleared = true },
+                    isOffline = currentState.items.isNotEmpty(),
+                    lastSyncLabel = "8 分钟前",
+                )
+            }
+        }
+        composeRule.onNodeWithTag("activities_loading").assertIsDisplayed()
+
+        // 2) Error state with retry
+        composeRule.runOnIdle {
+            currentState = ActivitiesUiState(
+                isInitialLoading = false,
+                errorMessage = "服务暂时不可用",
+                referenceMonth = java.time.YearMonth.of(2026, 12),
+            )
+        }
+        composeRule.onNodeWithTag("activities_error").assertIsDisplayed()
+        composeRule.onNodeWithText("重试").performClick()
+        assertTrue(retried)
+
+        // 3) Empty state: category filter
+        composeRule.runOnIdle {
+            currentState = ActivitiesUiState(
+                isInitialLoading = false,
+                selectedCategory = "间歇",
+                categories = listOf("有氧", "间歇"),
+                referenceMonth = java.time.YearMonth.of(2026, 12),
+            )
+        }
+        composeRule.onNodeWithTag("activities_empty").assertIsDisplayed()
+        composeRule.onNodeWithText("「间歇」分类下还没有跑步记录").assertIsDisplayed()
+
+        // 4) Empty state: month filter
+        composeRule.runOnIdle {
+            currentState = ActivitiesUiState(
+                isInitialLoading = false,
+                selectedMonth = ActivitiesMonthFilter.Picked(java.time.YearMonth.of(2026, 11)),
+                referenceMonth = java.time.YearMonth.of(2026, 12),
+            )
+        }
+        composeRule.onNodeWithTag("activities_empty").assertIsDisplayed()
+        composeRule.onNodeWithText("2026年11月还没有跑步记录").assertIsDisplayed()
+        composeRule.onNodeWithText("查看全部记录").performClick()
+        assertTrue(cleared)
+
+        // 5) Offline banner with cached rows
+        composeRule.runOnIdle {
+            currentState = ActivitiesUiState(
+                isInitialLoading = false,
+                items = listOf(sampleActivity1()),
+                total = 1,
+                referenceMonth = java.time.YearMonth.of(2026, 12),
+            )
+        }
+        composeRule.onNodeWithTag("activities_offline_banner").assertIsDisplayed()
+        composeRule.onNodeWithText("离线 · 上次同步：8 分钟前").assertIsDisplayed()
+        composeRule.onNodeWithTag("activity_row_$sampleId1").assertIsDisplayed()
+    }
+
+    @Test
+    fun recordsFilterChipsMonthPickerIconsTalkBackAndNoDeadControls() {
+        var selectedCategory: String? = null
+        var selectedMonth: ActivitiesMonthFilter = ActivitiesMonthFilter.All
+        val publicWarningRun = sampleActivity1().copy(
+            visibility = ActivityVisibility.PUBLIC,
+            temporalQuality = TemporalQuality.INCOMPLETE,
+            qualityWarnings = listOf("TIME_GAP"),
+            hasRoute = true,
+        )
+        val privateCleanRun = sampleActivity2Incomplete().copy(
+            visibility = ActivityVisibility.PRIVATE,
+            temporalQuality = TemporalQuality.COMPLETE,
+            qualityWarnings = emptyList(),
+            hasRoute = false,
+        )
+
+        composeRule.setContent {
+            RunNoteTheme(darkTheme = false) {
+                ActivitiesScreen(
+                    state = ActivitiesUiState(
+                        isInitialLoading = false,
+                        items = listOf(publicWarningRun, privateCleanRun),
+                        total = 25,
+                        hasMore = true,
+                        categories = listOf("有氧", "长距离"),
+                        selectedCategory = selectedCategory,
+                        selectedMonth = selectedMonth,
+                        referenceMonth = java.time.YearMonth.of(2026, 12),
+                        calendarMonthTotals = mapOf("2026-10" to MonthTotalSummary(count = 8, distanceM = 64_500.0)),
+                    ),
+                    onRefresh = {},
+                    onRetry = {},
+                    onSelectCategory = { selectedCategory = it },
+                    onSelectMonth = { selectedMonth = it },
+                    onLoadMore = {},
+                    onActivityClick = {},
+                )
+            }
+        }
+
+        // Result count reflects API total (25), not just 2 loaded rows
+        composeRule.onNodeWithTag("activities_result_count").assertTextEquals("共 25 次")
+
+        // Sticky month header uses statistics/calendar total when available
+        composeRule.onNodeWithTag("month_header_2026-10").assertIsDisplayed()
+        composeRule.onNodeWithText("8 次 · 64.5 km").assertIsDisplayed()
+
+        // No dead controls: search / distance / sort / needs-review
+        composeRule.onNodeWithText("搜索", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("排序", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("需核对", substring = true).assertDoesNotExist()
+
+        // Visibility icon shown only for non-private; route & quality warning icons present on row 1
+        composeRule.onNodeWithTag("activity_route_icon_$sampleId1", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("activity_quality_warning_$sampleId1", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("activity_visibility_icon_$sampleId1", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("activity_visibility_icon_$sampleId2", useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithTag("activity_route_icon_$sampleId2", useUnmergedTree = true).assertDoesNotExist()
+
+        // TalkBack description includes date, title, distance, duration, pace, quality warning
+        val row1Node = composeRule.onNodeWithTag("activity_row_$sampleId1").fetchSemanticsNode()
+        val desc = row1Node.config[SemanticsProperties.ContentDescription].joinToString(" ")
+        assertTrue("TalkBack must include date: $desc", desc.contains("2026-10-13"))
+        assertTrue("TalkBack must include title: $desc", desc.contains("河畔晨跑"))
+        assertTrue("TalkBack must include distance: $desc", desc.contains("5.1 公里"))
+        assertTrue("TalkBack must include duration: $desc", desc.contains("30:00"))
+        assertTrue("TalkBack must include pace: $desc", desc.contains("5:53 每公里"))
+        assertTrue("TalkBack must include quality warning: $desc", desc.contains("数据质量提示"))
+
+        // Filter chip clicks
+        composeRule.onNodeWithTag("category_chip_长距离").performClick()
+        assertEquals("长距离", selectedCategory)
+        composeRule.onNodeWithTag("month_chip_last").performClick()
+        assertEquals(ActivitiesMonthFilter.LastMonth, selectedMonth)
+
+        // Month picker opens, changes year, picks a month
+        composeRule.onNodeWithTag("month_chip_pick").performClick()
+        composeRule.onNodeWithTag("month_picker_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("month_picker_prev_year")
+            .assertHeightIsAtLeast(48.dp)
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.onNodeWithTag("month_picker_year").assertTextEquals("2025 年")
+        composeRule.onNodeWithTag("month_picker_month_9")
+            .assertHeightIsAtLeast(48.dp)
+            .performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(ActivitiesMonthFilter.Picked(java.time.YearMonth.of(2025, 9)), selectedMonth)
+    }
+
+    @Test
+    fun recordsPaginationLoadMoreErrorKeepsLoadedRowsAndRetries() {
+        var loadMoreClicks = 0
+        composeRule.setContent {
+            RunNoteTheme(darkTheme = false) {
+                ActivitiesScreen(
+                    state = ActivitiesUiState(
+                        isInitialLoading = false,
+                        items = listOf(sampleActivity1()),
+                        total = 10,
+                        hasMore = true,
+                        loadMoreError = "分页请求超时",
+                        referenceMonth = java.time.YearMonth.of(2026, 12),
+                    ),
+                    onRefresh = {},
+                    onRetry = {},
+                    onSelectCategory = {},
+                    onLoadMore = { loadMoreClicks++ },
+                    onActivityClick = {},
+                )
+            }
+        }
+
+        // Loaded row stays visible when pagination fails; retry triggers onLoadMore
+        composeRule.onNodeWithTag("activity_row_$sampleId1").assertIsDisplayed()
+        composeRule.onNodeWithTag("activities_load_more_error").assertIsDisplayed()
+        composeRule.onNodeWithText("重试").performClick()
+        assertEquals(1, loadMoreClicks)
+    }
+
+    @Test
+    fun recordsPreservesFilterStateWithoutRefetchWhenOpeningDetailAndReturning() {
+        var activitiesFetches = 0
+        val repo = object : CompanionRepository by fakeRepository() {
+            override suspend fun getActivityCategories(): List<String> = listOf("有氧", "间歇")
+            override suspend fun getActivities(
+                limit: Int,
+                offset: Int,
+                category: String?,
+                activityMonth: String?,
+            ): ActivityListData {
+                if (limit == com.tingchieh.runnote.ui.companion.ActivitiesViewModel.PAGE_SIZE) {
+                    activitiesFetches++
+                }
+                val all = listOf(sampleActivity1(), sampleActivity2Incomplete())
+                val filtered = all.filter { category == null || it.category == category }
+                return ActivityListData(filtered.drop(offset).take(limit), filtered.size, limit, offset)
+            }
+        }
+
+        composeRule.setContent {
+            CompositionLocalProvider(LocalMapRendererMode provides MapRendererMode.LocalCanvasFallback) {
+                RunNoteTheme(darkTheme = false) {
+                    CompanionShell(
+                        authState = AuthUiState.Authenticated(session = sampleSession()),
+                        repository = repo,
+                        onRefreshSession = {},
+                        onLogout = {},
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Navigate to Records tab
+        composeRule.onNodeWithTag("nav_tab_activities").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("records_filter_action").assertIsDisplayed()
+
+        // Select category "有氧"
+        composeRule.onNodeWithTag("category_chip_有氧").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("category_chip_有氧").assertIsSelected()
+        val fetchesAfterFilter = activitiesFetches
+
+        // Open Activity Detail and press Back
+        composeRule.onNodeWithTag("activity_row_$sampleId1").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("activity_detail_screen").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("activity_detail_back_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("activities_screen").assertIsDisplayed()
+
+        // Filter state preserved and NO refetch happened on back navigation
+        composeRule.onNodeWithTag("category_chip_有氧").assertIsSelected()
+        assertEquals("Returning from detail must not refetch valid filtered list", fetchesAfterFilter, activitiesFetches)
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w320dp-h720dp-xhdpi")
+    fun records320dpFontScale200AllowsTwoLineTitleWithoutMetricOverlap() {
+        val longTitleRun = sampleActivity1().copy(
+            title = "世纪公园清晨十公里有氧耐力进阶训练记录",
+            visibility = ActivityVisibility.PUBLIC,
+            temporalQuality = TemporalQuality.INCOMPLETE,
+        )
+        composeRule.setContent {
+            val baseDensity = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(baseDensity.density, fontScale = 2.0f)) {
+                RunNoteTheme(darkTheme = false) {
+                    ActivitiesScreen(
+                        state = ActivitiesUiState(
+                            isInitialLoading = false,
+                            items = listOf(longTitleRun),
+                            total = 1,
+                            categories = listOf("有氧", "间歇"),
+                            referenceMonth = java.time.YearMonth.of(2026, 12),
+                        ),
+                        onRefresh = {},
+                        onRetry = {},
+                        onSelectCategory = {},
+                        onLoadMore = {},
+                        onActivityClick = {},
+                    )
+                }
+            }
+        }
+
+        val screenBounds = composeRule.onNodeWithTag("activities_screen").getBoundsInRoot()
+        val rowBounds = composeRule.onNodeWithTag("activity_row_$sampleId1").getBoundsInRoot()
+        assertTrue(
+            "Activity row must fit within 320dp viewport (${rowBounds.right} <= ${screenBounds.right})",
+            rowBounds.right <= screenBounds.right + 1.dp,
+        )
+        composeRule.onNodeWithText("5.1", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("30:00", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("5:53 /km", useUnmergedTree = true).assertExists()
     }
 }

@@ -13,6 +13,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
 
 /** True for failures where showing the last server answer is better than showing nothing. */
 val CompanionApiException.isTransient: Boolean
@@ -61,11 +63,34 @@ class CachingCompanionRepository(
             remote.getGoals()
         }
 
-    override suspend fun getActivities(limit: Int, offset: Int, category: String?): ActivityListData =
-        networkFirst(
-            fetch = { remote.getActivities(limit, offset, category) },
-            load = { cache.readActivityPage(it, category, limit, offset) },
+    override suspend fun getActivities(
+        limit: Int,
+        offset: Int,
+        category: String?,
+        activityMonth: String?,
+    ): ActivityListData {
+        val snapshotKey = activityPageSnapshotKey(
+            limit = limit,
+            offset = offset,
+            category = category,
+            activityMonth = activityMonth,
         )
+        return networkFirst(
+            fetch = { remote.getActivities(limit, offset, category, activityMonth) },
+            store = { lease, value ->
+                cache.writeSnapshot(lease, snapshotKey, ActivityListData.serializer(), value)
+            },
+            load = { lease ->
+                cache.readActivityPage(
+                    lease = lease,
+                    category = category,
+                    limit = limit,
+                    offset = offset,
+                    activityMonth = activityMonth,
+                ) ?: cache.readSnapshot(lease, snapshotKey, ActivityListData.serializer())
+            },
+        )
+    }
 
     override suspend fun getActivityCategories(): List<String> {
         val serializer = ListSerializer(String.serializer())
@@ -188,7 +213,26 @@ class CachingCompanionRepository(
         }
     }
 
-    private companion object {
+    internal companion object {
         const val KEY_CATEGORIES = "categories"
+
+        fun activityPageSnapshotKey(
+            limit: Int,
+            offset: Int,
+            category: String?,
+            activityMonth: String?,
+        ): String {
+            val encodedCategory = if (category == null) {
+                "_"
+            } else {
+                "v=${URLEncoder.encode(category, StandardCharsets.UTF_8.name())}"
+            }
+            val encodedMonth = if (activityMonth == null) {
+                "_"
+            } else {
+                "v=${URLEncoder.encode(activityMonth, StandardCharsets.UTF_8.name())}"
+            }
+            return "${AccountCacheStore.ACTIVITY_PAGE_SNAPSHOT_PREFIX}l=$limit:o=$offset:c=$encodedCategory:m=$encodedMonth"
+        }
     }
 }
