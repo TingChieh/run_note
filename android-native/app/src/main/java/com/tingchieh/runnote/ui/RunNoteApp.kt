@@ -15,10 +15,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModelStoreOwner
@@ -40,7 +39,6 @@ import com.tingchieh.runnote.ui.server.ServerSettingsRoute
 import com.tingchieh.runnote.ui.server.ServerSettingsSupport
 import com.tingchieh.runnote.ui.theme.AppearancePreferenceStore
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
-import kotlinx.coroutines.launch
 
 @Composable
 fun RunNoteApp(
@@ -122,14 +120,22 @@ fun RunNoteAppContent(
             // its own seekable transition: the Android 14+ back gesture scrubs it towards the login
             // screen, release finishes the swap, cancel springs it back.
             val pageState = remember { SeekableTransitionState(settingsShown) }
-            val latestSettingsShown by rememberUpdatedState(settingsShown)
-            val pageScope = rememberCoroutineScope()
-            LaunchedEffect(settingsShown) { pageState.animateTo(settingsShown) }
+            var backGestureHeld by remember { mutableStateOf(false) }
+            var backProgress by remember { mutableFloatStateOf(0f) }
             val reduceMotion = RunNoteTheme.reduceMotion
+            // As NavHost does: scrub only while the page is still open and motion is allowed, and
+            // settle whenever the gesture ends. Keying the settle on the gesture too means it re-runs
+            // even when the page closed by itself (a completed switch, 取消) mid-gesture, so a seek can
+            // never leave the transition parked half way.
+            if (backGestureHeld && settingsShown && !reduceMotion) {
+                LaunchedEffect(backProgress) { pageState.seekTo(backProgress, targetState = false) }
+            } else {
+                LaunchedEffect(settingsShown, backGestureHeld) { pageState.animateTo(settingsShown) }
+            }
             val pageMs = if (reduceMotion) 0 else RunNoteTheme.motion.sharedAxisMs
             rememberTransition(pageState, label = "login_server_settings").AnimatedContent(
                 transitionSpec = {
-                    if (reduceMotion) {
+                    val transform = if (reduceMotion) {
                         EnterTransition.None togetherWith ExitTransition.None
                     } else {
                         // Same shared-axis push as the signed-in NavHost: forward to settings, back to login.
@@ -137,6 +143,8 @@ fun RunNoteAppContent(
                         (slideInHorizontally(tween(pageMs)) { direction * it / 6 } + fadeIn(tween(pageMs))) togetherWith
                             (slideOutHorizontally(tween(pageMs)) { -direction * it / 6 } + fadeOut(tween(pageMs)))
                     }
+                    // Settings stays above the login screen both when it opens and while it is scrubbed away.
+                    transform.apply { targetContentZIndex = if (targetState) 1f else 0f }
                 },
             ) { showingSettings ->
                 if (showingSettings && serverSettings != null) {
@@ -154,8 +162,11 @@ fun RunNoteAppContent(
                         recordingInProgress = recordingRunning,
                         standalone = true,
                         standaloneBackEnabled = settingsShown,
-                        onBackProgress = { progress -> pageState.seekTo(progress, targetState = false) },
-                        onBackCancelled = { pageScope.launch { pageState.animateTo(latestSettingsShown) } },
+                        onBackProgress = { progress ->
+                            backProgress = progress
+                            backGestureHeld = true
+                        },
+                        onBackGestureEnd = { backGestureHeld = false },
                     )
                 } else {
                     LoginScreen(

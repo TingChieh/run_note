@@ -4,6 +4,7 @@ import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
@@ -13,6 +14,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -377,16 +379,14 @@ class PredictiveBackTest {
 
     // --- Login -> server settings ----------------------------------------------------------------
 
-    @Test
-    fun serverSettingsFromTheLoginScreenPreviewsTheLoginScreenAndClosesOnRelease() {
-        val store = InMemoryServerConfigStore("https://official.runnote.test")
+    private fun showLoginWithServerSettings(reduceMotion: Boolean = false) {
         val support = ServerSettingsSupport(
-            store = store,
+            store = InMemoryServerConfigStore("https://official.runnote.test"),
             healthChecker = ServerHealthChecker { HealthCheckResult.Healthy },
             allowLoopbackHttp = true,
         )
         compose.setContent {
-            RunNoteTheme(darkTheme = false) {
+            RunNoteTheme(darkTheme = false, reduceMotion = reduceMotion) {
                 RunNoteAppContent(
                     uiState = AuthUiState.Unauthenticated(serverUrl = "https://official.runnote.test"),
                     onEmailChange = {},
@@ -403,11 +403,20 @@ class PredictiveBackTest {
             }
         }
         compose.waitForIdle()
-        assertFalse("the login screen leaves back to the system", hasBackCallbacks)
+    }
 
+    private fun openServerSettingsFromLogin() {
         compose.onNodeWithTag("login_change_server").performScrollTo().performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("server_settings_card").assertIsDisplayed()
+    }
+
+    @Test
+    fun serverSettingsFromTheLoginScreenPreviewsTheLoginScreenAndClosesOnRelease() {
+        showLoginWithServerSettings()
+        assertFalse("the login screen leaves back to the system", hasBackCallbacks)
+
+        openServerSettingsFromLogin()
         compose.onNodeWithTag("server_url_field").performTextClearance()
         compose.onNodeWithTag("server_url_field").performTextInput("https://typed.example.test")
         assertTrue(hasBackCallbacks)
@@ -435,5 +444,65 @@ class PredictiveBackTest {
         releaseBack()
         compose.onNodeWithTag("server_settings_card").assertDoesNotExist()
         compose.onNodeWithTag("login_submit_button").assertExists()
+    }
+
+
+    @Test
+    fun serverSettingsClosedWhileTheGestureIsHeldStillSettlesOnTheLoginScreen() {
+        showLoginWithServerSettings()
+        openServerSettingsFromLogin()
+
+        // The page closes by itself (here 取消, as a screen reader would press it; a completed
+        // switch does the same) while the gesture is still held, and the gesture keeps moving.
+        // The frame clock is held so the next progress event and the release land before the
+        // 300 ms exit animation has finished, as they can on a device.
+        holdGesture(0.4f)
+        compose.onNodeWithTag("server_cancel_button").performScrollTo()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithTag("server_cancel_button").performSemanticsAction(SemanticsActions.OnClick)
+        // Run frames until the close has recomposed (the page gives up back) and its exit animation is under way.
+        var frames = 0
+        while (hasBackCallbacks && frames++ < 20) compose.mainClock.advanceTimeByFrame()
+        assertFalse(hasBackCallbacks)
+        compose.mainClock.advanceTimeBy(64)
+        compose.runOnUiThread { dispatcher.dispatchOnBackProgressed(event(0.55f)) }
+        compose.mainClock.advanceTimeByFrame()
+        compose.runOnUiThread { dispatcher.onBackPressed() }
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.autoAdvance = true
+        compose.mainClock.advanceTimeBy(5_000)
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("server_settings_card").assertDoesNotExist()
+        compose.onNodeWithTag("login_submit_button").assertIsDisplayed()
+        assertFalse("nothing left claiming back on the login screen", hasBackCallbacks)
+
+        // And the page still opens and closes normally afterwards.
+        openServerSettingsFromLogin()
+        holdGesture()
+        releaseBack()
+        compose.onNodeWithTag("server_settings_card").assertDoesNotExist()
+        compose.onNodeWithTag("login_submit_button").assertIsDisplayed()
+    }
+
+    @Test
+    fun withReducedMotionTheGestureDoesNotScrubAndReleaseStillCloses() {
+        showLoginWithServerSettings(reduceMotion = true)
+        openServerSettingsFromLogin()
+
+        // No scrub: the login screen is not drawn in while the gesture is held, and cancel changes nothing.
+        holdGesture()
+        compose.onNodeWithTag("login_submit_button").assertDoesNotExist()
+        compose.onNodeWithTag("server_settings_card").assertIsDisplayed()
+        cancelGesture()
+        compose.onNodeWithTag("login_submit_button").assertDoesNotExist()
+        compose.onNodeWithTag("server_settings_card").assertIsDisplayed()
+        assertTrue(hasBackCallbacks)
+
+        holdGesture()
+        releaseBack()
+        compose.onNodeWithTag("server_settings_card").assertDoesNotExist()
+        compose.onNodeWithTag("login_submit_button").assertIsDisplayed()
+        assertFalse(hasBackCallbacks)
     }
 }
