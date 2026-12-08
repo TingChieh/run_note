@@ -686,7 +686,7 @@ private fun WeeklyGoalBlock(
         is Loadable.Content -> {
             val targetKm = weeklyGoalKm.data
             if (targetKm == null || targetKm <= 0.0) {
-                // Goals page is Slice 7; never render a dead link or clickable CTA here.
+                // Goals are set from the account tab; this card is not clickable, so show no CTA here.
                 Text(
                     text = "尚未设置周目标",
                     style = MaterialTheme.typography.bodySmall,

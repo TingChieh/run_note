@@ -1,5 +1,10 @@
 package com.tingchieh.runnote.data
 
+import com.tingchieh.runnote.data.ShoeStatus
+import com.tingchieh.runnote.data.ShoeListData
+import com.tingchieh.runnote.data.ShoeItem
+import com.tingchieh.runnote.data.ShoeDraft
+import com.tingchieh.runnote.data.GoalPeriod
 import com.tingchieh.runnote.auth.AuthApiException
 import com.tingchieh.runnote.auth.MobileAuthApi
 import com.tingchieh.runnote.auth.MobileAuthData
@@ -102,6 +107,12 @@ class AuthorizedCompanionRepositoryTest {
         }
         override suspend fun getActivityShoe(serverUrl: String, accessToken: String, activityId: String): ShoeBindingData = error("unused")
         override suspend fun bindActivityShoe(serverUrl: String, accessToken: String, activityId: String, shoeId: String?): ShoeBindingData = error("unused")
+        override suspend fun putGoal(serverUrl: String, accessToken: String, period: GoalPeriod, targetKm: Double): Double = error("unused")
+        override suspend fun getShoes(serverUrl: String, accessToken: String, status: ShoeStatus, limit: Int, offset: Int): ShoeListData = error("unused")
+        override suspend fun getShoe(serverUrl: String, accessToken: String, shoeId: String): ShoeItem = error("unused")
+        override suspend fun createShoe(serverUrl: String, accessToken: String, draft: ShoeDraft): ShoeItem = error("unused")
+        override suspend fun updateShoe(serverUrl: String, accessToken: String, shoeId: String, draft: ShoeDraft?, retired: Boolean?): ShoeItem = error("unused")
+        override suspend fun deleteShoe(serverUrl: String, accessToken: String, shoeId: String): Unit = error("unused")
         override suspend fun getActiveShoes(serverUrl: String, accessToken: String, limit: Int, offset: Int): ShoeListData = error("unused")
         override suspend fun getFootprints(serverUrl: String, accessToken: String, dateFrom: String, dateTo: String, mode: FootprintMode): FootprintCollectionData = error("unused")
         override suspend fun getAllFootprints(serverUrl: String, accessToken: String, mode: FootprintMode): AllFootprintsData = error("unused")
@@ -454,6 +465,12 @@ class AuthorizedCompanionRepositoryTest {
                 return if (shoeId == null) ShoeBindingData(null) else boundShoe
             }
 
+            override suspend fun putGoal(serverUrl: String, accessToken: String, period: GoalPeriod, targetKm: Double): Double = error("unused")
+            override suspend fun getShoes(serverUrl: String, accessToken: String, status: ShoeStatus, limit: Int, offset: Int): ShoeListData = error("unused")
+            override suspend fun getShoe(serverUrl: String, accessToken: String, shoeId: String): ShoeItem = error("unused")
+            override suspend fun createShoe(serverUrl: String, accessToken: String, draft: ShoeDraft): ShoeItem = error("unused")
+            override suspend fun updateShoe(serverUrl: String, accessToken: String, shoeId: String, draft: ShoeDraft?, retired: Boolean?): ShoeItem = error("unused")
+            override suspend fun deleteShoe(serverUrl: String, accessToken: String, shoeId: String): Unit = error("unused")
             override suspend fun getActiveShoes(serverUrl: String, accessToken: String, limit: Int, offset: Int): ShoeListData {
                 assertEquals("acc-fresh", accessToken)
                 return ShoeListData(emptyList(), 0, limit, offset)

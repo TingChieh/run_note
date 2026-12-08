@@ -58,10 +58,35 @@ class CachingCompanionRepository(
             remote.getStreaks()
         }
 
-    override suspend fun getGoals(): RunningGoalsData =
-        snapshotted("goals", RunningGoalsData.serializer()) {
-            remote.getGoals()
+    // A goal read that started before a save can finish after it; it must not store the old targets.
+    private val goalCacheLock = Any()
+    private var goalSaves = 0
+
+    override suspend fun getGoals(): RunningGoalsData {
+        val savesBefore = synchronized(goalCacheLock) { goalSaves }
+        val serializer = RunningGoalsData.serializer()
+        return networkFirst(
+            fetch = { remote.getGoals() },
+            store = { lease, value ->
+                synchronized(goalCacheLock) {
+                    if (savesBefore == goalSaves) cache.writeSnapshot(lease, KEY_GOALS, serializer, value)
+                }
+            },
+            load = { cache.readSnapshot(it, KEY_GOALS, serializer) },
+        )
+    }
+
+    override suspend fun putGoal(period: GoalPeriod, targetKm: Double): Double {
+        val lease = cache.currentLease()
+        val saved = remote.putGoal(period, targetKm)
+        cacheIo {
+            synchronized(goalCacheLock) {
+                goalSaves++
+                if (lease != null) cache.invalidateSnapshotPrefixes(lease, listOf(KEY_GOALS))
+            }
         }
+        return saved
+    }
 
     override suspend fun getActivities(
         limit: Int,
@@ -144,7 +169,7 @@ class CachingCompanionRepository(
         _servingCache.value = false
     }
 
-    // Shoe binding and active shoes are online-only; never cached in AccountCacheStore.
+    // Shoes and shoe bindings are online-only; never cached in AccountCacheStore.
     override suspend fun getActivityShoe(activityId: String): ShoeBindingData =
         remote.getActivityShoe(activityId)
 
@@ -167,6 +192,26 @@ class CachingCompanionRepository(
 
     override suspend fun getActiveShoes(limit: Int, offset: Int): ShoeListData =
         remote.getActiveShoes(limit = limit, offset = offset)
+
+    override suspend fun getShoes(status: ShoeStatus, limit: Int, offset: Int): ShoeListData =
+        remote.getShoes(status, limit, offset)
+
+    override suspend fun getShoe(shoeId: String): ShoeItem = remote.getShoe(shoeId)
+
+    override suspend fun createShoe(draft: ShoeDraft): ShoeItem = remote.createShoe(draft)
+
+    override suspend fun updateShoe(shoeId: String, draft: ShoeDraft?, retired: Boolean?): ShoeItem =
+        remote.updateShoe(shoeId, draft, retired)
+
+    override suspend fun deleteShoe(shoeId: String) {
+        val lease = cache.currentLease()
+        remote.deleteShoe(shoeId)
+        if (lease != null) {
+            cacheIo {
+                cache.invalidateSnapshotPrefixes(lease, listOf(AccountCacheStore.ACTIVITY_PAGE_SNAPSHOT_PREFIX))
+            }
+        }
+    }
 
     override suspend fun getFootprints(
         dateFrom: String,
@@ -261,6 +306,7 @@ class CachingCompanionRepository(
 
     internal companion object {
         const val KEY_CATEGORIES = "categories"
+        const val KEY_GOALS = "goals"
 
         fun activityPageSnapshotKey(
             limit: Int,

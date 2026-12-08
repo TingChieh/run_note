@@ -1,5 +1,8 @@
 package com.tingchieh.runnote.ui.activity
 
+import com.tingchieh.runnote.data.ShoeStatus
+import com.tingchieh.runnote.data.ShoeDraft
+import com.tingchieh.runnote.data.GoalPeriod
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SheetState
@@ -330,6 +333,37 @@ class ActivityEditTest {
         composeRule.onNodeWithTag("activity_edit_sheet").assertDoesNotExist()
         composeRule.onNodeWithTag("activity_detail_back_button").performClick()
         assertEquals(1, backCalls)
+    }
+
+    @Test
+    fun manageShoesEntryIsReachableFromTheRowAndTheEmptyPicker() {
+        var manageCalls = 0
+        composeRule.setContent {
+            RunNoteTheme(darkTheme = false) {
+                ActivityDetailScreen(
+                    state = ActivityDetailUiState(
+                        activityId = actId1,
+                        activity = Loadable.Content(sampleActivity(hasRoute = false)),
+                        route = RouteLoadState.NoRoute,
+                        shoeBinding = ShoeBindingLoadState.Content(ShoeBindingData(null)),
+                        activeShoes = ActiveShoesLoadState.Content(emptyList()),
+                    ),
+                    onBack = {},
+                    onRetryDetail = {},
+                    onRetryRoute = {},
+                    onManageShoes = { manageCalls++ },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("activity_detail_manage_shoes").performScrollTo().performClick()
+        assertEquals(1, manageCalls)
+
+        composeRule.onNodeWithTag("activity_detail_shoe_row").performScrollTo().performClick()
+        composeRule.onNodeWithTag("shoe_picker_manage_shoes")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        assertEquals(2, manageCalls)
+        composeRule.onNodeWithTag("activity_shoe_picker_sheet").assertDoesNotExist()
     }
 
     @Test
@@ -1392,6 +1426,12 @@ class ActivityEditTest {
             return ShoeBindingData(currentShoe)
         }
 
+        override suspend fun putGoal(period: GoalPeriod, targetKm: Double): Double = error("unused")
+        override suspend fun getShoes(status: ShoeStatus, limit: Int, offset: Int): ShoeListData = error("unused")
+        override suspend fun getShoe(shoeId: String): ShoeItem = error("unused")
+        override suspend fun createShoe(draft: ShoeDraft): ShoeItem = error("unused")
+        override suspend fun updateShoe(shoeId: String, draft: ShoeDraft?, retired: Boolean?): ShoeItem = error("unused")
+        override suspend fun deleteShoe(shoeId: String): Unit = error("unused")
         override suspend fun getActiveShoes(limit: Int, offset: Int): ShoeListData =
             ShoeListData(emptyList(), 0, limit, offset)
 

@@ -1,5 +1,10 @@
 package com.tingchieh.runnote.data
 
+import com.tingchieh.runnote.data.ShoeStatus
+import com.tingchieh.runnote.data.ShoeListData
+import com.tingchieh.runnote.data.ShoeItem
+import com.tingchieh.runnote.data.ShoeDraft
+import com.tingchieh.runnote.data.GoalPeriod
 import com.tingchieh.runnote.auth.MobileAuthApi
 import com.tingchieh.runnote.auth.MobileAuthData
 import com.tingchieh.runnote.auth.MobileAuthRepository
@@ -198,6 +203,12 @@ class OwnerHealthAuthTest {
         override suspend fun deleteActivity(serverUrl: String, accessToken: String, activityId: String) = error("unused")
         override suspend fun getActivityShoe(serverUrl: String, accessToken: String, activityId: String) = error("unused")
         override suspend fun bindActivityShoe(serverUrl: String, accessToken: String, activityId: String, shoeId: String?) = error("unused")
+        override suspend fun putGoal(serverUrl: String, accessToken: String, period: GoalPeriod, targetKm: Double): Double = error("unused")
+        override suspend fun getShoes(serverUrl: String, accessToken: String, status: ShoeStatus, limit: Int, offset: Int): ShoeListData = error("unused")
+        override suspend fun getShoe(serverUrl: String, accessToken: String, shoeId: String): ShoeItem = error("unused")
+        override suspend fun createShoe(serverUrl: String, accessToken: String, draft: ShoeDraft): ShoeItem = error("unused")
+        override suspend fun updateShoe(serverUrl: String, accessToken: String, shoeId: String, draft: ShoeDraft?, retired: Boolean?): ShoeItem = error("unused")
+        override suspend fun deleteShoe(serverUrl: String, accessToken: String, shoeId: String): Unit = error("unused")
         override suspend fun getActiveShoes(serverUrl: String, accessToken: String, limit: Int, offset: Int) = error("unused")
         override suspend fun getFootprints(serverUrl: String, accessToken: String, dateFrom: String, dateTo: String, mode: FootprintMode) = error("unused")
         override suspend fun getAllFootprints(serverUrl: String, accessToken: String, mode: FootprintMode) = error("unused")

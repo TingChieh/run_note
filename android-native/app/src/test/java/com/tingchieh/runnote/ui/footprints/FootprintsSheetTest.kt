@@ -1,5 +1,9 @@
 package com.tingchieh.runnote.ui.footprints
 
+import com.tingchieh.runnote.data.ShoeStatus
+import com.tingchieh.runnote.data.ShoeItem
+import com.tingchieh.runnote.data.ShoeDraft
+import com.tingchieh.runnote.data.GoalPeriod
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -560,6 +564,12 @@ class FootprintsSheetTest {
         override suspend fun deleteActivity(activityId: String) = error("unused")
         override suspend fun getActivityShoe(activityId: String) = ShoeBindingData(null)
         override suspend fun bindActivityShoe(activityId: String, shoeId: String?) = ShoeBindingData(null)
+        override suspend fun putGoal(period: GoalPeriod, targetKm: Double): Double = error("unused")
+        override suspend fun getShoes(status: ShoeStatus, limit: Int, offset: Int): ShoeListData = error("unused")
+        override suspend fun getShoe(shoeId: String): ShoeItem = error("unused")
+        override suspend fun createShoe(draft: ShoeDraft): ShoeItem = error("unused")
+        override suspend fun updateShoe(shoeId: String, draft: ShoeDraft?, retired: Boolean?): ShoeItem = error("unused")
+        override suspend fun deleteShoe(shoeId: String): Unit = error("unused")
         override suspend fun getActiveShoes(limit: Int, offset: Int) = ShoeListData(emptyList(), 0, limit, offset)
         override suspend fun getFootprints(dateFrom: String, dateTo: String, mode: FootprintMode) =
             footprintCollection(mode)

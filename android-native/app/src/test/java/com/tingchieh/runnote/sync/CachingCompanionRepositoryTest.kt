@@ -1,5 +1,10 @@
 package com.tingchieh.runnote.sync
 
+import com.tingchieh.runnote.data.ShoeStatus
+import com.tingchieh.runnote.data.ShoeListData
+import com.tingchieh.runnote.data.ShoeItem
+import com.tingchieh.runnote.data.ShoeDraft
+import com.tingchieh.runnote.data.GoalPeriod
 import com.tingchieh.runnote.cache.AccountCacheStore
 import com.tingchieh.runnote.data.ActivityItem
 import com.tingchieh.runnote.data.ActivityListData
@@ -28,7 +33,10 @@ import com.tingchieh.runnote.testing.activity
 import com.tingchieh.runnote.testing.inMemoryCache
 import com.tingchieh.runnote.testing.synced
 import com.tingchieh.runnote.testing.uuid
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -75,7 +83,12 @@ class CachingCompanionRepositoryTest {
         override suspend fun getTrends(dateFrom: String, dateTo: String, period: String): TrendsData = answer(null)
         override suspend fun getCalendar(year: Int): CalendarData = answer(calendars[year])
         override suspend fun getStreaks(): StreaksData = answer(streaks)
-        override suspend fun getGoals(): RunningGoalsData = answer(goals)
+        var goalsGate: CompletableDeferred<Unit>? = null
+        override suspend fun getGoals(): RunningGoalsData {
+            val value = answer(goals)
+            goalsGate?.await()
+            return value
+        }
         override suspend fun getActivities(limit: Int, offset: Int, category: String?, activityMonth: String?): ActivityListData {
             failure?.let { throw it }
             return activitiesProvider?.invoke(limit, offset, category, activityMonth) ?: activities
@@ -95,6 +108,14 @@ class CachingCompanionRepositoryTest {
         override suspend fun bindActivityShoe(activityId: String, shoeId: String?): com.tingchieh.runnote.data.ShoeBindingData {
             failure?.let { throw it }
             return bindShoeHandler?.invoke(activityId, shoeId) ?: answer(shoeBinding)
+        }
+        override suspend fun putGoal(period: GoalPeriod, targetKm: Double): Double = answer(targetKm)
+        override suspend fun getShoes(status: ShoeStatus, limit: Int, offset: Int): ShoeListData = answer(activeShoes)
+        override suspend fun getShoe(shoeId: String): ShoeItem = error("unused")
+        override suspend fun createShoe(draft: ShoeDraft): ShoeItem = error("unused")
+        override suspend fun updateShoe(shoeId: String, draft: ShoeDraft?, retired: Boolean?): ShoeItem = error("unused")
+        override suspend fun deleteShoe(shoeId: String) {
+            failure?.let { throw it }
         }
         override suspend fun getActiveShoes(limit: Int, offset: Int): com.tingchieh.runnote.data.ShoeListData = answer(activeShoes)
         override suspend fun getFootprints(dateFrom: String, dateTo: String, mode: FootprintMode): FootprintCollectionData = answer(null)
@@ -135,6 +156,63 @@ class CachingCompanionRepositoryTest {
         remote.summary = summary.copy(activityCount = 3)
         assertEquals(3, repo.getSummary().activityCount)
         assertFalse("server wins as soon as it answers", repo.servingCache.value)
+    }
+
+    @Test
+    fun aSavedGoalDropsTheCachedTargetsAndAFailedSaveDoesNot() = runTest {
+        remote.goals = RunningGoalsData(week = 20.0)
+        repo.getGoals()
+
+        remote.failure = CompanionApiException.NetworkError("断网")
+        assertTrue(runCatching { repo.putGoal(GoalPeriod.WEEK, 30.0) }.isFailure)
+        assertEquals(20.0, repo.getGoals().week!!, 0.0)
+
+        remote.failure = null
+        repo.putGoal(GoalPeriod.WEEK, 30.0)
+        remote.failure = CompanionApiException.NetworkError("断网")
+        assertTrue(
+            "the old target must not come back from the cache",
+            runCatching { repo.getGoals() }.exceptionOrNull() is CompanionApiException.NetworkError,
+        )
+    }
+
+    @Test
+    fun aGoalReadStillInFlightDuringASaveDoesNotCacheTheOldTargets() = runTest {
+        remote.goals = RunningGoalsData(week = 20.0)
+        remote.goalsGate = CompletableDeferred()
+        val slowRead = async(start = CoroutineStart.UNDISPATCHED) { repo.getGoals() }
+
+        repo.putGoal(GoalPeriod.WEEK, 30.0)
+        remote.goalsGate!!.complete(Unit)
+        assertEquals(20.0, slowRead.await().week!!, 0.0)
+
+        remote.failure = CompanionApiException.NetworkError("断网")
+        assertTrue(runCatching { repo.getGoals() }.exceptionOrNull() is CompanionApiException.NetworkError)
+
+        // A read that starts after the save is cached as usual.
+        remote.failure = null
+        remote.goals = RunningGoalsData(week = 30.0)
+        remote.goalsGate = null
+        repo.getGoals()
+        remote.failure = CompanionApiException.NetworkError("断网")
+        assertEquals(30.0, repo.getGoals().week!!, 0.0)
+    }
+
+    @Test
+    fun shoesAreOnlineOnlyAndDeletingDropsCachedActivityPages() = runTest {
+        repo.getShoes(ShoeStatus.ACTIVE)
+        remote.activities = ActivityListData(listOf(activity(1)), 1, 20, 0)
+        repo.getActivities(20, 0, null)
+
+        remote.failure = CompanionApiException.NetworkError("断网")
+        assertTrue(runCatching { repo.getShoes(ShoeStatus.ACTIVE) }.isFailure)
+        assertTrue(runCatching { repo.deleteShoe(uuid(9)) }.isFailure)
+        assertEquals(1, repo.getActivities(20, 0, null).total)
+
+        remote.failure = null
+        repo.deleteShoe(uuid(9))
+        remote.failure = CompanionApiException.NetworkError("断网")
+        assertTrue(runCatching { repo.getActivities(20, 0, null) }.isFailure)
     }
 
     @Test

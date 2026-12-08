@@ -62,3 +62,23 @@ data class ShoeListData(
     val hasMore: Boolean
         get() = offset + items.size < total
 }
+
+/** `status` filter of `GET /api/v1/me/shoes`. */
+enum class ShoeStatus(val wireValue: String) {
+    ACTIVE("active"),
+    RETIRED("retired"),
+}
+
+/**
+ * Every editable shoe field, as the backend takes them: distances are metre decimal strings and a
+ * null optional field clears it.
+ */
+data class ShoeDraft(
+    val name: String,
+    val brand: String? = null,
+    val model: String? = null,
+    val notes: String? = null,
+    val purchasedOn: String? = null,
+    val initialDistanceM: String = "0",
+    val replacementDistanceM: String? = null,
+)

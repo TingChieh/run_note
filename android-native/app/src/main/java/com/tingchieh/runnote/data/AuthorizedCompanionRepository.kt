@@ -48,6 +48,8 @@ interface CompanionRepository {
     suspend fun getCalendar(year: Int): CalendarData
     suspend fun getStreaks(): StreaksData
     suspend fun getGoals(): RunningGoalsData
+    /** Returns the target the server stored. Goals cannot be cleared: there is no delete route. */
+    suspend fun putGoal(period: GoalPeriod, targetKm: Double): Double
     suspend fun getActivities(
         limit: Int = 20,
         offset: Int = 0,
@@ -62,6 +64,11 @@ interface CompanionRepository {
     suspend fun getActivityShoe(activityId: String): ShoeBindingData
     suspend fun bindActivityShoe(activityId: String, shoeId: String?): ShoeBindingData
     suspend fun getActiveShoes(limit: Int = 100, offset: Int = 0): ShoeListData
+    suspend fun getShoes(status: ShoeStatus, limit: Int = 100, offset: Int = 0): ShoeListData
+    suspend fun getShoe(shoeId: String): ShoeItem
+    suspend fun createShoe(draft: ShoeDraft): ShoeItem
+    suspend fun updateShoe(shoeId: String, draft: ShoeDraft? = null, retired: Boolean? = null): ShoeItem
+    suspend fun deleteShoe(shoeId: String)
     suspend fun getFootprints(dateFrom: String, dateTo: String, mode: FootprintMode): FootprintCollectionData
     suspend fun getAllFootprints(mode: FootprintMode): AllFootprintsData
     suspend fun getFootprintProvinces(year: Int? = null): ProvinceSummaryData
@@ -295,6 +302,30 @@ class AuthorizedCompanionRepository(
                 accessToken = session.accessToken,
             )
         }
+
+    override suspend fun putGoal(period: GoalPeriod, targetKm: Double): Double =
+        withAuthorizedSession { session ->
+            api.putGoal(session.serverUrl, session.accessToken, period, targetKm)
+        }
+
+    override suspend fun getShoes(status: ShoeStatus, limit: Int, offset: Int): ShoeListData =
+        withAuthorizedSession { session ->
+            api.getShoes(session.serverUrl, session.accessToken, status, limit, offset)
+        }
+
+    override suspend fun getShoe(shoeId: String): ShoeItem =
+        withAuthorizedSession { session -> api.getShoe(session.serverUrl, session.accessToken, shoeId) }
+
+    override suspend fun createShoe(draft: ShoeDraft): ShoeItem =
+        withAuthorizedSession { session -> api.createShoe(session.serverUrl, session.accessToken, draft) }
+
+    override suspend fun updateShoe(shoeId: String, draft: ShoeDraft?, retired: Boolean?): ShoeItem =
+        withAuthorizedSession { session ->
+            api.updateShoe(session.serverUrl, session.accessToken, shoeId, draft, retired)
+        }
+
+    override suspend fun deleteShoe(shoeId: String) =
+        withAuthorizedSession { session -> api.deleteShoe(session.serverUrl, session.accessToken, shoeId) }
 
     override suspend fun getActivities(
         limit: Int,

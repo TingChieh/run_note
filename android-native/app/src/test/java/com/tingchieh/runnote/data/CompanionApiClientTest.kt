@@ -794,6 +794,150 @@ class CompanionApiClientTest {
         assertTrue(runCatching { api.getActiveShoes(baseUrl, "tok", limit = 0) }.exceptionOrNull() is CompanionApiException.Validation)
     }
 
+    private fun enqueueData(data: String, code: Int = 200) {
+        server.enqueue(MockResponse().setResponseCode(code).setBody("""{"data":$data,"error":null,"meta":{}}"""))
+    }
+
+    private fun enqueueError(status: Int, code: String, message: String) {
+        server.enqueue(
+            MockResponse().setResponseCode(status)
+                .setBody("""{"data":null,"error":{"code":"$code","message":"$message"},"meta":{}}"""),
+        )
+    }
+
+    private fun shoeJson(id: String, retiredOn: String = "null") = """
+        {"id":"$id","name":"飞马 41","brand":"Nike","model":null,"notes":null,"purchased_on":"2026-03-01",
+         "retired_on":$retiredOn,"initial_distance_m":"12500.000","replacement_distance_m":"800000.000",
+         "activity_distance_m":"5000.000","total_distance_m":"17500.000","activity_count":2,"reminder":null,
+         "remaining_distance_m":null,"created_at":"2026-03-01T00:00:00Z","updated_at":"2026-03-02T00:00:00Z"}
+    """.trimIndent()
+
+    @Test
+    fun putGoalSendsANumberToThePeriodAndChecksTheEcho() = runTest {
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        enqueueData("""{"period":"week","target_km":42.5}""")
+        assertEquals(42.5, api.putGoal(baseUrl, "tok", GoalPeriod.WEEK, 42.5), 0.0)
+        val request = server.takeRequest()
+        assertEquals("PUT", request.method)
+        assertEquals("/api/v1/me/running-goals/week", request.path)
+        assertEquals("""{"target_km":42.5}""", request.body.readUtf8())
+
+        enqueueData("""{"period":"year","target_km":100000.0}""")
+        api.putGoal(baseUrl, "tok", GoalPeriod.YEAR, 100_000.0)
+        assertEquals("""{"target_km":100000.0}""", server.takeRequest().body.readUtf8())
+
+        enqueueData("""{"period":"month","target_km":10}""")
+        assertTrue(
+            runCatching { api.putGoal(baseUrl, "tok", GoalPeriod.WEEK, 10.0) }.exceptionOrNull()
+                is CompanionApiException.InvalidResponse,
+        )
+        server.takeRequest()
+
+        enqueueError(422, "VALIDATION_ERROR", "请求参数无效")
+        val rejected = runCatching { api.putGoal(baseUrl, "tok", GoalPeriod.WEEK, 10.0) }.exceptionOrNull()
+        assertEquals("请求参数无效", (rejected as CompanionApiException.Validation).message)
+
+        val sent = server.requestCount
+        for (bad in listOf(0.0, -1.0, 100_000.1, Double.NaN)) {
+            assertTrue(
+                runCatching { api.putGoal(baseUrl, "tok", GoalPeriod.WEEK, bad) }.exceptionOrNull()
+                    is CompanionApiException.Validation,
+            )
+        }
+        assertEquals(sent, server.requestCount)
+    }
+
+    @Test
+    fun shoeReadsAndWritesFollowTheBackendContract() = runTest {
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val id = "22222222-2222-4222-8222-222222222222"
+
+        enqueueData("""{"items":[${shoeJson(id, "\"2026-05-01\"")}],"total":1,"limit":100,"offset":0}""")
+        val retired = api.getShoes(baseUrl, "tok", ShoeStatus.RETIRED)
+        assertEquals("/api/v1/me/shoes?status=retired&order=reminder&limit=100&offset=0", server.takeRequest().path)
+        assertTrue(retired.items.single().isRetired)
+
+        enqueueData(shoeJson(id))
+        val shoe = api.getShoe(baseUrl, "tok", id)
+        assertEquals("/api/v1/me/shoes/$id", server.takeRequest().path)
+        assertEquals(12_500.0, shoe.initialDistanceM, 0.0)
+        assertEquals(2, shoe.activityCount)
+
+        enqueueData(shoeJson(id), code = 201)
+        api.createShoe(
+            baseUrl,
+            "tok",
+            ShoeDraft(name = "飞马 41", brand = "Nike", initialDistanceM = "12500", replacementDistanceM = "800000"),
+        )
+        val create = server.takeRequest()
+        assertEquals("POST", create.method)
+        assertEquals("/api/v1/me/shoes", create.path)
+        assertEquals(
+            """{"name":"飞马 41","brand":"Nike","model":null,"notes":null,"purchased_on":null,""" +
+                """"initial_distance_m":"12500","replacement_distance_m":"800000"}""",
+            create.body.readUtf8(),
+        )
+
+        enqueueData(shoeJson(id))
+        api.updateShoe(baseUrl, "tok", id, draft = ShoeDraft(name = "改名", purchasedOn = "2026-03-01"))
+        val patch = server.takeRequest()
+        assertEquals("PATCH", patch.method)
+        assertEquals("/api/v1/me/shoes/$id", patch.path)
+        val body = patch.body.readUtf8()
+        assertTrue(body.contains(""""replacement_distance_m":null"""))
+        assertFalse("an edit must not change the retired state", body.contains("retired"))
+
+        enqueueData(shoeJson(id, "\"2026-12-01\""))
+        assertTrue(api.updateShoe(baseUrl, "tok", id, retired = true).isRetired)
+        assertEquals("""{"retired":true}""", server.takeRequest().body.readUtf8())
+
+        enqueueData(shoeJson(id))
+        api.updateShoe(baseUrl, "tok", id, retired = false)
+        assertEquals("""{"retired":false}""", server.takeRequest().body.readUtf8())
+
+        enqueueData("""{"deleted":true}""")
+        api.deleteShoe(baseUrl, "tok", id)
+        val delete = server.takeRequest()
+        assertEquals("DELETE", delete.method)
+        assertEquals("/api/v1/me/shoes/$id", delete.path)
+    }
+
+    @Test
+    fun shoeErrorsKeepTheServerMessage() = runTest {
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val id = "22222222-2222-4222-8222-222222222222"
+
+        enqueueError(409, "SHOE_IN_USE", "仍有关联活动，请先解绑或退役跑鞋")
+        val inUse = runCatching { api.deleteShoe(baseUrl, "tok", id) }.exceptionOrNull()
+        assertEquals("SHOE_IN_USE", (inUse as CompanionApiException.ServerError).code)
+        assertEquals("仍有关联活动，请先解绑或退役跑鞋", inUse.message)
+
+        enqueueError(422, "SHOE_DATE_ORDER", "购入日期不能晚于退役日期")
+        val order = runCatching { api.updateShoe(baseUrl, "tok", id, retired = true) }.exceptionOrNull()
+        assertEquals("购入日期不能晚于退役日期", (order as CompanionApiException.Validation).message)
+
+        enqueueError(404, "RESOURCE_NOT_FOUND", "跑鞋不存在")
+        val gone = runCatching { api.getShoe(baseUrl, "tok", id) }.exceptionOrNull()
+        assertEquals("跑鞋不存在", (gone as CompanionApiException.NotFound).message)
+
+        enqueueData(shoeJson("33333333-3333-4333-8333-333333333333"))
+        assertTrue(
+            runCatching { api.getShoe(baseUrl, "tok", id) }.exceptionOrNull()
+                is CompanionApiException.InvalidResponse,
+        )
+
+        val sent = server.requestCount
+        assertTrue(
+            runCatching { api.deleteShoe(baseUrl, "tok", "../me") }.exceptionOrNull()
+                is CompanionApiException.NotFound,
+        )
+        assertTrue(
+            runCatching { api.updateShoe(baseUrl, "tok", id) }.exceptionOrNull()
+                is CompanionApiException.Validation,
+        )
+        assertEquals(sent, server.requestCount)
+    }
+
     @Test
     fun updateActivityCountsSupplementaryUnicodeCodePointsAtLimits() = runTest {
         val baseUrl = server.url("/").toString().trimEnd('/')
