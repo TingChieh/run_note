@@ -83,6 +83,7 @@ import com.tingchieh.runnote.ui.theme.RunNoteTheme
 import com.tingchieh.runnote.ui.trends.WellbeingTrendsRoute
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.time.Clock
 import java.time.LocalDate
 
 enum class CompanionTab(
@@ -132,6 +133,7 @@ fun CompanionShell(
     appearanceStore: AppearancePreferenceStore? = null,
     onProfileUpdated: (MobileUser) -> Unit = {},
     onPasswordChanged: () -> Unit = {},
+    dashboardClock: Clock = Clock.systemDefaultZone(),
 ) {
     val fixed = RunNoteTheme.fixed
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -162,6 +164,7 @@ fun CompanionShell(
     }
     val activeStoreOwner = sessionViewModelStoreOwner ?: requireNotNull(localFallbackStoreOwner)
 
+    val healthAvailable = healthDataSource != null || dailyHealthSupport != null
     val sessionKey = "${authState.authSessionEpoch}|${authState.session.serverUrl}|${authState.session.user.id}"
     DisposableEffect(sessionKey) {
         onDispose { AvatarBitmapMemoryCache.clear() }
@@ -169,8 +172,18 @@ fun CompanionShell(
     val dashboardVm: DashboardViewModel = viewModel(
         viewModelStoreOwner = activeStoreOwner,
         key = "dashboard_$sessionKey",
-        factory = DashboardViewModel.factory(repository),
+        factory = DashboardViewModel.factory(
+            repository = repository,
+            timezoneId = authState.session.user.timezone,
+            healthDataSource = healthDataSource,
+            healthAvailable = healthAvailable,
+            clock = dashboardClock,
+        ),
     )
+    val dashboardState by dashboardVm.uiState.collectAsStateWithLifecycle()
+    LaunchedEffect(authState.session.user.timezone) {
+        dashboardVm.updateTimezone(authState.session.user.timezone)
+    }
     val activitiesVm: ActivitiesViewModel = viewModel(
         viewModelStoreOwner = activeStoreOwner,
         key = "activities_$sessionKey",
@@ -234,7 +247,25 @@ fun CompanionShell(
         }
     }
 
-    val healthAvailable = healthDataSource != null || dailyHealthSupport != null
+    val isOnTodayRoute = currentRoute == null || currentRoute == CompanionTab.Dashboard.route
+    LaunchedEffect(dashboardState.refreshErrorEvent, isOnTodayRoute, isFullScreenRecord) {
+        val event = dashboardState.refreshErrorEvent ?: return@LaunchedEffect
+        if (isFullScreenRecord || !isOnTodayRoute) {
+            dashboardVm.dismissRefreshError(event.id)
+            return@LaunchedEffect
+        }
+        val result = snackbarHostState.showSnackbar(
+            message = event.message,
+            actionLabel = "重试",
+            duration = SnackbarDuration.Short,
+        )
+        dashboardVm.dismissRefreshError(event.id)
+        if (result == SnackbarResult.ActionPerformed) {
+            dashboardVm.refresh()
+            requestSync()
+        }
+    }
+
     val visibleTabs = remember(healthAvailable) {
         if (healthAvailable) {
             CompanionTab.entries
@@ -525,6 +556,7 @@ fun CompanionShell(
             val activeTab = visibleTabs.firstOrNull { it.route == currentRoute } ?: CompanionTab.Dashboard
             RunNoteTopBarConfig(
                 title = activeTab.label,
+                subtitle = if (activeTab == CompanionTab.Dashboard) dashboardState.todaySubtitle else null,
                 actions = listOfNotNull(footprintsTopBarAction, syncAction, refreshAction),
             )
         }
@@ -601,24 +633,35 @@ fun CompanionShell(
                 },
             ) {
                 composable(CompanionTab.Dashboard.route) {
-                    val state by dashboardVm.uiState.collectAsStateWithLifecycle()
+                    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { dashboardVm.onTodayVisible() }
+                    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { dashboardVm.onHealthHidden() }
+                    DisposableEffect(dashboardVm) {
+                        onDispose { dashboardVm.onHealthHidden() }
+                    }
                     DashboardScreen(
-                        state = state,
-                        onPreviousYear = dashboardVm::previousYear,
-                        onNextYear = dashboardVm::nextYear,
+                        state = dashboardState,
                         onRefresh = {
                             dashboardVm.refresh()
                             requestSync()
                         },
-                        onOpenHealth = openHealth,
-                        onOpenFootprints = openFootprints,
-                        scrollToTopTrigger = dashboardScrollToTopTrigger,
-                        onRetryYearSummary = dashboardVm::retryYearSummary,
-                        onRetryAllTimeSummary = dashboardVm::retryAllTimeSummary,
-                        onRetryTrends = dashboardVm::retryMonthlyTrends,
+                        onRetryWeekSummary = dashboardVm::retryWeekSummary,
+                        onRetryWeeklyGoal = dashboardVm::retryWeeklyGoal,
+                        onRetryStreaks = dashboardVm::retryStreaks,
+                        onRetryCalendar = dashboardVm::retryCalendar,
                         onRetryRecentActivities = dashboardVm::retryRecentActivities,
+                        onRetryFootprintProvinces = dashboardVm::retryFootprintProvinces,
+                        onRetryHealth = dashboardVm::retryHealth,
+                        onSelectDayBar = dashboardVm::selectDayBar,
                         onActivityClick = openActivityDetail,
                         onViewAllActivities = { navigateToTab(CompanionTab.Activities) },
+                        onStartRun = openRecord,
+                        onOpenHealth = openHealth,
+                        onOpenFootprints = openFootprints,
+                        isOffline = (syncState?.isOffline == true) || servingCache,
+                        lastSyncLabel = syncState?.let { formatSyncTime(it.lastSuccessAtMs) },
+                        onDismissRefreshError = dashboardVm::dismissRefreshError,
+                        externalSnackbarManaged = true,
+                        scrollToTopTrigger = dashboardScrollToTopTrigger,
                     )
                 }
 

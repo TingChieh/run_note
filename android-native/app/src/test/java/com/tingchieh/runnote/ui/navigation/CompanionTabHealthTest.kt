@@ -148,6 +148,37 @@ class CompanionTabHealthTest {
         override suspend fun getTrends(dateFrom: String, dateTo: String, period: String) =
             TrendsData(period, dateFrom, dateTo, emptyList())
 
+        override suspend fun getCalendar(year: Int) =
+            com.tingchieh.runnote.data.CalendarData(
+                year = year,
+                metric = "distance",
+                days = listOf(
+                    com.tingchieh.runnote.data.CalendarDayData(
+                        date = "$year-10-13",
+                        activityCount = activities.size,
+                        distanceM = activities.sumOf { it.distanceM },
+                        durationSumSeconds = activities.sumOf { it.elapsedSeconds ?: 0.0 },
+                        knownDurationCount = activities.size,
+                        missingDurationCount = 0,
+                    ),
+                ),
+                activityCount = activities.size,
+                distanceM = activities.sumOf { it.distanceM },
+            )
+
+        override suspend fun getStreaks() =
+            com.tingchieh.runnote.data.StreaksData(
+                today = "2026-10-13",
+                currentDays = 2,
+                longestDays = 5,
+                currentWeeks = 3,
+                longestWeeks = 4,
+                week = emptyList(),
+            )
+
+        override suspend fun getGoals() =
+            com.tingchieh.runnote.data.RunningGoalsData(week = 30.0)
+
         override suspend fun getActivities(limit: Int, offset: Int, category: String?): ActivityListData {
             val filtered = if (category == null) activities else activities.filter { it.category == category }
             return ActivityListData(filtered.drop(offset).take(limit), filtered.size, limit, offset)
@@ -213,8 +244,10 @@ class CompanionTabHealthTest {
         override suspend fun changePassword(current: String, new: String) = error("unused")
     }
 
-    private fun fakeHealthSource(): HealthDataSource = object : HealthDataSource {
-        override fun availability() = HealthAvailability.UNSUPPORTED
+    private fun fakeHealthSource(
+        availability: HealthAvailability = HealthAvailability.UNSUPPORTED,
+    ): HealthDataSource = object : HealthDataSource {
+        override fun availability() = availability
         override suspend fun grantedPermissions() = emptySet<String>()
         override suspend fun read(metric: HealthMetric, window: HealthDayWindow): HealthReading? = null
     }
@@ -288,7 +321,7 @@ class CompanionTabHealthTest {
 
         // Today must not show a health entry, while Today footprint card still works
         composeRule.onNodeWithTag("dashboard_open_health").assertDoesNotExist()
-        composeRule.onNodeWithTag("today_footprint_card").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("today_footprint_card").performScrollTo().assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("footprints_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("companion_bottom_nav").assertDoesNotExist()
@@ -316,7 +349,7 @@ class CompanionTabHealthTest {
                         repository = fakeRepository(),
                         onRefreshSession = {},
                         onLogout = {},
-                        healthDataSource = fakeHealthSource(),
+                        healthDataSource = fakeHealthSource(HealthAvailability.AVAILABLE),
                         dailyHealthSupport = dailySupport,
                         recordingSupport = fakeRecordingSupport(),
                     )
@@ -370,10 +403,10 @@ class CompanionTabHealthTest {
         composeRule.onNodeWithTag("daily_health_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("companion_bottom_nav").assertIsDisplayed()
 
-        // Today's health button switches cleanly to the Health tab (still top-level, no back button)
+        // Today's health card switches cleanly to the Health tab (still top-level, no back button)
         composeRule.onNodeWithTag("nav_tab_dashboard").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("dashboard_open_health").performClick()
+        composeRule.onNodeWithTag("dashboard_open_health").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("daily_health_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_tab_health").assertIsSelected()
@@ -391,7 +424,7 @@ class CompanionTabHealthTest {
                         repository = fakeRepository(),
                         onRefreshSession = {},
                         onLogout = {},
-                        healthDataSource = fakeHealthSource(),
+                        healthDataSource = fakeHealthSource(HealthAvailability.AVAILABLE),
                         recordingSupport = fakeRecordingSupport(),
                     )
                 }
@@ -399,13 +432,12 @@ class CompanionTabHealthTest {
         }
         composeRule.waitForIdle()
 
-        // 1. From Today: step year back once, open Footprints, pop back -> Today keeps selected year
-        composeRule.onNodeWithTag("year_prev_button").performClick()
+        // 1. From Today: select a 7-day bar, open Footprints, pop back -> Today keeps selected bar state
+        composeRule.onNodeWithTag("today_7day_bar_2").performScrollTo().performClick()
         composeRule.waitForIdle()
-        val yearBeforeFootprints = "2025 年度距离"
-        composeRule.onNodeWithText(yearBeforeFootprints).assertIsDisplayed()
+        composeRule.onNodeWithTag("today_7day_bar_2").assertIsSelected()
 
-        composeRule.onNodeWithTag("today_footprint_card").performClick()
+        composeRule.onNodeWithTag("today_footprint_card").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("footprints_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("companion_bottom_nav").assertDoesNotExist()
@@ -416,7 +448,7 @@ class CompanionTabHealthTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("dashboard_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_tab_dashboard").assertIsSelected()
-        composeRule.onNodeWithText(yearBeforeFootprints).assertIsDisplayed()
+        composeRule.onNodeWithTag("today_7day_bar_2").assertIsSelected()
 
         // 2. From Records: select category filter, open Footprints from top bar, pop back -> Records keeps filter
         composeRule.onNodeWithTag("nav_tab_activities").performClick()
@@ -489,7 +521,7 @@ class CompanionTabHealthTest {
         // Visible on pushed Footprints (Compact, bottom nav hidden)
         composeRule.onNodeWithTag("nav_tab_dashboard").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("today_footprint_card").performClick()
+        composeRule.onNodeWithTag("today_footprint_card").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("footprints_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("companion_bottom_nav").assertDoesNotExist()
@@ -529,7 +561,7 @@ class CompanionTabHealthTest {
                         repository = fakeRepository(activities = multiActivities),
                         onRefreshSession = {},
                         onLogout = {},
-                        healthDataSource = fakeHealthSource(),
+                        healthDataSource = fakeHealthSource(HealthAvailability.AVAILABLE),
                         recordingSupport = fakeRecordingSupport(),
                     )
                 }
@@ -558,17 +590,17 @@ class CompanionTabHealthTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("activity_row_act-01").assertIsDisplayed()
 
-        // 2. Dashboard: scroll down, re-tap Dashboard tab -> today_footprint_card is back at top
+        // 2. Dashboard: scroll down, re-tap Dashboard tab -> week card is back at top
         composeRule.onNodeWithTag("nav_tab_dashboard").performClick()
         composeRule.waitForIdle()
         repeat(4) {
             composeRule.onNode(hasScrollAction()).performTouchInput { swipeUp() }
             composeRule.waitForIdle()
         }
-        composeRule.onNodeWithTag("activity_row_act-05").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_yearly_total").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_tab_dashboard").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("today_footprint_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_week_card").assertIsDisplayed()
     }
 
     @Test
@@ -581,7 +613,7 @@ class CompanionTabHealthTest {
                         repository = fakeRepository(emptyFootprints = true),
                         onRefreshSession = {},
                         onLogout = {},
-                        healthDataSource = fakeHealthSource(),
+                        healthDataSource = fakeHealthSource(HealthAvailability.AVAILABLE),
                         recordingSupport = fakeRecordingSupport(),
                     )
                 }
@@ -607,7 +639,7 @@ class CompanionTabHealthTest {
         // Path 2: Today -> Footprints (empty) -> 查看跑步记录 -> Records, and later tapping 今天 shows Today (not Footprints)
         composeRule.onNodeWithTag("nav_tab_dashboard").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("today_footprint_card").performClick()
+        composeRule.onNodeWithTag("today_footprint_card").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("footprints_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("footprints_empty").performScrollTo().assertIsDisplayed()
@@ -637,7 +669,7 @@ class CompanionTabHealthTest {
                         repository = fakeRepository(),
                         onRefreshSession = {},
                         onLogout = {},
-                        healthDataSource = fakeHealthSource(),
+                        healthDataSource = fakeHealthSource(HealthAvailability.AVAILABLE),
                         recordingSupport = fakeRecordingSupport(),
                     )
                 }
@@ -745,7 +777,7 @@ class CompanionTabHealthTest {
                         repository = fakeRepository(),
                         onRefreshSession = {},
                         onLogout = {},
-                        healthDataSource = fakeHealthSource(),
+                        healthDataSource = fakeHealthSource(HealthAvailability.AVAILABLE),
                         dailyHealthSupport = dailySupport,
                         recordingSupport = fakeRecordingSupport(),
                     )
@@ -821,7 +853,7 @@ class CompanionTabHealthTest {
                         repository = fakeRepository(activities = multiActivities),
                         onRefreshSession = {},
                         onLogout = {},
-                        healthDataSource = fakeHealthSource(),
+                        healthDataSource = fakeHealthSource(HealthAvailability.AVAILABLE),
                         recordingSupport = fakeRecordingSupport(),
                     )
                 }

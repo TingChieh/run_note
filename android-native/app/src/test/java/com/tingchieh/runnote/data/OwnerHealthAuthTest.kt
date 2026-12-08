@@ -187,6 +187,9 @@ class OwnerHealthAuthTest {
     private val unusedReads = object : CompanionApi {
         override suspend fun getSummary(serverUrl: String, accessToken: String, dateFrom: String?, dateTo: String?) = error("unused")
         override suspend fun getTrends(serverUrl: String, accessToken: String, dateFrom: String, dateTo: String, period: String) = error("unused")
+        override suspend fun getCalendar(serverUrl: String, accessToken: String, year: Int) = error("unused")
+        override suspend fun getStreaks(serverUrl: String, accessToken: String) = error("unused")
+        override suspend fun getGoals(serverUrl: String, accessToken: String) = error("unused")
         override suspend fun getActivities(serverUrl: String, accessToken: String, limit: Int, offset: Int, category: String?) = error("unused")
         override suspend fun getActivityCategories(serverUrl: String, accessToken: String) = error("unused")
         override suspend fun getActivityDetail(serverUrl: String, accessToken: String, activityId: String) = error("unused")

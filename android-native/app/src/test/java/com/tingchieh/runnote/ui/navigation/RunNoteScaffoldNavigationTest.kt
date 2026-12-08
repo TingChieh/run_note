@@ -168,6 +168,22 @@ class RunNoteScaffoldNavigationTest {
         }
         override suspend fun getTrends(dateFrom: String, dateTo: String, period: String) =
             TrendsData(period, dateFrom, dateTo, emptyList())
+        override suspend fun getCalendar(year: Int) = com.tingchieh.runnote.data.CalendarData(
+            year = year,
+            metric = "distance",
+            days = emptyList(),
+            activityCount = activities.size,
+            distanceM = activities.sumOf { it.distanceM },
+        )
+        override suspend fun getStreaks() = com.tingchieh.runnote.data.StreaksData(
+            today = "2026-10-13",
+            currentDays = 1,
+            longestDays = 2,
+            currentWeeks = 2,
+            longestWeeks = 3,
+            week = emptyList(),
+        )
+        override suspend fun getGoals() = com.tingchieh.runnote.data.RunningGoalsData(week = 25.0)
         override suspend fun getActivities(limit: Int, offset: Int, category: String?): ActivityListData {
             val filtered = if (category == null) activities else activities.filter { it.category == category }
             val slice = filtered.drop(offset).take(limit)
@@ -304,7 +320,7 @@ class RunNoteScaffoldNavigationTest {
         composeRule.onNodeWithTag("nav_tab_activities").assertIsNotSelected().assertHeightIsAtLeast(48.dp)
         composeRule.onNodeWithTag("nav_tab_health").assertIsNotSelected().assertHeightIsAtLeast(48.dp)
         composeRule.onNodeWithTag("nav_tab_account").assertIsNotSelected().assertHeightIsAtLeast(48.dp)
-        composeRule.onNodeWithTag("today_footprint_card").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        composeRule.onNodeWithTag("today_footprint_card").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
 
         // TopBar refresh action is wired and >=48dp
         val beforeRefresh = summaryCalls.intValue
@@ -444,7 +460,7 @@ class RunNoteScaffoldNavigationTest {
         )
 
         // Push Footprints from Today: only ONE footprints_back button (in TopAppBar), back pops once
-        composeRule.onNodeWithTag("today_footprint_card").performClick()
+        composeRule.onNodeWithTag("today_footprint_card").performScrollTo().performClick()
         composeRule.onNodeWithTag("footprints_screen").assertIsDisplayed()
         composeRule.onAllNodesWithTag("footprints_back").assertCountEquals(1)
         composeRule.onNodeWithTag("companion_bottom_nav").assertDoesNotExist()
@@ -940,14 +956,14 @@ class RunNoteScaffoldNavigationTest {
 
         val fabBounds = composeRule.onNodeWithTag("nav_record").getBoundsInRoot()
 
-        // 1. Dashboard recent runs 5th row scrolls clear above the Compact Extended FAB
+        // 1. Dashboard bottom-most content scrolls clear above the Compact Extended FAB
         repeat(4) {
             composeRule.onNode(hasScrollAction()).performTouchInput { swipeUp() }
             composeRule.waitForIdle()
         }
-        val dashBottomRow = composeRule.onNodeWithTag("activity_row_act-05").getBoundsInRoot()
+        val dashBottomRow = composeRule.onNodeWithTag("today_yearly_total").getBoundsInRoot()
         assertTrue(
-            "Expected scrolled Dashboard 5th row (${dashBottomRow.bottom}) above Compact FAB (${fabBounds.top})",
+            "Expected scrolled Dashboard bottom row (${dashBottomRow.bottom}) above Compact FAB (${fabBounds.top})",
             dashBottomRow.bottom <= fabBounds.top,
         )
 

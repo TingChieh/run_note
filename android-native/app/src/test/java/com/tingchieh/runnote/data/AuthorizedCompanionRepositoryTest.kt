@@ -80,6 +80,10 @@ class AuthorizedCompanionRepositoryTest {
             period: String,
         ): TrendsData = error("unused")
 
+        override suspend fun getCalendar(serverUrl: String, accessToken: String, year: Int): CalendarData = error("unused")
+        override suspend fun getStreaks(serverUrl: String, accessToken: String): StreaksData = error("unused")
+        override suspend fun getGoals(serverUrl: String, accessToken: String): RunningGoalsData = error("unused")
+
         override suspend fun getActivities(
             serverUrl: String,
             accessToken: String,

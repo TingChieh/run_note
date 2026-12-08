@@ -45,6 +45,9 @@ import java.time.LocalDate
 interface CompanionRepository {
     suspend fun getSummary(dateFrom: String? = null, dateTo: String? = null): SummaryData
     suspend fun getTrends(dateFrom: String, dateTo: String, period: String = "month"): TrendsData
+    suspend fun getCalendar(year: Int): CalendarData
+    suspend fun getStreaks(): StreaksData
+    suspend fun getGoals(): RunningGoalsData
     suspend fun getActivities(limit: Int = 20, offset: Int = 0, category: String? = null): ActivityListData
     suspend fun getActivityCategories(): List<String>
     suspend fun getActivityDetail(activityId: String): ActivityItem
@@ -255,6 +258,31 @@ class AuthorizedCompanionRepository(
                 dateFrom = dateFrom,
                 dateTo = dateTo,
                 period = period,
+            )
+        }
+
+    override suspend fun getCalendar(year: Int): CalendarData =
+        withAuthorizedSession { session ->
+            api.getCalendar(
+                serverUrl = session.serverUrl,
+                accessToken = session.accessToken,
+                year = year,
+            )
+        }
+
+    override suspend fun getStreaks(): StreaksData =
+        withAuthorizedSession { session ->
+            api.getStreaks(
+                serverUrl = session.serverUrl,
+                accessToken = session.accessToken,
+            )
+        }
+
+    override suspend fun getGoals(): RunningGoalsData =
+        withAuthorizedSession { session ->
+            api.getGoals(
+                serverUrl = session.serverUrl,
+                accessToken = session.accessToken,
             )
         }
 

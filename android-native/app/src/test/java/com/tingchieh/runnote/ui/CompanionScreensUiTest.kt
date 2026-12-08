@@ -1,6 +1,10 @@
 package com.tingchieh.runnote.ui
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -9,12 +13,22 @@ import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.tingchieh.runnote.auth.AuthUiState
 import com.tingchieh.runnote.auth.AuthViewModel
 import com.tingchieh.runnote.auth.MobileAuthApi
@@ -29,6 +43,8 @@ import com.tingchieh.runnote.data.ActivityRouteData
 import com.tingchieh.runnote.data.ActivityVisibility
 import com.tingchieh.runnote.data.AllFootprintStatus
 import com.tingchieh.runnote.data.AllFootprintsData
+import com.tingchieh.runnote.data.CalendarData
+import com.tingchieh.runnote.data.CalendarDayData
 import com.tingchieh.runnote.data.CompanionRepository
 import com.tingchieh.runnote.data.FootprintCollectionData
 import com.tingchieh.runnote.data.FootprintHeatmapCell
@@ -38,6 +54,8 @@ import com.tingchieh.runnote.data.ProvinceCountData
 import com.tingchieh.runnote.data.ProvinceSummaryData
 import com.tingchieh.runnote.data.RoutePoint
 import com.tingchieh.runnote.data.RouteSegmentData
+import com.tingchieh.runnote.data.RunningGoalsData
+import com.tingchieh.runnote.data.StreaksData
 import com.tingchieh.runnote.data.SummaryData
 import com.tingchieh.runnote.data.TemporalQuality
 import com.tingchieh.runnote.data.TrendBucket
@@ -47,6 +65,7 @@ import com.tingchieh.runnote.health.HealthDataSource
 import com.tingchieh.runnote.health.HealthDayWindow
 import com.tingchieh.runnote.health.HealthMetric
 import com.tingchieh.runnote.health.HealthReading
+import com.tingchieh.runnote.health.SleepDaySummary
 import com.tingchieh.runnote.map.BasemapStatus
 import com.tingchieh.runnote.map.LocalMapRendererMode
 import com.tingchieh.runnote.map.MapRendererMode
@@ -57,7 +76,12 @@ import com.tingchieh.runnote.ui.companion.FootprintScope
 import com.tingchieh.runnote.ui.companion.FootprintsContentState
 import com.tingchieh.runnote.ui.companion.FootprintsUiState
 import com.tingchieh.runnote.ui.companion.Loadable
+import com.tingchieh.runnote.ui.companion.RefreshErrorEvent
 import com.tingchieh.runnote.ui.companion.RouteLoadState
+import com.tingchieh.runnote.ui.companion.SevenDayBar
+import com.tingchieh.runnote.ui.companion.TodayHealthState
+import com.tingchieh.runnote.ui.companion.YearlyTotalSummary
+import com.tingchieh.runnote.ui.health.HealthRowState
 import com.tingchieh.runnote.ui.screens.ActivitiesScreen
 import com.tingchieh.runnote.ui.screens.ActivityDetailScreen
 import com.tingchieh.runnote.ui.screens.CompanionShell
@@ -195,6 +219,15 @@ class CompanionScreensUiTest {
     private fun fakeRepository(): CompanionRepository = object : CompanionRepository {
         override suspend fun getSummary(dateFrom: String?, dateTo: String?): SummaryData = sampleSummary()
         override suspend fun getTrends(dateFrom: String, dateTo: String, period: String): TrendsData = sampleTrends()
+        override suspend fun getCalendar(year: Int): CalendarData = CalendarData(
+            year = year,
+            metric = "distance",
+            days = listOf(CalendarDayData("$year-10-13", 2, 10_200.0, 1_800.0, 1, 1)),
+            activityCount = 2,
+            distanceM = 10_200.0,
+        )
+        override suspend fun getStreaks(): StreaksData = StreaksData("2026-10-13", 2, 4, 3, 5, emptyList())
+        override suspend fun getGoals(): RunningGoalsData = RunningGoalsData(week = 30.0)
         override suspend fun getActivities(limit: Int, offset: Int, category: String?): ActivityListData =
             ActivityListData(listOf(sampleActivity1(), sampleActivity2Incomplete()), 2, limit, offset)
         override suspend fun getActivityCategories(): List<String> = listOf("有氧")
@@ -260,48 +293,316 @@ class CompanionScreensUiTest {
         },
     )
 
+    private fun sampleSevenDayBars(today: java.time.LocalDate = java.time.LocalDate.of(2026, 12, 7)): List<SevenDayBar> =
+        (6 downTo 0).map { offset ->
+            SevenDayBar(
+                date = today.minusDays(offset.toLong()),
+                distanceM = when (offset) {
+                    5 -> 6_200.0
+                    2 -> 4_500.0
+                    0 -> 5_100.0
+                    else -> 0.0
+                },
+                activityCount = if (offset in listOf(5, 2, 0)) 1 else 0,
+                isToday = offset == 0,
+            )
+        }
+
     @Test
-    fun dashboardRendersPartialDurationWarningTrendTableAndIndependentError() {
-        var retriedTrends = false
+    fun todayDashboardRendersWeekGoal7DayBarsHealthRecentFootprintsYearlyAndIndependentErrors() {
+        var retriedCalendar = false
+        var openedHealth = false
+        var openedFootprints = false
         composeRule.setContent {
             RunNoteTheme(darkTheme = false) {
                 DashboardScreen(
                     state = DashboardUiState(
-                        selectedYear = 2026,
-                        yearSummary = Loadable.Content(sampleSummary(missingDuration = 1)),
-                        allTimeSummary = Loadable.Content(sampleSummary(missingDuration = 0)),
-                        monthlyTrends = Loadable.Error("趋势服务超时"),
+                        today = java.time.LocalDate.of(2026, 12, 7),
+                        weekSummary = Loadable.Content(sampleSummary(missingDuration = 1)),
+                        weeklyGoalKm = Loadable.Content(30.0),
+                        streaks = Loadable.Content(StreaksData("2026-12-07", 2, 10, 3, 8, emptyList())),
+                        sevenDayBars = Loadable.Error("日历服务超时"),
+                        yearlyTotal = Loadable.Content(YearlyTotalSummary(2026, 812_400.0, 132)),
                         recentActivities = Loadable.Content(listOf(sampleActivity1())),
+                        footprintProvinces = Loadable.Content(
+                            ProvinceSummaryData(2026, 34, 12, 10, listOf(ProvinceCountData(310000, "上海市", 10))),
+                        ),
+                        health = TodayHealthState.NeedsConnect,
                     ),
-                    onPreviousYear = {},
-                    onNextYear = {},
                     onRefresh = {},
-                    onRetryYearSummary = {},
-                    onRetryAllTimeSummary = {},
-                    onRetryTrends = { retriedTrends = true },
+                    onRetryWeekSummary = {},
+                    onRetryWeeklyGoal = {},
+                    onRetryStreaks = {},
+                    onRetryCalendar = { retriedCalendar = true },
                     onRetryRecentActivities = {},
+                    onRetryFootprintProvinces = {},
+                    onRetryHealth = {},
+                    onSelectDayBar = {},
+                    onActivityClick = {},
+                    onViewAllActivities = {},
+                    onOpenHealth = { openedHealth = true },
+                    onOpenFootprints = { openedFootprints = true },
+                )
+            }
+        }
+
+        // No receipt copy allowed on Today
+        composeRule.onNodeWithText("数据汇总").assertDoesNotExist()
+        composeRule.onNodeWithText("年度账单", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("核销", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("收据", substring = true).assertDoesNotExist()
+
+        // Week card + streak + goal + partial duration warning
+        composeRule.onNodeWithTag("today_week_card").assertIsDisplayed()
+        composeRule.onNodeWithText("连续 3 周").assertIsDisplayed()
+        composeRule.onNodeWithText("目标 30 km · 还差 19.8 km").assertIsDisplayed()
+        composeRule.onNodeWithTag("dashboard_partial_duration_notice").performScrollTo().assertIsDisplayed()
+
+        // Independent 7-day error with assertive live region + retry
+        composeRule.onNodeWithTag("today_7day_error")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Assertive))
+        composeRule.onNodeWithText("重试").performScrollTo().performClick()
+        assertTrue(retriedCalendar)
+
+        // Health unauthorized CTA opens Health tab without permission popup
+        composeRule.onNodeWithTag("dashboard_open_health").performScrollTo().assertIsDisplayed().performClick()
+        assertTrue(openedHealth)
+
+        // Footprints card and yearly total
+        composeRule.onNodeWithTag("today_footprint_card").performScrollTo().assertIsDisplayed().performClick()
+        assertTrue(openedFootprints)
+        composeRule.onNodeWithTag("today_yearly_total").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("2026 · 812.4 km · 132 次").assertIsDisplayed()
+    }
+
+    @Test
+    fun todayFirstScreen390x844ShowsHeroGoal7DayBarsAndFirstRecentRunAndInteractiveBarTap() {
+        var selectedIdx: Int? = null
+        val today = java.time.LocalDate.of(2026, 12, 7)
+        val bars = sampleSevenDayBars(today)
+        composeRule.setContent {
+            var currentSelected by remember { mutableStateOf<Int?>(null) }
+            RunNoteTheme(darkTheme = false) {
+                DashboardScreen(
+                    state = DashboardUiState(
+                        today = today,
+                        weekSummary = Loadable.Content(sampleSummary(missingDuration = 0)),
+                        weeklyGoalKm = Loadable.Content(30.0),
+                        streaks = Loadable.Content(StreaksData("2026-12-07", 2, 10, 3, 8, emptyList())),
+                        sevenDayBars = Loadable.Content(bars),
+                        selectedBarIndex = currentSelected,
+                        yearlyTotal = Loadable.Content(YearlyTotalSummary(2026, 812_400.0, 132)),
+                        recentActivities = Loadable.Content(listOf(sampleActivity1())),
+                        footprintProvinces = Loadable.Content(
+                            ProvinceSummaryData(2026, 34, 0, 0, emptyList()),
+                        ),
+                        health = TodayHealthState.Hidden,
+                    ),
+                    onRefresh = {},
+                    onRetryWeekSummary = {},
+                    onRetryWeeklyGoal = {},
+                    onRetryStreaks = {},
+                    onRetryCalendar = {},
+                    onRetryRecentActivities = {},
+                    onRetryFootprintProvinces = {},
+                    onRetryHealth = {},
+                    onSelectDayBar = { idx ->
+                        selectedIdx = idx
+                        currentSelected = idx
+                    },
                     onActivityClick = {},
                     onViewAllActivities = {},
                 )
             }
         }
 
-        composeRule.onNodeWithText("数据汇总").assertIsDisplayed()
-        composeRule.onNodeWithTag("year_prev_button")
-            .assertWidthIsAtLeast(48.dp)
+        // First screen (no scrolling) displays hero, goal, 7-day bars, today text marker, and first recent run
+        composeRule.onNodeWithTag("today_week_distance").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_week_goal").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_7day_bars_row").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_7day_today_legend").assertIsDisplayed()
+        composeRule.onNodeWithTag("activity_row_$sampleId1").assertIsDisplayed()
+
+        // TalkBack top-to-bottom layout order: week distance < goal < 7-day summary < recent
+        val distBounds = composeRule.onNodeWithTag("today_week_distance").getBoundsInRoot()
+        val goalBounds = composeRule.onNodeWithTag("today_week_goal").getBoundsInRoot()
+        val sevenDayBounds = composeRule.onNodeWithTag("today_7day_summary").getBoundsInRoot()
+        val recentBounds = composeRule.onNodeWithTag("activity_row_$sampleId1").getBoundsInRoot()
+        assertTrue(distBounds.top < goalBounds.top)
+        assertTrue(goalBounds.top < sevenDayBounds.top)
+        assertTrue(sevenDayBounds.top < recentBounds.top)
+
+        // Tap day bar 1 (6.2 km) shows that day's reading
+        composeRule.onNodeWithTag("today_7day_bar_1")
             .assertHeightIsAtLeast(48.dp)
-        composeRule.onNodeWithTag("year_next_button")
-            .assertWidthIsAtLeast(48.dp)
-            .assertHeightIsAtLeast(48.dp)
-        composeRule.onNodeWithTag("dashboard_partial_duration_notice")
-            .performScrollTo()
+            .performClick()
+        assertEquals(1, selectedIdx)
+        composeRule.onNodeWithTag("today_7day_bar_1").assertIsSelected()
+        composeRule.onNodeWithText("6.2 km", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun todayLoadingSkeletonsShowHealthSkeletonOnlyWhenSupported() {
+        val today = java.time.LocalDate.of(2026, 12, 7)
+        composeRule.setContent {
+            RunNoteTheme(darkTheme = false) {
+                DashboardScreen(
+                    state = DashboardUiState(
+                        today = today,
+                        health = TodayHealthState.Loading,
+                    ),
+                    onRefresh = {},
+                    onRetryWeekSummary = {},
+                    onRetryWeeklyGoal = {},
+                    onRetryStreaks = {},
+                    onRetryCalendar = {},
+                    onRetryRecentActivities = {},
+                    onRetryFootprintProvinces = {},
+                    onRetryHealth = {},
+                    onSelectDayBar = {},
+                    onActivityClick = {},
+                    onViewAllActivities = {},
+                )
+            }
+        }
+        composeRule.onNodeWithTag("dashboard_summary_loading").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_7day_loading").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_health_loading").assertIsDisplayed()
+        composeRule.onNodeWithTag("dashboard_recent_loading").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun todayEmptyOfflineMissingGoalAndRefreshFailureSnackbarStates() {
+        var startedRun = false
+        var retriedRefresh = false
+        val today = java.time.LocalDate.of(2026, 12, 7)
+
+        // Empty week + missing goal (non-clickable) + empty recent + hidden footprints + offline + refresh failure snackbar
+        composeRule.setContent {
+            RunNoteTheme(darkTheme = false) {
+                DashboardScreen(
+                    state = DashboardUiState(
+                        today = today,
+                        weekSummary = Loadable.Content(SummaryData(0, 0.0, 0, null, 0, 0, 0, 0.0, null, 0)),
+                        weeklyGoalKm = Loadable.Content(null),
+                        streaks = Loadable.Content(StreaksData("2026-12-07", 0, 0, 0, 0, emptyList())),
+                        sevenDayBars = Loadable.Content(sampleSevenDayBars(today).map { it.copy(distanceM = 0.0, activityCount = 0) }),
+                        yearlyTotal = Loadable.Content(YearlyTotalSummary(2026, 0.0, 0)),
+                        recentActivities = Loadable.Content(emptyList()),
+                        footprintProvinces = Loadable.Content(ProvinceSummaryData(2026, 34, 0, 0, emptyList())),
+                        health = TodayHealthState.Hidden,
+                        refreshErrorEvent = RefreshErrorEvent(1L, "刷新失败"),
+                    ),
+                    onRefresh = { retriedRefresh = true },
+                    onRetryWeekSummary = {},
+                    onRetryWeeklyGoal = {},
+                    onRetryStreaks = {},
+                    onRetryCalendar = {},
+                    onRetryRecentActivities = {},
+                    onRetryFootprintProvinces = {},
+                    onRetryHealth = {},
+                    onSelectDayBar = {},
+                    onActivityClick = {},
+                    onViewAllActivities = {},
+                    onStartRun = { startedRun = true },
+                    onOpenFootprints = {},
+                    isOffline = true,
+                    lastSyncLabel = "10 分钟前",
+                )
+            }
+        }
+        composeRule.onNodeWithTag("today_offline_banner").assertIsDisplayed()
+        composeRule.onNodeWithText("离线 · 上次同步：10 分钟前").assertIsDisplayed()
+        composeRule.onNodeWithText("本周还没有跑步").assertIsDisplayed()
+        composeRule.onNodeWithTag("today_empty_start_run").performClick()
+        assertTrue(startedRun)
+
+        // Missing goal must NOT be a dead clickable link
+        composeRule.onNodeWithTag("today_goal_unset")
             .assertIsDisplayed()
-        composeRule.onNodeWithTag("dashboard_trends_error")
-            .performScrollTo()
-            .assertIsDisplayed()
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Assertive))
-        composeRule.onNodeWithText("重试").performScrollTo().performClick()
-        assertTrue(retriedTrends)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Text, listOf(androidx.compose.ui.text.AnnotatedString("尚未设置周目标"))))
+            .assert(hasClickAction().not())
+
+        // Empty recent message and hidden footprints when no data
+        composeRule.onNodeWithText("在 Web 导入 GPX/TCX 后可在此查看").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("today_footprint_card").assertDoesNotExist()
+        composeRule.onNodeWithTag("dashboard_open_health").assertDoesNotExist()
+
+        // Refresh failure snackbar keeps content and offers Retry
+        composeRule.onNodeWithText("刷新失败").assertIsDisplayed()
+        composeRule.onNodeWithText("重试").performClick()
+        assertTrue(retriedRefresh)
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w320dp-h720dp-xhdpi")
+    fun today320dpFontScale200HasNoHorizontalOverflowAndDoesNotTruncateHero() {
+        val today = java.time.LocalDate.of(2026, 12, 7)
+        val zone = java.time.ZoneId.of("Asia/Shanghai")
+        val healthRows = mapOf(
+            HealthMetric.SLEEP to HealthRowState.Value(
+                HealthReading.Sleep(
+                    SleepDaySummary(
+                        bedtime = java.time.Instant.parse("2026-12-06T15:00:00Z"),
+                        wakeTime = java.time.Instant.parse("2026-12-06T22:15:00Z"),
+                        inBedMinutes = 435,
+                        asleepMinutes = 420,
+                        stages = null,
+                    ),
+                ),
+            ),
+            HealthMetric.RESTING_HEART_RATE to HealthRowState.Value(HealthReading.RestingHeartRate(54)),
+            HealthMetric.HEART_RATE_VARIABILITY to HealthRowState.Value(HealthReading.HeartRateVariability(62.4)),
+            HealthMetric.STEPS to HealthRowState.Value(HealthReading.Steps(8432)),
+        )
+        composeRule.setContent {
+            val base = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale = 2.0f)) {
+                RunNoteTheme(darkTheme = false) {
+                    DashboardScreen(
+                        state = DashboardUiState(
+                            today = today,
+                            weekSummary = Loadable.Content(sampleSummary(missingDuration = 0).copy(distanceM = 128_400.0)),
+                            weeklyGoalKm = Loadable.Content(150.0),
+                            streaks = Loadable.Content(StreaksData("2026-12-07", 5, 12, 4, 8, emptyList())),
+                            sevenDayBars = Loadable.Content(sampleSevenDayBars(today)),
+                            yearlyTotal = Loadable.Content(YearlyTotalSummary(2026, 1_240_500.0, 180)),
+                            recentActivities = Loadable.Content(listOf(sampleActivity1())),
+                            footprintProvinces = Loadable.Content(
+                                ProvinceSummaryData(2026, 34, 12, 10, listOf(ProvinceCountData(310000, "上海市", 10))),
+                            ),
+                            health = TodayHealthState.Ready(today, zone, healthRows),
+                        ),
+                        onRefresh = {},
+                        onRetryWeekSummary = {},
+                        onRetryWeeklyGoal = {},
+                        onRetryStreaks = {},
+                        onRetryCalendar = {},
+                        onRetryRecentActivities = {},
+                        onRetryFootprintProvinces = {},
+                        onRetryHealth = {},
+                        onSelectDayBar = {},
+                        onActivityClick = {},
+                        onViewAllActivities = {},
+                        onOpenHealth = {},
+                        onOpenFootprints = {},
+                    )
+                }
+            }
+        }
+
+        val weekBounds = composeRule.onNodeWithTag("today_week_card").getBoundsInRoot()
+        val heroBounds = composeRule.onNodeWithTag("today_week_distance").getBoundsInRoot()
+        val barsBounds = composeRule.onNodeWithTag("today_7day_card").performScrollTo().getBoundsInRoot()
+        val healthBounds = composeRule.onNodeWithTag("dashboard_open_health").performScrollTo().getBoundsInRoot()
+        assertTrue("Week card overflows 320dp: ${weekBounds.right}", weekBounds.right <= 320.dp)
+        assertTrue("Hero distance overflows 320dp: ${heroBounds.right}", heroBounds.right <= 320.dp)
+        assertTrue("7-day card overflows 320dp: ${barsBounds.right}", barsBounds.right <= 320.dp)
+        assertTrue("Health card overflows 320dp: ${healthBounds.right}", healthBounds.right <= 320.dp)
+        composeRule.onNodeWithText("128.4", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("today_health_privacy", useUnmergedTree = true).assertExists()
     }
 
     @Test
@@ -424,7 +725,7 @@ class CompanionScreensUiTest {
         composeRule.onNodeWithTag("nav_tab_dashboard").assertHeightIsAtLeast(48.dp)
 
         // Open pushed Footprints from Today footprint card and return to Dashboard
-        composeRule.onNodeWithTag("today_footprint_card").performClick()
+        composeRule.onNodeWithTag("today_footprint_card").performScrollTo().performClick()
         composeRule.onNodeWithTag("footprints_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("companion_bottom_nav").assertDoesNotExist()
         composeRule.onNodeWithTag("footprints_back").performClick()
@@ -530,6 +831,9 @@ class CompanionScreensUiTest {
                 return sampleSummary().copy(distanceM = dist)
             }
             override suspend fun getTrends(dateFrom: String, dateTo: String, period: String): TrendsData = sampleTrends()
+            override suspend fun getCalendar(year: Int): CalendarData = CalendarData(year, "distance", emptyList(), 1, 7_400.0)
+            override suspend fun getStreaks(): StreaksData = StreaksData("2026-10-13", 1, 1, 1, 1, emptyList())
+            override suspend fun getGoals(): RunningGoalsData = RunningGoalsData(week = 30.0)
             override suspend fun getActivities(limit: Int, offset: Int, category: String?): ActivityListData {
                 val title = if (sessionCounter <= 1) "首次登录记录" else "重新登录新记录"
                 return ActivityListData(listOf(sampleActivity1().copy(title = title)), 1, limit, offset)
@@ -616,5 +920,169 @@ class CompanionScreensUiTest {
         composeRule.onNodeWithText("重试刷新").performClick()
         assertTrue("Retry button on refresh failure must invoke onRefresh", refreshRetried)
         assertTrue("Retry button on refresh failure must not invoke onLoadMore", !loadMoreCalled)
+    }
+
+    @Test
+    fun companionShellRecalculatesTodayDateAndWeekOnResumeRollover() {
+        var currentInstant = java.time.Instant.parse("2026-12-06T15:50:00Z") // Sunday 23:50 Asia/Shanghai
+        val mutableClock = object : java.time.Clock() {
+            override fun getZone(): java.time.ZoneId = java.time.ZoneId.of("UTC")
+            override fun withZone(zone: java.time.ZoneId): java.time.Clock = this
+            override fun instant(): java.time.Instant = currentInstant
+        }
+        val summaryRanges = mutableListOf<Pair<String?, String?>>()
+        val healthReadDates = mutableListOf<java.time.LocalDate>()
+        val repo = object : CompanionRepository by fakeRepository() {
+            override suspend fun getSummary(dateFrom: String?, dateTo: String?): SummaryData {
+                summaryRanges += dateFrom to dateTo
+                return if (dateFrom == "2026-12-07") {
+                    sampleSummary(missingDuration = 0).copy(distanceM = 4_200.0, activityCount = 1)
+                } else {
+                    sampleSummary(missingDuration = 0).copy(distanceM = 17_600.0, activityCount = 3)
+                }
+            }
+        }
+        val health = object : HealthDataSource {
+            override fun availability() = HealthAvailability.AVAILABLE
+            override suspend fun grantedPermissions() = setOf(HealthMetric.STEPS.permission)
+            override suspend fun read(metric: HealthMetric, window: HealthDayWindow): HealthReading? {
+                healthReadDates += window.date
+                return HealthReading.Steps(6_000)
+            }
+        }
+        val hostLifecycleOwner = object : LifecycleOwner {
+            val registry = LifecycleRegistry(this).apply { currentState = Lifecycle.State.RESUMED }
+            override val lifecycle: Lifecycle get() = registry
+        }
+
+        composeRule.setContent {
+            CompositionLocalProvider(
+                LocalMapRendererMode provides MapRendererMode.LocalCanvasFallback,
+                LocalLifecycleOwner provides hostLifecycleOwner,
+            ) {
+                RunNoteTheme(darkTheme = false) {
+                    CompanionShell(
+                        authState = AuthUiState.Authenticated(session = sampleSession()),
+                        repository = repo,
+                        onRefreshSession = {},
+                        onLogout = {},
+                        healthDataSource = health,
+                        dashboardClock = mutableClock,
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("shell_top_bar_subtitle").assertTextEquals("12月6日 周日")
+        composeRule.onNodeWithText("17.6", useUnmergedTree = true).assertExists()
+        assertEquals("2026-11-30" to "2026-12-07", summaryRanges.last())
+        assertEquals(java.time.LocalDate.of(2026, 12, 6), healthReadDates.last())
+
+        // Background -> advance past midnight into Monday -> resume
+        composeRule.runOnIdle {
+            hostLifecycleOwner.registry.currentState = Lifecycle.State.CREATED
+            currentInstant = java.time.Instant.parse("2026-12-06T16:10:00Z") // Monday 00:10 Asia/Shanghai
+            hostLifecycleOwner.registry.currentState = Lifecycle.State.RESUMED
+        }
+        composeRule.waitUntil(timeoutMillis = 5_000) { summaryRanges.lastOrNull() == ("2026-12-07" to "2026-12-14") }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("shell_top_bar_subtitle").assertTextEquals("12月7日 周一")
+        composeRule.onNodeWithText("4.2", useUnmergedTree = true).assertExists()
+        assertEquals(java.time.LocalDate.of(2026, 12, 7), healthReadDates.last())
+    }
+
+    @Test
+    fun companionShellDoesNotShowTodayRefreshFailureSnackbarAfterLeavingToday() {
+        val refreshGate = CompletableDeferred<SummaryData>()
+        var summaryCalls = 0
+        val repo = object : CompanionRepository by fakeRepository() {
+            override suspend fun getSummary(dateFrom: String?, dateTo: String?): SummaryData {
+                summaryCalls++
+                return if (summaryCalls == 1) sampleSummary(missingDuration = 0) else refreshGate.await()
+            }
+        }
+        composeRule.setContent {
+            CompositionLocalProvider(LocalMapRendererMode provides MapRendererMode.LocalCanvasFallback) {
+                RunNoteTheme(darkTheme = false) {
+                    CompanionShell(
+                        authState = AuthUiState.Authenticated(session = sampleSession()),
+                        repository = repo,
+                        onRefreshSession = {},
+                        onLogout = {},
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Start refresh on Today, then switch to Records before it fails
+        composeRule.onNodeWithTag("shell_refresh_action").performClick()
+        composeRule.onNodeWithTag("nav_tab_activities").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("activities_screen").assertIsDisplayed()
+
+        // Fail the in-flight Today refresh while user is on Records
+        refreshGate.completeExceptionally(com.tingchieh.runnote.data.CompanionApiException.NetworkError("刷新超时"))
+        composeRule.waitForIdle()
+
+        // Today refresh failure Snackbar must NOT appear on Records
+        composeRule.onNodeWithText("刷新失败").assertDoesNotExist()
+
+        // Returning to Today later must not pop up the dismissed stale refresh error either
+        composeRule.onNodeWithTag("nav_tab_dashboard").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("刷新失败").assertDoesNotExist()
+    }
+
+    @Test
+    fun companionShellHidesHealthCardWhenUnsupportedAndShowsConnectCtaWhenSupportedUnauthorized() {
+        val unsupported = object : HealthDataSource {
+            override fun availability() = HealthAvailability.UNSUPPORTED
+            override suspend fun grantedPermissions() = emptySet<String>()
+            override suspend fun read(metric: HealthMetric, window: HealthDayWindow): HealthReading? = null
+        }
+        composeRule.setContent {
+            CompositionLocalProvider(LocalMapRendererMode provides MapRendererMode.LocalCanvasFallback) {
+                RunNoteTheme(darkTheme = false) {
+                    CompanionShell(
+                        authState = AuthUiState.Authenticated(session = sampleSession()),
+                        repository = fakeRepository(),
+                        onRefreshSession = {},
+                        onLogout = {},
+                        healthDataSource = unsupported,
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("dashboard_open_health").assertDoesNotExist()
+        composeRule.onNodeWithText("连接 Health Connect 查看睡眠与恢复").assertDoesNotExist()
+    }
+
+    @Test
+    fun companionShellShowsConnectCtaWhenHealthSupportedButUnauthorizedWithoutPopup() {
+        val unauthorized = object : HealthDataSource {
+            override fun availability() = HealthAvailability.AVAILABLE
+            override suspend fun grantedPermissions() = emptySet<String>()
+            override suspend fun read(metric: HealthMetric, window: HealthDayWindow): HealthReading? = null
+        }
+        composeRule.setContent {
+            CompositionLocalProvider(LocalMapRendererMode provides MapRendererMode.LocalCanvasFallback) {
+                RunNoteTheme(darkTheme = false) {
+                    CompanionShell(
+                        authState = AuthUiState.Authenticated(session = sampleSession()),
+                        repository = fakeRepository(),
+                        onRefreshSession = {},
+                        onLogout = {},
+                        healthDataSource = unauthorized,
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("dashboard_open_health").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("连接 Health Connect 查看睡眠与恢复", useUnmergedTree = true).assertExists()
     }
 }

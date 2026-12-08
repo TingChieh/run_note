@@ -43,6 +43,36 @@ object CompanionFormatters {
         return if (value == MISSING_VALUE) MISSING_VALUE else "$value km"
     }
 
+    fun formatKilometresValue(km: Double?): String {
+        if (km == null || !km.isFinite() || km < 0.0) return MISSING_VALUE
+        return oneDecimalFormatter().format(km)
+    }
+
+    fun formatMonthDayZh(date: LocalDate): String = "${date.monthValue}月${date.dayOfMonth}日"
+
+    fun formatWeekdayZh(date: LocalDate): String = when (date.dayOfWeek) {
+        DayOfWeek.MONDAY -> "周一"
+        DayOfWeek.TUESDAY -> "周二"
+        DayOfWeek.WEDNESDAY -> "周三"
+        DayOfWeek.THURSDAY -> "周四"
+        DayOfWeek.FRIDAY -> "周五"
+        DayOfWeek.SATURDAY -> "周六"
+        DayOfWeek.SUNDAY -> "周日"
+    }
+
+    fun formatWeekdayShortZh(date: LocalDate): String = when (date.dayOfWeek) {
+        DayOfWeek.MONDAY -> "一"
+        DayOfWeek.TUESDAY -> "二"
+        DayOfWeek.WEDNESDAY -> "三"
+        DayOfWeek.THURSDAY -> "四"
+        DayOfWeek.FRIDAY -> "五"
+        DayOfWeek.SATURDAY -> "六"
+        DayOfWeek.SUNDAY -> "日"
+    }
+
+    fun formatTodaySubtitle(date: LocalDate): String =
+        "${formatMonthDayZh(date)} ${formatWeekdayZh(date)}"
+
     fun formatDuration(seconds: Double?): String {
         if (seconds == null || !seconds.isFinite() || seconds < 0.0) return MISSING_VALUE
         val total = seconds.roundToLong()
