@@ -65,6 +65,7 @@ fun DailyHealthRoute(
         actions = DailyHealthActions(
             onPreviousDay = dailyViewModel::previousDay,
             onNextDay = dailyViewModel::nextDay,
+            onToday = dailyViewModel::showToday,
             onRequestHealthPermissions = system.requestPermissions,
             onManageHealthPermissions = system.managePermissions,
             onInstallHealthProvider = system.installProvider,

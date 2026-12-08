@@ -149,6 +149,70 @@ class HealthViewModelTest {
     }
 
     @Test
+    fun aNewDateShowsLoadingAtOnceAndNeverThePreviousDaysValues() = runTest {
+        source.grant(HealthMetric.STEPS)
+        source.readings[HealthMetric.STEPS] = HealthReading.Steps(8_000)
+        val model = vm()
+        model.onVisible()
+        advanceUntilIdle()
+
+        source.readings[HealthMetric.STEPS] = HealthReading.Steps(12)
+        model.previousDay()
+        // Before the read has had any chance to run.
+        val loading = model.uiState.value as HealthUiState.Ready
+        assertEquals(LocalDate.parse("2026-12-02"), loading.date)
+        assertEquals(HealthRowState.Loading, loading.rows[HealthMetric.STEPS])
+        assertEquals(HealthRowState.NotAuthorized, loading.rows[HealthMetric.SLEEP])
+        assertTrue(loading.canGoNext)
+        advanceUntilIdle()
+        assertEquals(
+            HealthRowState.Value(HealthReading.Steps(12)),
+            (model.uiState.value as HealthUiState.Ready).rows[HealthMetric.STEPS],
+        )
+
+        model.showToday()
+        val today = model.uiState.value as HealthUiState.Ready
+        assertEquals(LocalDate.parse("2026-12-03"), today.date)
+        assertEquals(today.date, today.today)
+        assertEquals(HealthRowState.Loading, today.rows[HealthMetric.STEPS])
+    }
+
+    @Test
+    fun nothingIsKeptBetweenVisits() = runTest {
+        source.grant(HealthMetric.STEPS)
+        source.readings[HealthMetric.STEPS] = HealthReading.Steps(8_000)
+        val model = vm()
+        model.onVisible()
+        advanceUntilIdle()
+        model.onHidden()
+        assertEquals(HealthUiState.Checking, model.uiState.value)
+
+        source.readings.clear()
+        model.onVisible()
+        advanceUntilIdle()
+        assertEquals(HealthRowState.NoData, (model.uiState.value as HealthUiState.Ready).rows[HealthMetric.STEPS])
+    }
+
+    @Test
+    fun partialRevocationIsReportedUntilAccessReturns() = runTest {
+        source.grant(HealthMetric.STEPS, HealthMetric.SLEEP)
+        val model = vm()
+        model.onVisible()
+        advanceUntilIdle()
+
+        source.grant(HealthMetric.STEPS)
+        model.onVisible()
+        advanceUntilIdle()
+        assertTrue((model.uiState.value as HealthUiState.Ready).permissionsRevoked)
+
+        // Granted again in the settings app, without going through the permission sheet.
+        source.grant(HealthMetric.STEPS, HealthMetric.SLEEP)
+        model.onVisible()
+        advanceUntilIdle()
+        assertFalse((model.uiState.value as HealthUiState.Ready).permissionsRevoked)
+    }
+
+    @Test
     fun dayNavigationStaysWithinTheReadableHistory() = runTest {
         source.grant(HealthMetric.STEPS)
         val model = vm()

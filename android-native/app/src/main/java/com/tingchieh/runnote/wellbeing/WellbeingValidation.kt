@@ -1,6 +1,7 @@
 package com.tingchieh.runnote.wellbeing
 
 import java.math.BigDecimal
+import java.math.RoundingMode
 
 enum class WellbeingField { RATINGS, SLEEP_HOURS, SLEEP_WAKEUPS, NOTE, FORM }
 
@@ -51,6 +52,18 @@ object WellbeingValidation {
         }
         return WellbeingValidationResult.Valid(payload)
     }
+
+    /** What the hour / minute picker shows for stored text; null when blank or not a valid duration. */
+    fun sleepMinutes(text: String): Int? = (parseSleepHours(text) as? SleepHours.Value)?.hours
+        ?.multiply(MINUTES_PER_HOUR)?.setScale(0, RoundingMode.HALF_UP)?.toInt()
+
+    /** The decimal hours submitted for a picked duration; two decimals round-trip every minute. */
+    fun sleepHoursText(minutes: Int): String = BigDecimal(minutes)
+        .divide(MINUTES_PER_HOUR, WellbeingLimits.SLEEP_HOURS_SCALE, RoundingMode.HALF_UP)
+        .stripTrailingZeros()
+        .toPlainString()
+
+    private val MINUTES_PER_HOUR = BigDecimal(60)
 
     fun noteLength(note: String): Int = note.codePointCount(0, note.length)
 

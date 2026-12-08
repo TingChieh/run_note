@@ -93,6 +93,8 @@ data class DailyUiState(
     val earliest: LocalDate,
     val wellbeing: WellbeingSectionState = WellbeingSectionState.Loading,
     val cloud: CloudSectionState = CloudSectionState(),
+    /** Doses the server holds for [date]; null until read or when it cannot be read. */
+    val doseCount: Int? = null,
 ) {
     val canGoPrevious: Boolean get() = date.isAfter(earliest)
     val canGoNext: Boolean get() = date.isBefore(today)

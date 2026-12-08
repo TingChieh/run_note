@@ -17,6 +17,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import com.tingchieh.runnote.healthsync.HealthSyncSettings
 import com.tingchieh.runnote.ui.health.HealthUiState
 import com.tingchieh.runnote.ui.health.PermissionPrompt
@@ -47,6 +52,9 @@ class DailyHealthScreenUiTest {
         onRequestHealthPermissions = { calls += "hc_request" },
         onRating = { rating, value -> calls += "rating:${rating.wire}=$value" },
         onSleepHours = { calls += "sleep:$it" },
+        onSleepWakeups = { calls += "wakeups:$it" },
+        onToday = { calls += "today" },
+        onManageHealthPermissions = { calls += "hc_manage" },
         onNote = { calls += "note:$it" },
         onSave = { calls += "save" },
         onDiscard = { calls += "discard" },
@@ -75,6 +83,14 @@ class DailyHealthScreenUiTest {
         }
     }
 
+    /** The cloud copy sits behind the "数据与隐私" disclosure. */
+    private fun expandCloud() {
+        compose.onNodeWithTag("cloud_disclosure").performScrollTo().performClick()
+        compose.waitForIdle()
+    }
+
+    private fun valueOf(tag: String) = compose.onNodeWithTag("${tag}_value", useUnmergedTree = true)
+
     @Test
     fun showsTheDayPrivacyCopyAndHealthSummary() {
         show(dailyState())
@@ -98,19 +114,128 @@ class DailyHealthScreenUiTest {
     fun sleepFromHealthConnectIsAHintNotAnAnswer() {
         show(dailyState(wellbeing = emptyWellbeing()))
         compose.onNodeWithTag("wellbeing_sleep_hint").performScrollTo().assertTextContains("不会自动填入", substring = true)
-        compose.onNodeWithTag("wellbeing_sleep_hours").assertTextContains("", substring = true)
-        compose.onNodeWithTag("wellbeing_sleep_wakeups_value", useUnmergedTree = true).assertTextContains("未填写")
+        valueOf("wellbeing_sleep_hours").assertTextContains("未填写")
+        valueOf("wellbeing_sleep_wakeups").assertTextContains("未填写")
     }
 
     @Test
-    fun ratingChipsReportAndClearSelection() {
+    fun ratingSlidersReportAdjustmentsAndClearing() {
         show(dailyState())
-        compose.onNodeWithTag("wellbeing_mood_value", useUnmergedTree = true).assertTextContains("7 / 10")
-        compose.onNodeWithTag("wellbeing_mood_7").performScrollTo()
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true))
-            .performClick()
-        compose.onNodeWithTag("wellbeing_energy_4").performScrollTo().performClick()
-        assertEquals(listOf("rating:mood=null", "rating:energy=4"), calls)
+        valueOf("wellbeing_mood").assertTextContains("7 / 10")
+        valueOf("wellbeing_energy").assertTextContains("未填写")
+        compose.onNodeWithTag("wellbeing_mood_slider").performScrollTo()
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(4f) }
+        compose.onNodeWithTag("wellbeing_energy_clear").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithTag("wellbeing_mood_clear").performScrollTo().assertIsEnabled().performClick()
+        assertEquals(listOf("rating:mood=4", "rating:mood=null"), calls)
+    }
+
+    @Test
+    fun anUnansweredSliderCanStillBeSetToZero() {
+        show(dailyState(wellbeing = emptyWellbeing()))
+        compose.onNodeWithTag("wellbeing_mood_slider").performScrollTo()
+            // Within the first step, where the resting thumb already is.
+            .performTouchInput { click(Offset(20f, centerY)) }
+        compose.waitForIdle()
+        assertEquals(listOf("rating:mood=0"), calls)
+        calls.clear()
+        val spoken = compose.onNodeWithTag("wellbeing_energy_slider").fetchSemanticsNode()
+            .config[SemanticsActions.CustomActions]
+        compose.runOnIdle { spoken.single { it.label == "记为 0 分" }.action() }
+        assertEquals(listOf("rating:energy=0"), calls)
+    }
+
+    @Test
+    fun aTapElsewhereOnTheSliderReportsOnlyThatValue() {
+        show(dailyState(wellbeing = emptyWellbeing()))
+        compose.onNodeWithTag("wellbeing_mood_slider").performScrollTo().performTouchInput { click(center) }
+        compose.waitForIdle()
+        assertEquals(listOf("rating:mood=5"), calls)
+    }
+
+    @Test
+    fun wakeUpStepperDistinguishesNoneFromUnanswered() {
+        show(dailyState(wellbeing = emptyWellbeing()))
+        compose.onNodeWithTag("wellbeing_sleep_wakeups_clear").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithTag("wellbeing_sleep_wakeups_minus").performScrollTo().performClick()
+        compose.onNodeWithTag("wellbeing_sleep_wakeups_plus").performScrollTo().performClick()
+        assertEquals(listOf("wakeups:0", "wakeups:1"), calls)
+    }
+
+    @Test
+    fun sleepDurationIsPickedAsHoursAndMinutes() {
+        show(dailyState(wellbeing = emptyWellbeing()))
+        compose.onNodeWithTag("wellbeing_sleep_hours_pick").performScrollTo().performClick()
+        valueOf("sleep_picker_hours").assertTextContains("7 小时")
+        repeat(6) { compose.onNodeWithTag("sleep_picker_minutes_plus").performClick() }
+        valueOf("sleep_picker_minutes").assertTextContains("30 分")
+        compose.onNodeWithTag("sleep_picker_confirm").performClick()
+        assertEquals(listOf("sleep:7.5"), calls)
+    }
+
+    @Test
+    fun savedSleepDurationReadsInHoursAndRepickingItChangesNothing() {
+        show(dailyState())
+        valueOf("wellbeing_sleep_hours").assertTextContains("7 小时 30 分")
+        compose.onNodeWithTag("wellbeing_sleep_hours_pick").performScrollTo().performClick()
+        compose.onNodeWithTag("sleep_picker_confirm").performClick()
+        assertEquals(emptyList<String>(), calls)
+        compose.onNodeWithTag("wellbeing_sleep_hours_clear").performScrollTo().performClick()
+        assertEquals(listOf("sleep:"), calls)
+    }
+
+    @Test
+    fun thePickerStopsAtTwentyFourHours() {
+        val editing = emptyWellbeing()
+        show(dailyState(wellbeing = editing.copy(form = editing.form.copy(sleepHours = "23.5"))))
+        compose.onNodeWithTag("wellbeing_sleep_hours_pick").performScrollTo().performClick()
+        compose.onNodeWithTag("sleep_picker_hours_plus").performClick()
+        valueOf("sleep_picker_hours").assertTextContains("24 小时")
+        valueOf("sleep_picker_minutes").assertTextContains("0 分")
+        compose.onNodeWithTag("sleep_picker_minutes_plus").assertIsNotEnabled()
+        compose.onNodeWithTag("sleep_picker_hours_plus").assertIsNotEnabled()
+        compose.onNodeWithTag("sleep_picker_confirm").performClick()
+        assertEquals(listOf("sleep:24"), calls)
+    }
+
+    @Test
+    fun todayJumpsBackFromAnEarlierDay() {
+        show(dailyState(date = FIXTURE_DAY.minusDays(3)))
+        compose.onNodeWithTag("daily_next_day").assertIsEnabled()
+        compose.onNodeWithTag("daily_today").assertIsEnabled().performClick()
+        assertEquals(listOf("today"), calls)
+    }
+
+    @Test
+    fun theOldestReadableDayHasNoPrevious() {
+        show(dailyState(date = FIXTURE_DAY.minusDays(29)))
+        compose.onNodeWithTag("daily_previous_day").assertIsNotEnabled()
+    }
+
+    @Test
+    fun theInfoButtonOpensThePrivacySheet() {
+        show(dailyState())
+        compose.onNodeWithTag("health_privacy_sheet").assertDoesNotExist()
+        compose.onNodeWithTag("health_privacy_info").performClick()
+        compose.onNodeWithText("不会进入分享", substring = true).assertExists()
+        compose.onNodeWithTag("health_privacy_close").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        compose.onNodeWithTag("health_privacy_sheet").assertDoesNotExist()
+    }
+
+    @Test
+    fun medicationsRowCountsTheDaysDoses() {
+        compose.setContent {
+            RunNoteTheme {
+                DailyHealthScreen(
+                    state = dailyState().copy(doseCount = 2),
+                    health = fixtureHealth,
+                    actions = actions.copy(onOpenMedications = {}),
+                    zone = ZoneId.of("Asia/Shanghai"),
+                )
+            }
+        }
+        compose.onNodeWithText("这一天 2 条服药记录").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -199,11 +324,20 @@ class DailyHealthScreenUiTest {
     }
 
     @Test
-    fun healthPermissionAndRevokedStatesStillShowTheCheckIn() {
+    fun revokedHealthAccessOffersSettingsOnlyAndKeepsTheCheckIn() {
         show(dailyState(), health = HealthUiState.NeedsPermission(PermissionPrompt.REVOKED))
         compose.onNodeWithTag("health_revoked").assertIsDisplayed()
-        compose.onNodeWithTag("health_request_permission").performScrollTo().performClick()
+        compose.onNodeWithTag("health_request_permission").assertDoesNotExist()
+        compose.onNodeWithTag("health_manage_permission").performScrollTo().performClick()
         compose.onNodeWithTag("wellbeing_save").performScrollTo().assertIsDisplayed()
+        assertEquals(listOf("hc_manage"), calls)
+    }
+
+    @Test
+    fun firstUseAsksForPermissionFromTheDay() {
+        show(dailyState(), health = HealthUiState.NeedsPermission(PermissionPrompt.FIRST_USE))
+        compose.onNodeWithTag("health_manage_permission").assertDoesNotExist()
+        compose.onNodeWithTag("health_request_permission").performScrollTo().performClick()
         assertEquals(listOf("hc_request"), calls)
     }
 
@@ -212,12 +346,18 @@ class DailyHealthScreenUiTest {
         show(dailyState(), health = HealthUiState.Unsupported)
         compose.onNodeWithTag("health_unsupported").assertIsDisplayed()
         compose.onNodeWithTag("wellbeing_mood").performScrollTo().assertIsDisplayed()
+        expandCloud()
         compose.onNodeWithTag("cloud_toggle").performScrollTo().assertIsDisplayed()
     }
 
     @Test
     fun cloudUploadIsOffByDefaultAndEnablingAsksFirst() {
         show(dailyState())
+        compose.onNodeWithTag("cloud_vs_device").performScrollTo().assertTextContains("云端副本", substring = true)
+        compose.onNodeWithTag("cloud_vs_device").assertTextContains("本机 Health Connect", substring = true)
+        compose.onNodeWithTag("cloud_toggle").assertDoesNotExist()
+        compose.onNodeWithText("云端副本 · 未开启").performScrollTo().assertIsDisplayed()
+        expandCloud()
         compose.onNodeWithTag("cloud_explainer").performScrollTo().assertTextContains("默认关闭", substring = true)
         compose.onNodeWithTag("cloud_upload").assertDoesNotExist()
         compose.onNodeWithTag("cloud_delete_all").assertDoesNotExist()
@@ -238,6 +378,7 @@ class DailyHealthScreenUiTest {
     @Test
     fun enabledUploadNeedsHealthConnectData() {
         show(editedState())
+        expandCloud()
         compose.onNodeWithTag("cloud_upload").performScrollTo().assertIsEnabled().performClick()
         compose.onNodeWithTag("cloud_day_status").assertTextContains("云端已有汇总", substring = true)
         compose.onNodeWithTag("cloud_delete_day").performScrollTo().assertIsDisplayed()
@@ -248,6 +389,7 @@ class DailyHealthScreenUiTest {
     @Test
     fun withoutReadingsUploadIsDisabledAndSaysWhy() {
         show(editedState(), health = HealthUiState.NeedsPermission(PermissionPrompt.FIRST_USE))
+        expandCloud()
         compose.onNodeWithTag("cloud_upload").performScrollTo().assertIsNotEnabled()
         compose.onNodeWithTag("cloud_upload_needs_data").performScrollTo().assertIsDisplayed()
     }
@@ -272,6 +414,7 @@ class DailyHealthScreenUiTest {
                 ),
             ),
         )
+        expandCloud()
         compose.onNodeWithTag("cloud_stale").performScrollTo().assertShows("上次读取")
         compose.onNodeWithTag("cloud_error").performScrollTo().assertShows("时区")
         compose.onNodeWithTag("cloud_delete_day").performScrollTo().assertTextContains("重新上传", substring = true)
@@ -280,16 +423,23 @@ class DailyHealthScreenUiTest {
     @Test
     fun cloudSettingsFailureWithoutCacheOffersRetry() {
         show(dailyState(cloud = CloudSectionState(settings = null, loading = false, loadError = "登录已过期，请重新登录")))
+        expandCloud()
         compose.onNodeWithTag("cloud_load_failed").performScrollTo().assertShows("登录已过期")
     }
 
     @Test
     fun ratingsHaveSpokenLabels() {
         show(dailyState())
-        compose.onNodeWithTag("wellbeing_mood_7").performScrollTo()
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("开心程度 7 分，已选，再点一次清除")))
-        compose.onNodeWithTag("wellbeing_sleep_wakeups_1").performScrollTo()
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("夜间醒来 1次，已选，再点一次清除")))
+        compose.onNodeWithTag("wellbeing_mood_slider").performScrollTo()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("开心程度，0 为很不开心，10 为非常开心")))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "7 / 10"))
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
+        compose.onNodeWithTag("wellbeing_energy_slider").performScrollTo()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "未填写"))
+        compose.onNodeWithTag("wellbeing_sleep_wakeups_plus").performScrollTo()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("增加夜间醒来")))
+        compose.onNodeWithTag("wellbeing_mood_clear").performScrollTo()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("清除开心程度")))
     }
 
     @Test
@@ -310,6 +460,7 @@ class DailyHealthScreenUiTest {
     @Test
     fun uploadDisabledToggleShowsOffCopy() {
         show(dailyState(cloud = CloudSectionState(settings = HealthSyncSettings(false, 3, "2026-12-01", null), loading = false)))
+        expandCloud()
         compose.onNodeWithText("已关闭：不会上传任何健康数据").performScrollTo().assertIsDisplayed()
         // Stored summaries can still be deleted after switching off.
         compose.onNodeWithTag("cloud_delete_all").performScrollTo().assertIsDisplayed()
@@ -319,6 +470,8 @@ class DailyHealthScreenUiTest {
     fun healthConnectValuesOfAnotherDayAreNeitherShownNorUploadable() {
         show(editedState(), health = (fixtureHealth as HealthUiState.Ready).copy(date = FIXTURE_DAY.minusDays(1)))
         compose.onNodeWithTag("wellbeing_sleep_hint").assertDoesNotExist()
+        compose.onNodeWithText("8432 步", useUnmergedTree = true).assertDoesNotExist()
+        expandCloud()
         compose.onNodeWithTag("cloud_upload").performScrollTo().assertIsNotEnabled()
     }
 

@@ -90,6 +90,7 @@ class FakeWellbeingRemote(var signedIn: String = ACCOUNT_A) : WellbeingRemote {
             today = today,
             timezone = timezone,
             entry = entries[day],
+            doses = dosesByDay[day].orEmpty(),
             symptoms = symptomsByDay[day].orEmpty(),
         )
     }

@@ -1,9 +1,18 @@
 package com.tingchieh.runnote.health
 
+import com.tingchieh.runnote.ui.health.HealthNotice
+import com.tingchieh.runnote.ui.health.HealthRowState
+import com.tingchieh.runnote.ui.health.HealthStateAction
+import com.tingchieh.runnote.ui.health.HealthUiState
+import com.tingchieh.runnote.ui.health.PermissionPrompt
+import com.tingchieh.runnote.ui.health.notices
+import com.tingchieh.runnote.ui.health.stateAction
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.time.LocalDate
 
 /**
  * Health Connect boundaries from docs/108, checked against the sources that ship:
@@ -48,6 +57,49 @@ class HealthPermissionPolicyTest {
             val text = file.readText()
             for (forbidden in listOf("health.WRITE_", "READ_HEALTH_DATA_IN_BACKGROUND", "READ_EXERCISE_ROUTE", "READ_HEALTH_DATA_HISTORY")) {
                 assertTrue("${file.path} must not mention $forbidden", !text.contains(forbidden))
+            }
+        }
+    }
+
+    @Test
+    fun everyStateThatNeedsTheOwnerOffersOneAction() {
+        assertEquals(HealthStateAction.RECHECK, HealthUiState.Unsupported.stateAction())
+        assertEquals(HealthStateAction.INSTALL, HealthUiState.ProviderRequired.stateAction())
+        assertEquals(HealthStateAction.RETRY, HealthUiState.Error("x").stateAction())
+        assertEquals(HealthStateAction.REQUEST, HealthUiState.NeedsPermission(PermissionPrompt.FIRST_USE).stateAction())
+        assertEquals(HealthStateAction.SETTINGS, HealthUiState.NeedsPermission(PermissionPrompt.DENIED).stateAction())
+        assertEquals(HealthStateAction.SETTINGS, HealthUiState.NeedsPermission(PermissionPrompt.REVOKED).stateAction())
+        assertNull(HealthUiState.Checking.stateAction())
+    }
+
+    @Test
+    fun partialAccessEmptyDaysAndReadFailuresEachCarryTheirOwnAction() {
+        fun ready(revoked: Boolean = false, vararg rows: Pair<HealthMetric, HealthRowState>) = HealthUiState.Ready(
+            date = LocalDate.parse("2026-12-03"),
+            canGoPrevious = true,
+            canGoNext = false,
+            rows = rows.toMap(),
+            permissionsRevoked = revoked,
+        )
+        val value = HealthMetric.STEPS to HealthRowState.Value(HealthReading.Steps(1))
+        val missing = HealthMetric.SLEEP to HealthRowState.NotAuthorized
+        val failed = HealthMetric.WEIGHT to HealthRowState.Failed
+        assertEquals(listOf(HealthNotice.NOT_AUTHORIZED), ready(false, value, missing).notices())
+        // A revocation replaces the generic "not authorized" notice instead of stacking on it.
+        assertEquals(listOf(HealthNotice.REVOKED), ready(true, value, missing).notices())
+        assertEquals(listOf(HealthNotice.READ_FAILED), ready(false, value, failed).notices())
+        assertEquals(listOf(HealthNotice.NO_DATA), ready(false, HealthMetric.STEPS to HealthRowState.NoData).notices())
+        assertEquals(emptyList<HealthNotice>(), ready(false, value).notices())
+    }
+
+    @Test
+    fun todayNeverStartsAPermissionRequest() {
+        val main = File(appDir(), "src/main/java/com/tingchieh/runnote")
+        val today = listOf("ui/screens/DashboardScreen.kt", "ui/companion/CompanionViewModels.kt")
+        for (path in today) {
+            val text = File(main, path).readText()
+            for (token in listOf("PermissionController", "rememberHealthSystemActions", "requestPermissions")) {
+                assertTrue("$path must not reference $token", !text.contains(token))
             }
         }
     }

@@ -47,6 +47,7 @@ fun HealthRoute(
         onRetry = healthViewModel::refresh,
         onPreviousDay = healthViewModel::previousDay,
         onNextDay = healthViewModel::nextDay,
+        onToday = healthViewModel::showToday,
         scrollToTopTrigger = scrollToTopTrigger,
     )
 }
@@ -94,7 +95,7 @@ internal fun rememberHealthSystemActions(healthViewModel: HealthViewModel): Heal
     }
 }
 
-private fun openHealthSettings(context: Context) {
+internal fun openHealthSettings(context: Context) {
     val manage = runCatching { HealthConnectClient.getHealthConnectManageDataIntent(context) }.getOrNull()
     if (manage == null || !startSafely(context, manage)) {
         startSafely(context, Intent(HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS))

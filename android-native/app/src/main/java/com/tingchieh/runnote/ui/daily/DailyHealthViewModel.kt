@@ -123,6 +123,7 @@ class DailyHealthViewModel(
                         today = today,
                         earliest = earliest,
                         wellbeing = WellbeingSectionState.Loading,
+                        doseCount = null,
                         cloud = it.cloud.copy(
                             day = CloudDayState.Unknown,
                             message = null,
@@ -139,6 +140,26 @@ class DailyHealthViewModel(
             _uiState.update { it.copy(today = today, earliest = earliest) }
         }
         if (current.wellbeing is WellbeingSectionState.LoadFailed) loadWellbeing()
+        // Doses may have been logged on the medications screen since the day was loaded.
+        if (current.wellbeing is WellbeingSectionState.Editing && support.medications != null) refreshDoseCount()
+    }
+
+    private fun refreshDoseCount() {
+        val date = _uiState.value.date
+        viewModelScope.launch {
+            val count = try {
+                support.wellbeing.getWellbeingDay(accountKey, date).doses.size
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                null
+            }
+            setDoseCount(date, count)
+        }
+    }
+
+    private fun setDoseCount(date: LocalDate, count: Int?) {
+        _uiState.update { if (it.date == date) it.copy(doseCount = count) else it }
     }
 
     fun onHidden() {
@@ -160,6 +181,8 @@ class DailyHealthViewModel(
 
     fun nextDay() = selectDate(_uiState.value.date.plusDays(1))
 
+    fun showToday() = selectDate(_uiState.value.today)
+
     fun selectDate(target: LocalDate) {
         val current = _uiState.value
         if (target == current.date || target.isAfter(current.today) || target.isBefore(current.earliest)) return
@@ -170,6 +193,7 @@ class DailyHealthViewModel(
             it.copy(
                 date = target,
                 wellbeing = WellbeingSectionState.Loading,
+                doseCount = null,
                 cloud = it.cloud.copy(day = CloudDayState.Unknown, message = null, error = null, timezoneConflict = false, confirm = null),
             )
         }
@@ -191,6 +215,7 @@ class DailyHealthViewModel(
             val draft = support.drafts.read(accountKey, date)
             val section = try {
                 val day = support.wellbeing.getWellbeingDay(accountKey, date)
+                setDoseCount(date, day.doses.size)
                 fromServer(date, day.entry, draft).copy(notYet = notYetMessage(day))
             } catch (cancel: CancellationException) {
                 throw cancel

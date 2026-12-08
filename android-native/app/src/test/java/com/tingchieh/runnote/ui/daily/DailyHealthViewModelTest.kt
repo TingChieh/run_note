@@ -21,6 +21,9 @@ import com.tingchieh.runnote.wellbeing.WellbeingBase
 import com.tingchieh.runnote.wellbeing.WellbeingField
 import com.tingchieh.runnote.wellbeing.WellbeingForm
 import com.tingchieh.runnote.wellbeing.WellbeingPayload
+import com.tingchieh.runnote.testing.FakeMedicationRemote
+import com.tingchieh.runnote.wellbeing.Dose
+import com.tingchieh.runnote.wellbeing.Regimen
 import com.tingchieh.runnote.wellbeing.WellbeingRating
 import com.tingchieh.runnote.wellbeing.WellbeingSaver
 import kotlinx.coroutines.Dispatchers
@@ -44,6 +47,7 @@ import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
+import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 
@@ -110,6 +114,46 @@ class DailyHealthViewModelTest {
         assertEquals(today.minusDays(29), vm.uiState.value.date)
         assertFalse(vm.uiState.value.canGoPrevious)
         assertTrue(vm.editing.form.isBlank)
+    }
+
+    @Test
+    fun todayJumpsBackAndTheDoseCountFollowsTheSelectedDay() = runTest(dispatcher) {
+        val dose = Dose("d1", today, "合成药物", null, null, null, null, OffsetDateTime.parse("2026-12-03T08:00:00+08:00"), Regimen.SCHEDULED, null)
+        wellbeing.dosesByDay[today] = listOf(dose)
+        val vm = DailyHealthViewModel(
+            ACCOUNT_A,
+            DailyHealthSupport(
+                wellbeing = wellbeing,
+                healthSync = healthSync,
+                saver = WellbeingSaver(wellbeing, store),
+                drafts = store,
+                settingsCache = store,
+                isOnline = { true },
+                networkAvailable = emptyFlow(),
+                medications = FakeMedicationRemote(),
+                clock = clock,
+            ),
+        )
+        advanceUntilIdle()
+        assertEquals(1, vm.uiState.value.doseCount)
+
+        vm.previousDay()
+        assertEquals(null, vm.uiState.value.doseCount)
+        advanceUntilIdle()
+        assertEquals(0, vm.uiState.value.doseCount)
+
+        vm.showToday()
+        advanceUntilIdle()
+        assertEquals(today, vm.uiState.value.date)
+        assertEquals(1, vm.uiState.value.doseCount)
+
+        // Back from the medications screen: only the count is re-read, typed answers stay.
+        vm.setNote("还没保存")
+        wellbeing.dosesByDay[today] = listOf(dose, dose.copy(id = "d2"))
+        vm.onVisible()
+        advanceUntilIdle()
+        assertEquals(2, vm.uiState.value.doseCount)
+        assertEquals("还没保存", vm.editing.form.note)
     }
 
     @Test
