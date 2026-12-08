@@ -75,7 +75,7 @@
   <img src="docs/assets/phone-activity.png" alt="手机端" height="380">
 </p>
 
-> 截图使用合成数据生成，不包含真实轨迹或个人信息。
+> 截图使用合成数据生成，不包含真实轨迹或个人信息；可用 `backend/.venv/bin/python scripts/readme-screenshots.py` 重新生成。
 
 ## 在线站点
 

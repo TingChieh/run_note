@@ -77,7 +77,7 @@ Turn GPX / TCX / Mi Fitness runs into calendars, trends, footprint maps and shar
   <img src="docs/assets/phone-activity.png" alt="Mobile" height="380">
 </p>
 
-> Screenshots are generated from synthetic data and contain no real tracks or personal information.
+> Screenshots are generated from synthetic data and contain no real tracks or personal information; regenerate them with `backend/.venv/bin/python scripts/readme-screenshots.py`.
 
 ## Live site
 
