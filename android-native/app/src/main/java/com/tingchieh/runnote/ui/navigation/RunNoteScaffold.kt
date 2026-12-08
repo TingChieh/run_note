@@ -173,6 +173,7 @@ fun RunNoteScaffold(
     modifier: Modifier = Modifier,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     topBarScrollResetTrigger: Int = 0,
+    edgeToEdgeContent: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -275,11 +276,17 @@ fun RunNoteScaffold(
                             }
                         },
                     ) { innerPadding ->
+                        // Edge-to-edge pages draw under the system bars and apply the insets
+                        // themselves; the FAB and snackbar slots keep their usual inset placement.
                         Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(innerPadding)
-                                .consumeWindowInsets(innerPadding),
+                            modifier = if (edgeToEdgeContent) {
+                                Modifier.fillMaxSize()
+                            } else {
+                                Modifier
+                                    .fillMaxSize()
+                                    .padding(innerPadding)
+                                    .consumeWindowInsets(innerPadding)
+                            },
                         ) {
                             movableContent()
                         }

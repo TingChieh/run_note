@@ -102,6 +102,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
@@ -674,7 +675,9 @@ class CompanionScreensUiTest {
         composeRule.onNodeWithText("还没有跑步记录").assertIsDisplayed()
     }
 
+    // Native graphics: the sheet's rounded clip cannot be hit-tested by the legacy Path shadow.
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun footprintsHeatmapModeShowsLegendAndBasemapFallback() {
         composeRule.setContent {
             CompositionLocalProvider(LocalMapRendererMode provides MapRendererMode.LocalCanvasFallback) {
@@ -705,7 +708,10 @@ class CompanionScreensUiTest {
             }
         }
 
-        composeRule.onNodeWithTag("footprint_map_container").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("footprint_map_container").assertIsDisplayed()
+        composeRule.onNodeWithTag("basemap_fallback_notice").assertIsDisplayed()
+        composeRule.onNodeWithTag("footprints_sheet_summary").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("heatmap_legend").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("footprints_provinces_list").performScrollTo().assertIsDisplayed()
     }

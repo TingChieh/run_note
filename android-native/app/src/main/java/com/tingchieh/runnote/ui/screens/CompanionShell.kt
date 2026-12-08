@@ -661,12 +661,8 @@ fun CompanionShell(
                 },
             )
         }
-        ROUTE_FOOTPRINTS -> RunNoteTopBarConfig(
-            title = "足迹",
-            navigationBackTag = "footprints_back",
-            onNavigateBack = { navController.popBackStack() },
-            actions = listOfNotNull(syncAction, refreshAction),
-        )
+        // Footprints floats its own bar over the full-screen map.
+        ROUTE_FOOTPRINTS -> null
         ROUTE_MEDICATIONS -> RunNoteTopBarConfig(
             title = "用药",
             navigationBackTag = "medications_back",
@@ -749,6 +745,7 @@ fun CompanionShell(
         primaryFab = primaryFab,
         showNavigationChrome = !isPushedRoute,
         fullScreenContent = isFullScreenContent,
+        edgeToEdgeContent = currentRoute == ROUTE_FOOTPRINTS,
         snackbarHostState = snackbarHostState,
         topBarScrollResetTrigger = dashboardScrollToTopTrigger +
             activitiesScrollToTopTrigger +
@@ -884,6 +881,14 @@ fun CompanionShell(
                             }
                         },
                         onActivityClick = openActivityDetail,
+                        onBack = { navController.popBackStack() },
+                        topBarActions = listOfNotNull(
+                            syncAction,
+                            refreshAction.takeIf { currentRoute == ROUTE_FOOTPRINTS },
+                        ),
+                        viewState = footprintsVm.viewState,
+                        isOffline = (syncState?.isOffline == true) || servingCache,
+                        lastSyncLabel = syncState?.let { formatSyncTime(it.lastSuccessAtMs) },
                     )
                 }
 

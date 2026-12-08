@@ -296,6 +296,8 @@ class HealthAndOfflineUiTest {
             }
         }
         compose.onNodeWithTag("footprints_metadata_only").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("footprints_sheet_summary").performClick()
+        compose.waitForIdle()
         compose.onNodeWithText("全部 4 条运动记录，地图显示 3 条。").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("footprints_empty").assertDoesNotExist()
     }
