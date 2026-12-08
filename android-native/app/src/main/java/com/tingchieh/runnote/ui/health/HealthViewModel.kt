@@ -42,6 +42,7 @@ sealed interface HealthUiState {
         val permissionsRevoked: Boolean = false,
         /** The time zone whose local [date] the rows were read for (the day window's zone). */
         val zone: ZoneId = ZoneId.systemDefault(),
+        val today: LocalDate = date,
     ) : HealthUiState {
         val isLoading: Boolean get() = rows.values.any { it is HealthRowState.Loading }
         val hasNoData: Boolean
@@ -72,7 +73,7 @@ class HealthViewModel(
     private var selectedDate: LocalDate? = null
     private var lastGranted: Set<HealthMetric> = emptySet()
     private var requestDenied = false
-    private var revoked = false
+    private val revoked = mutableSetOf<HealthMetric>()
 
     fun onVisible() = refresh()
 
@@ -83,7 +84,7 @@ class HealthViewModel(
 
     fun onPermissionResult(granted: Set<String>) {
         requestDenied = HealthMetric.grantedFrom(granted).isEmpty()
-        if (!requestDenied) revoked = false
+        if (!requestDenied) revoked.clear()
         refresh()
     }
 
@@ -94,20 +95,35 @@ class HealthViewModel(
     fun showDate(date: LocalDate) {
         val today = LocalDate.now(clock)
         if (date == (selectedDate ?: today)) return
-        if (date.isAfter(today) || date.isBefore(today.minusDays(HealthPolicy.HISTORY_DAYS))) return
-        selectedDate = date
-        refresh()
+        select(date)
     }
+
+    fun showToday() = showDate(LocalDate.now(clock))
 
     fun previousDay() = moveDay(-1)
 
     fun nextDay() = moveDay(1)
 
-    private fun moveDay(delta: Long) {
+    private fun moveDay(delta: Long) = select((selectedDate ?: LocalDate.now(clock)).plusDays(delta))
+
+    private fun select(target: LocalDate) {
         val today = LocalDate.now(clock)
-        val target = (selectedDate ?: today).plusDays(delta)
-        if (target.isAfter(today) || target.isBefore(today.minusDays(HealthPolicy.HISTORY_DAYS))) return
+        val earliest = today.minusDays(HealthPolicy.HISTORY_DAYS)
+        if (target.isAfter(today) || target.isBefore(earliest)) return
         selectedDate = target
+        job?.cancel()
+        // Switch to loading at once: the new date must never carry the previous day's values.
+        (_uiState.value as? HealthUiState.Ready)?.let { shown ->
+            _uiState.value = shown.copy(
+                date = target,
+                today = today,
+                canGoPrevious = target.isAfter(earliest),
+                canGoNext = target.isBefore(today),
+                rows = shown.rows.mapValues { (_, row) ->
+                    if (row == HealthRowState.NotAuthorized) row else HealthRowState.Loading
+                },
+            )
+        }
         refresh()
     }
 
@@ -138,12 +154,14 @@ class HealthViewModel(
             HealthAvailability.AVAILABLE -> Unit
         }
         val granted = HealthMetric.grantedFrom(source.grantedPermissions())
-        if (lastGranted.any { it !in granted }) revoked = true
+        // Access granted again (also from the settings app) is no longer reported as revoked.
+        revoked += lastGranted - granted
+        revoked -= granted
         lastGranted = granted
         if (granted.isEmpty()) {
             _uiState.value = HealthUiState.NeedsPermission(
                 when {
-                    revoked -> PermissionPrompt.REVOKED
+                    revoked.isNotEmpty() -> PermissionPrompt.REVOKED
                     requestDenied -> PermissionPrompt.DENIED
                     else -> PermissionPrompt.FIRST_USE
                 },
@@ -170,8 +188,9 @@ class HealthViewModel(
                 canGoPrevious = date.isAfter(earliest),
                 canGoNext = date.isBefore(today),
                 rows = LinkedHashMap(rows),
-                permissionsRevoked = revoked,
+                permissionsRevoked = revoked.isNotEmpty(),
                 zone = clock.zone,
+                today = today,
             )
         }
         publish()
@@ -195,7 +214,7 @@ class HealthViewModel(
             // Permission was withdrawn mid-read: re-evaluate so nothing stale stays on screen.
             val stillGranted = HealthMetric.grantedFrom(source.grantedPermissions())
             if (stillGranted != granted) {
-                revoked = true
+                revoked += granted - stillGranted
                 lastGranted = stillGranted
                 if (stillGranted.isEmpty()) {
                     _uiState.value = HealthUiState.NeedsPermission(PermissionPrompt.REVOKED)

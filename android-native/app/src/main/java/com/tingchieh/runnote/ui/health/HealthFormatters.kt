@@ -2,12 +2,24 @@ package com.tingchieh.runnote.ui.health
 
 import com.tingchieh.runnote.health.HealthReading
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /** One headline value plus optional supporting ledger lines for a reading. */
 data class HealthText(val value: String, val details: List<Pair<String, String>> = emptyList())
+
+private val DATE_LABEL = DateTimeFormatter.ofPattern("M月d日 EEEE", Locale.CHINA)
+
+fun healthDateLabel(date: LocalDate, today: LocalDate): String {
+    val base = DATE_LABEL.format(date)
+    return when (date) {
+        today -> "$base · 今天"
+        today.minusDays(1) -> "$base · 昨天"
+        else -> base
+    }
+}
 
 fun formatReading(reading: HealthReading, zone: ZoneId): HealthText = when (reading) {
     is HealthReading.Steps -> HealthText("${reading.count} 步")

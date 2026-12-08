@@ -33,6 +33,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -72,10 +73,13 @@ import com.tingchieh.runnote.ui.companion.OfflineSupport
 import com.tingchieh.runnote.ui.companion.SyncViewModel
 import com.tingchieh.runnote.ui.components.AvatarBitmapMemoryCache
 import com.tingchieh.runnote.ui.components.formatSyncTime
+import com.tingchieh.runnote.ui.daily.DAILY_PRIVACY_SUMMARY
 import com.tingchieh.runnote.ui.daily.DailyHealthRoute
 import com.tingchieh.runnote.ui.daily.DailyHealthSupport
 import com.tingchieh.runnote.ui.daily.WellbeingRetryEffects
+import com.tingchieh.runnote.ui.health.HealthPrivacySheet
 import com.tingchieh.runnote.ui.health.HealthRoute
+import com.tingchieh.runnote.ui.health.openHealthSettings
 import com.tingchieh.runnote.ui.medications.MedicationsRoute
 import com.tingchieh.runnote.ui.navigation.RunNoteNavDestination
 import com.tingchieh.runnote.ui.navigation.RunNotePrimaryFabState
@@ -219,6 +223,9 @@ fun CompanionShell(
     var detailEditTrigger by remember(sessionKey) { mutableIntStateOf(0) }
     var detailDeleteTrigger by remember(sessionKey) { mutableIntStateOf(0) }
     var detailBackRequestTrigger by remember(sessionKey) { mutableIntStateOf(0) }
+    var healthMenuExpanded by remember(sessionKey) { mutableStateOf(false) }
+    var showHealthExplanation by rememberSaveable(sessionKey) { mutableStateOf(false) }
+    val context = LocalContext.current
     LaunchedEffect(currentRoute) {
         if (currentRoute != ROUTE_ACTIVITY_DETAIL) {
             detailTitle = null
@@ -706,8 +713,26 @@ fun CompanionShell(
                 title = activeTab.label,
                 subtitle = if (activeTab == CompanionTab.Dashboard) dashboardState.todaySubtitle else null,
                 actions = listOfNotNull(filterTopBarAction, footprintsTopBarAction, syncAction, refreshAction),
+                overflowMenu = if (activeTab == CompanionTab.Health) {
+                    {
+                        HealthOverflowMenu(
+                            expanded = healthMenuExpanded,
+                            onExpandedChange = { healthMenuExpanded = it },
+                            onOpenSettings = healthDataSource?.let { { openHealthSettings(context) } },
+                            onOpenExplanation = { showHealthExplanation = true },
+                        )
+                    }
+                } else {
+                    null
+                },
             )
         }
+    }
+    if (showHealthExplanation && currentRoute == CompanionTab.Health.route) {
+        HealthPrivacySheet(
+            onDismiss = { showHealthExplanation = false },
+            wellbeingNote = dailyHealthSupport?.let { DAILY_PRIVACY_SUMMARY },
+        )
     }
 
     val reduceMotion = RunNoteTheme.reduceMotion
@@ -1121,6 +1146,53 @@ private fun RecordingUploadEffects(support: RecordingSupport, accountKey: String
             // Offline, an overdue deadline would re-arm this effect at once on every flush; the
             // network-available event starts the next flush instead.
             if (support.isOnline()) requestFlush()
+        }
+    }
+}
+
+@Composable
+private fun HealthOverflowMenu(
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    onOpenSettings: (() -> Unit)?,
+    onOpenExplanation: () -> Unit,
+) {
+    Box {
+        IconButton(
+            onClick = { onExpandedChange(true) },
+            modifier = Modifier
+                .defaultMinSize(minWidth = RunNoteTheme.dimens.touchMin, minHeight = RunNoteTheme.dimens.touchMin)
+                .testTag("health_more_button"),
+        ) {
+            Icon(
+                painter = painterResource(id = R.drawable.ic_rn_more_vert),
+                contentDescription = "更多操作",
+                modifier = Modifier.size(RunNoteTheme.dimens.navigationIconSize),
+            )
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { onExpandedChange(false) },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ) {
+            if (onOpenSettings != null) {
+                DropdownMenuItem(
+                    text = { Text(text = "Health Connect 设置", style = MaterialTheme.typography.bodyLarge) },
+                    onClick = {
+                        onExpandedChange(false)
+                        onOpenSettings()
+                    },
+                    modifier = Modifier.testTag("health_action_settings"),
+                )
+            }
+            DropdownMenuItem(
+                text = { Text(text = "权限说明", style = MaterialTheme.typography.bodyLarge) },
+                onClick = {
+                    onExpandedChange(false)
+                    onOpenExplanation()
+                },
+                modifier = Modifier.testTag("health_action_explanation"),
+            )
         }
     }
 }

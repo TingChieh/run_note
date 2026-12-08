@@ -23,6 +23,12 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import java.io.FileOutputStream
 import java.time.ZoneId
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.CompositionLocalProvider
 
 /**
  * The daily screen's responsive layout at the three reference viewports, light and dark.
@@ -89,6 +95,30 @@ class DailyHealthLayoutTest {
         save("daily_390_fullpage_light")
         show(dark = true)
         save("daily_390_fullpage_dark")
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w320dp-h720dp-mdpi")
+    fun doubleFontSizeKeepsEveryControlInsideTheWidth() {
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 2f)) {
+                RunNoteTheme {
+                    DailyHealthScreen(state = editedState(), health = fixtureHealth, actions = DailyHealthActions(), zone = ZoneId.of("Asia/Shanghai"))
+                }
+            }
+        }
+        val width = compose.onRoot().getUnclippedBoundsInRoot().right
+        val controls = listOf(
+            "wellbeing_mood_slider", "wellbeing_mood_clear", "wellbeing_sleep_hours_pick", "wellbeing_sleep_hours_clear",
+            "wellbeing_sleep_wakeups_minus", "wellbeing_sleep_wakeups_plus", "wellbeing_sleep_wakeups_clear",
+            "wellbeing_note", "wellbeing_save",
+        )
+        controls.forEach { tag ->
+            compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
+            val bounds = bounds(tag)
+            assertTrue("$tag stays inside the width", bounds.left >= 0.dp && bounds.right <= width)
+        }
     }
 
     @Test

@@ -420,6 +420,38 @@ class CompanionTabHealthTest {
     }
 
     @Test
+    fun healthOverflowOffersConnectSettingsAndTheExplanationOnlyOnTheHealthTab() {
+        val authSession = session(userId)
+        val dailySupport = fakeDailyHealthSupport(accountKeyOf(authSession))
+
+        composeRule.setContent {
+            CompositionLocalProvider(LocalMapRendererMode provides MapRendererMode.LocalCanvasFallback) {
+                RunNoteTheme(darkTheme = false, reduceMotion = true) {
+                    CompanionShell(
+                        authState = AuthUiState.Authenticated(authSession),
+                        repository = fakeRepository(),
+                        onRefreshSession = {},
+                        onLogout = {},
+                        healthDataSource = fakeHealthSource(HealthAvailability.AVAILABLE),
+                        dailyHealthSupport = dailySupport,
+                        recordingSupport = fakeRecordingSupport(),
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("health_more_button").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("nav_tab_health").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("health_more_button").performClick()
+        composeRule.onNodeWithTag("health_action_settings").assertIsDisplayed()
+        composeRule.onNodeWithTag("health_action_explanation").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("health_privacy_sheet").assertExists()
+    }
+
+    @Test
     fun footprintsFromTodayAndRecordsRestoresSourceTabStateOnBack() {
         composeRule.setContent {
             CompositionLocalProvider(LocalMapRendererMode provides MapRendererMode.LocalCanvasFallback) {

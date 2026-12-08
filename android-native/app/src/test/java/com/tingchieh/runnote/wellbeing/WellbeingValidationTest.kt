@@ -31,6 +31,19 @@ class WellbeingValidationTest {
     }
 
     @Test
+    fun everyPickedMinuteSurvivesTheDecimalHoursRoundTrip() {
+        for (minutes in 0..24 * 60) {
+            val text = WellbeingValidation.sleepHoursText(minutes)
+            assertEquals(text, minutes, WellbeingValidation.sleepMinutes(text))
+        }
+        assertEquals("7.5", WellbeingValidation.sleepHoursText(450))
+        assertEquals("24", WellbeingValidation.sleepHoursText(1440))
+        assertEquals("0", WellbeingValidation.sleepHoursText(0))
+        assertEquals(null, WellbeingValidation.sleepMinutes(""))
+        assertEquals(null, WellbeingValidation.sleepMinutes("25"))
+    }
+
+    @Test
     fun sleepHoursAreZeroToTwentyFourWithAtMostTwoDecimals() {
         assertEquals(0, BigDecimal("7.5").compareTo(valid(WellbeingForm(sleepHours = " 7.50 ")).sleepHours))
         assertEquals(0, BigDecimal("24").compareTo(valid(WellbeingForm(sleepHours = "24")).sleepHours))

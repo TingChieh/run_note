@@ -7,6 +7,24 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.Density
 import com.tingchieh.runnote.auth.AuthUiState
 import com.tingchieh.runnote.data.FootprintCollectionData
 import com.tingchieh.runnote.data.FootprintMode
@@ -117,6 +135,108 @@ class HealthAndOfflineUiTest {
         compose.onNodeWithTag("health_retry").performScrollTo().performClick()
         compose.onNodeWithTag("health_request_more").performScrollTo().assertIsDisplayed()
         assertEquals(listOf("previous", "retry"), calls)
+    }
+
+    @Test
+    fun fourKeyMetricsThenAllTwelveWithUnitsAndMissingExplanations() {
+        showHealth(readyHealthState())
+        val shown = { HealthMetric.entries.filter { metric ->
+            compose.onAllNodesWithTag("health_metric_${metric.id}").fetchSemanticsNodes().isNotEmpty()
+        } }
+        assertEquals(KEY_HEALTH_METRICS.toSet(), shown().toSet())
+        compose.onNodeWithTag("health_metric_show_all").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(HealthMetric.entries.toSet(), shown().toSet())
+        HealthMetric.entries.forEach { metric ->
+            compose.onNodeWithTag("health_metric_${metric.id}").assertTextContains(metric.label, substring = true)
+        }
+        compose.onNodeWithTag("health_metric_resting_heart_rate").assertTextContains("当天无记录 · 单位 bpm")
+        compose.onNodeWithTag("health_metric_body_fat").assertTextContains("未授权 · 单位 %")
+        compose.onNodeWithTag("health_metric_weight").assertTextContains("读取失败 · 单位 kg")
+        // A screen reader hears the explanation, not a dash.
+        compose.onNodeWithTag("health_metric_body_fat")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Text, listOf("体脂率", "未授权 · 单位 %").map(::AnnotatedString)))
+        compose.onNodeWithTag("health_sleep_stage_bar", useUnmergedTree = true).assertExists()
+        listOf("深睡 1 小时 32 分", "浅睡 3 小时 30 分", "REM 1 小时 50 分", "清醒 38 分").forEach {
+            compose.onNodeWithText(it, useUnmergedTree = true).assertExists()
+        }
+    }
+
+    private fun showGrid(fontScale: Float) {
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
+                RunNoteTheme(darkTheme = false) {
+                    HealthScreen(
+                        state = readyHealthState(), onBack = {}, onRequestPermissions = {}, onManagePermissions = {},
+                        onInstallProvider = {}, onRetry = {}, onPreviousDay = {}, onNextDay = {},
+                        showBackButton = false,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun boundsOf(metric: HealthMetric) = compose.onNodeWithTag("health_metric_${metric.id}").getUnclippedBoundsInRoot()
+
+    @Test
+    @Config(qualifiers = "w390dp-h844dp-mdpi")
+    fun metricsSitInTwoColumnsAtTheDefaultFontSize() {
+        showGrid(1f)
+        val resting = boundsOf(HealthMetric.RESTING_HEART_RATE)
+        val variability = boundsOf(HealthMetric.HEART_RATE_VARIABILITY)
+        assertEquals(resting.top, variability.top)
+        assertTrue(variability.left >= resting.right)
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h720dp-mdpi")
+    fun metricsReflowToOneColumnAtDoubleFontSize() {
+        showGrid(2f)
+        val resting = boundsOf(HealthMetric.RESTING_HEART_RATE)
+        val variability = boundsOf(HealthMetric.HEART_RATE_VARIABILITY)
+        assertTrue(variability.top >= resting.bottom)
+        val root = compose.onRoot().getUnclippedBoundsInRoot()
+        listOf("health_metric_sleep", "health_metric_steps", "health_previous_day", "health_next_day").forEach {
+            val bounds = compose.onNodeWithTag(it).getUnclippedBoundsInRoot()
+            assertTrue("$it stays inside the width", bounds.left >= root.left && bounds.right <= root.right)
+        }
+    }
+
+    @Test
+    fun dateBarNamesTheDayAndOffersTodayOnlyFromAnEarlierOne() {
+        showHealth(readyHealthState().copy(today = LocalDate.parse("2026-12-05"), canGoNext = true))
+        compose.onNodeWithTag("health_date").assertTextContains("12月3日", substring = true)
+        compose.onNodeWithContentDescription("前一天").assertExists()
+        compose.onNodeWithContentDescription("后一天").assertExists()
+        compose.onNodeWithTag("health_today").assertIsEnabled()
+    }
+
+    @Test
+    fun todayIsDisabledOnToday() {
+        showHealth(readyHealthState())
+        compose.onNodeWithTag("health_today").assertIsNotEnabled()
+        compose.onNodeWithTag("health_date").assertTextContains("今天", substring = true)
+    }
+
+    @Test
+    fun privacyIsOneLineWithTheDetailInASheet() {
+        showHealth(readyHealthState())
+        compose.onNodeWithTag("health_privacy").assertTextEquals("Health Connect 只读 · 仅本机")
+        compose.onNodeWithTag("health_privacy_sheet").assertDoesNotExist()
+        compose.onNodeWithContentDescription("隐私与权限说明").performClick()
+        compose.onNodeWithText(HEALTH_PRIVACY_SUMMARY).assertExists()
+        compose.onNodeWithTag("health_privacy_close").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        compose.onNodeWithTag("health_privacy_sheet").assertDoesNotExist()
+    }
+
+    @Test
+    fun unsupportedOffersExactlyOneAction() {
+        showHealth(HealthUiState.Unsupported)
+        compose.onNodeWithText("重新检查").performClick()
+        compose.onAllNodes(hasClickAction()).assertCountEquals(3) // back, the privacy info button and the action
+        assertEquals(listOf("retry"), calls)
     }
 
     @Test
