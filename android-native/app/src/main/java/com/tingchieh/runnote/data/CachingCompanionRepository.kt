@@ -58,16 +58,32 @@ class CachingCompanionRepository(
             remote.getStreaks()
         }
 
-    override suspend fun getGoals(): RunningGoalsData =
-        snapshotted(KEY_GOALS, RunningGoalsData.serializer()) {
-            remote.getGoals()
-        }
+    // A goal read that started before a save can finish after it; it must not store the old targets.
+    private val goalCacheLock = Any()
+    private var goalSaves = 0
+
+    override suspend fun getGoals(): RunningGoalsData {
+        val savesBefore = synchronized(goalCacheLock) { goalSaves }
+        val serializer = RunningGoalsData.serializer()
+        return networkFirst(
+            fetch = { remote.getGoals() },
+            store = { lease, value ->
+                synchronized(goalCacheLock) {
+                    if (savesBefore == goalSaves) cache.writeSnapshot(lease, KEY_GOALS, serializer, value)
+                }
+            },
+            load = { cache.readSnapshot(it, KEY_GOALS, serializer) },
+        )
+    }
 
     override suspend fun putGoal(period: GoalPeriod, targetKm: Double): Double {
         val lease = cache.currentLease()
         val saved = remote.putGoal(period, targetKm)
-        if (lease != null) {
-            cacheIo { cache.invalidateSnapshotPrefixes(lease, listOf(KEY_GOALS)) }
+        cacheIo {
+            synchronized(goalCacheLock) {
+                goalSaves++
+                if (lease != null) cache.invalidateSnapshotPrefixes(lease, listOf(KEY_GOALS))
+            }
         }
         return saved
     }

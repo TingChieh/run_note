@@ -33,7 +33,10 @@ import com.tingchieh.runnote.testing.activity
 import com.tingchieh.runnote.testing.inMemoryCache
 import com.tingchieh.runnote.testing.synced
 import com.tingchieh.runnote.testing.uuid
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -80,7 +83,12 @@ class CachingCompanionRepositoryTest {
         override suspend fun getTrends(dateFrom: String, dateTo: String, period: String): TrendsData = answer(null)
         override suspend fun getCalendar(year: Int): CalendarData = answer(calendars[year])
         override suspend fun getStreaks(): StreaksData = answer(streaks)
-        override suspend fun getGoals(): RunningGoalsData = answer(goals)
+        var goalsGate: CompletableDeferred<Unit>? = null
+        override suspend fun getGoals(): RunningGoalsData {
+            val value = answer(goals)
+            goalsGate?.await()
+            return value
+        }
         override suspend fun getActivities(limit: Int, offset: Int, category: String?, activityMonth: String?): ActivityListData {
             failure?.let { throw it }
             return activitiesProvider?.invoke(limit, offset, category, activityMonth) ?: activities
@@ -166,6 +174,28 @@ class CachingCompanionRepositoryTest {
             "the old target must not come back from the cache",
             runCatching { repo.getGoals() }.exceptionOrNull() is CompanionApiException.NetworkError,
         )
+    }
+
+    @Test
+    fun aGoalReadStillInFlightDuringASaveDoesNotCacheTheOldTargets() = runTest {
+        remote.goals = RunningGoalsData(week = 20.0)
+        remote.goalsGate = CompletableDeferred()
+        val slowRead = async(start = CoroutineStart.UNDISPATCHED) { repo.getGoals() }
+
+        repo.putGoal(GoalPeriod.WEEK, 30.0)
+        remote.goalsGate!!.complete(Unit)
+        assertEquals(20.0, slowRead.await().week!!, 0.0)
+
+        remote.failure = CompanionApiException.NetworkError("断网")
+        assertTrue(runCatching { repo.getGoals() }.exceptionOrNull() is CompanionApiException.NetworkError)
+
+        // A read that starts after the save is cached as usual.
+        remote.failure = null
+        remote.goals = RunningGoalsData(week = 30.0)
+        remote.goalsGate = null
+        repo.getGoals()
+        remote.failure = CompanionApiException.NetworkError("断网")
+        assertEquals(30.0, repo.getGoals().week!!, 0.0)
     }
 
     @Test
