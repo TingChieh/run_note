@@ -102,6 +102,11 @@ class RecordingShellUiTest {
         override suspend fun getActivityCategories(): List<String> = emptyList()
         override suspend fun getActivityDetail(activityId: String): ActivityItem = throw CompanionApiException.NotFound()
         override suspend fun getActivityRoute(activityId: String): ActivityRouteData = throw CompanionApiException.NotFound()
+        override suspend fun updateActivity(activityId: String, payload: com.tingchieh.runnote.data.ActivityUpdatePayload): ActivityItem = throw CompanionApiException.NetworkError("offline")
+        override suspend fun deleteActivity(activityId: String) = throw CompanionApiException.NetworkError("offline")
+        override suspend fun getActivityShoe(activityId: String): com.tingchieh.runnote.data.ShoeBindingData = throw CompanionApiException.NetworkError("offline")
+        override suspend fun bindActivityShoe(activityId: String, shoeId: String?): com.tingchieh.runnote.data.ShoeBindingData = throw CompanionApiException.NetworkError("offline")
+        override suspend fun getActiveShoes(limit: Int, offset: Int): com.tingchieh.runnote.data.ShoeListData = throw CompanionApiException.NetworkError("offline")
         override suspend fun getFootprints(dateFrom: String, dateTo: String, mode: FootprintMode): FootprintCollectionData =
             throw CompanionApiException.NetworkError("offline")
         override suspend fun getAllFootprints(mode: FootprintMode): AllFootprintsData = throw CompanionApiException.NetworkError("offline")

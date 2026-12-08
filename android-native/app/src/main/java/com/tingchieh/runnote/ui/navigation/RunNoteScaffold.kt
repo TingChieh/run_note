@@ -141,6 +141,7 @@ data class RunNoteTopBarConfig(
     val navigationBackTag: String? = null,
     val onNavigateBack: (() -> Unit)? = null,
     val actions: List<RunNoteTopBarAction> = emptyList(),
+    val overflowMenu: (@Composable () -> Unit)? = null,
 )
 
 sealed interface RunNotePrimaryFabState {
@@ -404,6 +405,7 @@ private fun RunNoteTopAppBar(
                     )
                 }
             }
+            config.overflowMenu?.invoke()
         },
         windowInsets = windowInsets,
         colors = TopAppBarDefaults.topAppBarColors(

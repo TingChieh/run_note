@@ -162,6 +162,11 @@ class DashboardViewModelTest {
         override suspend fun getActivityCategories(): List<String> = emptyList()
         override suspend fun getActivityDetail(activityId: String): ActivityItem = error("unused")
         override suspend fun getActivityRoute(activityId: String): ActivityRouteData = error("unused")
+        override suspend fun updateActivity(activityId: String, payload: com.tingchieh.runnote.data.ActivityUpdatePayload): ActivityItem = error("unused")
+        override suspend fun deleteActivity(activityId: String) = error("unused")
+        override suspend fun getActivityShoe(activityId: String): com.tingchieh.runnote.data.ShoeBindingData = error("unused")
+        override suspend fun bindActivityShoe(activityId: String, shoeId: String?): com.tingchieh.runnote.data.ShoeBindingData = error("unused")
+        override suspend fun getActiveShoes(limit: Int, offset: Int): com.tingchieh.runnote.data.ShoeListData = error("unused")
         override suspend fun getFootprints(dateFrom: String, dateTo: String, mode: FootprintMode): FootprintCollectionData = error("unused")
         override suspend fun getAllFootprints(mode: FootprintMode): AllFootprintsData = error("unused")
 

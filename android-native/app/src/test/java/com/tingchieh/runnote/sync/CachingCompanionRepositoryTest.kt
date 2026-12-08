@@ -62,6 +62,11 @@ class CachingCompanionRepositoryTest {
         var all: AllFootprintsData? = null
         var activities = ActivityListData(emptyList(), 0, 20, 0)
         var activitiesProvider: ((Int, Int, String?, String?) -> ActivityListData)? = null
+        var updateActivityHandler: ((String, com.tingchieh.runnote.data.ActivityUpdatePayload) -> ActivityItem)? = null
+        var deleteActivityHandler: ((String) -> Unit)? = null
+        var shoeBinding: com.tingchieh.runnote.data.ShoeBindingData = com.tingchieh.runnote.data.ShoeBindingData(null)
+        var bindShoeHandler: ((String, String?) -> com.tingchieh.runnote.data.ShoeBindingData)? = null
+        var activeShoes: com.tingchieh.runnote.data.ShoeListData = com.tingchieh.runnote.data.ShoeListData(emptyList(), 0, 100, 0)
         private fun <T> answer(value: T?): T {
             failure?.let { throw it }
             return value ?: error("not stubbed")
@@ -78,6 +83,20 @@ class CachingCompanionRepositoryTest {
         override suspend fun getActivityCategories(): List<String> = answer(listOf("有氧"))
         override suspend fun getActivityDetail(activityId: String): ActivityItem = answer(activity(1))
         override suspend fun getActivityRoute(activityId: String): ActivityRouteData = answer(null)
+        override suspend fun updateActivity(activityId: String, payload: com.tingchieh.runnote.data.ActivityUpdatePayload): ActivityItem {
+            failure?.let { throw it }
+            return updateActivityHandler?.invoke(activityId, payload) ?: error("not stubbed")
+        }
+        override suspend fun deleteActivity(activityId: String) {
+            failure?.let { throw it }
+            deleteActivityHandler?.invoke(activityId)
+        }
+        override suspend fun getActivityShoe(activityId: String): com.tingchieh.runnote.data.ShoeBindingData = answer(shoeBinding)
+        override suspend fun bindActivityShoe(activityId: String, shoeId: String?): com.tingchieh.runnote.data.ShoeBindingData {
+            failure?.let { throw it }
+            return bindShoeHandler?.invoke(activityId, shoeId) ?: answer(shoeBinding)
+        }
+        override suspend fun getActiveShoes(limit: Int, offset: Int): com.tingchieh.runnote.data.ShoeListData = answer(activeShoes)
         override suspend fun getFootprints(dateFrom: String, dateTo: String, mode: FootprintMode): FootprintCollectionData = answer(null)
         override suspend fun getAllFootprints(mode: FootprintMode) = answer(all)
         override suspend fun getFootprintProvinces(year: Int?): ProvinceSummaryData = answer(null)
@@ -372,5 +391,101 @@ class CachingCompanionRepositoryTest {
         cache.removeActivity(lease, uuid(1))
         assertEquals(null, cache.readSnapshot(lease, pageKey, ActivityListData.serializer()))
         assertEquals(dummyPage, cache.readSnapshot(lease, wildcardSiblingKey, ActivityListData.serializer())?.value)
+    }
+
+    @Test
+    fun updateActivityUpdatesCachedRowAndInvalidatesDerivedSnapshotsOnlyOnSuccess() = runTest {
+        val lease = cache.currentLease()!!
+        val original = activity(1).copy(title = "旧标题", category = "有氧", notes = "旧备注")
+        cache.replaceActivities(lease, listOf(synced(1).copy(item = original)), 1L, "2026-12-08T00:00:00Z")
+        remote.summary = summary
+        remote.calendars[2026] = CalendarData(2026, "distance", emptyList(), 1, 5_000.0)
+        remote.streaks = StreaksData("2026-12-08", 1, 1, 1, 1, emptyList())
+        remote.all = AllFootprintsData(AllFootprintStatus.READY, "2026-12-08T00:00:00Z", false, false, collection)
+        remote.activities = ActivityListData(listOf(original), 1, 20, 0)
+
+        // Prime snapshots
+        repo.getSummary()
+        repo.getCalendar(2026)
+        repo.getStreaks()
+        repo.getAllFootprints(FootprintMode.TRACKS)
+        repo.getActivities(20, 0, null, null)
+        repo.getActivityCategories()
+
+        // Failed update leaves cache & snapshots intact
+        remote.failure = CompanionApiException.ServerError(500, null, "保存失败")
+        assertTrue(
+            runCatching {
+                repo.updateActivity(original.id, com.tingchieh.runnote.data.ActivityUpdatePayload(title = "新标题"))
+            }.isFailure,
+        )
+        assertEquals("旧标题", cache.readActivity(lease, original.id)?.value?.title)
+        assertTrue(cache.readSnapshot(lease, "summary:null:null", SummaryData.serializer()) != null)
+
+        // Successful update updates cached activity row and invalidates derived snapshots
+        remote.failure = null
+        val updated = original.copy(title = "新标题", category = "节奏", notes = "更新备注")
+        remote.updateActivityHandler = { _, _ -> updated }
+        val result = repo.updateActivity(
+            original.id,
+            com.tingchieh.runnote.data.ActivityUpdatePayload(title = "新标题", category = "节奏", notes = "更新备注"),
+        )
+        assertEquals("新标题", result.title)
+        assertEquals("新标题", cache.readActivity(lease, original.id)?.value?.title)
+        assertEquals("节奏", cache.readActivity(lease, original.id)?.value?.category)
+        assertEquals(null, cache.readSnapshot(lease, "summary:null:null", SummaryData.serializer()))
+        assertEquals(null, cache.readSnapshot(lease, "calendar:2026", CalendarData.serializer()))
+        assertEquals(null, cache.readSnapshot(lease, "streaks", StreaksData.serializer()))
+        assertEquals(null, cache.readSnapshot(lease, "footprints_all:tracks", AllFootprintsData.serializer()))
+        val pageKey = CachingCompanionRepository.activityPageSnapshotKey(20, 0, null, null)
+        assertEquals(null, cache.readSnapshot(lease, pageKey, ActivityListData.serializer()))
+    }
+
+    @Test
+    fun deleteActivityRemovesCachedRowAndInvalidatesSnapshotsOnlyOnSuccess() = runTest {
+        val lease = cache.currentLease()!!
+        val item1 = activity(1)
+        val item2 = activity(2)
+        cache.replaceActivities(lease, listOf(synced(1), synced(2)), 1L, "2026-12-08T00:00:00Z")
+        remote.summary = summary
+        remote.calendars[2026] = CalendarData(2026, "distance", emptyList(), 2, 10_000.0)
+        repo.getSummary()
+        repo.getCalendar(2026)
+
+        // Failure keeps cached row and snapshots
+        remote.failure = CompanionApiException.NetworkError("断网")
+        assertTrue(runCatching { repo.deleteActivity(item1.id) }.isFailure)
+        assertEquals(2, cache.activityCount(lease))
+        assertTrue(cache.readSnapshot(lease, "summary:null:null", SummaryData.serializer()) != null)
+
+        // Success removes cached row and invalidates derived snapshots
+        remote.failure = null
+        var deletedId: String? = null
+        remote.deleteActivityHandler = { deletedId = it }
+        repo.deleteActivity(item1.id)
+        assertEquals(item1.id, deletedId)
+        assertEquals(1, cache.activityCount(lease))
+        assertEquals(null, cache.readActivity(lease, item1.id))
+        assertEquals(item2.id, cache.readActivity(lease, item2.id)?.value?.id)
+        assertEquals(null, cache.readSnapshot(lease, "summary:null:null", SummaryData.serializer()))
+        assertEquals(null, cache.readSnapshot(lease, "calendar:2026", CalendarData.serializer()))
+    }
+
+    @Test
+    fun bindShoeInvalidatesActivityPageSnapshotsAndShoesAreNotOfflineCached() = runTest {
+        val lease = cache.currentLease()!!
+        val pageKey = CachingCompanionRepository.activityPageSnapshotKey(20, 0, null, null)
+        cache.writeSnapshot(lease, pageKey, ActivityListData.serializer(), ActivityListData(emptyList(), 0, 20, 0))
+
+        val bound = com.tingchieh.runnote.data.ShoeBindingData(
+            com.tingchieh.runnote.data.ShoeRef(uuid(9), "飞马 41", null),
+        )
+        remote.bindShoeHandler = { _, _ -> bound }
+        assertEquals(bound, repo.bindActivityShoe(uuid(1), uuid(9)))
+        assertEquals(null, cache.readSnapshot(lease, pageKey, ActivityListData.serializer()))
+
+        remote.failure = CompanionApiException.NetworkError("断网")
+        assertTrue(runCatching { repo.getActivityShoe(uuid(1)) }.exceptionOrNull() is CompanionApiException.NetworkError)
+        assertTrue(runCatching { repo.getActiveShoes() }.exceptionOrNull() is CompanionApiException.NetworkError)
     }
 }

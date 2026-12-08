@@ -96,6 +96,13 @@ class AuthorizedCompanionRepositoryTest {
         override suspend fun getActivityCategories(serverUrl: String, accessToken: String): List<String> = emptyList()
         override suspend fun getActivityDetail(serverUrl: String, accessToken: String, activityId: String): ActivityItem = error("unused")
         override suspend fun getActivityRoute(serverUrl: String, accessToken: String, activityId: String): ActivityRouteData = error("unused")
+        override suspend fun updateActivity(serverUrl: String, accessToken: String, activityId: String, payload: ActivityUpdatePayload): ActivityItem = error("unused")
+        override suspend fun deleteActivity(serverUrl: String, accessToken: String, activityId: String) {
+            error("unused")
+        }
+        override suspend fun getActivityShoe(serverUrl: String, accessToken: String, activityId: String): ShoeBindingData = error("unused")
+        override suspend fun bindActivityShoe(serverUrl: String, accessToken: String, activityId: String, shoeId: String?): ShoeBindingData = error("unused")
+        override suspend fun getActiveShoes(serverUrl: String, accessToken: String, limit: Int, offset: Int): ShoeListData = error("unused")
         override suspend fun getFootprints(serverUrl: String, accessToken: String, dateFrom: String, dateTo: String, mode: FootprintMode): FootprintCollectionData = error("unused")
         override suspend fun getAllFootprints(serverUrl: String, accessToken: String, mode: FootprintMode): AllFootprintsData = error("unused")
         override suspend fun getFootprintProvinces(serverUrl: String, accessToken: String, year: Int?): ProvinceSummaryData = error("unused")
@@ -375,5 +382,93 @@ class AuthorizedCompanionRepositoryTest {
         repo.changePassword("CurrentPass1234", "NewPassword1234")
         assertEquals(2, attempts)
         assertEquals(1, authApi.refreshCalls)
+    }
+
+    @Test
+    fun activityMutationsAndShoeCallsForwardBearerAndRefreshOn401() = runTest {
+        val store = MemoryTokenStore(sampleSession(access = "acc-expired", refresh = "ref-1"))
+        val authApi = FakeAuthApi {
+            MobileAuthData(
+                accessToken = "acc-fresh",
+                accessExpiresAt = "2026-12-03T11:00:00Z",
+                refreshToken = "ref-2",
+                refreshExpiresAt = "2027-03-03T11:00:00Z",
+                user = sampleUser(),
+            )
+        }
+        val authRepo = MobileAuthRepository(authApi, store, "Test", "2.8.0", allowDebugLoopbackHttp = false)
+        val actId = "11111111-1111-4111-8111-111111111111"
+        val shoeId = "22222222-2222-4222-8222-222222222222"
+        val updatedActivity = ActivityItem(
+            id = actId,
+            title = "更新后晨跑",
+            activityDate = "2026-12-07",
+            timezone = "Asia/Shanghai",
+            startedAt = "2026-12-07T00:00:00Z",
+            endedAt = "2026-12-07T00:30:00Z",
+            distanceM = 5_000.0,
+            elapsedSeconds = 1_800.0,
+            avgPaceSecondsPerKm = 360.0,
+            temporalQuality = TemporalQuality.COMPLETE,
+            metricsVersion = "v2",
+            visibility = ActivityVisibility.PUBLIC,
+            allowSharedRoute = false,
+            hasRoute = true,
+            createdAt = "2026-12-07T01:00:00Z",
+        )
+        val boundShoe = ShoeBindingData(ShoeRef(shoeId, "飞马 41", null))
+        val tokensSeen = mutableListOf<String>()
+
+        val companionApi = object : StubCompanionApi({ sampleSummary() }) {
+            override suspend fun updateActivity(
+                serverUrl: String,
+                accessToken: String,
+                activityId: String,
+                payload: ActivityUpdatePayload,
+            ): ActivityItem {
+                tokensSeen += accessToken
+                if (accessToken == "acc-expired") throw CompanionApiException.Unauthorized()
+                assertEquals(actId, activityId)
+                assertEquals("更新后晨跑", payload.title)
+                return updatedActivity
+            }
+
+            override suspend fun deleteActivity(serverUrl: String, accessToken: String, activityId: String) {
+                tokensSeen += accessToken
+                assertEquals("acc-fresh", accessToken)
+                assertEquals(actId, activityId)
+            }
+
+            override suspend fun getActivityShoe(serverUrl: String, accessToken: String, activityId: String): ShoeBindingData {
+                assertEquals("acc-fresh", accessToken)
+                return boundShoe
+            }
+
+            override suspend fun bindActivityShoe(
+                serverUrl: String,
+                accessToken: String,
+                activityId: String,
+                shoeId: String?,
+            ): ShoeBindingData {
+                assertEquals("acc-fresh", accessToken)
+                return if (shoeId == null) ShoeBindingData(null) else boundShoe
+            }
+
+            override suspend fun getActiveShoes(serverUrl: String, accessToken: String, limit: Int, offset: Int): ShoeListData {
+                assertEquals("acc-fresh", accessToken)
+                return ShoeListData(emptyList(), 0, limit, offset)
+            }
+        }
+        val repo = AuthorizedCompanionRepository(api = companionApi, authRepository = authRepo)
+
+        val edited = repo.updateActivity(actId, ActivityUpdatePayload(title = "更新后晨跑"))
+        assertEquals("更新后晨跑", edited.title)
+        assertEquals(1, authApi.refreshCalls)
+        assertEquals(listOf("acc-expired", "acc-fresh"), tokensSeen)
+
+        assertEquals(boundShoe, repo.getActivityShoe(actId))
+        assertEquals(ShoeBindingData(null), repo.bindActivityShoe(actId, null))
+        assertEquals(0, repo.getActiveShoes().total)
+        repo.deleteActivity(actId)
     }
 }

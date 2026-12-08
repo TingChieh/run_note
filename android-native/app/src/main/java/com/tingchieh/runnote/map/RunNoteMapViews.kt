@@ -9,6 +9,7 @@ import android.view.MotionEvent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,9 +20,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,14 +48,19 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.tingchieh.runnote.R
 import com.tingchieh.runnote.data.ActivityRouteData
 import com.tingchieh.runnote.data.FootprintCollectionData
 import com.tingchieh.runnote.data.FootprintHeatmapCell
@@ -85,6 +93,28 @@ enum class BasemapStatus {
     Failed,
 }
 
+data class RouteMapGestureConfig(
+    val scrollEnabled: Boolean,
+    val zoomEnabled: Boolean,
+    val doubleTapZoomEnabled: Boolean,
+    val quickZoomEnabled: Boolean,
+    val rotateEnabled: Boolean,
+    val tiltEnabled: Boolean,
+    val disallowParentScrollIntercept: Boolean,
+)
+
+object RouteMapInteractionPolicy {
+    fun gestureConfig(interactive: Boolean): RouteMapGestureConfig = RouteMapGestureConfig(
+        scrollEnabled = interactive,
+        zoomEnabled = interactive,
+        doubleTapZoomEnabled = interactive,
+        quickZoomEnabled = interactive,
+        rotateEnabled = false,
+        tiltEnabled = false,
+        disallowParentScrollIntercept = interactive,
+    )
+}
+
 val LocalMapRendererMode = staticCompositionLocalOf { MapRendererMode.MapLibreNative }
 
 val LocalBasemapStyleFetcher = staticCompositionLocalOf<BasemapStyleFetcher> {
@@ -97,6 +127,10 @@ fun RunNoteRouteMap(
     modifier: Modifier = Modifier,
     darkTheme: Boolean = RunNoteTheme.isDark,
     initialBasemapStatus: BasemapStatus = BasemapStatus.Loading,
+    interactive: Boolean = true,
+    fullScreen: Boolean = false,
+    mapHeight: Dp = RunNoteTheme.layout.mapHeightAppDetail,
+    onOpenFullScreen: (() -> Unit)? = null,
 ) {
     val colors = RunNoteTheme.colors
     val fixed = RunNoteTheme.fixed
@@ -143,37 +177,55 @@ fun RunNoteRouteMap(
         }
     }
 
-    val accessibilityLabel = remember(route) {
+    val accessibilityLabel = remember(route, interactive, onOpenFullScreen) {
         val segs = route.segments.size
         val markers = buildList {
             if (route.start != null) add("起点")
             if (route.end != null) add("终点")
         }.joinToString("与")
-        if (markers.isNotEmpty()) {
-            "运动轨迹地图，共 $segs 段轨迹，标注${markers}位置"
+        val base = if (markers.isNotEmpty()) {
+            "有轨迹，运动轨迹地图，共 $segs 段轨迹，标注${markers}位置"
         } else {
-            "运动轨迹地图，共 $segs 段轨迹"
+            "有轨迹，运动轨迹地图，共 $segs 段轨迹"
+        }
+        if (!interactive && onOpenFullScreen != null) {
+            "$base，点按可全屏交互查看"
+        } else {
+            base
         }
     }
 
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(RunNoteTheme.layout.mapHeightAppDetail)
-                .clip(RunNoteTheme.shapes.sheet)
-                .background(fixed.mapLocalBackground)
-                .border(
-                    width = RunNoteTheme.borders.hairline,
-                    color = colors.borderDefault,
-                    shape = RunNoteTheme.shapes.sheet,
-                )
-                .semantics { contentDescription = accessibilityLabel }
-                .testTag("route_map_container"),
-        ) {
+    val onRetryBasemap: () -> Unit = {
+        if (rendererMode == MapRendererMode.LocalCanvasFallback) {
+            basemapStatus = BasemapStatus.Ready
+        } else {
+            retryToken += 1
+        }
+    }
+
+    val mapBoxModifier = if (fullScreen) {
+        Modifier
+            .fillMaxSize()
+            .background(fixed.mapLocalBackground)
+            .semantics { contentDescription = accessibilityLabel }
+            .testTag("route_map_container")
+    } else {
+        Modifier
+            .fillMaxWidth()
+            .height(mapHeight)
+            .clip(RunNoteTheme.androidShapes.large)
+            .background(fixed.mapLocalBackground)
+            .border(
+                width = RunNoteTheme.borders.hairline,
+                color = colors.borderDefault,
+                shape = RunNoteTheme.androidShapes.large,
+            )
+            .semantics { contentDescription = accessibilityLabel }
+            .testTag("route_map_container")
+    }
+
+    val mapSurface: @Composable () -> Unit = {
+        Box(modifier = mapBoxModifier) {
             if (rendererMode == MapRendererMode.MapLibreNative && !nativeInitFailed) {
                 NativeMapLibreSurface(
                     localStyleJson = localStyleJson,
@@ -181,6 +233,7 @@ fun RunNoteRouteMap(
                     bounds = bounds,
                     colors = fixed,
                     includeEndpointPins = true,
+                    interactive = interactive,
                     onExternalReady = { basemapStatus = BasemapStatus.Ready },
                     onExternalFailed = {
                         mergedExternalStyle = null
@@ -197,23 +250,107 @@ fun RunNoteRouteMap(
                     route = route,
                     bounds = bounds,
                     colors = fixed,
+                    showBottomBadges = !fullScreen,
                     modifier = Modifier
                         .fillMaxSize()
                         .testTag("route_map_canvas_fallback"),
                 )
             }
-        }
 
-        if (basemapStatus == BasemapStatus.Failed) {
-            BasemapFallbackNotice(
-                onRetry = {
-                    if (rendererMode == MapRendererMode.LocalCanvasFallback) {
-                        basemapStatus = BasemapStatus.Ready
-                    } else {
-                        retryToken += 1
-                    }
-                },
-            )
+            if (!interactive && onOpenFullScreen != null) {
+                // Static hero overlay: captures taps to enter fullscreen without consuming vertical page scrolls.
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = "全屏查看轨迹地图",
+                            onClick = onOpenFullScreen,
+                        )
+                        .testTag("route_map_static_overlay"),
+                )
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(RunNoteTheme.androidSpacing.space2)
+                        .defaultMinSize(
+                            minWidth = RunNoteTheme.dimens.touchMin,
+                            minHeight = RunNoteTheme.dimens.touchMin,
+                        )
+                        .clip(RunNoteTheme.androidShapes.full)
+                        .background(colors.surfacePaper)
+                        .border(
+                            width = RunNoteTheme.borders.hairline,
+                            color = colors.borderDefault,
+                            shape = RunNoteTheme.androidShapes.full,
+                        )
+                        .clickable(
+                            role = Role.Button,
+                            onClick = onOpenFullScreen,
+                        )
+                        .padding(
+                            horizontal = RunNoteTheme.androidSpacing.space3,
+                            vertical = RunNoteTheme.androidSpacing.space2,
+                        )
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = "全屏查看轨迹地图"
+                        }
+                        .testTag("activity_detail_map_fullscreen_button"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_rn_fullscreen),
+                        contentDescription = null,
+                        tint = colors.textDefault,
+                        modifier = Modifier.size(RunNoteTheme.iconSizes.stepper),
+                    )
+                    Text(
+                        text = "全屏",
+                        style = RunNoteTheme.typography.labelSemibold,
+                        color = colors.textDefault,
+                    )
+                }
+            }
+
+            if (fullScreen && basemapStatus == BasemapStatus.Failed) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(
+                            start = RunNoteTheme.androidSpacing.space4,
+                            end = RunNoteTheme.androidSpacing.space4,
+                            bottom = RunNoteTheme.androidSpacing.space12 + RunNoteTheme.androidSpacing.space6,
+                        )
+                        .clip(RunNoteTheme.androidShapes.medium)
+                        .background(colors.surfacePaper)
+                        .border(
+                            width = RunNoteTheme.borders.hairline,
+                            color = colors.borderDefault,
+                            shape = RunNoteTheme.androidShapes.medium,
+                        )
+                        .padding(horizontal = RunNoteTheme.androidSpacing.space3),
+                ) {
+                    BasemapFallbackNotice(onRetry = onRetryBasemap)
+                }
+            }
+        }
+    }
+
+    if (fullScreen) {
+        Box(modifier = modifier.fillMaxSize()) {
+            mapSurface()
+        }
+    } else {
+        Column(
+            modifier = modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2),
+        ) {
+            mapSurface()
+            if (basemapStatus == BasemapStatus.Failed) {
+                BasemapFallbackNotice(onRetry = onRetryBasemap)
+            }
         }
     }
 }
@@ -405,26 +542,18 @@ private fun NativeMapLibreSurface(
     onExternalFailed: () -> Unit,
     onNativeUnavailable: () -> Unit,
     modifier: Modifier = Modifier,
+    interactive: Boolean = true,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val density = LocalDensity.current.density
+    val gestureConfig = remember(interactive) { RouteMapInteractionPolicy.gestureConfig(interactive) }
 
     val mapView = remember(context) {
         runCatching {
             MapLibre.getInstance(context)
             MapView(context).apply {
                 onCreate(null)
-                // Prevent vertical ScrollView/LazyColumn from intercepting map pan/pinch gestures.
-                setOnTouchListener { view, event ->
-                    when (event.actionMasked) {
-                        MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE ->
-                            view.parent?.requestDisallowInterceptTouchEvent(true)
-                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
-                            view.parent?.requestDisallowInterceptTouchEvent(false)
-                    }
-                    false
-                }
             }
         }.getOrNull()
     }
@@ -439,6 +568,35 @@ private fun NativeMapLibreSurface(
     var appliedStyle by remember(mapView) { mutableStateOf<String?>(null) }
     val hasExternalStyle by rememberUpdatedState(externalMergedStyleJson != null)
     val latestOnExternalFailed by rememberUpdatedState(onExternalFailed)
+
+    LaunchedEffect(mapView, gestureConfig) {
+        mapView.isClickable = gestureConfig.disallowParentScrollIntercept
+        mapView.isFocusable = gestureConfig.disallowParentScrollIntercept
+        if (gestureConfig.disallowParentScrollIntercept) {
+            // Prevent vertical ScrollView/LazyColumn from intercepting interactive map pan/pinch gestures.
+            mapView.setOnTouchListener { view, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE ->
+                        view.parent?.requestDisallowInterceptTouchEvent(true)
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                        view.parent?.requestDisallowInterceptTouchEvent(false)
+                }
+                false
+            }
+        } else {
+            mapView.setOnTouchListener(null)
+        }
+    }
+
+    LaunchedEffect(mapLibreMap, gestureConfig) {
+        val map = mapLibreMap ?: return@LaunchedEffect
+        map.uiSettings.isScrollGesturesEnabled = gestureConfig.scrollEnabled
+        map.uiSettings.isZoomGesturesEnabled = gestureConfig.zoomEnabled
+        map.uiSettings.isDoubleTapGesturesEnabled = gestureConfig.doubleTapZoomEnabled
+        map.uiSettings.isQuickZoomGesturesEnabled = gestureConfig.quickZoomEnabled
+        map.uiSettings.isRotateGesturesEnabled = gestureConfig.rotateEnabled
+        map.uiSettings.isTiltGesturesEnabled = gestureConfig.tiltEnabled
+    }
 
     DisposableEffect(lifecycleOwner, mapView) {
         val observer = LifecycleEventObserver { _, event ->
@@ -466,8 +624,12 @@ private fun NativeMapLibreSurface(
             }
         }
         mapView.getMapAsync { map ->
-            map.uiSettings.isRotateGesturesEnabled = false
-            map.uiSettings.isTiltGesturesEnabled = false
+            map.uiSettings.isScrollGesturesEnabled = gestureConfig.scrollEnabled
+            map.uiSettings.isZoomGesturesEnabled = gestureConfig.zoomEnabled
+            map.uiSettings.isDoubleTapGesturesEnabled = gestureConfig.doubleTapZoomEnabled
+            map.uiSettings.isQuickZoomGesturesEnabled = gestureConfig.quickZoomEnabled
+            map.uiSettings.isRotateGesturesEnabled = gestureConfig.rotateEnabled
+            map.uiSettings.isTiltGesturesEnabled = gestureConfig.tiltEnabled
             mapLibreMap = map
         }
         onDispose {
@@ -591,6 +753,7 @@ private fun LocalRouteCanvas(
     bounds: GeoBounds?,
     colors: RunNoteFixedColors,
     modifier: Modifier = Modifier,
+    showBottomBadges: Boolean = true,
 ) {
     val simplified = remember(route) { TrackGeometry.simplifyRoute(route) }
     val padding = RunNoteTheme.spacing.space8
@@ -656,17 +819,19 @@ private fun LocalRouteCanvas(
         }
 
         // Accessible text markers for start/end in fallback mode
-        Row(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(RunNoteTheme.spacing.space2),
-            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2),
-        ) {
-            if (route.start != null) {
-                EndpointBadgePill(text = "起", bg = colors.mapRoute, fg = colors.onBrand)
-            }
-            if (route.end != null) {
-                EndpointBadgePill(text = "终", bg = colors.mapEndpointEnd, fg = colors.mapMarkerBorder)
+        if (showBottomBadges) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(RunNoteTheme.spacing.space2),
+                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2),
+            ) {
+                if (route.start != null) {
+                    EndpointBadgePill(text = "起", bg = colors.mapRoute, fg = colors.onBrand)
+                }
+                if (route.end != null) {
+                    EndpointBadgePill(text = "终", bg = colors.mapEndpointEnd, fg = colors.mapMarkerBorder)
+                }
             }
         }
     }
@@ -674,6 +839,11 @@ private fun LocalRouteCanvas(
 
 @Composable
 private fun EndpointBadgePill(text: String, bg: Color, fg: Color) {
+    val currentDensity = LocalDensity.current
+    val badgeDensity = Density(
+        density = currentDensity.density,
+        fontScale = currentDensity.fontScale.coerceAtMost(1.25f),
+    )
     Box(
         modifier = Modifier
             .size(RunNoteTheme.iconSizes.goalRing)
@@ -682,11 +852,15 @@ private fun EndpointBadgePill(text: String, bg: Color, fg: Color) {
             .border(RunNoteTheme.borders.rule, RunNoteTheme.fixed.mapMarkerBorder, RunNoteTheme.shapes.pill),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = text,
-            style = RunNoteTheme.typography.caption,
-            color = fg,
-        )
+        CompositionLocalProvider(LocalDensity provides badgeDensity) {
+            Text(
+                text = text,
+                style = RunNoteTheme.typography.caption,
+                color = fg,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
     }
 }
 

@@ -122,6 +122,52 @@ class CachingCompanionRepository(
             throw CompanionApiException.NetworkError("轨迹不做离线缓存，联网后可查看", ex)
         }
 
+    override suspend fun updateActivity(
+        activityId: String,
+        payload: ActivityUpdatePayload,
+    ): ActivityItem {
+        val lease = cache.currentLease()
+        val updated = remote.updateActivity(activityId, payload)
+        if (lease != null) {
+            cacheIo { cache.updateActivityAndInvalidate(lease, updated) }
+        }
+        _servingCache.value = false
+        return updated
+    }
+
+    override suspend fun deleteActivity(activityId: String) {
+        val lease = cache.currentLease()
+        remote.deleteActivity(activityId)
+        if (lease != null) {
+            cacheIo { cache.deleteActivityAndInvalidate(lease, activityId) }
+        }
+        _servingCache.value = false
+    }
+
+    // Shoe binding and active shoes are online-only; never cached in AccountCacheStore.
+    override suspend fun getActivityShoe(activityId: String): ShoeBindingData =
+        remote.getActivityShoe(activityId)
+
+    override suspend fun bindActivityShoe(
+        activityId: String,
+        shoeId: String?,
+    ): ShoeBindingData {
+        val lease = cache.currentLease()
+        val binding = remote.bindActivityShoe(activityId, shoeId)
+        if (lease != null) {
+            cacheIo {
+                cache.invalidateSnapshotPrefixes(
+                    lease = lease,
+                    prefixes = listOf(AccountCacheStore.ACTIVITY_PAGE_SNAPSHOT_PREFIX),
+                )
+            }
+        }
+        return binding
+    }
+
+    override suspend fun getActiveShoes(limit: Int, offset: Int): ShoeListData =
+        remote.getActiveShoes(limit = limit, offset = offset)
+
     override suspend fun getFootprints(
         dateFrom: String,
         dateTo: String,

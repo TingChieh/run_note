@@ -8,11 +8,19 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -25,6 +33,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelStore
@@ -57,6 +67,7 @@ import com.tingchieh.runnote.ui.companion.ActivitiesViewModel
 import com.tingchieh.runnote.ui.companion.ActivityDetailViewModel
 import com.tingchieh.runnote.ui.companion.DashboardViewModel
 import com.tingchieh.runnote.ui.companion.FootprintsViewModel
+import com.tingchieh.runnote.ui.companion.Loadable
 import com.tingchieh.runnote.ui.companion.OfflineSupport
 import com.tingchieh.runnote.ui.companion.SyncViewModel
 import com.tingchieh.runnote.ui.components.AvatarBitmapMemoryCache
@@ -200,6 +211,24 @@ fun CompanionShell(
         activitiesVm.updateTimezone(authState.session.user.timezone)
     }
     var showActivitiesFilterSheet by rememberSaveable(sessionKey) { mutableStateOf(false) }
+    var detailTitle by remember(sessionKey) { mutableStateOf<String?>(null) }
+    var detailHasContent by remember(sessionKey) { mutableStateOf(false) }
+    var detailFullScreenMap by remember(sessionKey) { mutableStateOf(false) }
+    var detailHasUnsavedEdit by remember(sessionKey) { mutableStateOf(false) }
+    var detailMoreMenuExpanded by remember(sessionKey) { mutableStateOf(false) }
+    var detailEditTrigger by remember(sessionKey) { mutableIntStateOf(0) }
+    var detailDeleteTrigger by remember(sessionKey) { mutableIntStateOf(0) }
+    var detailBackRequestTrigger by remember(sessionKey) { mutableIntStateOf(0) }
+    LaunchedEffect(currentRoute) {
+        if (currentRoute != ROUTE_ACTIVITY_DETAIL) {
+            detailTitle = null
+            detailHasContent = false
+            detailFullScreenMap = false
+            detailHasUnsavedEdit = false
+            detailMoreMenuExpanded = false
+        }
+    }
+    val isFullScreenContent = isFullScreenRecord || (currentRoute == ROUTE_ACTIVITY_DETAIL && detailFullScreenMap)
     val footprintsVm: FootprintsViewModel = viewModel(
         viewModelStoreOwner = activeStoreOwner,
         key = "footprints_$sessionKey",
@@ -543,11 +572,88 @@ fun CompanionShell(
 
     val topBarConfig: RunNoteTopBarConfig? = when (currentRoute) {
         ROUTE_RECORD -> null
-        ROUTE_ACTIVITY_DETAIL -> RunNoteTopBarConfig(
-            title = "活动详情",
-            navigationBackTag = "activity_detail_back_button",
-            onNavigateBack = { navController.popBackStack() },
-        )
+        ROUTE_ACTIVITY_DETAIL -> if (detailFullScreenMap) {
+            null
+        } else {
+            RunNoteTopBarConfig(
+                title = detailTitle ?: "活动详情",
+                navigationBackTag = "activity_detail_back_button",
+                onNavigateBack = {
+                    if (detailHasUnsavedEdit) {
+                        detailBackRequestTrigger++
+                    } else {
+                        navController.popBackStack()
+                    }
+                },
+                overflowMenu = if (detailHasContent) {
+                    {
+                        val scheme = MaterialTheme.colorScheme
+                        Box {
+                            IconButton(
+                                onClick = { detailMoreMenuExpanded = true },
+                                modifier = Modifier
+                                    .defaultMinSize(
+                                        minWidth = RunNoteTheme.dimens.touchMin,
+                                        minHeight = RunNoteTheme.dimens.touchMin,
+                                    )
+                                    .testTag("activity_detail_more_button"),
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_rn_more_vert),
+                                    contentDescription = "更多操作",
+                                    modifier = Modifier.size(RunNoteTheme.dimens.navigationIconSize),
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = detailMoreMenuExpanded,
+                                onDismissRequest = { detailMoreMenuExpanded = false },
+                                containerColor = scheme.surfaceContainerHigh,
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(text = "编辑", style = MaterialTheme.typography.bodyLarge) },
+                                    leadingIcon = {
+                                        Icon(
+                                            painter = painterResource(id = R.drawable.ic_rn_edit),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(RunNoteTheme.iconSizes.control),
+                                        )
+                                    },
+                                    onClick = {
+                                        detailMoreMenuExpanded = false
+                                        detailEditTrigger++
+                                    },
+                                    modifier = Modifier.testTag("activity_detail_action_edit"),
+                                )
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = "删除",
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = fixed.error,
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            painter = painterResource(id = R.drawable.ic_rn_delete),
+                                            contentDescription = null,
+                                            tint = fixed.error,
+                                            modifier = Modifier.size(RunNoteTheme.iconSizes.control),
+                                        )
+                                    },
+                                    onClick = {
+                                        detailMoreMenuExpanded = false
+                                        detailDeleteTrigger++
+                                    },
+                                    modifier = Modifier.testTag("activity_detail_action_delete"),
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    null
+                },
+            )
+        }
         ROUTE_FOOTPRINTS -> RunNoteTopBarConfig(
             title = "足迹",
             navigationBackTag = "footprints_back",
@@ -617,7 +723,7 @@ fun CompanionShell(
         topBar = topBarConfig,
         primaryFab = primaryFab,
         showNavigationChrome = !isPushedRoute,
-        fullScreenContent = isFullScreenRecord,
+        fullScreenContent = isFullScreenContent,
         snackbarHostState = snackbarHostState,
         topBarScrollResetTrigger = dashboardScrollToTopTrigger +
             activitiesScrollToTopTrigger +
@@ -921,12 +1027,51 @@ fun CompanionShell(
                         factory = ActivityDetailViewModel.factory(activityId, repository),
                     )
                     val state by detailVm.uiState.collectAsStateWithLifecycle()
+                    val loadedActivity = (state.activity as? Loadable.Content)?.data
+                    LaunchedEffect(loadedActivity?.title, loadedActivity != null) {
+                        detailTitle = loadedActivity?.title
+                        detailHasContent = loadedActivity != null
+                    }
                     ActivityDetailScreen(
                         state = state,
                         onBack = { navController.popBackStack() },
                         onRetryDetail = detailVm::load,
                         onRetryRoute = detailVm::retryRoute,
                         showTopBar = false,
+                        isOffline = (syncState?.isOffline == true) || servingCache,
+                        lastSyncLabel = syncState?.let { formatSyncTime(it.lastSuccessAtMs) },
+                        onRetryShoeBinding = detailVm::retryShoeBinding,
+                        onOpenShoePicker = detailVm::loadActiveShoes,
+                        onBindShoe = { shoeId, onDone ->
+                            detailVm.bindShoe(shoeId) { onDone() }
+                        },
+                        onClearShoeSaveError = detailVm::clearShoeSaveError,
+                        onSaveEdit = { payload, onDone ->
+                            detailVm.saveEdit(payload) {
+                                onDone()
+                                dashboardVm.refresh()
+                                activitiesVm.invalidateAndRefresh()
+                                footprintsVm.refresh()
+                                requestSync()
+                            }
+                        },
+                        onClearEditError = detailVm::clearEditError,
+                        onConfirmDelete = { onDone ->
+                            detailVm.deleteActivity {
+                                onDone()
+                                activitiesVm.onActivityRemoved(activityId)
+                                dashboardVm.refresh()
+                                footprintsVm.refresh()
+                                requestSync()
+                                navController.popBackStack()
+                            }
+                        },
+                        onClearDeleteError = detailVm::clearDeleteError,
+                        onFullScreenMapChange = { detailFullScreenMap = it },
+                        onHasUnsavedChangesChange = { detailHasUnsavedEdit = it },
+                        externalEditTrigger = detailEditTrigger,
+                        externalDeleteTrigger = detailDeleteTrigger,
+                        externalBackRequestTrigger = detailBackRequestTrigger,
                     )
                 }
             }

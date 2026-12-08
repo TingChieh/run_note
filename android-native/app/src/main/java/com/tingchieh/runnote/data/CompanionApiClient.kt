@@ -11,6 +11,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
@@ -86,6 +87,39 @@ interface CompanionApi {
         accessToken: String,
         activityId: String,
     ): ActivityRouteData
+
+    suspend fun updateActivity(
+        serverUrl: String,
+        accessToken: String,
+        activityId: String,
+        payload: ActivityUpdatePayload,
+    ): ActivityItem
+
+    suspend fun deleteActivity(
+        serverUrl: String,
+        accessToken: String,
+        activityId: String,
+    )
+
+    suspend fun getActivityShoe(
+        serverUrl: String,
+        accessToken: String,
+        activityId: String,
+    ): ShoeBindingData
+
+    suspend fun bindActivityShoe(
+        serverUrl: String,
+        accessToken: String,
+        activityId: String,
+        shoeId: String?,
+    ): ShoeBindingData
+
+    suspend fun getActiveShoes(
+        serverUrl: String,
+        accessToken: String,
+        limit: Int = 100,
+        offset: Int = 0,
+    ): ShoeListData
 
     suspend fun getFootprints(
         serverUrl: String,
@@ -285,6 +319,161 @@ class OkHttpCompanionApi(
         requireValidUuid(activityId)
         val data = getEnvelopeData(serverUrl, "$PATH_ACTIVITIES/$activityId/route", emptyMap(), accessToken)
         return parseRoute(data.requireObject())
+    }
+
+    override suspend fun updateActivity(
+        serverUrl: String,
+        accessToken: String,
+        activityId: String,
+        payload: ActivityUpdatePayload,
+    ): ActivityItem {
+        requireValidUuid(activityId)
+        if (payload.isEmpty) {
+            throw CompanionApiException.Validation(message = "未做任何修改")
+        }
+        val bodyObj = buildJsonObject {
+            payload.title?.let { raw ->
+                val trimmed = raw.trim()
+                if (trimmed.isEmpty()) {
+                    throw CompanionApiException.Validation(message = "标题不能为空")
+                }
+                if (trimmed.length > MAX_TITLE_LENGTH) {
+                    throw CompanionApiException.Validation(message = "标题不能超过 $MAX_TITLE_LENGTH 个字符")
+                }
+                put("title", trimmed)
+            }
+            payload.notes?.let { notes ->
+                if (notes.length > MAX_NOTES_LENGTH) {
+                    throw CompanionApiException.Validation(message = "备注不能超过 $MAX_NOTES_LENGTH 个字符")
+                }
+                put("notes", notes)
+            }
+            payload.category?.let { raw ->
+                val trimmed = raw.trim()
+                if (trimmed.length > MAX_CATEGORY_LENGTH) {
+                    throw CompanionApiException.Validation(message = "分类不能超过 $MAX_CATEGORY_LENGTH 个字符")
+                }
+                put("category", trimmed)
+            }
+            payload.tags?.let { rawTags ->
+                val normalized = rawTags.map { it.trim() }.distinct()
+                if (normalized.size > MAX_TAGS_COUNT) {
+                    throw CompanionApiException.Validation(message = "标签最多 $MAX_TAGS_COUNT 个")
+                }
+                for (tag in normalized) {
+                    if (tag.isEmpty() || tag.length > MAX_TAG_LENGTH) {
+                        throw CompanionApiException.Validation(message = "单个标签长度需在 1–$MAX_TAG_LENGTH 个字符之间")
+                    }
+                }
+                put(
+                    "tags",
+                    buildJsonArray {
+                        normalized.forEach { add(JsonPrimitive(it)) }
+                    },
+                )
+            }
+            payload.visibility?.let { vis ->
+                put("visibility", vis.wireValue)
+            }
+        }
+        val data = requestEnvelopeData(
+            method = "PATCH",
+            serverUrl = serverUrl,
+            path = "$PATH_ACTIVITIES/$activityId",
+            queryParams = emptyMap(),
+            accessToken = accessToken,
+            body = bodyObj.toString().toRequestBody(JSON_UTF8_MEDIA_TYPE),
+        )
+        val parsed = parseActivity(data.requireObject())
+        if (parsed.id != activityId) throw CompanionApiException.InvalidResponse()
+        return parsed
+    }
+
+    override suspend fun deleteActivity(
+        serverUrl: String,
+        accessToken: String,
+        activityId: String,
+    ) {
+        requireValidUuid(activityId)
+        val data = requestEnvelopeData(
+            method = "DELETE",
+            serverUrl = serverUrl,
+            path = "$PATH_ACTIVITIES/$activityId",
+            queryParams = emptyMap(),
+            accessToken = accessToken,
+            body = null,
+        )
+        if (!data.requireObject().requireBoolean("deleted")) {
+            throw CompanionApiException.InvalidResponse()
+        }
+    }
+
+    override suspend fun getActivityShoe(
+        serverUrl: String,
+        accessToken: String,
+        activityId: String,
+    ): ShoeBindingData {
+        requireValidUuid(activityId)
+        val data = getEnvelopeData(
+            serverUrl = serverUrl,
+            path = "$PATH_ME_ACTIVITIES/$activityId/shoe",
+            queryParams = emptyMap(),
+            accessToken = accessToken,
+        )
+        return parseShoeBinding(data.requireObject())
+    }
+
+    override suspend fun bindActivityShoe(
+        serverUrl: String,
+        accessToken: String,
+        activityId: String,
+        shoeId: String?,
+    ): ShoeBindingData {
+        requireValidUuid(activityId)
+        if (shoeId != null) {
+            runCatching { UUID.fromString(shoeId) }.getOrElse {
+                throw CompanionApiException.Validation(message = "跑鞋标识无效")
+            }
+        }
+        val bodyObj = buildJsonObject {
+            if (shoeId == null) {
+                put("shoe_id", JsonNull)
+            } else {
+                put("shoe_id", shoeId)
+            }
+        }
+        val data = requestEnvelopeData(
+            method = "PATCH",
+            serverUrl = serverUrl,
+            path = "$PATH_ME_ACTIVITIES/$activityId/shoe",
+            queryParams = emptyMap(),
+            accessToken = accessToken,
+            body = bodyObj.toString().toRequestBody(JSON_UTF8_MEDIA_TYPE),
+        )
+        return parseShoeBinding(data.requireObject())
+    }
+
+    override suspend fun getActiveShoes(
+        serverUrl: String,
+        accessToken: String,
+        limit: Int,
+        offset: Int,
+    ): ShoeListData {
+        if (limit !in 1..100 || offset !in 0..1_000_000) {
+            throw CompanionApiException.Validation(message = "跑鞋分页参数无效")
+        }
+        val data = getEnvelopeData(
+            serverUrl = serverUrl,
+            path = PATH_ME_SHOES,
+            queryParams = mapOf(
+                "status" to "active",
+                "order" to "reminder",
+                "limit" to limit.toString(),
+                "offset" to offset.toString(),
+            ),
+            accessToken = accessToken,
+        )
+        return parseShoeList(data.requireObject(), expectedLimit = limit, expectedOffset = offset)
     }
 
     override suspend fun getFootprints(
@@ -1007,6 +1196,71 @@ class OkHttpCompanionApi(
         avatarUrl = obj.optionalString("avatar_url"),
     )
 
+    internal fun parseShoeRef(obj: JsonObject): ShoeRef {
+        val id = obj.requireString("id")
+        runCatching { UUID.fromString(id) }.getOrElse { throw CompanionApiException.InvalidResponse() }
+        return ShoeRef(
+            id = id,
+            name = obj.requireString("name"),
+            retiredOn = obj.optionalIsoDate("retired_on"),
+        )
+    }
+
+    internal fun parseShoeBinding(obj: JsonObject): ShoeBindingData {
+        val shoeElem = obj["shoe"]
+        val shoeRef = when (shoeElem) {
+            null, is JsonNull -> null
+            else -> parseShoeRef(shoeElem.requireObject())
+        }
+        return ShoeBindingData(shoe = shoeRef)
+    }
+
+    internal fun parseShoeItem(obj: JsonObject): ShoeItem {
+        val id = obj.requireString("id")
+        runCatching { UUID.fromString(id) }.getOrElse { throw CompanionApiException.InvalidResponse() }
+        val reminder = obj.optionalString("reminder")?.let { raw ->
+            ShoeReminder.fromWire(raw) ?: throw CompanionApiException.InvalidResponse()
+        }
+        return ShoeItem(
+            id = id,
+            name = obj.requireString("name"),
+            retiredOn = obj.optionalIsoDate("retired_on"),
+            brand = obj.optionalString("brand"),
+            model = obj.optionalString("model"),
+            notes = obj.optionalString("notes"),
+            purchasedOn = obj.optionalIsoDate("purchased_on"),
+            initialDistanceM = obj.requireNonNegativeMetric("initial_distance_m"),
+            replacementDistanceM = obj.optionalNonNegativeMetric("replacement_distance_m"),
+            activityDistanceM = obj.requireNonNegativeMetric("activity_distance_m"),
+            totalDistanceM = obj.requireNonNegativeMetric("total_distance_m"),
+            activityCount = obj.requireNonNegativeInt("activity_count"),
+            reminder = reminder,
+            remainingDistanceM = obj.optionalNonNegativeMetric("remaining_distance_m"),
+            createdAt = obj.requireTimestamp("created_at"),
+            updatedAt = obj.requireTimestamp("updated_at"),
+        )
+    }
+
+    internal fun parseShoeList(
+        obj: JsonObject,
+        expectedLimit: Int,
+        expectedOffset: Int,
+    ): ShoeListData {
+        val arr = obj["items"] as? JsonArray ?: throw CompanionApiException.InvalidResponse()
+        val total = obj.requireNonNegativeInt("total")
+        val limit = obj.requireNonNegativeInt("limit")
+        val offset = obj.requireNonNegativeInt("offset")
+        if (limit != expectedLimit || offset != expectedOffset) {
+            throw CompanionApiException.InvalidResponse()
+        }
+        return ShoeListData(
+            items = arr.map { parseShoeItem(it.requireObject()) },
+            total = total,
+            limit = limit,
+            offset = offset,
+        )
+    }
+
     private fun extractTrackLines(geom: JsonObject): List<List<RoutePoint>> {
         return when (geom.optionalString("type")) {
             "LineString" -> {
@@ -1081,6 +1335,12 @@ class OkHttpCompanionApi(
         return raw
     }
 
+    private fun JsonObject.optionalIsoDate(key: String): String? {
+        val raw = optionalString(key) ?: return null
+        runCatching { LocalDate.parse(raw) }.getOrElse { throw CompanionApiException.InvalidResponse() }
+        return raw
+    }
+
     private fun JsonObject.requireTimestamp(key: String): String {
         val raw = requireString(key)
         runCatching { OffsetDateTime.parse(raw) }.getOrElse { throw CompanionApiException.InvalidResponse() }
@@ -1147,12 +1407,18 @@ class OkHttpCompanionApi(
         const val PATH_ME_AVATAR = "/api/v1/me/avatar"
         const val PATH_ME_USERNAME = "/api/v1/me/username"
         const val PATH_ME_PASSWORD = "/api/v1/me/password"
+        const val PATH_ME_SHOES = "/api/v1/me/shoes"
+        const val PATH_ME_ACTIVITIES = "/api/v1/me/activities"
 
         private const val JSON_MEDIA_TYPE = "application/json"
         private val JSON_UTF8_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         private val IMAGE_PNG_MEDIA_TYPE = "image/png".toMediaType()
         private const val MAX_AVATAR_DOWNLOAD_BYTES = 6 * 1024 * 1024
+        private const val MAX_TITLE_LENGTH = 120
+        private const val MAX_NOTES_LENGTH = 5000
         private const val MAX_CATEGORY_LENGTH = 30
+        private const val MAX_TAG_LENGTH = 30
+        private const val MAX_TAGS_COUNT = 10
         private val ACTIVITY_MONTH_REGEX =
             Regex("^([1-9][0-9]{3}|0[1-9][0-9]{2}|00[1-9][0-9]|000[1-9])-(0[1-9]|1[0-2])$")
     }

@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.tingchieh.runnote.data.ActivityItem
 import com.tingchieh.runnote.data.ActivityRouteData
+import com.tingchieh.runnote.data.ActivityUpdatePayload
 import com.tingchieh.runnote.data.AllFootprintStatus
 import com.tingchieh.runnote.data.CalendarData
 import com.tingchieh.runnote.data.CompanionApiException
@@ -13,6 +14,8 @@ import com.tingchieh.runnote.data.CompanionRepository
 import com.tingchieh.runnote.data.FootprintCollectionData
 import com.tingchieh.runnote.data.FootprintMode
 import com.tingchieh.runnote.data.ProvinceSummaryData
+import com.tingchieh.runnote.data.ShoeBindingData
+import com.tingchieh.runnote.data.ShoeItem
 import com.tingchieh.runnote.data.StreaksData
 import com.tingchieh.runnote.data.SummaryData
 import com.tingchieh.runnote.data.TrendsData
@@ -1205,10 +1208,33 @@ sealed interface RouteLoadState {
     data class Error(val message: String) : RouteLoadState
 }
 
+sealed interface ShoeBindingLoadState {
+    data object Idle : ShoeBindingLoadState
+    data object Loading : ShoeBindingLoadState
+    data class Content(val binding: ShoeBindingData) : ShoeBindingLoadState
+    data class Error(val message: String) : ShoeBindingLoadState
+}
+
+sealed interface ActiveShoesLoadState {
+    data object Idle : ActiveShoesLoadState
+    data object Loading : ActiveShoesLoadState
+    data class Content(val shoes: List<ShoeItem>) : ActiveShoesLoadState
+    data class Error(val message: String) : ActiveShoesLoadState
+}
+
 data class ActivityDetailUiState(
     val activityId: String,
     val activity: Loadable<ActivityItem> = Loadable.Loading,
     val route: RouteLoadState = RouteLoadState.Idle,
+    val shoeBinding: ShoeBindingLoadState = ShoeBindingLoadState.Idle,
+    val activeShoes: ActiveShoesLoadState = ActiveShoesLoadState.Idle,
+    val categorySuggestions: List<String> = emptyList(),
+    val isSavingEdit: Boolean = false,
+    val editError: String? = null,
+    val isDeleting: Boolean = false,
+    val deleteError: String? = null,
+    val isSavingShoe: Boolean = false,
+    val shoeSaveError: String? = null,
 )
 
 class ActivityDetailViewModel(
@@ -1219,6 +1245,8 @@ class ActivityDetailViewModel(
 
     private val detailToken = AtomicLong(0L)
     private val routeToken = AtomicLong(0L)
+    private val shoeToken = AtomicLong(0L)
+    private val activeShoesToken = AtomicLong(0L)
 
     private val _uiState = MutableStateFlow(ActivityDetailUiState(activityId = activityId))
     val uiState: StateFlow<ActivityDetailUiState> = _uiState.asStateFlow()
@@ -1232,10 +1260,15 @@ class ActivityDetailViewModel(
     fun load() {
         val token = detailToken.incrementAndGet()
         routeToken.incrementAndGet()
+        shoeToken.incrementAndGet()
         _uiState.update {
             it.copy(
                 activity = Loadable.Loading,
                 route = RouteLoadState.Idle,
+                shoeBinding = ShoeBindingLoadState.Idle,
+                editError = null,
+                deleteError = null,
+                shoeSaveError = null,
             )
         }
         viewModelScope.launch {
@@ -1247,17 +1280,21 @@ class ActivityDetailViewModel(
                         it.copy(
                             activity = Loadable.Content(item),
                             route = if (item.hasRoute) RouteLoadState.Loading else RouteLoadState.NoRoute,
+                            shoeBinding = ShoeBindingLoadState.Loading,
                         )
                     }
                     if (item.hasRoute) {
-                        fetchRoute()
+                        launch { fetchRoute() }
                     }
+                    launch { fetchShoeBinding() }
+                    launch { fetchCategorySuggestions() }
                 },
                 onFailure = { err ->
                     _uiState.update {
                         it.copy(
                             activity = Loadable.Error(errorMessage(err)),
                             route = RouteLoadState.Idle,
+                            shoeBinding = ShoeBindingLoadState.Idle,
                         )
                     }
                 },
@@ -1270,6 +1307,133 @@ class ActivityDetailViewModel(
         if (!current.hasRoute) return
         _uiState.update { it.copy(route = RouteLoadState.Loading) }
         viewModelScope.launch { fetchRoute() }
+    }
+
+    fun retryShoeBinding() {
+        if (_uiState.value.activity !is Loadable.Content) return
+        _uiState.update { it.copy(shoeBinding = ShoeBindingLoadState.Loading, shoeSaveError = null) }
+        viewModelScope.launch { fetchShoeBinding() }
+    }
+
+    fun loadActiveShoes() {
+        val token = activeShoesToken.incrementAndGet()
+        _uiState.update { it.copy(activeShoes = ActiveShoesLoadState.Loading, shoeSaveError = null) }
+        viewModelScope.launch {
+            val result = runCatching { repository.getActiveShoes(limit = 100, offset = 0) }
+            if (activeShoesToken.get() != token) return@launch
+            _uiState.update { state ->
+                state.copy(
+                    activeShoes = result.fold(
+                        onSuccess = { ActiveShoesLoadState.Content(it.items) },
+                        onFailure = { err -> ActiveShoesLoadState.Error(errorMessage(err)) },
+                    ),
+                )
+            }
+        }
+    }
+
+    fun bindShoe(
+        shoeId: String?,
+        onSuccess: (ShoeBindingData) -> Unit = {},
+    ) {
+        if (_uiState.value.isSavingShoe) return
+        _uiState.update { it.copy(isSavingShoe = true, shoeSaveError = null) }
+        viewModelScope.launch {
+            val result = runCatching { repository.bindActivityShoe(activityId, shoeId) }
+            result.fold(
+                onSuccess = { binding ->
+                    _uiState.update {
+                        it.copy(
+                            shoeBinding = ShoeBindingLoadState.Content(binding),
+                            isSavingShoe = false,
+                            shoeSaveError = null,
+                        )
+                    }
+                    onSuccess(binding)
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(
+                            isSavingShoe = false,
+                            shoeSaveError = errorMessage(err),
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    fun clearShoeSaveError() {
+        _uiState.update { it.copy(shoeSaveError = null) }
+    }
+
+    fun saveEdit(
+        payload: ActivityUpdatePayload,
+        onSuccess: (ActivityItem) -> Unit = {},
+    ) {
+        if (_uiState.value.isSavingEdit) return
+        _uiState.update { it.copy(isSavingEdit = true, editError = null) }
+        viewModelScope.launch {
+            val result = runCatching { repository.updateActivity(activityId, payload) }
+            result.fold(
+                onSuccess = { updated ->
+                    _uiState.update { state ->
+                        val nextCats = if (updated.category.isNotBlank() && updated.category !in state.categorySuggestions) {
+                            (state.categorySuggestions + updated.category).distinct()
+                        } else {
+                            state.categorySuggestions
+                        }
+                        state.copy(
+                            activity = Loadable.Content(updated),
+                            categorySuggestions = nextCats,
+                            isSavingEdit = false,
+                            editError = null,
+                        )
+                    }
+                    onSuccess(updated)
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(
+                            isSavingEdit = false,
+                            editError = errorMessage(err),
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    fun clearEditError() {
+        _uiState.update { it.copy(editError = null) }
+    }
+
+    fun deleteActivity(
+        onSuccess: () -> Unit = {},
+    ) {
+        if (_uiState.value.isDeleting) return
+        _uiState.update { it.copy(isDeleting = true, deleteError = null) }
+        viewModelScope.launch {
+            val result = runCatching { repository.deleteActivity(activityId) }
+            result.fold(
+                onSuccess = {
+                    _uiState.update { it.copy(isDeleting = false, deleteError = null) }
+                    onSuccess()
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(
+                            isDeleting = false,
+                            deleteError = errorMessage(err),
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    fun clearDeleteError() {
+        _uiState.update { it.copy(deleteError = null) }
     }
 
     private suspend fun fetchRoute() {
@@ -1285,6 +1449,28 @@ class ActivityDetailViewModel(
                     onFailure = { err -> RouteLoadState.Error(errorMessage(err)) },
                 ),
             )
+        }
+    }
+
+    private suspend fun fetchShoeBinding() {
+        val token = shoeToken.incrementAndGet()
+        val result = runCatching { repository.getActivityShoe(activityId) }
+        if (shoeToken.get() != token) return
+        _uiState.update { state ->
+            state.copy(
+                shoeBinding = result.fold(
+                    onSuccess = { ShoeBindingLoadState.Content(it) },
+                    onFailure = { err -> ShoeBindingLoadState.Error(errorMessage(err)) },
+                ),
+            )
+        }
+    }
+
+    private suspend fun fetchCategorySuggestions() {
+        val result = runCatching { repository.getActivityCategories() }
+        result.onSuccess { cats ->
+            val nonBlank = cats.filter { it.isNotBlank() }
+            _uiState.update { it.copy(categorySuggestions = nonBlank) }
         }
     }
 

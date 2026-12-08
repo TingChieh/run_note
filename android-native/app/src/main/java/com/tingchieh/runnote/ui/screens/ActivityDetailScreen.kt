@@ -1,13 +1,20 @@
 package com.tingchieh.runnote.ui.screens
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,44 +25,78 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import com.tingchieh.runnote.R
 import com.tingchieh.runnote.data.ActivityItem
+import com.tingchieh.runnote.data.ActivityUpdatePayload
+import com.tingchieh.runnote.data.ActivityVisibility
 import com.tingchieh.runnote.data.CompanionFormatters
 import com.tingchieh.runnote.data.TemporalQuality
 import com.tingchieh.runnote.map.BasemapStatus
 import com.tingchieh.runnote.map.RunNoteRouteMap
+import com.tingchieh.runnote.ui.activity.ActivityDeleteConfirmDialog
+import com.tingchieh.runnote.ui.activity.ActivityEditBottomSheet
+import com.tingchieh.runnote.ui.activity.ActivityEditDiscardDialog
+import com.tingchieh.runnote.ui.activity.ActivityEditFormContent
+import com.tingchieh.runnote.ui.activity.ActivityEditFormState
+import com.tingchieh.runnote.ui.activity.ActivityEditSupport
+import com.tingchieh.runnote.ui.activity.ActivityFullScreenMapOverlay
+import com.tingchieh.runnote.ui.activity.ActivityShoePickerSheet
 import com.tingchieh.runnote.ui.companion.ActivityDetailUiState
 import com.tingchieh.runnote.ui.companion.Loadable
 import com.tingchieh.runnote.ui.companion.RouteLoadState
-import com.tingchieh.runnote.ui.components.FeedbackTone
-import com.tingchieh.runnote.ui.components.LedgerMetricRow
-import com.tingchieh.runnote.ui.components.MetricTripletRow
-import com.tingchieh.runnote.ui.components.PerforatedDivider
-import com.tingchieh.runnote.ui.components.ReceiptSectionHeader
-import com.tingchieh.runnote.ui.components.RunNoteFeedbackState
-import com.tingchieh.runnote.ui.components.RunNoteSkeletonBlock
-import com.tingchieh.runnote.ui.components.RunNoteStatusStrip
-import com.tingchieh.runnote.ui.components.StatusStripTone
-import com.tingchieh.runnote.ui.components.TripletMetricItem
+import com.tingchieh.runnote.ui.companion.ShoeBindingLoadState
+import com.tingchieh.runnote.ui.components.RunNoteBannerTone
+import com.tingchieh.runnote.ui.components.RunNoteCard
+import com.tingchieh.runnote.ui.components.RunNoteDisclosure
+import com.tingchieh.runnote.ui.components.RunNoteDivider
+import com.tingchieh.runnote.ui.components.RunNoteErrorState
+import com.tingchieh.runnote.ui.components.RunNoteInlineBanner
+import com.tingchieh.runnote.ui.components.RunNoteKeyValueRow
+import com.tingchieh.runnote.ui.components.RunNoteListRow
+import com.tingchieh.runnote.ui.components.RunNoteSectionHeader
+import com.tingchieh.runnote.ui.components.RunNoteSkeleton
+import com.tingchieh.runnote.ui.components.RunNoteSurfaceLevel
+import com.tingchieh.runnote.ui.navigation.LocalRunNoteWindowWidthClass
+import com.tingchieh.runnote.ui.navigation.RunNoteWindowWidthClass
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 
+internal const val MAP_PRIVACY_EXPLANATION_COPY =
+    "底图仅向 OpenFreeMap 请求公开样式与视口瓦片；你的轨迹坐标始终留在本机渲染，不会发送至第三方地图服务。"
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ActivityDetailScreen(
     state: ActivityDetailUiState,
@@ -65,115 +106,499 @@ fun ActivityDetailScreen(
     modifier: Modifier = Modifier,
     initialMapBasemapStatus: BasemapStatus = BasemapStatus.Loading,
     showTopBar: Boolean = true,
+    isOffline: Boolean = false,
+    lastSyncLabel: String? = null,
+    onRetryShoeBinding: () -> Unit = {},
+    onOpenShoePicker: () -> Unit = {},
+    onBindShoe: (String?, () -> Unit) -> Unit = { _, _ -> },
+    onClearShoeSaveError: () -> Unit = {},
+    onSaveEdit: (ActivityUpdatePayload, () -> Unit) -> Unit = { _, _ -> },
+    onClearEditError: () -> Unit = {},
+    onConfirmDelete: (() -> Unit) -> Unit = {},
+    onClearDeleteError: () -> Unit = {},
+    onFullScreenMapChange: (Boolean) -> Unit = {},
+    onHasUnsavedChangesChange: (Boolean) -> Unit = {},
+    externalEditTrigger: Int = 0,
+    externalDeleteTrigger: Int = 0,
+    externalBackRequestTrigger: Int = 0,
 ) {
-    val colors = RunNoteTheme.colors
+    val scheme = MaterialTheme.colorScheme
+    val fixed = RunNoteTheme.fixed
+    val widthClass = LocalRunNoteWindowWidthClass.current
+    val useExpandedSidePanel = widthClass == RunNoteWindowWidthClass.Expanded
+
+    // Hoisted across fullscreen map toggle so returning restores the exact scroll position.
+    val detailScrollState = rememberScrollState()
+
+    var showFullScreenMap by rememberSaveable(state.activityId) { mutableStateOf(false) }
+    var showEdit by rememberSaveable(state.activityId) { mutableStateOf(false) }
+    var showDiscardConfirm by remember(state.activityId) { mutableStateOf(false) }
+    var showDeleteDialog by rememberSaveable(state.activityId) { mutableStateOf(false) }
+    var showShoePicker by rememberSaveable(state.activityId) { mutableStateOf(false) }
+    var moreMenuExpanded by remember { mutableStateOf(false) }
+
+    var editForm by remember(state.activityId) { mutableStateOf<ActivityEditFormState?>(null) }
+    var lastShoeAction by remember(state.activityId) { mutableStateOf<Pair<Boolean, String?>?>(null) }
+
+    val loadedActivity = (state.activity as? Loadable.Content)?.data
+    val loadedRoute = (state.route as? RouteLoadState.Content)?.route
+    val currentBoundShoe = (state.shoeBinding as? ShoeBindingLoadState.Content)?.binding?.shoe
+
+    val hasUnsavedChanges = remember(showEdit, loadedActivity, editForm) {
+        val current = loadedActivity
+        val form = editForm
+        showEdit && current != null && form != null && ActivityEditSupport.hasUnsavedChanges(current, form)
+    }
+
+    LaunchedEffect(showFullScreenMap) {
+        onFullScreenMapChange(showFullScreenMap)
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            onFullScreenMapChange(false)
+            onHasUnsavedChangesChange(false)
+        }
+    }
+    LaunchedEffect(hasUnsavedChanges) {
+        onHasUnsavedChangesChange(hasUnsavedChanges)
+    }
+
+    val openEdit: () -> Unit = {
+        val activity = loadedActivity
+        if (activity != null) {
+            onClearEditError()
+            editForm = ActivityEditSupport.fromActivity(activity)
+            showDiscardConfirm = false
+            showEdit = true
+        }
+    }
+
+    val closeEditImmediately: () -> Unit = {
+        showDiscardConfirm = false
+        showEdit = false
+        editForm = null
+        onClearEditError()
+    }
+
+    val requestCloseEdit: () -> Unit = {
+        if (!state.isSavingEdit) {
+            if (hasUnsavedChanges) {
+                showDiscardConfirm = true
+            } else {
+                closeEditImmediately()
+            }
+        }
+    }
+
+    val openDelete: () -> Unit = {
+        if (loadedActivity != null) {
+            onClearDeleteError()
+            showDeleteDialog = true
+        }
+    }
+
+    val openShoePickerSheet: () -> Unit = {
+        if (loadedActivity != null) {
+            onClearShoeSaveError()
+            lastShoeAction = null
+            onOpenShoePicker()
+            showShoePicker = true
+        }
+    }
+
+    val handleTopBack: () -> Unit = {
+        when {
+            showFullScreenMap -> showFullScreenMap = false
+            showEdit -> requestCloseEdit()
+            else -> onBack()
+        }
+    }
+
+    var appliedEditTrigger by remember(state.activityId) { mutableIntStateOf(externalEditTrigger) }
+    LaunchedEffect(externalEditTrigger) {
+        if (externalEditTrigger > appliedEditTrigger) {
+            appliedEditTrigger = externalEditTrigger
+            openEdit()
+        }
+    }
+
+    var appliedDeleteTrigger by remember(state.activityId) { mutableIntStateOf(externalDeleteTrigger) }
+    LaunchedEffect(externalDeleteTrigger) {
+        if (externalDeleteTrigger > appliedDeleteTrigger) {
+            appliedDeleteTrigger = externalDeleteTrigger
+            openDelete()
+        }
+    }
+
+    var appliedBackRequestTrigger by remember(state.activityId) { mutableIntStateOf(externalBackRequestTrigger) }
+    LaunchedEffect(externalBackRequestTrigger) {
+        if (externalBackRequestTrigger > appliedBackRequestTrigger) {
+            appliedBackRequestTrigger = externalBackRequestTrigger
+            handleTopBack()
+        }
+    }
+
+    if (showFullScreenMap && loadedActivity != null && loadedRoute != null) {
+        ActivityFullScreenMapOverlay(
+            activityTitle = loadedActivity.title,
+            route = loadedRoute,
+            initialBasemapStatus = initialMapBasemapStatus,
+            onClose = { showFullScreenMap = false },
+            modifier = modifier,
+        )
+        return
+    }
+
+    if (showEdit && useExpandedSidePanel) {
+        BackHandler(enabled = true) {
+            requestCloseEdit()
+        }
+    }
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.surfaceBackground)
+            .background(scheme.surface)
             .let { base -> if (showTopBar) base.windowInsetsPadding(WindowInsets.safeDrawing) else base }
             .testTag("activity_detail_screen"),
     ) {
         if (showTopBar) {
-            // Standalone top navigation bar with >=48dp back target (shell provides TopAppBar when hosted).
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(RunNoteTheme.layout.topNavigationHeight)
-                    .padding(horizontal = RunNoteTheme.spacing.space2),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2),
-            ) {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier
-                        .defaultMinSize(
-                            minWidth = RunNoteTheme.touchTargets.minAndroid,
-                            minHeight = RunNoteTheme.touchTargets.minAndroid,
-                        )
-                        .testTag("activity_detail_back_button"),
-                ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_rn_chevron_left),
-                        contentDescription = "返回",
-                        tint = colors.textDefault,
-                        modifier = Modifier.size(RunNoteTheme.iconSizes.nav),
+            TopAppBar(
+                title = {
+                    Text(
+                        text = loadedActivity?.title ?: "活动详情",
+                        style = MaterialTheme.typography.titleLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .semantics { heading() }
+                            .testTag("activity_detail_top_bar_title"),
                     )
-                }
-                Text(
-                    text = "活动详情",
-                    style = RunNoteTheme.typography.sectionTitle,
-                    color = colors.textDefault,
-                    modifier = Modifier.semantics { heading() },
-                )
-            }
+                },
+                navigationIcon = {
+                    IconButton(
+                        onClick = handleTopBack,
+                        modifier = Modifier
+                            .defaultMinSize(
+                                minWidth = RunNoteTheme.dimens.touchMin,
+                                minHeight = RunNoteTheme.dimens.touchMin,
+                            )
+                            .testTag("activity_detail_back_button"),
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_rn_chevron_left),
+                            contentDescription = "返回",
+                            modifier = Modifier.size(RunNoteTheme.dimens.navigationIconSize),
+                        )
+                    }
+                },
+                actions = {
+                    if (loadedActivity != null) {
+                        Box {
+                            IconButton(
+                                onClick = { moreMenuExpanded = true },
+                                modifier = Modifier
+                                    .defaultMinSize(
+                                        minWidth = RunNoteTheme.dimens.touchMin,
+                                        minHeight = RunNoteTheme.dimens.touchMin,
+                                    )
+                                    .testTag("activity_detail_more_button"),
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_rn_more_vert),
+                                    contentDescription = "更多操作",
+                                    modifier = Modifier.size(RunNoteTheme.dimens.navigationIconSize),
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = moreMenuExpanded,
+                                onDismissRequest = { moreMenuExpanded = false },
+                                containerColor = scheme.surfaceContainerHigh,
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(text = "编辑", style = MaterialTheme.typography.bodyLarge) },
+                                    leadingIcon = {
+                                        Icon(
+                                            painter = painterResource(id = R.drawable.ic_rn_edit),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(RunNoteTheme.iconSizes.control),
+                                        )
+                                    },
+                                    onClick = {
+                                        moreMenuExpanded = false
+                                        openEdit()
+                                    },
+                                    modifier = Modifier.testTag("activity_detail_action_edit"),
+                                )
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = "删除",
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = fixed.error,
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            painter = painterResource(id = R.drawable.ic_rn_delete),
+                                            contentDescription = null,
+                                            tint = fixed.error,
+                                            modifier = Modifier.size(RunNoteTheme.iconSizes.control),
+                                        )
+                                    },
+                                    onClick = {
+                                        moreMenuExpanded = false
+                                        openDelete()
+                                    },
+                                    modifier = Modifier.testTag("activity_detail_action_delete"),
+                                )
+                            }
+                        }
+                    }
+                },
+                windowInsets = WindowInsets(0, 0, 0, 0),
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = scheme.surface,
+                    scrolledContainerColor = scheme.surfaceContainer,
+                    titleContentColor = scheme.onSurface,
+                    navigationIconContentColor = scheme.onSurface,
+                    actionIconContentColor = scheme.onSurfaceVariant,
+                ),
+            )
         }
 
-        Column(
+        val pageHorizontalPadding = when (widthClass) {
+            RunNoteWindowWidthClass.Compact -> RunNoteTheme.dimens.pageMarginCompact
+            RunNoteWindowWidthClass.Medium -> RunNoteTheme.dimens.pageMarginMedium
+            RunNoteWindowWidthClass.Expanded -> RunNoteTheme.dimens.pageMarginExpanded
+        }
+
+        Row(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(
-                    horizontal = RunNoteTheme.layout.appPageMarginPhone,
-                    vertical = RunNoteTheme.spacing.space3,
-                ),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space4),
+                .fillMaxWidth(),
         ) {
-            when (val activityState = state.activity) {
-                Loadable.Loading -> {
-                    Box(
+            BoxWithConstraints(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+            ) {
+                val density = LocalDensity.current
+                val isNarrowOrLargeFont = maxWidth < RunNoteTheme.dimens.paneListWidth ||
+                    density.fontScale >= RunNoteTheme.androidTypography.METRIC_MAX_FONT_SCALE
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(detailScrollState)
+                        .testTag("activity_detail_scroll_container")
+                        .padding(
+                            horizontal = pageHorizontalPadding,
+                            vertical = RunNoteTheme.androidSpacing.space4,
+                        ),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Column(
                         modifier = Modifier
-                            .widthIn(max = RunNoteTheme.layout.mobileTabbarMaxWidth)
-                            .fillMaxWidth()
-                            .clip(RunNoteTheme.shapes.receiptSheet)
-                            .background(colors.surfacePaper)
-                            .border(RunNoteTheme.borders.hairline, colors.receiptEdge, RunNoteTheme.shapes.receiptSheet)
-                            .padding(RunNoteTheme.spacing.receiptSheetPadMin)
-                            .testTag("activity_detail_loading"),
+                            .widthIn(max = RunNoteTheme.dimens.contentMaxWidthSingle)
+                            .fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space5),
                     ) {
-                        RunNoteSkeletonBlock(lineCount = 6)
+                        if (isOffline) {
+                            val syncInfo = lastSyncLabel?.takeIf { it.isNotBlank() } ?: "尚未完成同步"
+                            RunNoteInlineBanner(
+                                message = "离线模式 · 上次同步：$syncInfo",
+                                tone = RunNoteBannerTone.Warning,
+                                modifier = Modifier.testTag("activity_detail_offline_banner"),
+                            )
+                        }
+
+                        when (val activityState = state.activity) {
+                            Loadable.Loading -> {
+                                RunNoteCard(
+                                    level = RunNoteSurfaceLevel.Low,
+                                    modifier = Modifier.testTag("activity_detail_loading"),
+                                ) {
+                                    RunNoteSkeleton(
+                                        lineCount = 6,
+                                        delayMs = 0,
+                                        contentDescription = "正在加载活动详情",
+                                    )
+                                }
+                            }
+                            is Loadable.Error -> {
+                                RunNoteErrorState(
+                                    title = "活动详情加载失败",
+                                    description = activityState.message,
+                                    actionLabel = "重试",
+                                    onAction = onRetryDetail,
+                                    modifier = Modifier.testTag("activity_detail_error"),
+                                )
+                            }
+                            is Loadable.Content -> {
+                                ActivityDetailBody(
+                                    activity = activityState.data,
+                                    routeState = state.route,
+                                    shoeState = state.shoeBinding,
+                                    isNarrowOrLargeFont = isNarrowOrLargeFont,
+                                    initialMapBasemapStatus = initialMapBasemapStatus,
+                                    onRetryRoute = onRetryRoute,
+                                    onOpenFullScreenMap = { showFullScreenMap = true },
+                                    onOpenShoePicker = openShoePickerSheet,
+                                    onRetryShoeBinding = onRetryShoeBinding,
+                                )
+                            }
+                        }
                     }
                 }
-                is Loadable.Error -> {
-                    RunNoteFeedbackState(
-                        title = "活动详情加载失败",
-                        detail = activityState.message,
-                        tone = FeedbackTone.Error,
-                        actionLabel = "重试",
-                        onAction = onRetryDetail,
-                        modifier = Modifier
-                            .widthIn(max = RunNoteTheme.layout.mobileTabbarMaxWidth)
-                            .testTag("activity_detail_error"),
-                    )
-                }
-                is Loadable.Content -> {
-                    ActivityDetailReceiptCard(
-                        activity = activityState.data,
-                        routeState = state.route,
-                        onRetryRoute = onRetryRoute,
-                        initialMapBasemapStatus = initialMapBasemapStatus,
-                        modifier = Modifier.widthIn(max = RunNoteTheme.layout.mobileTabbarMaxWidth),
+            }
+
+            // Expanded layout: side panel for editing without losing detail context
+            if (showEdit && useExpandedSidePanel && loadedActivity != null && editForm != null) {
+                VerticalDivider(
+                    thickness = RunNoteTheme.borders.hairline,
+                    color = scheme.outlineVariant,
+                )
+                Surface(
+                    color = scheme.surfaceContainerLow,
+                    contentColor = scheme.onSurface,
+                    modifier = Modifier
+                        .widthIn(
+                            min = RunNoteTheme.dimens.paneListWidth,
+                            max = RunNoteTheme.dimens.mapHeroHeightMax,
+                        )
+                        .fillMaxHeight()
+                        .testTag("activity_edit_panel"),
+                ) {
+                    ActivityEditFormContent(
+                        activity = loadedActivity,
+                        form = requireNotNull(editForm),
+                        onFormChange = { editForm = it },
+                        categorySuggestions = state.categorySuggestions,
+                        isSaving = state.isSavingEdit,
+                        saveError = state.editError,
+                        onSubmit = {
+                            val currentForm = editForm ?: return@ActivityEditFormContent
+                            val patch = ActivityEditSupport.buildPatch(loadedActivity, currentForm)
+                            if (patch.isEmpty) {
+                                closeEditImmediately()
+                            } else {
+                                onSaveEdit(patch) { closeEditImmediately() }
+                            }
+                        },
+                        onCancel = requestCloseEdit,
+                        modifier = Modifier.padding(top = RunNoteTheme.androidSpacing.space4),
                     )
                 }
             }
         }
     }
+
+    // Compact / Medium layout: ModalBottomSheet for editing
+    if (showEdit && !useExpandedSidePanel && loadedActivity != null && editForm != null) {
+        ActivityEditBottomSheet(
+            activity = loadedActivity,
+            form = requireNotNull(editForm),
+            onFormChange = { editForm = it },
+            categorySuggestions = state.categorySuggestions,
+            isSaving = state.isSavingEdit,
+            saveError = state.editError,
+            hasUnsavedChanges = hasUnsavedChanges,
+            onSubmit = {
+                val currentForm = editForm ?: return@ActivityEditBottomSheet
+                val patch = ActivityEditSupport.buildPatch(loadedActivity, currentForm)
+                if (patch.isEmpty) {
+                    closeEditImmediately()
+                } else {
+                    onSaveEdit(patch) { closeEditImmediately() }
+                }
+            },
+            onRequestDismiss = requestCloseEdit,
+        )
+    }
+
+    if (showDiscardConfirm) {
+        ActivityEditDiscardDialog(
+            onConfirmDiscard = closeEditImmediately,
+            onContinueEditing = { showDiscardConfirm = false },
+        )
+    }
+
+    if (showDeleteDialog && loadedActivity != null) {
+        ActivityDeleteConfirmDialog(
+            activityTitle = loadedActivity.title,
+            isDeleting = state.isDeleting,
+            errorMessage = state.deleteError,
+            onConfirmDelete = {
+                onConfirmDelete {
+                    showDeleteDialog = false
+                }
+            },
+            onDismiss = {
+                if (!state.isDeleting) {
+                    showDeleteDialog = false
+                    onClearDeleteError()
+                }
+            },
+        )
+    }
+
+    if (showShoePicker && loadedActivity != null) {
+        ActivityShoePickerSheet(
+            currentShoe = currentBoundShoe,
+            activeShoes = state.activeShoes,
+            isSaving = state.isSavingShoe,
+            saveError = state.shoeSaveError,
+            onRetryLoadShoes = onOpenShoePicker,
+            onSelectShoe = { shoeId ->
+                lastShoeAction = true to shoeId
+                onBindShoe(shoeId) {
+                    showShoePicker = false
+                }
+            },
+            onUnbindShoe = {
+                lastShoeAction = true to null
+                onBindShoe(null) {
+                    showShoePicker = false
+                }
+            },
+            onRetryLastSave = lastShoeAction?.let { (_, targetShoeId) ->
+                {
+                    onBindShoe(targetShoeId) {
+                        showShoePicker = false
+                    }
+                }
+            },
+            onDismiss = {
+                showShoePicker = false
+                onClearShoeSaveError()
+            },
+        )
+    }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ActivityDetailReceiptCard(
+private fun ActivityDetailBody(
     activity: ActivityItem,
     routeState: RouteLoadState,
-    onRetryRoute: () -> Unit,
+    shoeState: ShoeBindingLoadState,
+    isNarrowOrLargeFont: Boolean,
     initialMapBasemapStatus: BasemapStatus,
-    modifier: Modifier = Modifier,
+    onRetryRoute: () -> Unit,
+    onOpenFullScreenMap: () -> Unit,
+    onOpenShoePicker: () -> Unit,
+    onRetryShoeBinding: () -> Unit,
 ) {
-    val colors = RunNoteTheme.colors
-    var privacyExpanded by remember { mutableStateOf(false) }
-    var qualityExpanded by remember { mutableStateOf(false) }
+    val scheme = MaterialTheme.colorScheme
+    val density = LocalDensity.current
+    val cappedMetricDensity = Density(
+        density = density.density,
+        fontScale = density.fontScale.coerceAtMost(RunNoteTheme.androidTypography.METRIC_MAX_FONT_SCALE),
+    )
+
+    var qualityExpanded by remember(activity.id) { mutableStateOf(false) }
+    var privacyExpanded by remember(activity.id) { mutableStateOf(false) }
 
     val dateWithWeekday = CompanionFormatters.formatDateWithWeekday(activity.activityDate)
     val timeRange = CompanionFormatters.formatTimeRange(
@@ -184,285 +609,532 @@ private fun ActivityDetailReceiptCard(
     val distanceVal = CompanionFormatters.formatDistanceValue(activity.distanceM)
     val durationVal = CompanionFormatters.formatDuration(activity.primaryDurationSeconds)
     val paceVal = CompanionFormatters.formatPaceValue(activity.avgPaceSecondsPerKm)
+    val avgHrVal = activity.avgHeartRateBpm?.toString() ?: CompanionFormatters.MISSING_VALUE
+
+    // Map Hero height: 280dp (within spec's 240-320dp range) using design tokens only.
+    val mapHeroHeight = RunNoteTheme.dimens.mapHeroHeightMin + RunNoteTheme.androidSpacing.space10
 
     Column(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
-            .clip(RunNoteTheme.shapes.receiptSheet)
-            .background(colors.surfacePaper)
-            .border(RunNoteTheme.borders.hairline, colors.receiptEdge, RunNoteTheme.shapes.receiptSheet)
             .testTag("activity_detail_content"),
+        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space5),
     ) {
-        // Yellow/dark receipt cap with date & time range
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(colors.receiptCapBg)
-                .padding(
-                    horizontal = RunNoteTheme.spacing.receiptSheetPadMin,
-                    vertical = RunNoteTheme.spacing.space3,
-                ),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = dateWithWeekday,
-                style = RunNoteTheme.typography.metaMono,
-                color = colors.receiptCapInk,
-            )
-            if (timeRange != null) {
-                Text(
-                    text = timeRange,
-                    style = RunNoteTheme.typography.metaMono,
-                    color = colors.receiptCapMuted,
+        // 1. Map Hero (240-320dp static mode, tap / "全屏" opens interactive fullscreen map)
+        when (routeState) {
+            RouteLoadState.Idle, RouteLoadState.Loading -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(mapHeroHeight)
+                        .clip(RunNoteTheme.androidShapes.large)
+                        .background(scheme.surfaceContainerHigh)
+                        .padding(RunNoteTheme.androidSpacing.space4)
+                        .testTag("activity_route_loading"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    RunNoteSkeleton(
+                        lineCount = 3,
+                        delayMs = 0,
+                        contentDescription = "正在加载运动轨迹",
+                    )
+                }
+            }
+            RouteLoadState.NoRoute -> {
+                Surface(
+                    shape = RunNoteTheme.androidShapes.large,
+                    color = scheme.surfaceContainerLow,
+                    contentColor = scheme.onSurfaceVariant,
+                    tonalElevation = RunNoteTheme.androidElevation.level0,
+                    shadowElevation = RunNoteTheme.androidElevation.level0,
+                    border = BorderStroke(RunNoteTheme.borders.hairline, scheme.outlineVariant),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = "无轨迹，此活动没有轨迹"
+                        }
+                        .testTag("activity_route_empty"),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                horizontal = RunNoteTheme.androidSpacing.space4,
+                                vertical = RunNoteTheme.androidSpacing.space5,
+                            ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_rn_route),
+                            contentDescription = null,
+                            tint = scheme.onSurfaceVariant,
+                            modifier = Modifier.size(RunNoteTheme.dimens.navigationIconSize),
+                        )
+                        Text(
+                            text = "此活动没有轨迹",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = scheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            is RouteLoadState.Error -> {
+                RunNoteInlineBanner(
+                    message = "轨迹加载失败：${routeState.message}",
+                    tone = RunNoteBannerTone.Error,
+                    actionLabel = "重试轨迹",
+                    onAction = onRetryRoute,
+                    modifier = Modifier.testTag("activity_route_error"),
+                )
+            }
+            is RouteLoadState.Content -> {
+                RunNoteRouteMap(
+                    route = routeState.route,
+                    interactive = false,
+                    fullScreen = false,
+                    mapHeight = mapHeroHeight,
+                    initialBasemapStatus = initialMapBasemapStatus,
+                    onOpenFullScreen = onOpenFullScreenMap,
                 )
             }
         }
-        Box(
+
+        // 2. Title area: title, date/weekday, time range, category, tags, visibility
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(RunNoteTheme.borders.hairline)
-                .background(colors.receiptCapBorder),
+                .testTag("activity_detail_title_section"),
+            verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
+        ) {
+            Text(
+                text = activity.title,
+                style = MaterialTheme.typography.headlineSmall,
+                color = scheme.onSurface,
+                modifier = Modifier
+                    .semantics { heading() }
+                    .testTag("activity_detail_title"),
+            )
+
+            val dateTimeLine = buildList {
+                add(dateWithWeekday)
+                if (!timeRange.isNullOrBlank()) add(timeRange)
+                if (activity.timezone.isNotBlank()) add(activity.timezone)
+            }.joinToString(" · ")
+            Text(
+                text = dateTimeLine,
+                style = MaterialTheme.typography.bodyMedium,
+                color = scheme.onSurfaceVariant,
+                modifier = Modifier.testTag("activity_detail_datetime"),
+            )
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
+                verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
+                modifier = Modifier.testTag("activity_detail_meta_row"),
+            ) {
+                if (activity.category.isNotBlank()) {
+                    Text(
+                        text = activity.category,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = scheme.primary,
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
+                ) {
+                    val visibilityIcon = when (activity.visibility) {
+                        ActivityVisibility.PUBLIC -> R.drawable.ic_rn_globe
+                        ActivityVisibility.UNLISTED -> R.drawable.ic_rn_link
+                        ActivityVisibility.PRIVATE -> null
+                    }
+                    if (visibilityIcon != null) {
+                        Icon(
+                            painter = painterResource(id = visibilityIcon),
+                            contentDescription = null,
+                            tint = scheme.onSurfaceVariant,
+                            modifier = Modifier.size(RunNoteTheme.iconSizes.stepper),
+                        )
+                    }
+                    Text(
+                        text = CompanionFormatters.visibilityLabel(activity.visibility),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+                activity.tags.forEach { tag ->
+                    Text(
+                        text = "#$tag",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        // 3. Hero distance + 3 key metrics (duration, average pace, average heart rate)
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space4),
+        ) {
+            val heroStyle = if (isNarrowOrLargeFont) {
+                RunNoteTheme.androidTypography.metricLarge
+            } else {
+                RunNoteTheme.androidTypography.metricHero
+            }
+            CompositionLocalProvider(LocalDensity provides cappedMetricDensity) {
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = CompanionFormatters.talkBackMetric("距离", distanceVal, "公里")
+                        }
+                        .testTag("activity_detail_hero_distance"),
+                ) {
+                    Text(
+                        text = distanceVal,
+                        style = heroStyle,
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                    Text(
+                        text = "km",
+                        style = RunNoteTheme.androidTypography.unitHero,
+                        color = scheme.primary,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(bottom = RunNoteTheme.androidSpacing.space1),
+                    )
+                }
+            }
+
+            PrimaryMetricsStrip(
+                durationVal = durationVal,
+                paceVal = paceVal,
+                avgHrVal = avgHrVal,
+                isNarrowOrLargeFont = isNarrowOrLargeFont,
+                cappedMetricDensity = cappedMetricDensity,
+            )
+        }
+
+        RunNoteDivider()
+
+        // 4. Detailed Metric Grid (elapsed, moving/timer, max HR, min HR, cadence, calories, steps)
+        val gridMetrics = listOf(
+            DetailGridMetric(
+                label = "经过时间",
+                value = CompanionFormatters.formatDuration(activity.elapsedSeconds),
+            ),
+            DetailGridMetric(
+                label = "运动计时",
+                value = CompanionFormatters.formatDuration(activity.timerSeconds),
+            ),
+            DetailGridMetric(
+                label = "最高心率",
+                value = activity.maxHeartRateBpm?.toString() ?: CompanionFormatters.MISSING_VALUE,
+                unit = "bpm",
+            ),
+            DetailGridMetric(
+                label = "最低心率",
+                value = activity.minHeartRateBpm?.toString() ?: CompanionFormatters.MISSING_VALUE,
+                unit = "bpm",
+            ),
+            DetailGridMetric(
+                label = "平均步频",
+                value = activity.avgCadenceSpm?.toInt()?.toString() ?: CompanionFormatters.MISSING_VALUE,
+                unit = "spm",
+            ),
+            DetailGridMetric(
+                label = "消耗热量",
+                value = activity.caloriesKcal?.toString() ?: CompanionFormatters.MISSING_VALUE,
+                unit = "kcal",
+            ),
+            DetailGridMetric(
+                label = "步数",
+                value = activity.steps?.toString() ?: CompanionFormatters.MISSING_VALUE,
+                unit = "步",
+            ),
         )
 
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(RunNoteTheme.spacing.receiptSheetPadMin),
-            verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space4),
+                .testTag("activity_detail_metric_grid"),
+            verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
         ) {
-            // Track Map section
-            when (routeState) {
-                RouteLoadState.Idle, RouteLoadState.Loading -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(RunNoteTheme.layout.mapHeightAppDetail)
-                            .clip(RunNoteTheme.shapes.sheet)
-                            .background(colors.surfaceWell)
-                            .padding(RunNoteTheme.spacing.space4)
-                            .testTag("activity_route_loading"),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        RunNoteSkeletonBlock(lineCount = 3)
-                    }
-                }
-                RouteLoadState.NoRoute -> {
-                    RunNoteFeedbackState(
-                        title = "此活动无轨迹数据",
-                        tone = FeedbackTone.Info,
-                        modifier = Modifier.testTag("activity_route_empty"),
-                    )
-                }
-                is RouteLoadState.Error -> {
-                    RunNoteFeedbackState(
-                        title = "轨迹加载失败",
-                        detail = routeState.message,
-                        tone = FeedbackTone.Error,
-                        actionLabel = "重试轨迹",
-                        onAction = onRetryRoute,
-                        modifier = Modifier.testTag("activity_route_error"),
-                    )
-                }
-                is RouteLoadState.Content -> {
-                    RunNoteRouteMap(
-                        route = routeState.route,
-                        initialBasemapStatus = initialMapBasemapStatus,
-                    )
-                    TextButton(
-                        onClick = { privacyExpanded = !privacyExpanded },
-                        modifier = Modifier
-                            .defaultMinSize(
-                                minWidth = RunNoteTheme.touchTargets.minAndroid,
-                                minHeight = RunNoteTheme.touchTargets.minAndroid,
-                            )
-                            .testTag("map_privacy_toggle"),
-                    ) {
-                        Text(
-                            text = if (privacyExpanded) "收起地图与隐私说明" else "地图与隐私说明",
-                            style = RunNoteTheme.typography.label,
-                            color = colors.textMuted,
-                        )
-                    }
-                    if (privacyExpanded) {
-                        Text(
-                            text = "底图仅向 OpenFreeMap 请求公开样式与视口瓦片；你的轨迹坐标始终留在本机渲染，不会发送至第三方地图服务。",
-                            style = RunNoteTheme.typography.caption,
-                            color = colors.textMuted,
+            RunNoteSectionHeader(title = "详细指标", compact = true)
+            if (isNarrowOrLargeFont) {
+                Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1)) {
+                    gridMetrics.forEach { metric ->
+                        RunNoteKeyValueRow(
+                            label = metric.label,
+                            value = metric.value,
+                            unit = metric.unit,
                         )
                     }
                 }
-            }
-
-            // RUN SUMMARY · 运动账目
-            ReceiptSectionHeader(
-                eyebrow = "RUN SUMMARY · 运动账目",
-                title = activity.title,
-                showTopRule = true,
-            )
-
-            // Meta line (timezone, category, tags)
-            val metaLine = buildList {
-                add(activity.timezone)
-                if (activity.category.isNotBlank()) add(activity.category)
-                if (activity.tags.isNotEmpty()) add(activity.tags.joinToString(" / "))
-            }.joinToString(" · ")
-            Text(
-                text = metaLine,
-                style = RunNoteTheme.typography.caption,
-                color = colors.textMuted,
-            )
-
-            if (activity.temporalQuality != TemporalQuality.COMPLETE) {
-                RunNoteStatusStrip(
-                    message = "时间质量：${CompanionFormatters.qualityLabel(activity.temporalQuality)}",
-                    tone = StatusStripTone.Warning,
-                    modifier = Modifier.testTag("activity_temporal_quality_banner"),
-                )
-            }
-
-            // Hero Distance
-            Row(
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2),
-                modifier = Modifier.semantics(mergeDescendants = true) {
-                    contentDescription = CompanionFormatters.talkBackMetric("距离", distanceVal, "公里")
-                },
-            ) {
-                Text(
-                    text = distanceVal,
-                    style = RunNoteTheme.typography.figure,
-                    color = colors.textDefault,
-                )
-                Text(
-                    text = "km",
-                    style = RunNoteTheme.typography.unitMono,
-                    color = colors.brandPrimary,
-                    modifier = Modifier.padding(bottom = RunNoteTheme.spacing.space2),
-                )
-            }
-
-            // Triplet Metrics
-            MetricTripletRow(
-                items = listOf(
-                    TripletMetricItem(label = "用时", value = durationVal),
-                    TripletMetricItem(label = "平均配速", value = paceVal, unit = "/km"),
-                    TripletMetricItem(
-                        label = "平均心率",
-                        value = activity.avgHeartRateBpm?.toString() ?: CompanionFormatters.MISSING_VALUE,
-                        unit = "bpm",
-                    ),
-                ),
-            )
-
-            PerforatedDivider()
-
-            // Detailed Ledger Rows
-            Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space1)) {
-                LedgerMetricRow(
-                    label = "日期",
-                    value = dateWithWeekday,
-                )
-                LedgerMetricRow(
-                    label = "经过时间",
-                    value = CompanionFormatters.formatDuration(activity.elapsedSeconds),
-                )
-                if (activity.timerSeconds != null) {
-                    LedgerMetricRow(
-                        label = "运动计时",
-                        value = CompanionFormatters.formatDuration(activity.timerSeconds),
-                    )
-                }
-                if (activity.maxHeartRateBpm != null) {
-                    LedgerMetricRow(
-                        label = "最高心率",
-                        value = activity.maxHeartRateBpm.toString(),
-                        unit = "bpm",
-                    )
-                }
-                if (activity.minHeartRateBpm != null) {
-                    LedgerMetricRow(
-                        label = "最低心率",
-                        value = activity.minHeartRateBpm.toString(),
-                        unit = "bpm",
-                    )
-                }
-                if (activity.avgCadenceSpm != null) {
-                    LedgerMetricRow(
-                        label = "平均步频",
-                        value = activity.avgCadenceSpm.toInt().toString(),
-                        unit = "spm",
-                    )
-                }
-                if (activity.caloriesKcal != null) {
-                    LedgerMetricRow(
-                        label = "消耗热量",
-                        value = activity.caloriesKcal.toString(),
-                        unit = "kcal",
-                    )
-                }
-                if (activity.steps != null) {
-                    LedgerMetricRow(
-                        label = "步数",
-                        value = activity.steps.toString(),
-                        unit = "步",
-                    )
-                }
-                LedgerMetricRow(
-                    label = "可见性",
-                    value = CompanionFormatters.visibilityLabel(activity.visibility),
-                )
-            }
-
-            if (activity.notes.isNotBlank()) {
-                PerforatedDivider()
-                Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space1)) {
-                    Text(
-                        text = "备注",
-                        style = RunNoteTheme.typography.labelSemibold,
-                        color = colors.textDefault,
-                    )
-                    Text(
-                        text = activity.notes,
-                        style = RunNoteTheme.typography.body,
-                        color = colors.textDetail,
-                    )
-                }
-            }
-
-            if (activity.qualityWarnings.isNotEmpty()) {
-                val joinedWarnings = activity.qualityWarnings
-                    .map(CompanionFormatters::warningLabel)
-                    .joinToString("；")
-                RunNoteStatusStrip(
-                    message = "质量提示：$joinedWarnings",
-                    tone = StatusStripTone.Warning,
-                    modifier = Modifier.testTag("activity_quality_warnings_banner"),
-                )
-            }
-
-            if (activity.qualityDetails.isNotEmpty()) {
-                TextButton(
-                    onClick = { qualityExpanded = !qualityExpanded },
-                    modifier = Modifier
-                        .defaultMinSize(
-                            minWidth = RunNoteTheme.touchTargets.minAndroid,
-                            minHeight = RunNoteTheme.touchTargets.minAndroid,
-                        )
-                        .testTag("quality_details_toggle"),
-                ) {
-                    Text(
-                        text = if (qualityExpanded) "收起数据质量明细" else "展开数据质量明细",
-                        style = RunNoteTheme.typography.labelSemibold,
-                        color = colors.brandPrimary,
-                    )
-                }
-                if (qualityExpanded) {
-                    Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space1)) {
-                        activity.qualityDetails.forEach { (label, value) ->
-                            LedgerMetricRow(label = label, value = value)
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3)) {
+                    gridMetrics.chunked(2).forEach { rowItems ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space4),
+                        ) {
+                            rowItems.forEach { metric ->
+                                DetailMetricCell(
+                                    metric = metric,
+                                    cappedMetricDensity = cappedMetricDensity,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            if (rowItems.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
                         }
                     }
+                }
+            }
+        }
+
+        RunNoteDivider()
+
+        // 5. Shoe Row (no dead "管理跑鞋 →" link; Shoes page is Slice 7)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("activity_detail_shoe_section"),
+        ) {
+            when (shoeState) {
+                ShoeBindingLoadState.Idle, ShoeBindingLoadState.Loading -> {
+                    RunNoteListRow(
+                        overlineText = "跑鞋",
+                        headline = "正在加载跑鞋…",
+                        leadingIconRes = R.drawable.ic_rn_shoe,
+                        modifier = Modifier.testTag("activity_detail_shoe_loading"),
+                    )
+                }
+                is ShoeBindingLoadState.Error -> {
+                    RunNoteInlineBanner(
+                        message = "跑鞋信息加载失败：${shoeState.message}",
+                        tone = RunNoteBannerTone.Error,
+                        actionLabel = "重试",
+                        onAction = onRetryShoeBinding,
+                        modifier = Modifier.testTag("activity_detail_shoe_error"),
+                    )
+                }
+                is ShoeBindingLoadState.Content -> {
+                    val boundShoe = shoeState.binding.shoe
+                    RunNoteListRow(
+                        overlineText = "跑鞋",
+                        headline = boundShoe?.name ?: "绑定跑鞋",
+                        supportingText = if (boundShoe?.isRetired == true) "已退役" else null,
+                        leadingIconRes = R.drawable.ic_rn_shoe,
+                        trailingContent = {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_rn_chevron_right),
+                                contentDescription = null,
+                                tint = scheme.onSurfaceVariant,
+                                modifier = Modifier.size(RunNoteTheme.dimens.navigationIconSize),
+                            )
+                        },
+                        onClick = onOpenShoePicker,
+                        itemModifier = Modifier.testTag("activity_detail_shoe_row"),
+                    )
+                }
+            }
+        }
+
+        // 6. Notes (shown only when present; edited via Edit sheet)
+        if (activity.notes.isNotBlank()) {
+            RunNoteDivider()
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("activity_detail_notes"),
+                verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
+            ) {
+                RunNoteSectionHeader(title = "备注", compact = true)
+                Text(
+                    text = activity.notes,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = scheme.onSurface,
+                )
+            }
+        }
+
+        // 7. Data Quality (time-quality note, warning summary, expandable details)
+        val hasQualitySection = activity.temporalQuality != TemporalQuality.COMPLETE ||
+            activity.qualityWarnings.isNotEmpty() ||
+            activity.qualityDetails.isNotEmpty()
+        if (hasQualitySection) {
+            RunNoteDivider()
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("activity_detail_quality_section"),
+                verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
+            ) {
+                RunNoteSectionHeader(title = "数据质量", compact = true)
+
+                if (activity.temporalQuality != TemporalQuality.COMPLETE) {
+                    RunNoteInlineBanner(
+                        message = "时间质量：${CompanionFormatters.qualityLabel(activity.temporalQuality)}",
+                        tone = RunNoteBannerTone.Warning,
+                        modifier = Modifier.testTag("activity_temporal_quality_banner"),
+                    )
+                }
+
+                if (activity.qualityWarnings.isNotEmpty()) {
+                    val joinedWarnings = activity.qualityWarnings
+                        .map(CompanionFormatters::warningLabel)
+                        .joinToString("；")
+                    RunNoteInlineBanner(
+                        message = "质量提示：$joinedWarnings",
+                        tone = RunNoteBannerTone.Warning,
+                        modifier = Modifier.testTag("activity_quality_warnings_banner"),
+                    )
+                }
+
+                if (activity.qualityDetails.isNotEmpty()) {
+                    RunNoteDisclosure(
+                        title = if (qualityExpanded) "收起数据质量明细" else "展开数据质量明细",
+                        expanded = qualityExpanded,
+                        onToggle = { qualityExpanded = !qualityExpanded },
+                        modifier = Modifier.testTag("quality_details_toggle"),
+                    ) {
+                        activity.qualityDetails.forEach { (label, value) ->
+                            RunNoteKeyValueRow(label = label, value = value)
+                        }
+                    }
+                }
+            }
+        }
+
+        // 8. Collapsible Map & Privacy Explanation
+        RunNoteDivider()
+        RunNoteDisclosure(
+            title = if (privacyExpanded) "收起地图与隐私说明" else "地图与隐私说明",
+            expanded = privacyExpanded,
+            onToggle = { privacyExpanded = !privacyExpanded },
+            modifier = Modifier.testTag("map_privacy_toggle"),
+        ) {
+            Text(
+                text = MAP_PRIVACY_EXPLANATION_COPY,
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+                modifier = Modifier.testTag("map_privacy_copy"),
+            )
+        }
+
+        Spacer(modifier = Modifier.height(RunNoteTheme.androidSpacing.space4))
+    }
+}
+
+private data class DetailGridMetric(
+    val label: String,
+    val value: String,
+    val unit: String = "",
+)
+
+@Composable
+private fun PrimaryMetricsStrip(
+    durationVal: String,
+    paceVal: String,
+    avgHrVal: String,
+    isNarrowOrLargeFont: Boolean,
+    cappedMetricDensity: Density,
+) {
+    val metrics = listOf(
+        DetailGridMetric(label = "用时", value = durationVal),
+        DetailGridMetric(label = "平均配速", value = paceVal, unit = "/km"),
+        DetailGridMetric(label = "平均心率", value = avgHrVal, unit = "bpm"),
+    )
+
+    if (isNarrowOrLargeFont) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("activity_detail_primary_metrics"),
+            verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
+        ) {
+            metrics.forEach { metric ->
+                RunNoteKeyValueRow(
+                    label = metric.label,
+                    value = metric.value,
+                    unit = metric.unit,
+                )
+            }
+        }
+    } else {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("activity_detail_primary_metrics"),
+            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
+        ) {
+            metrics.forEach { metric ->
+                DetailMetricCell(
+                    metric = metric,
+                    cappedMetricDensity = cappedMetricDensity,
+                    prominent = true,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailMetricCell(
+    metric: DetailGridMetric,
+    cappedMetricDensity: Density,
+    modifier: Modifier = Modifier,
+    prominent: Boolean = false,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val spoken = CompanionFormatters.talkBackMetric(metric.label, metric.value, metric.unit)
+
+    Column(
+        modifier = modifier
+            .clearAndSetSemantics { contentDescription = spoken },
+        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
+    ) {
+        Text(
+            text = metric.label,
+            style = MaterialTheme.typography.labelMedium,
+            color = scheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        CompositionLocalProvider(LocalDensity provides cappedMetricDensity) {
+            Row(
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
+            ) {
+                Text(
+                    text = metric.value,
+                    style = if (prominent) {
+                        RunNoteTheme.androidTypography.metricMedium
+                    } else {
+                        RunNoteTheme.androidTypography.metricSmall
+                    },
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (metric.unit.isNotBlank() && metric.value != CompanionFormatters.MISSING_VALUE) {
+                    Text(
+                        text = metric.unit,
+                        style = RunNoteTheme.androidTypography.unit,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
                 }
             }
         }
