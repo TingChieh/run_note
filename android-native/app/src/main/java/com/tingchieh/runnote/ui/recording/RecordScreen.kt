@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -32,9 +34,12 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,7 +67,8 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import com.tingchieh.runnote.R
@@ -77,18 +83,16 @@ import com.tingchieh.runnote.recording.RecordingSession
 import com.tingchieh.runnote.recording.RecordingStateMachine
 import com.tingchieh.runnote.recording.UploadItem
 import com.tingchieh.runnote.recording.UploadStatus
-import com.tingchieh.runnote.ui.components.FeedbackTone
-import com.tingchieh.runnote.ui.components.LedgerRow
-import com.tingchieh.runnote.ui.components.ReceiptSectionHeader
-import com.tingchieh.runnote.ui.components.RunNoteFeedbackState
-import com.tingchieh.runnote.ui.components.RunNotePrimaryButton
-import com.tingchieh.runnote.ui.components.RunNoteSecondaryButton
-import com.tingchieh.runnote.ui.components.RunNoteStatusStrip
+import com.tingchieh.runnote.ui.components.RunNoteBannerTone
+import com.tingchieh.runnote.ui.components.RunNoteButton
+import com.tingchieh.runnote.ui.components.RunNoteButtonEmphasis
+import com.tingchieh.runnote.ui.components.RunNoteCard
+import com.tingchieh.runnote.ui.components.RunNoteDivider
+import com.tingchieh.runnote.ui.components.RunNoteInlineBanner
+import com.tingchieh.runnote.ui.components.RunNoteSectionHeader
 import com.tingchieh.runnote.ui.components.StatusStripTone
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
-import com.tingchieh.runnote.ui.theme.generated.RunNoteFontSizes
 import com.tingchieh.runnote.ui.theme.generated.RunNoteFontWeights
-import com.tingchieh.runnote.ui.theme.generated.RunNoteLetterSpacings
 import com.tingchieh.runnote.ui.theme.generated.RunNoteLineHeights
 import kotlinx.coroutines.launch
 import java.time.ZoneId
@@ -120,7 +124,11 @@ fun RecordScreen(
 ) {
     when (val screen = state.screen) {
         RecordScreenState.Loading -> LightPage(actions.onBack, modifier) {
-            Text("正在读取本机记录…", style = RunNoteTheme.typography.label, color = RunNoteTheme.colors.textMuted)
+            Text(
+                "正在读取本机记录…",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         is RecordScreenState.PreRun -> PreRunPage(screen, state, nowWallMs, actions, modifier, zone)
         is RecordScreenState.Active ->
@@ -131,13 +139,18 @@ fun RecordScreen(
             }
         is RecordScreenState.Finished -> FinishedPage(screen, state, nowWallMs, actions, modifier, zone)
         RecordScreenState.ForeignSession -> LightPage(actions.onBack, modifier) {
-            RunNoteFeedbackState(
+            NoticeCard(
                 title = "本机有另一个账号未结束的记录",
-                tone = FeedbackTone.Info,
                 detail = "为保护隐私，这条记录不会显示，也不会上传到当前账号。登录原账号后可继续或结束它。",
                 modifier = Modifier.testTag("record_foreign_session"),
             )
-            RunNoteSecondaryButton(text = "返回", onClick = actions.onBack)
+            RunNoteButton(
+                text = "返回",
+                onClick = actions.onBack,
+                emphasis = RunNoteButtonEmphasis.Outlined,
+                fullWidth = true,
+                modifier = Modifier.defaultMinSize(minHeight = RunNoteTheme.dimens.touchMin),
+            )
         }
     }
 }
@@ -152,25 +165,27 @@ private fun LightPage(
     bottom: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val colors = RunNoteTheme.colors
+    val scheme = MaterialTheme.colorScheme
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.surfaceBackground)
+            .background(scheme.surface)
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .testTag("record_screen"),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = RunNoteTheme.spacing.space2, vertical = RunNoteTheme.spacing.space2),
+                .heightIn(min = RunNoteTheme.dimens.topAppBarSmallHeight)
+                .padding(horizontal = RunNoteTheme.androidSpacing.space1),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
         ) {
-            BackButton(onBack, colors.textDefault)
+            BackButton(onBack, scheme.onSurface)
             Text(
                 text = "开跑",
-                style = RunNoteTheme.typography.pageTitle,
-                color = colors.textDefault,
+                style = MaterialTheme.typography.titleLarge,
+                color = scheme.onSurface,
                 modifier = Modifier.semantics { heading() },
             )
         }
@@ -179,21 +194,128 @@ private fun LightPage(
                 .weight(1f)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = RunNoteTheme.layout.appPageMarginPhone),
-            verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space4),
+                .readableWidth()
+                .padding(horizontal = RunNoteTheme.dimens.pageMarginCompact)
+                .padding(bottom = RunNoteTheme.androidSpacing.space4),
+            verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space4),
             content = content,
         )
         if (bottom != null) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(colors.surfaceBackground)
-                    .padding(horizontal = RunNoteTheme.layout.appPageMarginPhone, vertical = RunNoteTheme.spacing.space3),
-                verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2),
+                    .readableWidth()
+                    .padding(horizontal = RunNoteTheme.dimens.pageMarginCompact, vertical = RunNoteTheme.androidSpacing.space3),
+                verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
                 content = bottom,
             )
         }
     }
+}
+
+/** One column, centred, no wider than the reading width on tablets and landscape windows. */
+@Composable
+private fun Modifier.readableWidth(): Modifier = this
+    .wrapContentWidth(Alignment.CenterHorizontally)
+    .widthIn(max = RunNoteTheme.dimens.contentMaxWidthSingle)
+    .fillMaxWidth()
+
+/** The one primary action of a light page; [minHeight] sets how much it dominates the page. */
+@Composable
+private fun PrimaryAction(
+    text: String,
+    onClick: () -> Unit,
+    minHeight: Dp,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RunNoteTheme.androidShapes.full,
+        elevation = ButtonDefaults.buttonElevation(RunNoteTheme.androidElevation.level0, RunNoteTheme.androidElevation.level0),
+        modifier = modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = minHeight),
+    ) {
+        Text(text, style = MaterialTheme.typography.titleLarge)
+    }
+}
+
+/** A titled explanation. Errors use the fixed status colours and are announced assertively. */
+@Composable
+private fun NoticeCard(title: String, detail: String, modifier: Modifier = Modifier, isError: Boolean = false) {
+    val fixed = RunNoteTheme.fixed
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics { liveRegion = if (isError) LiveRegionMode.Assertive else LiveRegionMode.Polite },
+        shape = RunNoteTheme.androidShapes.medium,
+        color = if (isError) fixed.errorContainer else scheme.surfaceContainerHigh,
+        contentColor = if (isError) fixed.onErrorContainer else scheme.onSurface,
+        border = if (isError) BorderStroke(RunNoteTheme.borders.hairline, fixed.errorBorder) else null,
+    ) {
+        Column(
+            modifier = Modifier.padding(RunNoteTheme.androidSpacing.space4),
+            verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
+        ) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(detail, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+/** One-line status. Warnings stay assertive: they say the run or its upload needs attention. */
+@Composable
+private fun RecordBanner(message: String, tone: StatusStripTone, modifier: Modifier = Modifier) {
+    val urgent = if (tone == StatusStripTone.Warning) {
+        Modifier.semantics { liveRegion = LiveRegionMode.Assertive }
+    } else {
+        Modifier
+    }
+    RunNoteInlineBanner(
+        message = message,
+        tone = when (tone) {
+            StatusStripTone.Error -> RunNoteBannerTone.Error
+            StatusStripTone.Warning -> RunNoteBannerTone.Warning
+            StatusStripTone.Success -> RunNoteBannerTone.Success
+        },
+        modifier = urgent.then(modifier),
+    )
+}
+
+/** Label and value on one line; the value wraps instead of being cut at large font sizes. */
+@Composable
+private fun InfoRow(label: String, value: String, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = RunNoteTheme.dimens.touchMin)
+                .padding(vertical = RunNoteTheme.androidSpacing.space2),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space4),
+        ) {
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"),
+                color = scheme.onSurface,
+                textAlign = TextAlign.End,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        RunNoteDivider()
+    }
+}
+
+/** Large figures stop growing at the design system's metric font-scale cap; labels do not. */
+@Composable
+private fun cappedMetricDensity(): Density {
+    val density = LocalDensity.current
+    return Density(density.density, density.fontScale.coerceAtMost(RunNoteTheme.androidTypography.METRIC_MAX_FONT_SCALE))
 }
 
 @Composable
@@ -222,127 +344,125 @@ private fun PreRunPage(
     modifier: Modifier,
     zone: ZoneId,
 ) {
-    val colors = RunNoteTheme.colors
+    val scheme = MaterialTheme.colorScheme
     val readiness = screen.readiness
     val permissionAction = RecordingPermissionPolicy.actionFor(readiness.access)
     LightPage(
         onBack = actions.onBack,
         modifier = modifier,
         bottom = {
+            val height = RunNoteTheme.dimens.recordPrimaryPrepare
             when {
-                permissionAction == PermissionAction.REQUEST -> RunNotePrimaryButton(
+                permissionAction == PermissionAction.REQUEST -> PrimaryAction(
                     text = "允许使用精确位置",
                     onClick = actions.onRequestPermission,
+                    minHeight = height,
                     modifier = Modifier.testTag("record_request_permission"),
                 )
-                permissionAction == PermissionAction.OPEN_APP_SETTINGS -> RunNotePrimaryButton(
+                permissionAction == PermissionAction.OPEN_APP_SETTINGS -> PrimaryAction(
                     text = "打开应用权限设置",
                     onClick = actions.onOpenAppSettings,
+                    minHeight = height,
                     modifier = Modifier.testTag("record_open_app_settings"),
                 )
-                !readiness.locationEnabled -> RunNotePrimaryButton(
+                !readiness.locationEnabled -> PrimaryAction(
                     text = "打开定位服务",
                     onClick = actions.onOpenLocationSettings,
+                    minHeight = height,
                     modifier = Modifier.testTag("record_open_location_settings"),
                 )
-                else -> RunNotePrimaryButton(
+                else -> PrimaryAction(
                     text = "开始跑步",
                     onClick = actions.onStart,
+                    minHeight = height,
                     enabled = readiness.canStart,
                     modifier = Modifier.testTag("record_start"),
                 )
             }
         },
     ) {
-        ReceiptSectionHeader(eyebrow = "PRE-RUN CHECK · 准备开跑", title = "GPS 记录", showTopRule = false)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RunNoteTheme.shapes.well)
-                .background(colors.surfaceWell)
-                .border(RunNoteTheme.borders.hairline, colors.borderDefault, RunNoteTheme.shapes.well)
-                .padding(RunNoteTheme.spacing.space4),
-            verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space1),
-        ) {
-            Text("定位精度 · GPS", style = RunNoteTheme.typography.eyebrowMono, color = colors.textMuted)
-            Text(
-                text = preRunHeadline(readiness.access, readiness.locationEnabled, screen.gps),
-                style = RunNoteTheme.typography.figure,
-                color = colors.textDefault,
-                modifier = Modifier
-                    .testTag("record_gps_headline")
-                    .semantics { liveRegion = LiveRegionMode.Polite },
-            )
+        RunNoteSectionHeader(title = "GPS 记录")
+        RunNoteCard {
+            Text("定位精度 · GPS", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+            CompositionLocalProvider(LocalDensity provides cappedMetricDensity()) {
+                Text(
+                    text = preRunHeadline(readiness.access, readiness.locationEnabled, screen.gps),
+                    style = RunNoteTheme.androidTypography.metricLarge,
+                    color = scheme.onSurface,
+                    modifier = Modifier
+                        .testTag("record_gps_headline")
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
             Text(
                 text = preRunDetail(readiness.access, readiness.locationEnabled, screen.gps),
-                style = RunNoteTheme.typography.labelSemibold,
-                color = colors.brandPrimary,
+                style = MaterialTheme.typography.bodyMedium,
+                color = scheme.onSurfaceVariant,
             )
         }
         Column {
-            LedgerRow(label = "定位方式", value = "手机 GPS · 前台服务", valueMaxLines = Int.MAX_VALUE)
-            LedgerRow(
+            InfoRow(label = "定位方式", value = "手机 GPS · 前台服务")
+            InfoRow(
                 label = "网络与同步",
                 value = if (state.online) "在线 · 结束后自动上传" else "离线 · 联网后自动上传",
-                valueMaxLines = Int.MAX_VALUE,
                 modifier = Modifier.testTag("record_network_row").semantics(mergeDescendants = true) {},
             )
-            LedgerRow(label = "通知", value = if (readiness.notificationsGranted) "已允许" else "未允许", valueMaxLines = Int.MAX_VALUE)
+            InfoRow(label = "通知", value = if (readiness.notificationsGranted) "已允许" else "未允许")
         }
         PermissionNotice(readiness.access)
         if (readiness.access == LocationAccess.GRANTED && !readiness.locationEnabled) {
-            RunNoteFeedbackState(
+            NoticeCard(
                 title = "定位服务已关闭",
-                tone = FeedbackTone.Error,
                 detail = "打开系统定位后才能搜索 GPS 并开始记录。",
+                isError = true,
                 modifier = Modifier.testTag("record_location_disabled"),
             )
         }
         if (!readiness.notificationsGranted) {
-            RunNoteStatusStrip(
+            RecordBanner(
                 message = "通知未开启：记录照常进行，但通知栏不会显示用时和暂停按钮。",
                 tone = StatusStripTone.Warning,
                 modifier = Modifier.testTag("record_notifications_denied"),
             )
         }
         if (readiness.batterySaverLimitsGps) {
-            RunNoteStatusStrip(
+            RecordBanner(
                 message = "省电模式会在熄屏后限制 GPS，轨迹可能中断。跑步时建议关闭省电模式。",
                 tone = StatusStripTone.Warning,
                 modifier = Modifier.testTag("record_battery_saver"),
             )
         }
-        state.error?.let { RunNoteStatusStrip(message = it, tone = StatusStripTone.Error) }
+        state.error?.let { RecordBanner(message = it, tone = StatusStripTone.Error) }
         UploadQueueSection(state, nowWallMs, actions, zone)
     }
 }
 
 @Composable
 private fun PermissionNotice(access: LocationAccess) {
-    val (title, tone, detail) = when (access) {
+    val (title, isError, detail) = when (access) {
         LocationAccess.GRANTED -> return
         LocationAccess.NOT_REQUESTED -> Triple(
             "需要精确位置",
-            FeedbackTone.Info,
+            false,
             "记录轨迹需要“确切位置”。只在你开始记录后使用 GPS，通知栏会一直显示“记录中”；不申请后台位置权限。",
         )
         LocationAccess.DENIED_CAN_ASK -> Triple(
             "未获得位置权限",
-            FeedbackTone.Error,
+            true,
             "没有精确位置就无法记录轨迹。RunNote 只在记录期间使用 GPS。",
         )
         LocationAccess.DENIED_PERMANENTLY -> Triple(
             "位置权限已被拒绝",
-            FeedbackTone.Error,
+            true,
             "请在系统设置 > 权限 > 位置中选择“仅在使用该应用时允许”，并打开“使用确切位置”。",
         )
         LocationAccess.APPROXIMATE_CAN_ASK, LocationAccess.APPROXIMATE_SETTINGS -> Triple(
             "只有大致位置",
-            FeedbackTone.Error,
+            true,
             "大致位置的误差有几百米，画不出轨迹。请允许“确切位置”。",
         )
     }
-    RunNoteFeedbackState(title = title, tone = tone, detail = detail, modifier = Modifier.testTag("record_permission_notice"))
+    NoticeCard(title = title, detail = detail, isError = isError, modifier = Modifier.testTag("record_permission_notice"))
 }
 
 private fun preRunHeadline(access: LocationAccess, enabled: Boolean, gps: GpsSignal): String = when {
@@ -370,60 +490,70 @@ private fun FinishedPage(
     modifier: Modifier,
     zone: ZoneId,
 ) {
-    val colors = RunNoteTheme.colors
+    val scheme = MaterialTheme.colorScheme
     LightPage(
         onBack = actions.onDone,
         modifier = modifier,
         bottom = {
-            RunNotePrimaryButton(text = "完成", onClick = actions.onDone, modifier = Modifier.testTag("record_done"))
+            PrimaryAction(
+                text = "完成",
+                onClick = actions.onDone,
+                minHeight = RunNoteTheme.dimens.fabExtendedHeight,
+                modifier = Modifier.testTag("record_done"),
+            )
         },
     ) {
         val item = screen.item
         if (screen.outcome is FinishOutcome.NotEnoughPoints || item == null) {
-            RunNoteFeedbackState(
+            NoticeCard(
                 title = "这次没有保存",
-                tone = FeedbackTone.Info,
                 detail = "没有采集到足够的 GPS 轨迹点（至少 2 个），所以没有可上传的记录。",
                 modifier = Modifier.testTag("record_not_saved"),
             )
             return@LightPage
         }
-        ReceiptSectionHeader(eyebrow = "SAVED · 已保存", title = "跑步已保存在本机", showTopRule = false)
-        Row(verticalAlignment = Alignment.Bottom) {
+        RunNoteSectionHeader(title = "跑步已保存在本机")
+        Row(horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1)) {
+            CompositionLocalProvider(LocalDensity provides cappedMetricDensity()) {
+                Text(
+                    text = formatKm(item.previewDistanceM),
+                    style = RunNoteTheme.androidTypography.metricHero,
+                    color = scheme.onSurface,
+                    modifier = Modifier.alignByBaseline().testTag("record_saved_distance"),
+                )
+            }
             Text(
-                text = formatKm(item.previewDistanceM),
-                style = RunNoteTheme.typography.figure,
-                color = colors.textDefault,
-                modifier = Modifier.testTag("record_saved_distance"),
-            )
-            Text(
-                text = " km",
-                style = RunNoteTheme.typography.unitMono,
-                color = colors.textMuted,
-                modifier = Modifier.padding(bottom = RunNoteTheme.spacing.space2),
+                text = "km",
+                style = RunNoteTheme.androidTypography.unitHero,
+                color = scheme.onSurfaceVariant,
+                modifier = Modifier.alignByBaseline(),
             )
         }
         Column {
-            LedgerRow(label = "开始", value = formatDayTime(item.startedAtMs, zone), valueMaxLines = Int.MAX_VALUE)
-            LedgerRow(label = "用时（本机）", value = formatElapsed(item.activeMs), valueMaxLines = Int.MAX_VALUE)
-            LedgerRow(label = "轨迹点", value = "${item.pointCount} 点 · ${item.segmentCount} 段", valueMaxLines = Int.MAX_VALUE)
+            InfoRow(label = "开始", value = formatDayTime(item.startedAtMs, zone))
+            InfoRow(label = "用时（本机）", value = formatElapsed(item.activeMs))
+            InfoRow(label = "轨迹点", value = "${item.pointCount} 点 · ${item.segmentCount} 段")
             if (item.status == UploadStatus.UPLOADED) {
-                item.serverDistanceM?.let { LedgerRow(label = "服务端距离", value = "${formatKm(it)} km", valueMaxLines = Int.MAX_VALUE) }
-                item.serverElapsedS?.let { LedgerRow(label = "服务端用时", value = formatElapsed((it * 1000).toLong()), valueMaxLines = Int.MAX_VALUE) }
+                item.serverDistanceM?.let { InfoRow(label = "服务端距离", value = "${formatKm(it)} km") }
+                item.serverElapsedS?.let { InfoRow(label = "服务端用时", value = formatElapsed((it * 1000).toLong())) }
             }
         }
         UploadStatusStrip(item, state.online, nowWallMs, zone, Modifier.testTag("record_saved_upload_status").semantics(mergeDescendants = true) {})
         if (item.status == UploadStatus.FAILED) {
-            RunNoteSecondaryButton(
+            RunNoteButton(
                 text = "立即重试上传",
                 onClick = { actions.onRetryUpload(item.idempotencyKey) },
-                modifier = Modifier.testTag("record_saved_retry"),
+                emphasis = RunNoteButtonEmphasis.Outlined,
+                fullWidth = true,
+                modifier = Modifier
+                    .defaultMinSize(minHeight = RunNoteTheme.dimens.touchMin)
+                    .testTag("record_saved_retry"),
             )
         }
         Text(
             text = "本机数字只是预览，距离、用时与配速以服务端计算为准。",
-            style = RunNoteTheme.typography.caption,
-            color = colors.textMuted,
+            style = MaterialTheme.typography.bodySmall,
+            color = scheme.onSurfaceVariant,
         )
     }
 }
@@ -431,7 +561,7 @@ private fun FinishedPage(
 @Composable
 private fun UploadStatusStrip(item: UploadItem, online: Boolean, nowWallMs: Long, zone: ZoneId, modifier: Modifier = Modifier) {
     val (message, tone) = uploadStatusText(item, online, nowWallMs, zone)
-    RunNoteStatusStrip(message = message, tone = tone, modifier = modifier)
+    RecordBanner(message = message, tone = tone, modifier = modifier)
 }
 
 fun uploadStatusText(item: UploadItem, online: Boolean, nowWallMs: Long, zone: ZoneId): Pair<String, StatusStripTone> =
@@ -456,36 +586,37 @@ fun uploadStatusText(item: UploadItem, online: Boolean, nowWallMs: Long, zone: Z
 @Composable
 private fun UploadQueueSection(state: RecordUiState, nowWallMs: Long, actions: RecordActions, zone: ZoneId) {
     if (state.queue.isEmpty()) return
-    val colors = RunNoteTheme.colors
+    val scheme = MaterialTheme.colorScheme
+    val fixed = RunNoteTheme.fixed
     var confirmDelete by rememberSaveable { mutableStateOf<String?>(null) }
     Column(
         modifier = Modifier.testTag("record_upload_queue"),
-        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space3),
+        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
     ) {
-        ReceiptSectionHeader(eyebrow = "UPLOAD QUEUE · 上传队列", title = "本机记录")
+        RunNoteSectionHeader(title = "本机记录")
         state.queue.forEach { item ->
             Column(
                 modifier = Modifier.testTag("record_queue_item_${item.idempotencyKey}"),
-                verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space1),
+                verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
             ) {
                 Text(
                     text = "${formatDayTime(item.startedAtMs, zone)} · ${formatKm(item.previewDistanceM)} km · ${formatElapsed(item.activeMs)}",
-                    style = RunNoteTheme.typography.metaMono,
-                    color = colors.textDefault,
+                    style = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"),
+                    color = scheme.onSurface,
                 )
                 val (message, tone) = uploadStatusText(item, state.online, nowWallMs, zone)
                 Text(
                     text = message,
-                    style = RunNoteTheme.typography.label,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = when (tone) {
-                        StatusStripTone.Error -> colors.statusError
-                        StatusStripTone.Warning -> colors.statusWarning
-                        StatusStripTone.Success -> colors.statusSuccess
+                        StatusStripTone.Error -> fixed.error
+                        StatusStripTone.Warning -> fixed.warning
+                        StatusStripTone.Success -> fixed.success
                     },
                     modifier = Modifier.testTag("record_queue_status_${item.idempotencyKey}"),
                 )
                 if (item.status == UploadStatus.FAILED || item.status == UploadStatus.PENDING) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2)) {
                         if (item.status == UploadStatus.FAILED) {
                             QueueAction("重试", "record_queue_retry_${item.idempotencyKey}") { actions.onRetryUpload(item.idempotencyKey) }
                         }
@@ -494,6 +625,7 @@ private fun UploadQueueSection(state: RecordUiState, nowWallMs: Long, actions: R
                         }
                     }
                 }
+                RunNoteDivider()
             }
         }
     }
@@ -513,15 +645,15 @@ private fun UploadQueueSection(state: RecordUiState, nowWallMs: Long, actions: R
 
 @Composable
 private fun QueueAction(label: String, tag: String, danger: Boolean = false, onClick: () -> Unit) {
-    val colors = RunNoteTheme.colors
-    TextButton(
+    RunNoteButton(
+        text = label,
         onClick = onClick,
+        emphasis = RunNoteButtonEmphasis.Text,
+        danger = danger,
         modifier = Modifier
-            .defaultMinSize(RunNoteTheme.touchTargets.minAndroid, RunNoteTheme.touchTargets.minAndroid)
+            .defaultMinSize(RunNoteTheme.dimens.touchMin, RunNoteTheme.dimens.touchMin)
             .testTag(tag),
-    ) {
-        Text(label, style = RunNoteTheme.typography.labelSemibold, color = if (danger) colors.statusError else colors.brandPrimary)
-    }
+    )
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -552,7 +684,8 @@ private fun InkPage(modifier: Modifier, content: @Composable ColumnScope.() -> U
                     // Under the scroll the height is unbounded: weights share out what is left of
                     // this minimum, and are zero once the content is taller.
                     .heightIn(min = maxHeight)
-                    .padding(horizontal = RunNoteTheme.layout.appPageMarginPhone, vertical = RunNoteTheme.spacing.space2),
+                    .readableWidth()
+                    .padding(horizontal = RunNoteTheme.dimens.pageMarginCompact, vertical = RunNoteTheme.androidSpacing.space2),
                 content = content,
             )
         }
@@ -567,11 +700,11 @@ private fun SavingPage(error: String?, onRetry: () -> Unit, modifier: Modifier) 
         if (error == null) {
             Row(
                 modifier = Modifier.fillMaxWidth().testTag("record_saving"),
-                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space3, Alignment.CenterHorizontally),
+                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 CircularProgressIndicator(color = ink, strokeWidth = RunNoteTheme.borders.rule, modifier = Modifier.size(RunNoteTheme.iconSizes.metric))
-                Text("正在保存到本机…", style = RunNoteTheme.typography.cardTitle, color = ink)
+                Text("正在保存到本机…", style = MaterialTheme.typography.titleMedium, color = ink)
             }
         } else {
             // The run and its points are still on the device; saving can be retried once space is freed.
@@ -605,7 +738,7 @@ private fun ActivePage(
             BackButton(actions.onBack, ink)
             Text(
                 text = statusLine(session, screen.gps, online),
-                style = RunNoteTheme.typography.labelSemibold,
+                style = MaterialTheme.typography.titleMedium,
                 color = ink,
                 modifier = Modifier
                     .weight(1f)
@@ -650,10 +783,10 @@ private fun ActivePage(
         }
         Spacer(Modifier.weight(1f))
         RecordingFigures(session.distanceM, elapsed)
-        Spacer(Modifier.height(RunNoteTheme.spacing.space2))
+        Spacer(Modifier.height(RunNoteTheme.androidSpacing.space2))
         Text(
             text = "本机预览 · 以服务端计算为准",
-            style = RunNoteTheme.typography.caption,
+            style = MaterialTheme.typography.bodySmall,
             color = ink,
         )
         Spacer(Modifier.weight(1f))
@@ -672,7 +805,7 @@ private fun ActivePage(
                         InkButton("打开定位服务", actions.onOpenLocationSettings, Modifier.testTag("record_open_location_settings"))
                     else -> InkButton("继续", actions.onResume, Modifier.testTag("record_resume"))
                 }
-                Spacer(Modifier.height(RunNoteTheme.spacing.space3))
+                Spacer(Modifier.height(RunNoteTheme.androidSpacing.space3))
                 HoldToConfirmButton(
                     text = "长按结束",
                     onConfirmed = actions.onFinish,
@@ -683,10 +816,10 @@ private fun ActivePage(
                     onClick = { confirmDiscard = true },
                     modifier = Modifier
                         .align(Alignment.CenterHorizontally)
-                        .defaultMinSize(RunNoteTheme.touchTargets.minAndroid, RunNoteTheme.touchTargets.minAndroid)
+                        .defaultMinSize(RunNoteTheme.dimens.touchMin, RunNoteTheme.dimens.touchMin)
                         .testTag("record_discard"),
                 ) {
-                    Text("放弃这次记录", style = RunNoteTheme.typography.label, color = ink)
+                    Text("放弃这次记录", style = MaterialTheme.typography.labelLarge, color = ink)
                 }
             }
         }
@@ -744,13 +877,13 @@ private fun InkNotice(text: String, tag: String) {
     val ink = RunNoteTheme.fixed.onRecording
     Text(
         text = text,
-        style = RunNoteTheme.typography.label,
+        style = MaterialTheme.typography.bodyMedium,
         color = ink,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = RunNoteTheme.spacing.space2)
-            .border(RunNoteTheme.borders.hairline, ink, RunNoteTheme.shapes.controlEditorial)
-            .padding(RunNoteTheme.spacing.space3)
+            .padding(top = RunNoteTheme.androidSpacing.space2)
+            .border(RunNoteTheme.borders.rule, ink, RunNoteTheme.androidShapes.medium)
+            .padding(RunNoteTheme.androidSpacing.space3)
             .testTag(tag),
     )
 }
@@ -759,24 +892,29 @@ private fun InkNotice(text: String, tag: String) {
 private fun RecordingFigures(distanceM: Double, elapsedMs: Long) {
     val ink = RunNoteTheme.fixed.onRecording
     val km = formatKm(distanceM)
+    val figures = cappedMetricDensity()
+    val typography = RunNoteTheme.androidTypography
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val heroSize = fitFontSize(maxWidth, km.length + 1, RunNoteFontSizes.recHeroMax)
-        val subSize = fitFontSize(maxWidth * 0.62f, 7, RunNoteFontSizes.recSub)
-        Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space3)) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(
-                    text = km,
-                    style = recNumberStyle(heroSize, RunNoteLetterSpacings.rec),
-                    color = ink,
-                    modifier = Modifier
-                        .testTag("record_distance")
-                        .semantics { contentDescription = "距离 $km 公里" },
-                )
+        val heroSize = fitFontSize(figures, maxWidth, km.length + 1, typography.recordHeroMax.fontSize)
+        val subSize = fitFontSize(figures, maxWidth * 0.62f, 7, typography.recordSecondaryMax.fontSize)
+        Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3)) {
+            Row {
+                CompositionLocalProvider(LocalDensity provides figures) {
+                    Text(
+                        text = km,
+                        style = recNumberStyle(typography.recordHeroMax, heroSize),
+                        color = ink,
+                        modifier = Modifier
+                            .alignByBaseline()
+                            .testTag("record_distance")
+                            .semantics { contentDescription = "距离 $km 公里" },
+                    )
+                }
                 Text(
                     text = "km",
-                    style = recNumberStyle(RunNoteFontSizes.recUnit, RunNoteLetterSpacings.title),
+                    style = typography.unitHero,
                     color = ink,
-                    modifier = Modifier.padding(start = RunNoteTheme.spacing.space1, bottom = RunNoteTheme.spacing.space3),
+                    modifier = Modifier.alignByBaseline().padding(start = RunNoteTheme.androidSpacing.space2),
                 )
             }
             FigureRow("用时", formatElapsed(elapsedMs), subSize, "record_elapsed")
@@ -790,50 +928,47 @@ private fun FigureRow(label: String, value: String, size: TextUnit, tag: String)
     val ink = RunNoteTheme.fixed.onRecording
     Row(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.Bottom,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text(label, style = RunNoteTheme.typography.labelSemibold, color = ink, modifier = Modifier.padding(bottom = RunNoteTheme.spacing.space2))
-        Text(
-            text = value,
-            style = recNumberStyle(size, RunNoteLetterSpacings.recSub),
-            color = ink,
-            modifier = Modifier.testTag(tag).semantics { contentDescription = "$label $value" },
-        )
+        Text(label, style = MaterialTheme.typography.titleMedium, color = ink, modifier = Modifier.alignByBaseline())
+        CompositionLocalProvider(LocalDensity provides cappedMetricDensity()) {
+            Text(
+                text = value,
+                style = recNumberStyle(RunNoteTheme.androidTypography.recordSecondaryMax, size),
+                color = ink,
+                modifier = Modifier.alignByBaseline().testTag(tag).semantics { contentDescription = "$label $value" },
+            )
+        }
     }
 }
 
-@Composable
-private fun fitFontSize(width: Dp, chars: Int, max: TextUnit): TextUnit {
-    val density = LocalDensity.current
-    // Monospaced digits are about 0.6 em wide.
+private fun fitFontSize(density: Density, width: Dp, chars: Int, max: TextUnit): TextUnit {
+    // Tabular digits are at most about 0.62 em wide.
     val fitted = with(density) { Dp(width.value / (chars * 0.62f)).toSp() }
     return if (fitted.value < max.value) fitted else max
 }
 
-private fun recNumberStyle(size: TextUnit, spacing: TextUnit) = TextStyle(
-    fontFamily = FontFamily.Monospace,
-    fontWeight = RunNoteFontWeights.bold,
-    fontSize = size,
-    lineHeight = size * RunNoteLineHeights.rec,
-    letterSpacing = spacing,
-    fontFeatureSettings = "tnum",
-)
+private fun recNumberStyle(token: TextStyle, size: TextUnit) =
+    token.copy(fontSize = size, lineHeight = size * RunNoteLineHeights.rec)
 
-/** The single ink action: 76 dp, full width, high contrast on the recording surface. */
+/** The label of both large recording actions. */
+@Composable
+private fun recActionStyle(): TextStyle = MaterialTheme.typography.headlineSmall.copy(fontWeight = RunNoteFontWeights.bold)
+
+/** The single ink action: full width, high contrast on the recording surface. */
 @Composable
 private fun InkButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val fixed = RunNoteTheme.fixed
     Button(
         onClick = onClick,
-        shape = RunNoteTheme.shapes.controlEditorial,
+        shape = RunNoteTheme.androidShapes.full,
         colors = ButtonDefaults.buttonColors(containerColor = fixed.onRecording, contentColor = fixed.recordingSurface),
-        elevation = ButtonDefaults.buttonElevation(RunNoteTheme.elevation.level0, RunNoteTheme.elevation.level0),
+        elevation = ButtonDefaults.buttonElevation(RunNoteTheme.androidElevation.level0, RunNoteTheme.androidElevation.level0),
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = RunNoteTheme.touchTargets.recordAction),
+            .defaultMinSize(minHeight = RunNoteTheme.dimens.recordPrimaryLive),
     ) {
-        Text(text, style = TextStyle(fontSize = RunNoteFontSizes.recAction, fontWeight = RunNoteFontWeights.bold))
+        Text(text, style = recActionStyle())
     }
 }
 
@@ -858,10 +993,10 @@ private fun HoldToConfirmButton(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .widthIn(min = RunNoteTheme.touchTargets.minAndroid)
-            .defaultMinSize(minHeight = RunNoteTheme.touchTargets.recordAction)
-            .clip(RunNoteTheme.shapes.controlEditorial)
-            .border(RunNoteTheme.borders.rule, ink, RunNoteTheme.shapes.controlEditorial)
+            .widthIn(min = RunNoteTheme.dimens.touchMin)
+            .defaultMinSize(minHeight = RunNoteTheme.dimens.recordPrimaryLive)
+            .clip(RunNoteTheme.androidShapes.full)
+            .border(RunNoteTheme.borders.rule, ink, RunNoteTheme.androidShapes.full)
             .drawBehind { drawRect(fill, size = Size(size.width * progress.value, size.height)) }
             .pointerInput(Unit) {
                 detectTapGestures(
@@ -892,7 +1027,7 @@ private fun HoldToConfirmButton(
             },
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, style = TextStyle(fontSize = RunNoteFontSizes.recAction, fontWeight = RunNoteFontWeights.bold), color = ink)
+        Text(text, style = recActionStyle(), color = ink)
     }
 }
 
@@ -906,25 +1041,29 @@ private fun ConfirmDialog(
     confirmTag: String = "record_dialog_confirm",
     danger: Boolean = true,
 ) {
-    val colors = RunNoteTheme.colors
+    val fixed = RunNoteTheme.fixed
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title, style = RunNoteTheme.typography.cardTitle) },
-        text = { Text(text, style = RunNoteTheme.typography.body) },
+        title = { Text(title, style = MaterialTheme.typography.headlineSmall) },
+        text = { Text(text, style = MaterialTheme.typography.bodyLarge) },
         confirmButton = {
             TextButton(onClick = onConfirm, modifier = Modifier.testTag(confirmTag)) {
                 Text(
                     confirmLabel,
-                    style = RunNoteTheme.typography.labelSemibold,
-                    color = if (danger) colors.statusError else colors.brandPrimary,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (danger) fixed.error else fixed.onRecording,
                 )
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("取消", style = RunNoteTheme.typography.labelSemibold, color = colors.textDefault)
+                Text("取消", style = MaterialTheme.typography.titleMedium, color = fixed.onRecording)
             }
         },
-        containerColor = colors.surfacePaper,
+        shape = RunNoteTheme.androidShapes.extraLarge,
+        containerColor = fixed.recordingSurface,
+        titleContentColor = fixed.onRecording,
+        textContentColor = fixed.onRecording,
+        tonalElevation = RunNoteTheme.androidElevation.level0,
     )
 }
