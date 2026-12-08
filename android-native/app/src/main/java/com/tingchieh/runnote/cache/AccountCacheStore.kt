@@ -155,6 +155,57 @@ class AccountCacheStore(
         }
     }
 
+    /**
+     * Updates a cached activity row (if synced) and invalidates all derived snapshots
+     * (activity pages, categories, summary, calendar, trends, streaks, footprints, provinces)
+     * after a server-confirmed activity mutation.
+     */
+    fun updateActivityAndInvalidate(lease: CacheLease, updated: ActivityItem) {
+        guarded(lease) { dao ->
+            val existing = dao.activity(lease.accountKey, updated.id)
+            if (existing != null || dao.syncState(lease.accountKey) != null) {
+                dao.upsertActivities(
+                    listOf(
+                        CachedActivityEntity(
+                            accountKey = lease.accountKey,
+                            activityId = updated.id,
+                            activityDate = updated.activityDate,
+                            category = updated.category,
+                            updatedAt = existing?.updatedAt,
+                            payload = json.encodeToString(ActivityItem.serializer(), updated),
+                        ),
+                    ),
+                )
+            }
+            invalidateActivityDerivedSnapshots(dao, lease.accountKey)
+        }
+    }
+
+    /**
+     * Deletes a cached activity row and invalidates all derived snapshots
+     * after a server-confirmed activity deletion.
+     */
+    fun deleteActivityAndInvalidate(lease: CacheLease, activityId: String) {
+        guarded(lease) { dao ->
+            dao.deleteActivity(lease.accountKey, activityId)
+            invalidateActivityDerivedSnapshots(dao, lease.accountKey)
+        }
+    }
+
+    fun invalidateSnapshotPrefixes(lease: CacheLease, prefixes: Collection<String>) {
+        guarded(lease) { dao ->
+            prefixes.forEach { prefix ->
+                dao.deleteSnapshotsWithPrefix(lease.accountKey, prefix)
+            }
+        }
+    }
+
+    private fun invalidateActivityDerivedSnapshots(dao: CacheDao, accountKey: String) {
+        ACTIVITY_MUTATION_INVALIDATED_PREFIXES.forEach { prefix ->
+            dao.deleteSnapshotsWithPrefix(accountKey, prefix)
+        }
+    }
+
     fun <T> readSnapshot(lease: CacheLease, key: String, serializer: KSerializer<T>): CachedValue<T>? =
         guarded(lease) { dao ->
             val row = dao.snapshot(lease.accountKey, key) ?: return@guarded null
@@ -256,6 +307,17 @@ class AccountCacheStore(
     companion object {
         const val DATABASE_NAME = "runnote_cache.db"
         const val ACTIVITY_PAGE_SNAPSHOT_PREFIX = "activities_page:"
+        private val ACTIVITY_MUTATION_INVALIDATED_PREFIXES = listOf(
+            ACTIVITY_PAGE_SNAPSHOT_PREFIX,
+            "categories",
+            "summary:",
+            "trends:",
+            "calendar:",
+            "streaks",
+            "footprints:",
+            "footprints_all:",
+            "provinces:",
+        )
         private val TABLES = listOf("cached_activities", "cached_snapshots", "sync_state")
         private val ACTIVITY_MONTH_PATTERN =
             Regex("^([1-9][0-9]{3}|0[1-9][0-9]{2}|00[1-9][0-9]|000[1-9])-(0[1-9]|1[0-2])$")

@@ -241,6 +241,11 @@ class CompanionScreensUiTest {
         override suspend fun getActivityDetail(activityId: String): ActivityItem =
             if (activityId == sampleId1) sampleActivity1() else sampleActivity2Incomplete()
         override suspend fun getActivityRoute(activityId: String): ActivityRouteData = sampleRoute()
+        override suspend fun updateActivity(activityId: String, payload: com.tingchieh.runnote.data.ActivityUpdatePayload): ActivityItem = error("unused")
+        override suspend fun deleteActivity(activityId: String) = error("unused")
+        override suspend fun getActivityShoe(activityId: String): com.tingchieh.runnote.data.ShoeBindingData = com.tingchieh.runnote.data.ShoeBindingData(null)
+        override suspend fun bindActivityShoe(activityId: String, shoeId: String?): com.tingchieh.runnote.data.ShoeBindingData = com.tingchieh.runnote.data.ShoeBindingData(null)
+        override suspend fun getActiveShoes(limit: Int, offset: Int): com.tingchieh.runnote.data.ShoeListData = com.tingchieh.runnote.data.ShoeListData(emptyList(), 0, limit, offset)
         override suspend fun getFootprints(dateFrom: String, dateTo: String, mode: FootprintMode): FootprintCollectionData =
             sampleFootprintCollection(mode)
         override suspend fun getAllFootprints(mode: FootprintMode): AllFootprintsData =
@@ -644,7 +649,8 @@ class CompanionScreensUiTest {
         composeRule.onNodeWithTag("retry_basemap_button")
             .assertIsDisplayed()
             .assertHeightIsAtLeast(48.dp)
-        composeRule.onNodeWithText("河畔晨跑").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("activity_detail_title").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("activity_detail_title").assertTextEquals("河畔晨跑")
 
         composeRule.onNodeWithTag("activity_detail_back_button").performClick()
         assertTrue(backClicked)
@@ -848,6 +854,11 @@ class CompanionScreensUiTest {
             override suspend fun getActivityCategories(): List<String> = emptyList()
             override suspend fun getActivityDetail(activityId: String): ActivityItem = sampleActivity1()
             override suspend fun getActivityRoute(activityId: String): ActivityRouteData = sampleRoute()
+            override suspend fun updateActivity(activityId: String, payload: com.tingchieh.runnote.data.ActivityUpdatePayload): ActivityItem = error("unused")
+            override suspend fun deleteActivity(activityId: String) = error("unused")
+            override suspend fun getActivityShoe(activityId: String): com.tingchieh.runnote.data.ShoeBindingData = com.tingchieh.runnote.data.ShoeBindingData(null)
+            override suspend fun bindActivityShoe(activityId: String, shoeId: String?): com.tingchieh.runnote.data.ShoeBindingData = com.tingchieh.runnote.data.ShoeBindingData(null)
+            override suspend fun getActiveShoes(limit: Int, offset: Int): com.tingchieh.runnote.data.ShoeListData = com.tingchieh.runnote.data.ShoeListData(emptyList(), 0, limit, offset)
             override suspend fun getFootprints(dateFrom: String, dateTo: String, mode: FootprintMode): FootprintCollectionData =
                 sampleFootprintCollection(mode)
             override suspend fun getAllFootprints(mode: FootprintMode): AllFootprintsData =

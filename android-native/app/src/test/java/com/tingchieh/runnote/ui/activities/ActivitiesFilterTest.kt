@@ -504,6 +504,11 @@ class ActivitiesFilterTest {
         override suspend fun getActivityDetail(activityId: String): ActivityItem = error("unused")
         override suspend fun getActivityRoute(activityId: String): ActivityRouteData =
             ActivityRouteData(emptyList(), null, null)
+        override suspend fun updateActivity(activityId: String, payload: com.tingchieh.runnote.data.ActivityUpdatePayload): ActivityItem = error("unused")
+        override suspend fun deleteActivity(activityId: String) = error("unused")
+        override suspend fun getActivityShoe(activityId: String): com.tingchieh.runnote.data.ShoeBindingData = com.tingchieh.runnote.data.ShoeBindingData(null)
+        override suspend fun bindActivityShoe(activityId: String, shoeId: String?): com.tingchieh.runnote.data.ShoeBindingData = error("unused")
+        override suspend fun getActiveShoes(limit: Int, offset: Int): com.tingchieh.runnote.data.ShoeListData = com.tingchieh.runnote.data.ShoeListData(emptyList(), 0, limit, offset)
         override suspend fun getFootprints(dateFrom: String, dateTo: String, mode: FootprintMode): FootprintCollectionData =
             error("unused")
         override suspend fun getAllFootprints(mode: FootprintMode): AllFootprintsData = error("unused")

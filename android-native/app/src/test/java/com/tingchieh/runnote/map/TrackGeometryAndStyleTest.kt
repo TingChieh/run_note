@@ -186,4 +186,58 @@ class TrackGeometryAndStyleTest {
         )
         assertEquals(1, heatJson["features"]!!.jsonArray.size)
     }
+
+    @Test
+    fun staticAndInteractiveRouteMapGesturePoliciesSeparateScrollAndPan() {
+        val staticCfg = RouteMapInteractionPolicy.gestureConfig(interactive = false)
+        assertEquals(false, staticCfg.scrollEnabled)
+        assertEquals(false, staticCfg.zoomEnabled)
+        assertEquals(false, staticCfg.doubleTapZoomEnabled)
+        assertEquals(false, staticCfg.quickZoomEnabled)
+        assertEquals(false, staticCfg.rotateEnabled)
+        assertEquals(false, staticCfg.tiltEnabled)
+        assertEquals(false, staticCfg.disallowParentScrollIntercept)
+
+        val fullScreenCfg = RouteMapInteractionPolicy.gestureConfig(interactive = true)
+        assertEquals(true, fullScreenCfg.scrollEnabled)
+        assertEquals(true, fullScreenCfg.zoomEnabled)
+        assertEquals(true, fullScreenCfg.doubleTapZoomEnabled)
+        assertEquals(true, fullScreenCfg.quickZoomEnabled)
+        assertEquals(false, fullScreenCfg.rotateEnabled)
+        assertEquals(false, fullScreenCfg.tiltEnabled)
+        assertEquals(true, fullScreenCfg.disallowParentScrollIntercept)
+    }
+
+    @Test
+    fun fixedColorsStyleJsonNeverUsesDynamicPaletteAndKeepsRouteLocal() {
+        val route = ActivityRouteData(
+            segments = listOf(
+                RouteSegmentData(
+                    segmentIndex = 0,
+                    pointCount = 2,
+                    points = listOf(RoutePoint(121.47, 31.23), RoutePoint(121.48, 31.24)),
+                ),
+            ),
+            start = RoutePoint(121.47, 31.23),
+            end = RoutePoint(121.48, 31.24),
+        )
+        val routeJson = TrackGeometry.buildRouteGeoJson(route)
+        val endpointsJson = TrackGeometry.buildRouteEndpointsGeoJson(route)
+        val fixedLight = com.tingchieh.runnote.ui.theme.generated.RunNoteFixedColorSchemes.Light
+        val styleStr = RunNoteMapStyle.buildLocalStyleJson(
+            colors = fixedLight,
+            darkTheme = false,
+            routeGeoJson = routeJson,
+            endpointsGeoJson = endpointsJson,
+        )
+        val parsed = json.parseToJsonElement(styleStr).jsonObject
+        val sources = parsed["sources"]!!.jsonObject
+        assertEquals("geojson", sources[RunNoteMapStyle.SOURCE_ROUTE]!!.jsonObject["type"]!!.jsonPrimitive.content)
+        val layers = parsed["layers"]!!.jsonArray
+        val routeLayer = layers.first { it.jsonObject["id"]!!.jsonPrimitive.content == "runnote-route-lines" }.jsonObject
+        assertEquals(
+            TrackGeometry.colorToCssHex(fixedLight.mapRoute),
+            routeLayer["paint"]!!.jsonObject["line-color"]!!.jsonPrimitive.content,
+        )
+    }
 }

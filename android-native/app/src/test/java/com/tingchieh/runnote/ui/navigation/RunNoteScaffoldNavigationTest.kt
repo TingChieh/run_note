@@ -197,6 +197,11 @@ class RunNoteScaffoldNavigationTest {
             start = RoutePoint(121.47, 31.23),
             end = RoutePoint(121.48, 31.24),
         )
+        override suspend fun updateActivity(activityId: String, payload: com.tingchieh.runnote.data.ActivityUpdatePayload) = error("unused")
+        override suspend fun deleteActivity(activityId: String) = error("unused")
+        override suspend fun getActivityShoe(activityId: String) = com.tingchieh.runnote.data.ShoeBindingData(null)
+        override suspend fun bindActivityShoe(activityId: String, shoeId: String?) = com.tingchieh.runnote.data.ShoeBindingData(null)
+        override suspend fun getActiveShoes(limit: Int, offset: Int) = com.tingchieh.runnote.data.ShoeListData(emptyList(), 0, limit, offset)
         override suspend fun getFootprints(dateFrom: String, dateTo: String, mode: FootprintMode) =
             FootprintCollectionData(
                 mode = mode,
@@ -486,7 +491,7 @@ class RunNoteScaffoldNavigationTest {
         composeRule.onNodeWithTag("activity_row_$activityId1").performClick()
         composeRule.onNodeWithTag("activity_detail_screen").assertIsDisplayed()
         composeRule.onAllNodesWithTag("activity_detail_back_button").assertCountEquals(1)
-        composeRule.onNodeWithTag("shell_top_bar_title").assertTextEquals("活动详情")
+        composeRule.onNodeWithTag("shell_top_bar_title").assertTextEquals("河畔晨跑")
 
         composeRule.runOnUiThread {
             composeRule.activity.onBackPressedDispatcher.onBackPressed()
@@ -555,7 +560,7 @@ class RunNoteScaffoldNavigationTest {
         composeRule.onNodeWithTag("activity_row_act-15").performClick()
 
         composeRule.onNodeWithTag("activity_detail_screen").assertIsDisplayed()
-        composeRule.onNodeWithTag("shell_top_bar_title").assertTextEquals("活动详情")
+        composeRule.onNodeWithTag("shell_top_bar_title").assertTextEquals("跑步测试 15")
         composeRule.onNodeWithTag("companion_nav_rail").assertDoesNotExist()
 
         // Resize Expanded -> Compact while pushed detail sits on top of the back stack

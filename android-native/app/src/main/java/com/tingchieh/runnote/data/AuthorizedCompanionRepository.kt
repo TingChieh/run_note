@@ -57,6 +57,11 @@ interface CompanionRepository {
     suspend fun getActivityCategories(): List<String>
     suspend fun getActivityDetail(activityId: String): ActivityItem
     suspend fun getActivityRoute(activityId: String): ActivityRouteData
+    suspend fun updateActivity(activityId: String, payload: ActivityUpdatePayload): ActivityItem
+    suspend fun deleteActivity(activityId: String)
+    suspend fun getActivityShoe(activityId: String): ShoeBindingData
+    suspend fun bindActivityShoe(activityId: String, shoeId: String?): ShoeBindingData
+    suspend fun getActiveShoes(limit: Int = 100, offset: Int = 0): ShoeListData
     suspend fun getFootprints(dateFrom: String, dateTo: String, mode: FootprintMode): FootprintCollectionData
     suspend fun getAllFootprints(mode: FootprintMode): AllFootprintsData
     suspend fun getFootprintProvinces(year: Int? = null): ProvinceSummaryData
@@ -331,6 +336,58 @@ class AuthorizedCompanionRepository(
                 serverUrl = session.serverUrl,
                 accessToken = session.accessToken,
                 activityId = activityId,
+            )
+        }
+
+    override suspend fun updateActivity(
+        activityId: String,
+        payload: ActivityUpdatePayload,
+    ): ActivityItem = withAuthorizedSession { session ->
+        api.updateActivity(
+            serverUrl = session.serverUrl,
+            accessToken = session.accessToken,
+            activityId = activityId,
+            payload = payload,
+        )
+    }
+
+    override suspend fun deleteActivity(activityId: String) =
+        withAuthorizedSession { session ->
+            api.deleteActivity(
+                serverUrl = session.serverUrl,
+                accessToken = session.accessToken,
+                activityId = activityId,
+            )
+        }
+
+    override suspend fun getActivityShoe(activityId: String): ShoeBindingData =
+        withAuthorizedSession { session ->
+            api.getActivityShoe(
+                serverUrl = session.serverUrl,
+                accessToken = session.accessToken,
+                activityId = activityId,
+            )
+        }
+
+    override suspend fun bindActivityShoe(
+        activityId: String,
+        shoeId: String?,
+    ): ShoeBindingData = withAuthorizedSession { session ->
+        api.bindActivityShoe(
+            serverUrl = session.serverUrl,
+            accessToken = session.accessToken,
+            activityId = activityId,
+            shoeId = shoeId,
+        )
+    }
+
+    override suspend fun getActiveShoes(limit: Int, offset: Int): ShoeListData =
+        withAuthorizedSession { session ->
+            api.getActiveShoes(
+                serverUrl = session.serverUrl,
+                accessToken = session.accessToken,
+                limit = limit,
+                offset = offset,
             )
         }
 

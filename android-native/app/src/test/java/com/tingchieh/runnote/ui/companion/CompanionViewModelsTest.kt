@@ -105,6 +105,14 @@ class CompanionViewModelsTest {
         override suspend fun getActivityDetail(activityId: String): ActivityItem = error("unimplemented")
         override suspend fun getActivityRoute(activityId: String): ActivityRouteData =
             ActivityRouteData(emptyList(), null, null)
+        override suspend fun updateActivity(activityId: String, payload: com.tingchieh.runnote.data.ActivityUpdatePayload): ActivityItem = error("unimplemented")
+        override suspend fun deleteActivity(activityId: String) = error("unimplemented")
+        override suspend fun getActivityShoe(activityId: String): com.tingchieh.runnote.data.ShoeBindingData =
+            com.tingchieh.runnote.data.ShoeBindingData(null)
+        override suspend fun bindActivityShoe(activityId: String, shoeId: String?): com.tingchieh.runnote.data.ShoeBindingData =
+            error("unimplemented")
+        override suspend fun getActiveShoes(limit: Int, offset: Int): com.tingchieh.runnote.data.ShoeListData =
+            com.tingchieh.runnote.data.ShoeListData(emptyList(), 0, limit, offset)
         override suspend fun getFootprints(dateFrom: String, dateTo: String, mode: FootprintMode): FootprintCollectionData =
             FootprintCollectionData(mode, "2026", dateFrom, dateTo, 0, 0, 0, 100, "EPSG:3857", "distinct_activity_per_cell", 0, emptyList(), emptyList())
         override suspend fun getAllFootprints(mode: FootprintMode): AllFootprintsData =

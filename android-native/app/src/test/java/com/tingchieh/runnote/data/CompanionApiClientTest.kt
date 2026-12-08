@@ -598,4 +598,302 @@ class CompanionApiClientTest {
             }.exceptionOrNull() is CompanionApiException.Validation,
         )
     }
+
+    @Test
+    fun updateAndDeleteActivitySendExactMethodsPayloadsAndMapErrors() = runTest {
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val activityId = "11111111-1111-4111-8111-111111111111"
+        val updatedJson = """
+            {
+              "data": {
+                "id": "$activityId",
+                "title": "修改后滨江跑",
+                "notes": "微风很舒服",
+                "category": "节奏",
+                "tags": ["夜跑", "公园"],
+                "activity_date": "2026-12-07",
+                "timezone": "Asia/Shanghai",
+                "started_at": "2026-12-07T00:00:00Z",
+                "ended_at": "2026-12-07T00:30:00Z",
+                "distance_m": "5200.000",
+                "elapsed_seconds": "1800.000",
+                "timer_seconds": "1750.000",
+                "calories_kcal": 340,
+                "steps": 5100,
+                "avg_heart_rate_bpm": 152,
+                "max_heart_rate_bpm": 168,
+                "min_heart_rate_bpm": 124,
+                "avg_cadence_spm": "176.0",
+                "max_cadence_spm": "188.0",
+                "avg_pace_seconds_per_km": "336.5",
+                "temporal_quality": "complete",
+                "quality_summary": {"warnings": []},
+                "metrics_version": "v2",
+                "visibility": "public",
+                "allow_shared_route": false,
+                "has_route": true,
+                "created_at": "2026-12-07T01:00:00Z",
+                "health_fill_skipped_reason": "health_sync_disabled"
+              },
+              "error": null
+            }
+        """.trimIndent()
+        server.enqueue(MockResponse().setResponseCode(200).setBody(updatedJson))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"data":{"deleted":true},"error":null}"""))
+        server.enqueue(
+            MockResponse().setResponseCode(404).setBody(
+                """{"data":null,"error":{"code":"ACTIVITY_NOT_FOUND","message":"找不到该活动"}}""",
+            ),
+        )
+        server.enqueue(
+            MockResponse().setResponseCode(422).setBody(
+                """{"data":null,"error":{"code":"VALIDATION_ERROR","message":"标题格式无效"}}""",
+            ),
+        )
+
+        // PATCH /api/v1/activities/{id}
+        val updated = api.updateActivity(
+            serverUrl = baseUrl,
+            accessToken = "tok-edit",
+            activityId = activityId,
+            payload = ActivityUpdatePayload(
+                title = "  修改后滨江跑  ",
+                notes = "微风很舒服",
+                category = " 节奏 ",
+                tags = listOf(" 夜跑 ", "公园", "夜跑"),
+                visibility = ActivityVisibility.PUBLIC,
+            ),
+        )
+        val patchReq = server.takeRequest()
+        assertEquals("PATCH", patchReq.method)
+        assertEquals("/api/v1/activities/$activityId", patchReq.path)
+        assertEquals("Bearer tok-edit", patchReq.getHeader("Authorization"))
+        val patchBody = patchReq.body.readUtf8()
+        assertTrue(patchBody.contains("\"title\":\"修改后滨江跑\""))
+        assertTrue(patchBody.contains("\"category\":\"节奏\""))
+        assertTrue(patchBody.contains("\"notes\":\"微风很舒服\""))
+        assertTrue(patchBody.contains("\"tags\":[\"夜跑\",\"公园\"]"))
+        assertTrue(patchBody.contains("\"visibility\":\"public\""))
+        assertEquals("修改后滨江跑", updated.title)
+        assertEquals(ActivityVisibility.PUBLIC, updated.visibility)
+        assertEquals(listOf("夜跑", "公园"), updated.tags)
+
+        // DELETE /api/v1/activities/{id}
+        api.deleteActivity(baseUrl, "tok-del", activityId)
+        val delReq = server.takeRequest()
+        assertEquals("DELETE", delReq.method)
+        assertEquals("/api/v1/activities/$activityId", delReq.path)
+        assertEquals("Bearer tok-del", delReq.getHeader("Authorization"))
+
+        // Error mapping: 404 NotFound, 422 Validation
+        val notFoundErr = runCatching { api.deleteActivity(baseUrl, "tok-del", activityId) }.exceptionOrNull()
+        assertTrue(notFoundErr is CompanionApiException.NotFound)
+        assertEquals("找不到该活动", notFoundErr?.message)
+
+        val validationErr = runCatching {
+            api.updateActivity(baseUrl, "tok-edit", activityId, ActivityUpdatePayload(title = "有效标题"))
+        }.exceptionOrNull()
+        assertTrue(validationErr is CompanionApiException.Validation)
+        assertEquals("标题格式无效", validationErr?.message)
+
+        // Client-side validation: empty patch, blank title, overlong title/category/notes/tags
+        assertTrue(runCatching { api.updateActivity(baseUrl, "tok", activityId, ActivityUpdatePayload()) }.exceptionOrNull() is CompanionApiException.Validation)
+        assertTrue(runCatching { api.updateActivity(baseUrl, "tok", activityId, ActivityUpdatePayload(title = "   ")) }.exceptionOrNull() is CompanionApiException.Validation)
+        assertTrue(runCatching { api.updateActivity(baseUrl, "tok", activityId, ActivityUpdatePayload(title = "x".repeat(121))) }.exceptionOrNull() is CompanionApiException.Validation)
+        assertTrue(runCatching { api.updateActivity(baseUrl, "tok", activityId, ActivityUpdatePayload(category = "x".repeat(31))) }.exceptionOrNull() is CompanionApiException.Validation)
+        assertTrue(runCatching { api.updateActivity(baseUrl, "tok", activityId, ActivityUpdatePayload(notes = "x".repeat(5001))) }.exceptionOrNull() is CompanionApiException.Validation)
+        assertTrue(runCatching { api.updateActivity(baseUrl, "tok", activityId, ActivityUpdatePayload(tags = (1..11).map { "t$it" })) }.exceptionOrNull() is CompanionApiException.Validation)
+    }
+
+    @Test
+    fun shoeBindingAndActiveShoesEndpointsParseBindUnbindAndValidate() = runTest {
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val activityId = "11111111-1111-4111-8111-111111111111"
+        val shoeId = "22222222-2222-4222-8222-222222222222"
+
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"data":{"shoe":null},"error":null}"""))
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"data":{"shoe":{"id":"$shoeId","name":"飞马 41","retired_on":null}},"error":null}""",
+            ),
+        )
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"data":{"shoe":null},"error":null}"""))
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """
+                {
+                  "data": {
+                    "items": [
+                      {
+                        "id": "$shoeId",
+                        "name": "飞马 41",
+                        "brand": "Nike",
+                        "model": "Pegasus 41",
+                        "notes": "日常训练",
+                        "purchased_on": "2026-01-15",
+                        "retired_on": null,
+                        "initial_distance_m": "10000.000",
+                        "replacement_distance_m": "600000.000",
+                        "activity_distance_m": "540000.000",
+                        "total_distance_m": "550000.000",
+                        "activity_count": 62,
+                        "reminder": "near",
+                        "remaining_distance_m": "50000.000",
+                        "created_at": "2026-01-15T08:00:00Z",
+                        "updated_at": "2026-12-07T08:00:00Z"
+                      }
+                    ],
+                    "total": 1,
+                    "limit": 100,
+                    "offset": 0
+                  },
+                  "error": null
+                }
+                """.trimIndent(),
+            ),
+        )
+
+        // 1) GET /api/v1/me/activities/{id}/shoe (unbound)
+        val initialBinding = api.getActivityShoe(baseUrl, "tok-shoe", activityId)
+        val getReq = server.takeRequest()
+        assertEquals("GET", getReq.method)
+        assertEquals("/api/v1/me/activities/$activityId/shoe", getReq.path)
+        assertNull(initialBinding.shoe)
+
+        // 2) PATCH /api/v1/me/activities/{id}/shoe (bind)
+        val bound = api.bindActivityShoe(baseUrl, "tok-shoe", activityId, shoeId)
+        val bindReq = server.takeRequest()
+        assertEquals("PATCH", bindReq.method)
+        assertEquals("/api/v1/me/activities/$activityId/shoe", bindReq.path)
+        assertEquals("""{"shoe_id":"$shoeId"}""", bindReq.body.readUtf8())
+        assertEquals("飞马 41", bound.shoe?.name)
+
+        // 3) PATCH /api/v1/me/activities/{id}/shoe (unbind with shoe_id = null)
+        val unbound = api.bindActivityShoe(baseUrl, "tok-shoe", activityId, null)
+        val unbindReq = server.takeRequest()
+        assertEquals("PATCH", unbindReq.method)
+        assertEquals("""{"shoe_id":null}""", unbindReq.body.readUtf8())
+        assertNull(unbound.shoe)
+
+        // 4) GET /api/v1/me/shoes?status=active&order=reminder&limit=100&offset=0
+        val shoes = api.getActiveShoes(baseUrl, "tok-shoe")
+        val listReq = server.takeRequest()
+        assertEquals("GET", listReq.method)
+        assertEquals("/api/v1/me/shoes", listReq.requestUrl!!.encodedPath)
+        assertEquals("active", listReq.requestUrl!!.queryParameter("status"))
+        assertEquals("reminder", listReq.requestUrl!!.queryParameter("order"))
+        assertEquals("100", listReq.requestUrl!!.queryParameter("limit"))
+        assertEquals("0", listReq.requestUrl!!.queryParameter("offset"))
+        assertEquals(1, shoes.items.size)
+        assertEquals(550_000.0, shoes.items[0].totalDistanceM, 0.01)
+        assertEquals(ShoeReminder.NEAR, shoes.items[0].reminder)
+        assertEquals(50_000.0, shoes.items[0].remainingDistanceM!!, 0.01)
+
+        // 5) Validation rejects invalid shoe UUID and invalid paging
+        assertTrue(runCatching { api.bindActivityShoe(baseUrl, "tok", activityId, "not-a-uuid") }.exceptionOrNull() is CompanionApiException.Validation)
+        assertTrue(runCatching { api.getActiveShoes(baseUrl, "tok", limit = 0) }.exceptionOrNull() is CompanionApiException.Validation)
+    }
+
+    @Test
+    fun updateActivityCountsSupplementaryUnicodeCodePointsAtLimits() = runTest {
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val activityId = "11111111-1111-4111-8111-111111111111"
+        val emoji = "\uD83C\uDFC3" // 🏃 = 1 Unicode codepoint, 2 UTF-16 code units
+        val title120 = emoji.repeat(120)
+        val category30 = emoji.repeat(30)
+        val tag30 = emoji.repeat(30)
+        val notes5000 = emoji.repeat(5000)
+
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """
+                {
+                  "data": {
+                    "id": "$activityId",
+                    "title": "$title120",
+                    "notes": "$notes5000",
+                    "category": "$category30",
+                    "tags": ["$tag30"],
+                    "activity_date": "2026-12-07",
+                    "timezone": "Asia/Shanghai",
+                    "started_at": "2026-12-07T00:00:00Z",
+                    "ended_at": "2026-12-07T00:30:00Z",
+                    "distance_m": "5000.000",
+                    "elapsed_seconds": "1800.000",
+                    "avg_pace_seconds_per_km": "360.0",
+                    "temporal_quality": "complete",
+                    "quality_summary": {"warnings": []},
+                    "metrics_version": "v2",
+                    "visibility": "private",
+                    "allow_shared_route": false,
+                    "has_route": false,
+                    "created_at": "2026-12-07T01:00:00Z"
+                  },
+                  "error": null
+                }
+                """.trimIndent(),
+            ),
+        )
+
+        // Exactly at limits in codepoints (double the UTF-16 length) succeeds
+        val updated = api.updateActivity(
+            serverUrl = baseUrl,
+            accessToken = "tok-unicode",
+            activityId = activityId,
+            payload = ActivityUpdatePayload(
+                title = title120,
+                category = category30,
+                notes = notes5000,
+                tags = listOf(tag30),
+            ),
+        )
+        assertEquals(title120, updated.title)
+        assertEquals(120, updated.title.codePointCount(0, updated.title.length))
+
+        // Exceeding by 1 codepoint fails client-side validation
+        assertTrue(
+            runCatching {
+                api.updateActivity(baseUrl, "tok", activityId, ActivityUpdatePayload(title = emoji.repeat(121)))
+            }.exceptionOrNull() is CompanionApiException.Validation,
+        )
+        assertTrue(
+            runCatching {
+                api.updateActivity(baseUrl, "tok", activityId, ActivityUpdatePayload(category = emoji.repeat(31)))
+            }.exceptionOrNull() is CompanionApiException.Validation,
+        )
+        assertTrue(
+            runCatching {
+                api.updateActivity(baseUrl, "tok", activityId, ActivityUpdatePayload(tags = listOf(emoji.repeat(31))))
+            }.exceptionOrNull() is CompanionApiException.Validation,
+        )
+        assertTrue(
+            runCatching {
+                api.updateActivity(baseUrl, "tok", activityId, ActivityUpdatePayload(notes = emoji.repeat(5001)))
+            }.exceptionOrNull() is CompanionApiException.Validation,
+        )
+    }
+
+    @Test
+    fun getActivitiesCountsSupplementaryUnicodeCodePointsForCategoryFilter() = runTest {
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val emoji = "\uD83C\uDFC3" // 🏃 = 1 Unicode codepoint, 2 UTF-16 code units
+        val cat30 = emoji.repeat(30)
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"data":{"items":[],"total":0,"limit":20,"offset":0},"error":null,"meta":{"request_id":"r-cat"}}"""),
+        )
+
+        val list = api.getActivities(baseUrl, "tok", limit = 20, offset = 0, category = cat30, activityMonth = null)
+        assertEquals(0, list.total)
+        val req = server.takeRequest()
+        assertEquals(cat30, req.requestUrl?.queryParameter("category"))
+
+        assertTrue(
+            runCatching {
+                api.getActivities(baseUrl, "tok", limit = 20, offset = 0, category = emoji.repeat(31), activityMonth = null)
+            }.exceptionOrNull() is CompanionApiException.Validation,
+        )
+    }
 }

@@ -194,6 +194,11 @@ class CompanionTabHealthTest {
             start = RoutePoint(121.47, 31.23),
             end = RoutePoint(121.48, 31.24),
         )
+        override suspend fun updateActivity(activityId: String, payload: com.tingchieh.runnote.data.ActivityUpdatePayload) = error("unused")
+        override suspend fun deleteActivity(activityId: String) = error("unused")
+        override suspend fun getActivityShoe(activityId: String) = com.tingchieh.runnote.data.ShoeBindingData(null)
+        override suspend fun bindActivityShoe(activityId: String, shoeId: String?) = com.tingchieh.runnote.data.ShoeBindingData(null)
+        override suspend fun getActiveShoes(limit: Int, offset: Int) = com.tingchieh.runnote.data.ShoeListData(emptyList(), 0, limit, offset)
 
         override suspend fun getFootprints(dateFrom: String, dateTo: String, mode: FootprintMode) =
             FootprintCollectionData(

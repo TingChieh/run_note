@@ -153,6 +153,17 @@ data class ActivityItem(
         get() = timerSeconds ?: elapsedSeconds
 }
 
+data class ActivityUpdatePayload(
+    val title: String? = null,
+    val notes: String? = null,
+    val category: String? = null,
+    val tags: List<String>? = null,
+    val visibility: ActivityVisibility? = null,
+) {
+    val isEmpty: Boolean
+        get() = title == null && notes == null && category == null && tags == null && visibility == null
+}
+
 @Serializable
 data class ActivityListData(
     val items: List<ActivityItem>,
