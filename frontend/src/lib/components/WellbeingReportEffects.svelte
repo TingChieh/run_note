@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Dose, SymptomEvent, SymptomStat } from '#lib/api/wellbeing.ts';
+  import { gapLabel, shortDate, type Dose, type SymptomEvent, type SymptomStat } from '#lib/api/wellbeing.ts';
   import { UNLINKED, medicineMatrix } from './wellbeing-report-math.ts';
   // The side effects of the range, one card each, most days first: the days it came up as a bar, and under it the medicines it was written under (each with how often).
   // Each side effect is counted under the medicine of the dose it was noted for. That is the order the user wrote them in, not a finding that the medicine caused it.
@@ -9,6 +9,12 @@
     [...stats].sort((a, b) => b.days - a.days || b.count - a.count || a.symptom.localeCompare(b.symptom, 'zh')),
   );
   const widest = $derived(Math.max(1, ...ranking.map((s) => s.days)));
+  /** Records with an onset time carry the dose logged before them (at most 24 hours): a fact of order, nothing more. */
+  const preceded = $derived(
+    events
+      .flatMap((event) => (event.preceding_dose ? [{ ...event, dose: event.preceding_dose }] : []))
+      .sort((a, b) => b.entry_date.localeCompare(a.entry_date)),
+  );
   /** The medicines a side effect was written under, most often first; old records tied to no dose come last. */
   const under = (symptom: string) => {
     const column = matrix.columns.indexOf(symptom);
@@ -42,6 +48,21 @@
       {/each}
     </ul>
     <p class="note">药名只表示记录里这种副作用写在哪次服药下，不代表是这种药引起的。</p>
+    {#if preceded.length}
+      <details class="preceding" data-testid="wellbeing-report-preceding">
+        <summary>此前最近一次服药（{preceded.length} 条记了开始时间）</summary>
+        <ul>
+          {#each preceded as event (event.id)}<li>
+              <span class="when">{shortDate(event.entry_date)}</span>
+              <strong>{event.symptom}</strong>
+              <span>此前最近服药：{event.dose.medication_name} · {gapLabel(event.dose.minutes_before)}</span>
+            </li>{/each}
+        </ul>
+        <p class="note">
+          药名与此前最近服药仅表示记录的时间先后（24 小时内），不代表该药物导致了该症状；没有记录不等于没有症状。
+        </p>
+      </details>
+    {/if}
   {/if}
 </section>
 
@@ -169,6 +190,35 @@
   }
   .chip.loose {
     --tone: var(--muted-foreground);
+  }
+  .preceding {
+    font-size: var(--text-small);
+    overflow-wrap: anywhere;
+  }
+  .preceding summary {
+    min-height: 2.75rem;
+    padding-block: var(--space-3);
+    cursor: pointer;
+  }
+  .preceding summary:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  .preceding ul {
+    margin: 0 0 var(--space-3);
+    padding: 0;
+    list-style: none;
+  }
+  .preceding li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-3);
+    padding-block: var(--space-2);
+    border-top: 1px solid var(--border);
+  }
+  .when {
+    color: var(--muted-foreground);
+    font-variant-numeric: tabular-nums;
   }
   @media (max-width: 767px) {
     .effects {

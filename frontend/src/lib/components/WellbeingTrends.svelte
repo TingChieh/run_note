@@ -68,7 +68,7 @@
       分，也不会被插值补齐。注意每张图的方向：有的越高越严重，有的越高越好。
     </p>
     {#if data}<p class="summary" data-testid="wellbeing-trend-summary">
-        {data.start} 至 {data.end}（{data.timezone}）：{days} 天中有 {data.recorded_days} 天填写了状态。
+        {data.start} 至 {data.end}（{data.timezone}）：{data.days} 天中有 {data.recorded_days} 天填写了状态。
       </p>{/if}
   </section>
 

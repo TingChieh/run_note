@@ -8,7 +8,7 @@ import { expect, type Page } from '@playwright/test';
 export const NOW = Date.parse('2026-11-28T12:00:00+08:00');
 export const clockUrl = `http://127.0.0.1:${process.env.UI_API_PORT ?? 8191}/__ui/wellbeing-clock`;
 
-export const TABS = ['today', 'medications', 'history', 'trends', 'report'] as const;
+export const TABS = ['today', 'medications', 'history', 'trends', 'report', 'device'] as const;
 export type Tab = (typeof TABS)[number];
 
 export async function setTheme(page: Page, theme: 'light' | 'dark') {
@@ -64,6 +64,7 @@ export async function ready(page: Page, tab: Tab) {
     await expect(page.locator('[data-testid^="wellbeing-chart-"] .chart[data-ready="true"]').first()).toBeAttached();
   }
   if (tab === 'report') await expect(page.getByTestId('wellbeing-report-summary')).toBeVisible();
+  if (tab === 'device') await expect(page.getByTestId('wellbeing-device-state')).toBeVisible();
 }
 
 /**

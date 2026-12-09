@@ -5,6 +5,7 @@
     dateLabel,
     dateTimeLabel,
     doseText,
+    gapLabel,
     hoursText,
     pillsText,
     shortDate,
@@ -27,6 +28,9 @@
   };
   const effects = $derived([...r.symptoms].sort((a, b) => b.days - a.days || b.count - a.count));
   const notes = $derived([...r.notes].sort((a, b) => a.date.localeCompare(b.date)));
+  const preceded = $derived(
+    r.symptom_events.flatMap((event) => (event.preceding_dose ? [{ ...event, dose: event.preceding_dose }] : [])),
+  );
   const measures = $derived(
     RATING_KEYS.filter((key) => key !== 'sleep_quality').map((key) => ({
       key,
@@ -125,6 +129,19 @@
           </li>{/each}
       </ul>
       <p class="fine">药名只表示记录里这种副作用写在哪次服药下，不代表是这种药引起的。</p>
+      {#if preceded.length}
+        <ul class="notes">
+          {#each preceded as event (event.id)}<li>
+              <span>{dateLabel(event.entry_date)}</span>
+              <p>
+                {event.symptom} · 此前最近服药：{event.dose.medication_name} · {gapLabel(event.dose.minutes_before)}
+              </p>
+            </li>{/each}
+        </ul>
+        <p class="fine">
+          药名与此前最近服药仅表示记录的时间先后（24 小时内），不代表该药物导致了该症状；没有记录不等于没有症状。
+        </p>
+      {/if}
     {:else}<p>这段时间没有记录副作用。没有记录不等于没有症状。</p>{/if}
   </section>
 

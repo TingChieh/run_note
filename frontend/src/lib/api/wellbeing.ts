@@ -812,6 +812,27 @@ export async function downloadCsv(
 
 // ---- Pure helpers (also covered by unit tests) ----
 
+/**
+ * What saving one dose's side effects has to change: rows whose name is no longer wanted go, wanted names without a
+ * row are added. Names match in any case and a name that stays is not touched, so saving again never writes it twice.
+ */
+export function sideEffectPlan<T extends Pick<Symptom, 'symptom'>>(
+  current: T[],
+  wanted: string[],
+): { remove: T[]; add: string[] } {
+  const keep = new Set(wanted.map((name) => name.toLowerCase()));
+  const have = new Set(current.map((row) => row.symptom.toLowerCase()));
+  return {
+    remove: current.filter((row) => !keep.has(row.symptom.toLowerCase())),
+    add: wanted.filter((name) => {
+      const key = name.toLowerCase();
+      if (have.has(key)) return false;
+      have.add(key);
+      return true;
+    }),
+  };
+}
+
 /** Completion of a day: how many of the nine answers were given. */
 export function answeredCount(entry: EntryDraft | Entry | null): { answered: number; total: number } {
   const keys = [...RATING_KEYS, 'sleep_hours', 'sleep_wakeups'] as const;

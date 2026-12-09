@@ -367,7 +367,7 @@
         if (disposed) return;
         replace(saved);
         panel = null;
-        notice = p.kind === 'restock' ? `已补货，现有 ${stockText(saved)}` : `已盘点，现有 ${stockText(saved)}`;
+        notice = `${p.kind === 'restock' ? '已补货' : '已盘点'}：${med.name} 原有 ${stockText(med)}，现有 ${stockText(saved)}`;
       });
       return;
     }

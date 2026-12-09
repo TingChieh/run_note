@@ -62,6 +62,16 @@
     token = 0;
   const valid = (a: string, b: string) => !!a && !!b && a <= b && spanDays(a, b) <= 366;
   const customValid = $derived(valid(customFrom, customTo));
+  /** Why the chosen dates cannot be looked at; empty when they can. */
+  const rangeError = $derived(
+    customValid
+      ? ''
+      : !customFrom || !customTo
+        ? '请选择开始和结束日期。'
+        : customFrom > customTo
+          ? '开始日期不能晚于结束日期。'
+          : `最长 366 天，当前选了 ${spanDays(customFrom, customTo)} 天。`,
+  );
 
   function expired(cause: unknown) {
     if (cause instanceof ActivityError && cause.status === 401) {
@@ -206,10 +216,15 @@
           >{loading ? '生成中…' : '查看'}</button
         >
       </form>
+      {#if rangeError}<p class="range-error" role="alert" data-testid="wellbeing-report-range-error">
+          {rangeError}
+        </p>{/if}
     {/if}
     {#if report}<p class="summary" data-testid="wellbeing-report-summary">
         {report.start} 至 {report.end}（{report.series.length} 天，{report.timezone}）：{report.coverage
-          .days_with_entry} 天填写了状态。数字旁的箭头是和前一段同样长的日子相比。
+          .days_with_entry} 天填写了状态。{before
+          ? `数字旁的箭头是和前一段同样长的日子（${before.start} 至 ${before.end}）相比。`
+          : '没有读到前一段的数据，这次不做对比。'}
       </p>
     {:else}<p class="hint">选一段时间，汇总你实际记录的内容。只整理记录，不做诊断，也不建议调整药物。</p>{/if}
     {#if message}<div data-testid="wellbeing-report-error">
@@ -462,6 +477,12 @@
           {:else}<p class="muted">这段时间没有备注。</p>{/if}
         </section>
       </div>
+      <section class="caveats" aria-labelledby="caveats-title" data-testid="wellbeing-report-caveats">
+        <h3 id="caveats-title">阅读这份总结时</h3>
+        <p class="muted">
+          {r.coverage.days_in_range} 天中有 {r.coverage.days_without_entry} 天没有状态记录。本总结仅整理你实际记录的内容，不构成医学诊断，也不提供用药或剂量调整建议。没有记录不代表情况良好或不佳。
+        </p>
+      </section>
     </div>
 
     <WellbeingReportPrint report={r} />
@@ -575,6 +596,16 @@
     font-size: var(--text-small);
     line-height: var(--line-height-body);
     font-variant-numeric: tabular-nums;
+  }
+  .range-error {
+    color: var(--error);
+    font-size: var(--text-small);
+  }
+  .caveats {
+    display: grid;
+    gap: var(--space-2);
+    padding-top: var(--space-4);
+    border-top: 1px solid var(--border);
   }
   .range {
     display: flex;

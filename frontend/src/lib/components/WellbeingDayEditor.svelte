@@ -21,6 +21,7 @@
   } from '#lib/session-draft.ts';
   import {
     COMMON_SYMPTOMS,
+    COMMON_UNITS,
     RATING_KEYS,
     RATING_LABELS,
     WAKEUPS_MAX,
@@ -43,6 +44,7 @@
     readMedications,
     readSymptomNames,
     saveEntry,
+    sideEffectPlan,
     timeLabel,
     updateDose,
     type DayData,
@@ -140,7 +142,14 @@
     name: string;
     pills: string;
     custom: boolean;
-    keepAmount: { amount: number; unit: string } | null;
+    /** Recorded as an amount and unit instead of a pill count. */
+    byAmount: boolean;
+    amount: string;
+    amountUnit: string;
+    /** False once the dose holds a pill count: the server can replace a count but not clear it. */
+    canUseAmount: boolean;
+    /** A failed side-effect write left the day unread: read it before writing again. */
+    stale: boolean;
     time: string;
     regimen: Regimen;
     note: string;
@@ -461,17 +470,17 @@
   function openDose(dose?: Dose) {
     const trim = (n: number) => String(+n.toFixed(2));
     doseForm = dose
-      ? // An old dose given only as an amount and unit keeps them; one with a pill count is edited by pills.
-        {
+      ? {
           id: dose.id,
           medicationId: dose.medication_id,
           name: dose.medication_name,
           custom: !medications.some((m) => m.id === dose.medication_id),
           pills: dose.pills === null ? '' : trim(dose.pills),
-          keepAmount:
-            dose.pills === null && dose.dose_amount !== null && dose.dose_unit
-              ? { amount: dose.dose_amount, unit: dose.dose_unit }
-              : null,
+          byAmount: dose.pills === null,
+          amount: dose.pills === null && dose.dose_amount !== null ? String(+dose.dose_amount.toFixed(3)) : '',
+          amountUnit: (dose.pills === null && dose.dose_unit) || 'mg',
+          canUseAmount: dose.pills === null,
+          stale: false,
           time: localInput(dose.taken_at, timezone).slice(11),
           regimen: dose.regimen,
           note: dose.note ?? '',
@@ -484,7 +493,11 @@
           name: '',
           custom: false,
           pills: '',
-          keepAmount: null,
+          byAmount: false,
+          amount: '',
+          amountUnit: 'mg',
+          canUseAmount: true,
+          stale: false,
           time: defaultTime(),
           regimen: 'scheduled',
           note: '',
@@ -559,8 +572,17 @@
       eventError = medications.length && !form.custom ? '请先选择药物' : '请填写药物名称';
       return;
     }
+    const amount = Number(form.amount),
+      amountUnit = form.amountUnit.trim();
     if (
-      !form.keepAmount &&
+      form.byAmount &&
+      (!/^\d+(\.\d{1,3})?$/.test(form.amount.trim()) || amount <= 0 || amount > 100000 || !amountUnit)
+    ) {
+      eventError = '剂量需大于 0（最多 3 位小数），并填写单位';
+      return;
+    }
+    if (
+      !form.byAmount &&
       (!form.pills.trim() ||
         !Number.isFinite(pills) ||
         pills <= 0 ||
@@ -590,36 +612,49 @@
     eventBusy = true;
     eventError = '';
     const mine = token;
+    let doseSaved = false;
     try {
+      if (form.stale) {
+        await rereadEvents(data.date, mine);
+        if (disposed || mine !== token) return;
+        form.stale = false;
+      }
       const draftDose = {
         medication_name: form.name.trim(),
         medication_id: form.medicationId,
-        ...(form.keepAmount ? {} : { pills }),
+        ...(form.byAmount ? { dose_amount: amount, dose_unit: amountUnit } : { pills }),
         taken_at: instantFromLocal(`${data.date}T${form.time}`, timezone),
         regimen: form.regimen,
         note: form.note.trim() || null,
       };
       const result = form.id ? await updateDose(form.id, draftDose) : await createDose(draftDose);
       if (disposed || mine !== token) return;
-      doses = (form.id ? doses.map((d) => (d.id === result.id ? result : d)) : [...doses, result])
+      doses = [...doses.filter((d) => d.id !== result.id), result]
         .filter((d) => d.entry_date === data!.date)
         .sort((a, b) => Date.parse(a.taken_at) - Date.parse(b.taken_at));
-      doseForm = null;
+      doseSaved = true;
+      // From here the form edits the saved dose: a retry must not log the intake again, and it keeps the medicine the
+      // server linked the dose to.
+      form.id = result.id;
+      form.medicationId = result.medication_id;
+      form.name = result.medication_name;
+      form.custom = result.medication_id === null;
+      form.canUseAmount = result.pills === null;
       onchanged?.();
       refreshLists();
       // The side effects belong to this dose: the ones no longer ticked are removed, the new ones are added, each on its own.
-      const has = (list: string[], name: string) => list.some((n) => n.toLowerCase() === name.toLowerCase());
-      const kept = form.id ? effectsOf(result.id) : [];
-      const gone = kept.filter((s) => !has(names, s.symptom));
-      const added = names.filter((name) => !kept.some((s) => s.symptom.toLowerCase() === name.toLowerCase()));
-      for (const symptom of gone) {
-        await deleteSymptom(symptom.id);
+      const plan = sideEffectPlan(effectsOf(result.id), names);
+      for (const symptom of plan.remove) {
+        await deleteSymptom(symptom.id).catch((cause) => {
+          // Already gone: an earlier answer was lost, or it was removed elsewhere.
+          if (!(cause instanceof ActivityError && cause.status === 404)) throw cause;
+        });
         if (disposed || mine !== token) return;
         symptoms = symptoms.filter((s) => s.id !== symptom.id);
       }
-      for (const name of added) {
+      for (const name of plan.add) {
         const symptom = await createSymptom({
-          entry_date: data.date,
+          entry_date: result.entry_date,
           dose_id: result.id,
           symptom: name,
           onset_at: null,
@@ -629,17 +664,46 @@
         if (disposed || mine !== token) return;
         symptoms = [...symptoms, symptom];
       }
-      if (gone.length || added.length) onchanged?.();
+      doseForm = null;
+      if (plan.remove.length || plan.add.length) onchanged?.();
     } catch (cause) {
       if (disposed || mine !== token) return;
       if (cause instanceof ActivityError && cause.status === 401) {
         fail401();
         return;
       }
-      eventError = cause instanceof Error ? cause.message : '保存失败，请重试';
+      const reason = cause instanceof Error ? cause.message : '保存失败，请重试';
+      if (!doseSaved) {
+        eventError = reason;
+        return;
+      }
+      // The editor stays as typed. Read the day again so the next save compares against what the server really has.
+      let reread = true;
+      try {
+        await rereadEvents(data!.date, mine);
+      } catch (again) {
+        if (again instanceof ActivityError && again.status === 401) {
+          fail401();
+          return;
+        }
+        reread = false;
+      }
+      if (disposed || mine !== token) return;
+      form.stale = !reread;
+      eventError = `服药记录已保存，但副作用没有全部保存（${reason.replace(/。$/, '')}）。${
+        reread ? '已重新读取这一天，请核对后再点“保存修改”。' : '暂时无法重新读取这一天，再次保存前会先重新读取。'
+      }`;
+      onchanged?.();
     } finally {
       if (!disposed && mine === token) eventBusy = false;
     }
+  }
+  /** The day's doses and side effects as the server has them; the unsaved state answers are left alone. */
+  async function rereadEvents(date: string, mine: number) {
+    const fresh = await readDay(date);
+    if (disposed || mine !== token) return;
+    doses = fresh.doses;
+    symptoms = fresh.symptoms;
   }
   async function removeDose(dose: Dose) {
     if (eventBusy) return;
@@ -1040,8 +1104,57 @@
           {/if}
           <!-- How much and when: the pill count with its + and − (in halves) beside the time, then the kind as a two-way switch. -->
           <div class="part">
+            {#if form.canUseAmount}
+              <div class="settings-tabs seg" role="group" aria-label="记录方式" data-lens="fixed">
+                <button
+                  type="button"
+                  aria-pressed={!form.byAmount}
+                  disabled={eventBusy}
+                  onclick={() => {
+                    form.byAmount = false;
+                  }}>按{countUnit(form)}数</button
+                >
+                <button
+                  type="button"
+                  aria-pressed={form.byAmount}
+                  disabled={eventBusy}
+                  onclick={() => {
+                    form.byAmount = true;
+                  }}>按剂量</button
+                >
+              </div>
+            {/if}
             <div class="pair">
-              {#if !form.keepAmount}
+              {#if form.byAmount}
+                <div class="amount-fields">
+                  <label class="field"
+                    >剂量<input
+                      class="text-field"
+                      name="dose_amount"
+                      inputmode="decimal"
+                      bind:value={form.amount}
+                      disabled={eventBusy}
+                      required
+                      autocomplete="off"
+                    /></label
+                  >
+                  <label class="field"
+                    >单位<input
+                      class="text-field"
+                      name="dose_unit"
+                      maxlength="16"
+                      list={`${id}-units`}
+                      bind:value={form.amountUnit}
+                      disabled={eventBusy}
+                      required
+                      autocomplete="off"
+                    /></label
+                  >
+                  <datalist id={`${id}-units`}
+                    >{#each COMMON_UNITS as unit (unit)}<option value={unit}></option>{/each}</datalist
+                  >
+                </div>
+              {:else}
                 <div class="field">
                   <label for={pillsId}
                     >吃了几{countUnit(form)}<span class="dim" data-testid="wellbeing-dose-converted"
@@ -1091,6 +1204,7 @@
                 />
               </div>
             </div>
+            {#if form.byAmount}<p class="hint">按剂量记录不扣库存。</p>{/if}
             <!-- The kind of dose: a two-way switch with the app's glass lens, which glides to the one chosen, follows the pointer over it and swells when pressed (the same as the range switches). -->
             <div class="settings-tabs seg" role="group" aria-label="类型" data-lens="fixed">
               <button
@@ -1111,12 +1225,6 @@
               >
             </div>
           </div>
-          {#if form.keepAmount}<p class="hint">
-              这条是早先按“剂量 + 单位”记下的（{doseText({
-                dose_amount: form.keepAmount.amount,
-                dose_unit: form.keepAmount.unit,
-              })}），保持不变；可以改时间、类型或备注。
-            </p>{/if}
           <section class="part">
             <fieldset class="chips" disabled={eventBusy} data-testid="wellbeing-effect-chips">
               <legend>副作用（可选，点选）</legend>
@@ -1646,6 +1754,13 @@
   }
   .dialog-form label.field {
     gap: var(--space-2);
+  }
+  .amount-fields {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    align-content: start;
+    gap: var(--space-3);
+    min-width: 0;
   }
   .pair {
     display: grid;

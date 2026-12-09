@@ -15,16 +15,18 @@
   import WellbeingHistory from '#lib/components/WellbeingHistory.svelte';
   import WellbeingReport from '#lib/components/WellbeingReport.svelte';
   import WellbeingTrends from '#lib/components/WellbeingTrends.svelte';
+  import WellbeingDeviceData from '#lib/components/WellbeingDeviceData.svelte';
   import { todayIn } from '#lib/api/wellbeing.ts';
   import { loginRedirectPending } from '#lib/api/auth.ts';
   // Private health diary. Nothing from this page goes to localStorage; only an expired session keeps the day's unsaved answers as a per-tab sessionStorage draft (session-draft.ts).
-  type Tab = 'today' | 'medications' | 'history' | 'trends' | 'report';
+  type Tab = 'today' | 'medications' | 'history' | 'trends' | 'report' | 'device';
   const TABS: { id: Tab; label: string }[] = [
     { id: 'today', label: '今日' },
     { id: 'medications', label: '药物' },
     { id: 'history', label: '历史' },
     { id: 'trends', label: '趋势' },
     { id: 'report', label: '总结' },
+    { id: 'device', label: '设备' },
   ];
   const timezone = $derived(page.data.user?.timezone ?? 'Asia/Shanghai');
   let today = $state(todayIn(page.data.user?.timezone ?? 'Asia/Shanghai'));
@@ -126,6 +128,7 @@
               />{/if}
             {#if tab === 'trends'}<WellbeingTrends />{/if}
             {#if tab === 'report'}<WellbeingReport {today} {timezone} />{/if}
+            {#if tab === 'device'}<WellbeingDeviceData {timezone} />{/if}
           </div>
         {/key}
       </div>
