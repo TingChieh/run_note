@@ -15,6 +15,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [App 2.8.2] - 2026-12-09
+
+### Changed
+- **Android 14+ predictive back across the native Android app** (#240): system back gesture previews are enabled app-wide. The manifest opt-in and Navigation Compose's preview for in-app page pops were already present in `2.8.1`; this release closes the gaps listed below. Surfaces that handle back themselves, such as dialogs and the full-screen activity map, still close on release without a page preview.
+- **Native Android login → Server Settings transition** (#240): the one page that is not a navigation destination now has a seekable predictive transition. The back gesture previews the login screen, cancelling restores Server Settings, and releasing closes it once, the same as `取消`. Opening and closing it with buttons now uses the same shared-axis motion as the signed-in app; under reduce-motion the gesture does not scrub and the pages swap without animation.
+
+### Fixed
+- **Native Android medication editor back-press while saving** (#240): back no longer falls through and leaves the medication page in the middle of a save; it is ignored until the save finishes.
+
+### Added
+- **Predictive back regression tests** (#240): Robolectric tests drive gesture start, progress, cancel and release for tab and pushed pages, the unsaved-edit confirmation, the recording screen (leaving it never pauses, finishes, discards or uploads a run), the medication editor and Server Settings.
+
+### Upgrade notes
+- No database migration or server-side change is required when upgrading from `2.8.1`.
+- Native Android APK installs upgrade in place with the same `com.tingchieh.runnote` application id and release keystore (`versionCode 20802999`).
+- Visual QA on an Android 14+ device was not performed. The automated tests check routing, state and composition during the gesture, not rendered pixels or frame timing.
+
 ## [App 2.8.1] - 2026-12-08
 
 ### Changed
