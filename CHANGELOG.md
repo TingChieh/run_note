@@ -15,6 +15,29 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [Web 2.8.21] - 2026-12-09
+
+### Added
+- **Web wellbeing parity with the native Android app** (#242): the Web `/wellbeing` page now covers the same medication, report and health-summary flows as the Android client. This is a frontend-only change; there is no backend, API or database schema change in this release.
+- **Medication doses by amount and unit** (#242): a dose can be recorded by amount and unit as well as by pills.
+- **设备 tab with uploaded daily health summaries** (#242): a read-only view of the daily health summaries uploaded from the Android app. It only reads (`GET`), shows only the metrics that were actually uploaded, and has empty, error and signed-out states.
+
+### Changed
+- **Stock notices show before and after** (#242): restock and stock-count notices state the stock before and after the change.
+- **Wellbeing report** (#242): timed side effects show the preceding dose (on screen and in print); the report shows an on-screen non-diagnostic coverage caveat and a reason when a custom date range is invalid; no comparison claim is made when the preceding period could not be read.
+- **Trends summary line** (#242): the summary line uses the day count of the data shown.
+
+### Fixed
+- **Side-effect save failure recovery** (#242): when a side effect failed to save after its dose was saved, the dose editor closed and the day was not re-read. The editor now stays open and re-reads the day, and a retry writes neither the dose nor the same side-effect name twice.
+
+### Upgrade notes
+- This release adds no new database migration. The release package contains the current server and the accumulated migrations; production is deployed directly from its existing baseline with `--migrate`, after a backup and a restore drill.
+- Known limits:
+  - A dose already recorded in pills cannot be switched to an amount, because `PATCH` can replace `pills` but cannot clear it.
+  - The 设备 tab lives inside the wellbeing page, so it requires wellbeing to be enabled for the account.
+  - Visual QA was done with synthetic API and synthetic data only; no manual check was made against a real backend or a real device upload.
+- The App stream is unchanged by this release (App remains at `2.8.2`).
+
 ## [App 2.8.2] - 2026-12-09
 
 ### Changed
