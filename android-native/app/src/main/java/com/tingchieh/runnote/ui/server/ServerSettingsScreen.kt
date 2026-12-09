@@ -1,6 +1,6 @@
 package com.tingchieh.runnote.ui.server
 
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -29,6 +29,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -57,6 +58,14 @@ import com.tingchieh.runnote.ui.theme.RunNoteTheme
 /**
  * Hosts [ServerSettingsScreen] with its ViewModel. [onClose] runs after Cancel, back, or a
  * completed switch. [viewModelKey] separates the login-screen and signed-in instances.
+ *
+ * Inside the signed-in shell back belongs to the NavHost, which previews the pop itself. The
+ * [standalone] login-screen page owns back: [onBackProgress] receives the Android 14+ gesture
+ * progress so the caller can preview the login screen, and [onBackGestureEnd] runs whenever that
+ * gesture ends: released, cancelled, or cut short because this page left the screen. Releasing then
+ * closes once (as Cancel does); a cancelled gesture closes nothing. Older Android versions and the
+ * 3-button back send no progress and close at once, as before. [standaloneBackEnabled] goes false
+ * once the page is closing, so a back press during its exit animation is the login screen's.
  */
 @Composable
 fun ServerSettingsRoute(
@@ -67,6 +76,9 @@ fun ServerSettingsRoute(
     viewModelKey: String = "server_settings",
     recordingInProgress: Boolean = false,
     standalone: Boolean = false,
+    standaloneBackEnabled: Boolean = true,
+    onBackProgress: (Float) -> Unit = {},
+    onBackGestureEnd: () -> Unit = {},
 ) {
     val vm: ServerSettingsViewModel = viewModel(
         key = viewModelKey,
@@ -80,7 +92,20 @@ fun ServerSettingsRoute(
     LaunchedEffect(state.step) {
         if (state.step == ServerSettingsStep.Done) close()
     }
-    if (standalone) BackHandler(onBack = close)
+    if (standalone) {
+        // The handler's coroutine outlives recompositions, so it reads the latest callbacks.
+        val latestClose by rememberUpdatedState(close)
+        val latestOnBackProgress by rememberUpdatedState(onBackProgress)
+        val latestOnBackGestureEnd by rememberUpdatedState(onBackGestureEnd)
+        PredictiveBackHandler(enabled = standaloneBackEnabled) { gesture ->
+            try {
+                gesture.collect { event -> latestOnBackProgress(event.progress) }
+            } finally {
+                latestOnBackGestureEnd()
+            }
+            latestClose()
+        }
+    }
     ServerSettingsScreen(
         state = state,
         onInputChange = vm::onInputChange,
