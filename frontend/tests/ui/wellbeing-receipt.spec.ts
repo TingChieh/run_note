@@ -181,7 +181,7 @@ test('Receipt-first 纸面、票头分区、玻璃边界与隐私账目', async 
     await expect(receipt.locator('.serrated-edge')).toBeVisible();
     // The section tabs print in the ticket cap, under the title.
     const tabs = receipt.locator('.page-header .wellbeing-tabs');
-    await expect(tabs.getByRole('button')).toHaveCount(5);
+    await expect(tabs.getByRole('button')).toHaveCount(6);
     const surface = await surfaces(page);
     expect(surface.deskBg).not.toBe(surface.paperBg);
     expect(surface.headerBg).not.toBe(surface.paperBg);
