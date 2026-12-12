@@ -4,6 +4,7 @@
   import MetricSummary from '#lib/components/MetricSummary.svelte';
   import ReceiptSurface from '#lib/components/ReceiptSurface.svelte';
   import Stamp from '#lib/components/Stamp.svelte';
+  import WellbeingDeviceData from '#lib/components/WellbeingDeviceData.svelte';
   import { formatDistance } from '#lib/api/activities.ts';
   import { redirectToLogin } from '#lib/api/auth.ts';
   import {
@@ -54,6 +55,8 @@
   let summary = $state<HealthSummaryResult | null>(null);
   let errorMessage = $state('');
   let actionNotice = $state('');
+  /** The uploaded days are read (GET only) when this is first opened, and again whenever the upload state changes. */
+  let uploadedOpen = $state(false);
 
   interface TimezoneConflictDay {
     id: string;
@@ -940,6 +943,13 @@
             </button>
           {/if}
         </div>
+        <!-- Also reachable when the 身心健康 page is turned off: the same read-only list as its 设备 tab. -->
+        <details class="uploaded-days" bind:open={uploadedOpen} data-testid="health-sync-days">
+          <summary>查看已上传的每日汇总</summary>
+          {#if uploadedOpen}
+            {#key syncSettings}<WellbeingDeviceData {timezone} embedded />{/key}
+          {/if}
+        </details>
       {/if}
 
       {#if syncNotice}
@@ -1055,6 +1065,20 @@
     flex-wrap: wrap;
     gap: var(--space-3);
     align-items: center;
+  }
+  .uploaded-days > summary {
+    padding-block: var(--space-2);
+    color: var(--primary);
+    font-size: var(--text-small);
+    font-weight: var(--weight-medium);
+    cursor: pointer;
+  }
+  .uploaded-days > summary:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  .uploaded-days[open] > summary {
+    margin-bottom: var(--space-2);
   }
   .health-subsection {
     display: grid;

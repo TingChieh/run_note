@@ -128,7 +128,6 @@
             >
           </li>{/each}
       </ul>
-      <p class="fine">药名只表示记录里这种副作用写在哪次服药下，不代表是这种药引起的。</p>
       {#if preceded.length}
         <ul class="notes">
           {#each preceded as event (event.id)}<li>
@@ -141,6 +140,8 @@
         <p class="fine">
           药名与此前最近服药仅表示记录的时间先后（24 小时内），不代表该药物导致了该症状；没有记录不等于没有症状。
         </p>
+      {:else}
+        <p class="fine">药名只表示记录里这种副作用写在哪次服药下，不代表是这种药引起的。</p>
       {/if}
     {:else}<p>这段时间没有记录副作用。没有记录不等于没有症状。</p>{/if}
   </section>

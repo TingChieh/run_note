@@ -16,7 +16,8 @@
   import { dateLabel, dateTimeLabel } from '#lib/api/wellbeing.ts';
   import { useViewContext } from '#lib/view-context.ts';
   // Read-only: the daily summaries the owner chose to upload from the Android app. The browser never reads device health data.
-  let { timezone }: { timezone: string } = $props();
+  // `embedded`: shown inside Settings → 目标与隐私, whose health panel already gives the title, upload state and controls.
+  let { timezone, embedded = false }: { timezone: string; embedded?: boolean } = $props();
   const view = useViewContext();
   const PAGE = 30;
   let settings = $state<HealthSyncSettings | null>(null);
@@ -102,12 +103,19 @@
   });
 </script>
 
-<section class="device" aria-labelledby="device-data-title" data-testid="wellbeing-device-data">
-  <div class="head">
-    <h2 id="device-data-title">设备健康汇总</h2>
-    <Stamp variant="badge" tone="muted" value="只读" />
-  </div>
-  <p class="hint">这里只显示你在 Android 应用里主动上传的每日汇总。网页不读取设备上的健康数据。</p>
+<section
+  class="device"
+  aria-labelledby={embedded ? undefined : 'device-data-title'}
+  aria-label={embedded ? '已上传的每日健康汇总' : undefined}
+  data-testid="wellbeing-device-data"
+>
+  {#if !embedded}
+    <div class="head">
+      <h2 id="device-data-title">设备健康汇总</h2>
+      <Stamp variant="badge" tone="muted" value="只读" />
+    </div>
+    <p class="hint">这里只显示你在 Android 应用里主动上传的每日汇总。网页不读取设备上的健康数据。</p>
+  {/if}
 
   {#if loading && !settings}<PageSkeleton title="正在读取设备健康汇总…" />{/if}
   {#if message}<div data-testid="wellbeing-device-error">
@@ -119,7 +127,7 @@
     </div>{/if}
 
   {#if settings && !message}
-    <p class="state" data-testid="wellbeing-device-state">{stateLine}</p>
+    {#if !embedded}<p class="state" data-testid="wellbeing-device-state">{stateLine}</p>{/if}
     {#if !days.length}
       <div data-testid="wellbeing-device-empty">
         <FeedbackState kind="empty" title="还没有上传过健康汇总">
@@ -156,9 +164,11 @@
       {/if}
       {#if moreMessage}<FeedbackState kind="error" title={moreMessage} />{/if}
     {/if}
-    <p class="manage">
-      <a href={`${view.href('/settings/preferences')}#device-health`}>管理上传与删除</a>
-    </p>
+    {#if !embedded}
+      <p class="manage">
+        <a href={`${view.href('/settings/preferences')}#device-health`}>管理上传与删除</a>
+      </p>
+    {/if}
   {/if}
 </section>
 

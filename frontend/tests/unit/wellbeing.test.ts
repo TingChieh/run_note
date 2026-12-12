@@ -128,12 +128,12 @@ describe('requests', () => {
       if (url === '/api/v1/auth/csrf') return ok({ csrf_token: 't' });
       calls.push({ url, body: init?.body ? JSON.parse(init.body as string) : null });
       if (url.endsWith('/doses/batch')) return ok({ created: 14, skipped_existing: 0, skipped_future: 0 }, 201);
-      if (url.includes('/stock')) return ok({ id: ID, name: 'a', count_unit: '颗', pills_per_box: 28, strength_amount: null, strength_unit: null, default_pills: null, regimen: 'scheduled', side_effects: [], dose_count: 0, last_taken_at: null, stock: { pills: 61, boxes: 2, loose_pills: 5, avg_daily_pills: null, avg_days: null, avg_total_pills: null, avg_from: null, avg_to: null, recent_days: [], days_left: null } });
+      if (url.includes('/stock')) return ok({ id: ID, name: 'a', count_unit: '颗', pills_per_box: 28, strength_amount: null, strength_unit: null, default_pills: null, regimen: 'scheduled', side_effects: [], dose_count: 0, last_taken_at: null, stock: { pills: 61, boxes: 2, loose_pills: 5, avg_daily_pills: null, avg_days: null, avg_total_pills: null, avg_from: null, avg_to: null, recent_days: [], days_left: null }, stock_before: url.endsWith('/count') ? null : 61, stock_after: url.endsWith('/count') ? 61 : 89 });
       return ok(dose({ pills: 1, medication_id: ID }), 201);
     }) as unknown as typeof fetch;
     await createDose({ medication_name: '示例药物', medication_id: ID, pills: 1, taken_at: '2026-10-10T00:00:00Z', regimen: 'scheduled', note: null }, fetcher);
-    await countMedication(ID, 2, 5, fetcher);
-    await restockMedication(ID, 1, 0, fetcher);
+    expect(await countMedication(ID, 2, 5, fetcher)).toMatchObject({ medication: { id: ID }, before: null, after: 61 });
+    expect(await restockMedication(ID, 1, 0, fetcher)).toMatchObject({ before: 61, after: 89 });
     const result = await batchDoses({ medication_id: ID, pills: null, start_date: '2026-10-01', end_date: '2026-10-07', times: ['08:00', '20:00'], note: null }, fetcher);
     expect(calls.map(c => c.url.replace('/api/v1/me/wellbeing', ''))).toEqual(['/doses', `/medications/${ID}/stock/count`, `/medications/${ID}/stock`, '/doses/batch']);
     expect(calls[0].body).toMatchObject({ medication_id: ID, pills: 1 });

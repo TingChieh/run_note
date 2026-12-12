@@ -146,8 +146,6 @@
     byAmount: boolean;
     amount: string;
     amountUnit: string;
-    /** False once the dose holds a pill count: the server can replace a count but not clear it. */
-    canUseAmount: boolean;
     /** A failed side-effect write left the day unread: read it before writing again. */
     stale: boolean;
     time: string;
@@ -215,7 +213,11 @@
   const refreshLists = () => {
     void readMedications()
       .then((list) => {
-        if (!disposed) medications = list;
+        if (disposed) return;
+        medications = list;
+        // A medicine that was only in the typed field (added by name) now has its own choice: select that instead.
+        const form = doseForm;
+        if (form?.custom && form.medicationId && list.some((m) => m.id === form.medicationId)) form.custom = false;
       })
       .catch(() => {
         /* Shortcuts are optional. */
@@ -477,9 +479,9 @@
           custom: !medications.some((m) => m.id === dose.medication_id),
           pills: dose.pills === null ? '' : trim(dose.pills),
           byAmount: dose.pills === null,
-          amount: dose.pills === null && dose.dose_amount !== null ? String(+dose.dose_amount.toFixed(3)) : '',
-          amountUnit: (dose.pills === null && dose.dose_unit) || 'mg',
-          canUseAmount: dose.pills === null,
+          // A pill dose with a strength already has an amount: switching to 按剂量 starts from it.
+          amount: dose.dose_amount !== null ? String(+dose.dose_amount.toFixed(3)) : '',
+          amountUnit: dose.dose_unit || 'mg',
           stale: false,
           time: localInput(dose.taken_at, timezone).slice(11),
           regimen: dose.regimen,
@@ -496,7 +498,6 @@
           byAmount: false,
           amount: '',
           amountUnit: 'mg',
-          canUseAmount: true,
           stale: false,
           time: defaultTime(),
           regimen: 'scheduled',
@@ -638,8 +639,9 @@
       form.id = result.id;
       form.medicationId = result.medication_id;
       form.name = result.medication_name;
-      form.custom = result.medication_id === null;
-      form.canUseAmount = result.pills === null;
+      // Same rule as opening a saved dose: a medicine the list does not show yet (it was just added by name and the list
+      // has not been read again) stays in the typed "其他药物" field rather than leaving no choice selected.
+      form.custom = !medications.some((m) => m.id === result.medication_id);
       onchanged?.();
       refreshLists();
       // The side effects belong to this dose: the ones no longer ticked are removed, the new ones are added, each on its own.
@@ -1104,26 +1106,24 @@
           {/if}
           <!-- How much and when: the pill count with its + and − (in halves) beside the time, then the kind as a two-way switch. -->
           <div class="part">
-            {#if form.canUseAmount}
-              <div class="settings-tabs seg" role="group" aria-label="记录方式" data-lens="fixed">
-                <button
-                  type="button"
-                  aria-pressed={!form.byAmount}
-                  disabled={eventBusy}
-                  onclick={() => {
-                    form.byAmount = false;
-                  }}>按{countUnit(form)}数</button
-                >
-                <button
-                  type="button"
-                  aria-pressed={form.byAmount}
-                  disabled={eventBusy}
-                  onclick={() => {
-                    form.byAmount = true;
-                  }}>按剂量</button
-                >
-              </div>
-            {/if}
+            <div class="settings-tabs seg" role="group" aria-label="记录方式" data-lens="fixed">
+              <button
+                type="button"
+                aria-pressed={!form.byAmount}
+                disabled={eventBusy}
+                onclick={() => {
+                  form.byAmount = false;
+                }}>按{countUnit(form)}数</button
+              >
+              <button
+                type="button"
+                aria-pressed={form.byAmount}
+                disabled={eventBusy}
+                onclick={() => {
+                  form.byAmount = true;
+                }}>按剂量</button
+              >
+            </div>
             <div class="pair">
               {#if form.byAmount}
                 <div class="amount-fields">

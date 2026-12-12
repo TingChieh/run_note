@@ -175,9 +175,13 @@ class DoseInput(_Texts):
 
 
 class DosePatch(_Texts):
+    """Changes to one dose. An amount and unit sent without a pill count turn the dose into an
+    amount-only one (its pills are cleared, so it no longer counts against stock); a pill count
+    sent without them recalculates the amount from the medicine's strength."""
+
     medication_name: Name = Field(default=None)
     medication_id: Ident | None = None
-    pills: Pills = Field(default=None)
+    pills: Pills | None = Field(default=None)
     dose_amount: Decimal = Field(default=None, gt=0, le=100000, decimal_places=3)
     dose_unit: Unit = Field(default=None)
     taken_at: Instant = Field(default=None)
@@ -188,11 +192,18 @@ class DosePatch(_Texts):
     def require_changes(self):
         if not self.model_fields_set:
             raise ValueError("At least one allowed field required")
-        required = ("medication_name", "pills", "dose_amount", "dose_unit", "taken_at", "regimen")
+        required = ("medication_name", "dose_amount", "dose_unit", "taken_at", "regimen")
         for name in required:
             if name in self.model_fields_set and getattr(self, name) is None:
                 raise ValueError("该字段不能为空")
+        if "pills" in self.model_fields_set and self.pills is None and not self.switches_to_amount:
+            raise ValueError("清空颗数需要同时填写剂量和单位")
         return self
+
+    @property
+    def switches_to_amount(self) -> bool:
+        """The dose becomes amount-only: amount and unit are sent and no pill count is."""
+        return self.dose_amount is not None and self.dose_unit is not None and self.pills is None
 
 
 class BatchDoseInput(_Texts):
@@ -417,6 +428,14 @@ class MedicationView(BaseModel):
     dose_count: int
     last_taken_at: datetime | None
     stock: StockView | None
+
+
+class StockChangeView(MedicationView):
+    """A restock or count: the medicine as it is now, plus the pills on hand just before and
+    just after this change, read while the medicine is locked (null before: no stock yet)."""
+
+    stock_before: float | None
+    stock_after: float
 
 
 class Deleted(BaseModel):
