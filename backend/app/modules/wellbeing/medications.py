@@ -29,6 +29,7 @@ from app.modules.wellbeing.schema import (
     MedicationView,
     RecentDoseDayView,
     RestockInput,
+    StockChangeView,
     StockView,
 )
 from app.modules.wellbeing.service import (
@@ -259,28 +260,41 @@ def _whole_pills(med: Medication, boxes: int, pills: Decimal) -> Decimal:
     return Decimal(boxes) * (med.pills_per_box or 0) + pills
 
 
+def _stock_change(
+    db, owner: UUID, med: Medication, now: datetime, before: Decimal | None, after: Decimal
+) -> StockChangeView:
+    view = medication_view(db, owner, med.id, now)
+    return StockChangeView(
+        **view.model_dump(),
+        stock_before=None if before is None else float(before),
+        stock_after=float(after),
+    )
+
+
 def restock(
     db, owner: UUID, identifier: UUID, payload: RestockInput, now: datetime
-) -> MedicationView:
+) -> StockChangeView:
+    # The row lock queues other restocks and counts of this medicine, so "before" is what this
+    # change really started from, not what the client last saw.
     med = owned_medication(db, owner, identifier, lock=True)
-    db.add(
-        StockMovement(
-            user_id=owner,
-            medication_id=med.id,
-            kind="restock",
-            pills=_whole_pills(med, payload.boxes, payload.pills),
-        )
-    )
+    # Doses logged before the first stock entry still count against it, so "after" starts from
+    # the balance even when there is no "before" to report.
+    on_hand = _pills_on_hand(db, owner, med)
+    has_ledger = med.id in _sums(db, StockMovement, owner)
+    added = _whole_pills(med, payload.boxes, payload.pills)
+    db.add(StockMovement(user_id=owner, medication_id=med.id, kind="restock", pills=added))
     db.flush()
-    return medication_view(db, owner, med.id, now)
+    return _stock_change(db, owner, med, now, on_hand if has_ledger else None, on_hand + added)
 
 
 def count_stock(
     db, owner: UUID, identifier: UUID, payload: CountInput, now: datetime
-) -> MedicationView:
+) -> StockChangeView:
     """Set what is on the shelf: the ledger gets the difference, so history stays auditable."""
     med = owned_medication(db, owner, identifier, lock=True)
-    delta = _whole_pills(med, payload.boxes, payload.pills) - _pills_on_hand(db, owner, med)
+    counted = _whole_pills(med, payload.boxes, payload.pills)
+    on_hand = _pills_on_hand(db, owner, med)
+    delta = counted - on_hand
     has_ledger = med.id in _sums(db, StockMovement, owner)
     if delta != 0 or not has_ledger:
         # Even a first count of zero opens the ledger, so the medicine shows "none left".
@@ -298,7 +312,7 @@ def count_stock(
         else:
             db.add(StockMovement(user_id=owner, medication_id=med.id, kind="adjust", pills=delta))
         db.flush()
-    return medication_view(db, owner, med.id, now)
+    return _stock_change(db, owner, med, now, on_hand if has_ledger else None, counted)
 
 
 def resolve_medication(
@@ -373,6 +387,11 @@ def owned_dose(db, owner: UUID, identifier: UUID) -> DoseEvent:
 def update_dose(db, user, identifier: UUID, payload: DosePatch, now: datetime) -> DoseView:
     row = owned_dose(db, user.id, identifier)
     changes = payload.model_dump(exclude_unset=True)
+    if ("dose_amount" in changes or "dose_unit" in changes) and changes.get("pills") is None:
+        # An amount without a pill count makes the dose amount-only, so it needs both halves.
+        if row.pills is not None and not payload.switches_to_amount:
+            raise ApiError(422, "VALIDATION_ERROR", "改为按剂量需要同时填写剂量和单位")
+        changes["pills"] = None
     if changes.get("medication_id") is not None:
         owned_medication(db, user.id, changes["medication_id"])  # someone else's medicine is a 404
     for name, value in changes.items():

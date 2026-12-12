@@ -137,15 +137,17 @@ export function createWellbeing(getUser) {
       if (!med) return json(404, null, 'RESOURCE_NOT_FOUND', '记录不存在');
       if (body.boxes > 0 && !med.pills_per_box) return json(422, null, 'NO_BOX_SIZE', '先在药物里填写“每盒几颗”，才能按盒数计算');
       const total = (body.boxes ?? 0) * (med.pills_per_box ?? 0) + (body.pills ?? 0);
+      // Like the real API: the stock this change started from (null before the first one) and what it left.
+      const opened = ledger.some(x => x.medication_id === med.id);
+      const have = Math.round((ledger.filter(x => x.medication_id === med.id).reduce((sum, x) => sum + x.pills, 0) - taken(med)) * 100) / 100;
       if (m[2]) {
-        const have = ledger.filter(x => x.medication_id === med.id).reduce((sum, x) => sum + x.pills, 0) - taken(med);
         ledger.push({ medication_id: med.id, pills: total - have });
         if (total - have === 0 && ledger.filter(x => x.medication_id === med.id).length === 1) ledger.push({ medication_id: med.id, pills: 0.0001 });
       } else {
         if (!(total > 0)) return json(422, null, 'VALIDATION_ERROR', '请求参数不合法');
         ledger.push({ medication_id: med.id, pills: total });
       }
-      return json(200, medView(med));
+      return json(200, { ...medView(med), stock_before: opened ? have : null, stock_after: m[2] ? total : Math.round((have + total) * 100) / 100 });
     }
     if ((m = path.match(/^\/medications\/([0-9a-f-]{36})$/))) {
       const med = meds.find(x => x.id === m[1]);
@@ -216,7 +218,10 @@ export function createWellbeing(getUser) {
       if (req.method === 'PATCH') {
         // Like the real API (extra="forbid"): a field it does not know is refused, so a client that sends one fails here too.
         if (Object.keys(body).some(key => !DOSE_FIELDS.has(key))) return json(422, null, 'VALIDATION_ERROR', '请求参数不合法');
-        Object.assign(dose, body);
+        // An amount and unit without a pill count make the dose amount-only (its pills are cleared); half of one is refused.
+        const byAmount = ('dose_amount' in body || 'dose_unit' in body) && body.pills == null;
+        if ((('pills' in body && body.pills === null) || (byAmount && dose.pills !== null)) && !(body.dose_amount > 0 && body.dose_unit)) return json(422, null, 'VALIDATION_ERROR', '请求参数不合法');
+        Object.assign(dose, body, byAmount ? { pills: null } : {});
         if (body.pills != null && body.dose_amount == null) { const med = meds.find(x => x.id === dose.medication_id); dose.dose_amount = med && med.strength_amount !== null ? Math.round(body.pills * med.strength_amount * 1000) / 1000 : null; dose.dose_unit = dose.dose_amount === null ? null : med.strength_unit; }
         if (body.taken_at) { dose.taken_at = new Date(body.taken_at).toISOString(); dose.entry_date = day(dose.taken_at); for (const s of symptoms) if (s.dose_id === dose.id) s.entry_date = dose.entry_date; }
         return json(200, dose);

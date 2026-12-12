@@ -1307,3 +1307,129 @@ def test_a_medicine_carries_its_own_side_effects(clients):
     # Private to the account.
     listing = b.get(f"{BASE}/medications").json()["data"]
     assert listing == []
+
+
+def test_restock_and_count_report_the_stock_they_started_from_not_the_clients_copy(clients):
+    from concurrent.futures import ThreadPoolExecutor
+
+    a, b, engine, _ = clients
+    owner = register(a)
+    # Two signed-in clients of the same account (say the Web page and the Android app).
+    b.app.state.settings.site_owner_email = a.app.state.settings.site_owner_email
+    b.cookies.update(a.cookies)
+    taken = (datetime.now(UTC) - timedelta(minutes=30)).isoformat()
+    med = post(a, "/medications", **med_body()).json()["data"]
+    path = f"/medications/{med['id']}"
+    first = post(a, f"{path}/stock", pills=28).json()["data"]
+    # A first restock has nothing before it.
+    assert (first["stock_before"], first["stock_after"], first["stock"]["pills"]) == (None, 28, 28)
+    cached = stock(a, med["id"])["pills"]
+    # The other client logs a pill after this one last read the list.
+    post(b, "/doses", medication_name="米那普仑", medication_id=med["id"], pills=1, taken_at=taken)
+    restocked = post(a, f"{path}/stock", pills=10).json()["data"]
+    assert cached == 28
+    assert (restocked["stock_before"], restocked["stock_after"]) == (27, 37)
+    assert restocked["stock"]["pills"] == 37
+    counted = post(a, f"{path}/stock/count", boxes=1, pills=0).json()["data"]
+    assert (counted["stock_before"], counted["stock_after"], counted["stock"]["pills"]) == (
+        37,
+        28,
+        28,
+    )
+
+    # Two writes at the same moment: while another transaction holds the medicine, a restock
+    # waits for it and then starts from the stock that transaction left, not the one it began with.
+    waiting_for_lock = text(
+        "SELECT count(*) FROM pg_stat_activity WHERE datname=current_database()"
+        " AND wait_event_type='Lock' AND pid<>pg_backend_pid()"
+    )
+    with engine.connect() as other, ThreadPoolExecutor(max_workers=1) as pool:
+        held = other.begin()
+        # The other writer adds 12 pills and holds the medicine until it commits.
+        other.execute(
+            text(
+                "INSERT INTO wellbeing_stock_movements (id, user_id, medication_id, kind, pills)"
+                " VALUES (:i, :u, :m, 'restock', 12)"
+            ),
+            {"i": uuid4(), "u": UUID(owner), "m": UUID(med["id"])},
+        )
+        other.execute(
+            text("SELECT id FROM wellbeing_medications WHERE id=:m FOR UPDATE"),
+            {"m": UUID(med["id"])},
+        )
+        waiting = pool.submit(post, b, f"{path}/stock", pills=5)
+        for _ in range(200):
+            if other.execute(waiting_for_lock).scalar():
+                break
+            other.execute(text("SELECT pg_sleep(0.05)"))
+        assert other.execute(waiting_for_lock).scalar() == 1
+        held.commit()
+        raced = waiting.result(timeout=30)
+    assert raced.status_code == 200, raced.text
+    assert (raced.json()["data"]["stock_before"], raced.json()["data"]["stock_after"]) == (40, 45)
+    assert stock(a, med["id"])["pills"] == 45
+    # Pills logged before the first stock entry still count: no "before", and "after" is the
+    # balance the list shows, not just what was added.
+    early = post(a, "/medications", **med_body(name="先吃后补")).json()["data"]
+    post(
+        a, "/doses", medication_name="先吃后补", medication_id=early["id"], pills=2, taken_at=taken
+    )
+    opened = post(a, f"/medications/{early['id']}/stock", pills=10).json()["data"]
+    assert (opened["stock_before"], opened["stock_after"], opened["stock"]["pills"]) == (None, 8, 8)
+    # Missing and foreign medicines stay 404 on both routes.
+    for route in ("stock", "stock/count"):
+        assert post(a, f"/medications/{uuid4()}/{route}", pills=1).status_code == 404
+
+
+def test_a_dose_switches_between_pills_and_amount_and_mixed_changes_are_refused(clients):
+    a, _, engine, _ = clients
+    register(a)
+    taken = (datetime.now(UTC) - timedelta(minutes=30)).isoformat()
+    med = post(a, "/medications", **med_body()).json()["data"]
+    post(a, f"/medications/{med['id']}/stock", pills=10)
+    dose = post(
+        a, "/doses", medication_name="米那普仑", medication_id=med["id"], pills=2, taken_at=taken
+    ).json()["data"]
+    path = f"{BASE}/doses/{dose['id']}"
+    assert (dose["pills"], dose["dose_amount"], dose["dose_unit"]) == (2.0, 25.0, "mg")
+    assert stock(a, med["id"])["pills"] == 8
+    # Mixed or half-finished changes are refused and leave the dose as it was.
+    for bad in (
+        {"pills": None},
+        {"pills": None, "dose_amount": 5},
+        {"pills": None, "dose_unit": "mg"},
+        {"dose_amount": 5},
+        {"dose_unit": "mg"},
+        {"dose_amount": None, "dose_unit": "mg"},
+        {"pills": 0, "dose_amount": 5, "dose_unit": "mg"},
+        {"pills": 1001},
+        {"dose_amount": 100001, "dose_unit": "mg"},
+    ):
+        assert a.patch(path, headers=headers(a), json=bad).status_code == 422, bad
+    kept = rows(
+        engine,
+        "SELECT pills, dose_amount, dose_unit FROM wellbeing_dose_events WHERE id=:i",
+        i=UUID(dose["id"]),
+    )
+    assert [(float(p), float(m), u) for p, m, u in kept] == [(2.0, 25.0, "mg")]
+    # Pills to amount: amount and unit without a pill count clear the pills, so stock is restored.
+    by_amount = a.patch(path, headers=headers(a), json={"dose_amount": 7.5, "dose_unit": "ml"})
+    assert by_amount.status_code == 200, by_amount.text
+    data = by_amount.json()["data"]
+    assert (data["pills"], data["dose_amount"], data["dose_unit"]) == (None, 7.5, "ml")
+    assert stock(a, med["id"])["pills"] == 10
+    # Amount to pills: a count brings the dose back into stock, the amount follows the strength.
+    by_pills = a.patch(path, headers=headers(a), json={"pills": 1}).json()["data"]
+    assert (by_pills["pills"], by_pills["dose_amount"], by_pills["dose_unit"]) == (1.0, 12.5, "mg")
+    assert stock(a, med["id"])["pills"] == 9
+    # An explicit null pill count with the amount says the same thing.
+    explicit = a.patch(
+        path, headers=headers(a), json={"pills": None, "dose_amount": 3, "dose_unit": "mg"}
+    ).json()["data"]
+    assert (explicit["pills"], explicit["dose_amount"]) == (None, 3.0)
+    # An amount-only dose still takes a new amount (or unit) on its own.
+    assert (
+        a.patch(path, headers=headers(a), json={"dose_amount": 4}).json()["data"]["dose_amount"]
+        == 4.0
+    )
+    assert stock(a, med["id"])["pills"] == 10

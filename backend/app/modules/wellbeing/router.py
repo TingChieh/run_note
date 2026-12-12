@@ -28,6 +28,7 @@ from app.modules.wellbeing.schema import (
     MedicationPatch,
     MedicationView,
     RestockInput,
+    StockChangeView,
     SymptomInput,
     SymptomNameInput,
     SymptomNameView,
@@ -141,14 +142,14 @@ def delete_medication(identifier: UUID, request: Request, identity: Write, db: D
     return envelope(request, Deleted())
 
 
-@router.post("/medications/{identifier}/stock", response_model=ApiResponse[MedicationView])
+@router.post("/medications/{identifier}/stock", response_model=ApiResponse[StockChangeView])
 def restock(identifier: UUID, payload: RestockInput, request: Request, identity: Write, db: DB):
     data = meds.restock(db, identity[1].id, identifier, payload, request.app.state.clock())
     db.commit()
     return envelope(request, data)
 
 
-@router.post("/medications/{identifier}/stock/count", response_model=ApiResponse[MedicationView])
+@router.post("/medications/{identifier}/stock/count", response_model=ApiResponse[StockChangeView])
 def count_stock(identifier: UUID, payload: CountInput, request: Request, identity: Write, db: DB):
     data = meds.count_stock(db, identity[1].id, identifier, payload, request.app.state.clock())
     db.commit()

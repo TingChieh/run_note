@@ -444,7 +444,7 @@ export interface DoseInput {
 export interface DosePatch {
   medication_name?: string;
   medication_id?: string | null;
-  pills?: number | string;
+  pills?: number | string | null;
   dose_amount?: number | string;
   dose_unit?: string;
   taken_at?: string;
@@ -1445,6 +1445,23 @@ export interface StatisticsTrends {
   week_start: 'monday';
 }
 
+export interface StockChangeView {
+  id: string;
+  name: string;
+  count_unit: string;
+  pills_per_box: number | null;
+  strength_amount: number | null;
+  strength_unit: string | null;
+  default_pills: number | null;
+  regimen: 'scheduled' | 'as_needed';
+  side_effects: string[];
+  dose_count: number;
+  last_taken_at: string | null;
+  stock: StockView | null;
+  stock_before: number | null;
+  stock_after: number;
+}
+
 export interface StockView {
   pills: number;
   boxes: number | null;
@@ -2068,10 +2085,10 @@ export interface ApiOperations {
     delete: { body: never; response: Deleted };
   };
   '/api/v1/me/wellbeing/medications/{identifier}/stock': {
-    post: { body: RestockInput; response: MedicationView };
+    post: { body: RestockInput; response: StockChangeView };
   };
   '/api/v1/me/wellbeing/medications/{identifier}/stock/count': {
-    post: { body: CountInput; response: MedicationView };
+    post: { body: CountInput; response: StockChangeView };
   };
   '/api/v1/me/wellbeing/report': {
     get: { body: never; response: Report };

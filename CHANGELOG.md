@@ -15,6 +15,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+- **Restock and stock-count responses carry the stock they started from**: `POST /api/v1/me/wellbeing/medications/{id}/stock` and `/stock/count` now also return `stock_before` (pills on hand just before this change, `null` before the first stock entry) and `stock_after`, read while the medicine row is locked. The fields are additive; existing clients can ignore them.
+- **A dose can switch between pills and amount**: `PATCH /api/v1/me/wellbeing/doses/{id}` with `dose_amount` and `dose_unit` but no pill count (or with `pills: null`) turns the dose into an amount-only dose and clears its pills, so it no longer counts against stock; sending `pills` turns it back. A lone `pills: null`, or only one of amount and unit on a pill dose, is refused with 422 and leaves the dose unchanged. No migration: `pills` was already nullable.
+- **Uploaded daily health summaries in Settings**: 设置 → 目标与隐私 → 设备健康数据 has a read-only “查看已上传的每日汇总” list (GET only, read when opened), so the summaries stay viewable when 身心健康 is turned off.
+
+### Fixed
+- **Stale “原有” in stock notices**: restock and count notices on Web used the stock from the page's last list read, so a dose or restock from another device in between showed the wrong starting stock. They now use the server's `stock_before` / `stock_after`.
+- **Pill doses could not be changed to an amount**: the Web dose editor now offers 按颗数 / 按剂量 on every dose.
+- **Medicine choice after a partial save**: when a dose with a newly typed medicine saved but a side effect and the medicine-list refresh both failed, the editor collapsed the typed name and showed no medicine selected. The typed name now stays in “其他药物” until the list is read, then its own choice is selected; a retry still edits the saved dose without writing it or its side effects twice.
+- **Duplicate print caveat**: the printed wellbeing report showed two overlapping “not a cause” notes under side effects when preceding doses were listed; it now shows one.
+- **docs/115 wording**: “站主” → “本人” and “设置 → 偏好” → “设置 → 目标与隐私”.
+
 ## [Web 2.8.21] - 2026-12-09
 
 ### Added

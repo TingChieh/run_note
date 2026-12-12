@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { HealthDailySummaryRow } from '#lib/api/health-sync.ts';
-import { sideEffectPlan } from '#lib/api/wellbeing.ts';
+import { sideEffectPlan, stockChangeText, type Medication } from '#lib/api/wellbeing.ts';
 import { deviceHeadline, deviceMetrics } from '#lib/components/wellbeing-device-metrics.ts';
 
 describe('sideEffectPlan', () => {
@@ -67,6 +67,43 @@ describe('uploaded daily health summaries', () => {
   it('heads a day without steps, sleep or resting heart rate with what it has', () => {
     expect(deviceHeadline({ ...empty, weight_kg: 60, body_fat_pct: 18.2, vo2_max_ml_kg_min: 50 })).toBe(
       '最大摄氧量 50 mL/kg/min · 体重 60 kg',
+    );
+  });
+});
+
+describe('stockChangeText', () => {
+  const med: Medication = {
+    id: '00000000-0000-4000-8000-000000000001',
+    name: '甲药',
+    count_unit: '颗',
+    pills_per_box: 28,
+    strength_amount: null,
+    strength_unit: null,
+    default_pills: 1,
+    regimen: 'scheduled',
+    side_effects: [],
+    dose_count: 1,
+    last_taken_at: null,
+    stock: null,
+  };
+
+  it("words the server's before and after, not the page's copy of the stock", () => {
+    // The page's own copy (stock: null) is ignored: before and after come from the response.
+    expect(stockChangeText('restock', { medication: med, before: 27, after: 55 })).toBe(
+      '已补货：甲药 原有 0 盒 27 颗（共 27 颗），现有 1 盒 27 颗（共 55 颗）',
+    );
+    expect(stockChangeText('count', { medication: med, before: null, after: 0 })).toBe(
+      '已盘点：甲药 原有 还没有记录库存，现有 已用完（0 颗）',
+    );
+  });
+
+  it('shows a count below zero as it is, and a medicine without a box size in plain units', () => {
+    expect(stockChangeText('count', { medication: med, before: -2, after: 10 })).toBe(
+      '已盘点：甲药 原有 -2 颗，现有 0 盒 10 颗（共 10 颗）',
+    );
+    const loose = { ...med, pills_per_box: null, count_unit: '片' };
+    expect(stockChangeText('restock', { medication: loose, before: 3.5, after: 13.5 })).toBe(
+      '已补货：甲药 原有 3.5 片，现有 13.5 片',
     );
   });
 });

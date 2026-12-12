@@ -673,16 +673,28 @@ export async function updateMedication(
   if (medication.id !== id) invalid();
   return medication;
 }
+/** A restock or count as the server applied it: the medicine now, and the pills on hand just before and after the change
+ * (read on the server while the medicine was locked, so another device's dose or restock in between is counted; null
+ * before the first stock entry). */
+export interface StockChange {
+  medication: Medication;
+  before: number | null;
+  after: number;
+}
+function parseStockChange(v: unknown, id: string): StockChange {
+  const medication = parseMedication(v);
+  const { stock_before: before, stock_after: after } = v as Record<string, unknown>;
+  if (medication.id !== id || !(before === null || finite(before)) || !finite(after)) invalid();
+  return { medication, before: before as number | null, after: after as number };
+}
 export async function restockMedication(
   id: string,
   boxes: number,
   pills: number,
   fetcher: typeof fetch = fetch,
-): Promise<Medication> {
+): Promise<StockChange> {
   checkId(id);
-  const medication = parseMedication(await write(`/medications/${id}/stock`, 'POST', { boxes, pills }, fetcher));
-  if (medication.id !== id) invalid();
-  return medication;
+  return parseStockChange(await write(`/medications/${id}/stock`, 'POST', { boxes, pills }, fetcher), id);
 }
 /** A stocktake: what is on the shelf now. The server stores the difference. */
 export async function countMedication(
@@ -690,11 +702,9 @@ export async function countMedication(
   boxes: number,
   pills: number,
   fetcher: typeof fetch = fetch,
-): Promise<Medication> {
+): Promise<StockChange> {
   checkId(id);
-  const medication = parseMedication(await write(`/medications/${id}/stock/count`, 'POST', { boxes, pills }, fetcher));
-  if (medication.id !== id) invalid();
-  return medication;
+  return parseStockChange(await write(`/medications/${id}/stock/count`, 'POST', { boxes, pills }, fetcher), id);
 }
 export async function batchDoses(
   input: {
@@ -958,6 +968,18 @@ export function stockText(med: Pick<Medication, 'count_unit' | 'stock'>): string
   return stock.boxes !== null && stock.loose_pills !== null
     ? `${stock.boxes} 盒 ${trim(stock.loose_pills, 2)} ${med.count_unit}（共 ${total}）`
     : total;
+}
+/** "已补货：甲药 原有 1 盒 0 颗（共 28 颗），现有 …", from the counts the server read under its lock, not the list this page
+ * loaded earlier (another device may have logged a dose since). A count below zero is shown as it is. */
+export function stockChangeText(kind: 'restock' | 'count', change: StockChange): string {
+  const med = change.medication;
+  const shelf = (pills: number | null) => {
+    if (pills === null || pills < 0) return pills === null ? '还没有记录库存' : pillsText(pills, med.count_unit);
+    const boxes = med.pills_per_box ? Math.floor(pills / med.pills_per_box) : null;
+    const loose = boxes === null ? null : Math.round((pills - boxes * med.pills_per_box!) * 100) / 100;
+    return stockText({ count_unit: med.count_unit, stock: { pills, boxes, loose_pills: loose } as Stock });
+  };
+  return `${kind === 'restock' ? '已补货' : '已盘点'}：${med.name} 原有 ${shelf(change.before)}，现有 ${shelf(change.after)}`;
 }
 export function shortDay(iso: string): string {
   const [, month, day] = iso.split('-');

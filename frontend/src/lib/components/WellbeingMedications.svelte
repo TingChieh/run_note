@@ -23,6 +23,7 @@
     readMedications,
     restockMedication,
     shortDay,
+    stockChangeText,
     stockText,
     supplyText,
     timeLabel,
@@ -267,7 +268,7 @@
       let saved = f.id ? await updateMedication(f.id, draft) : await createMedication(draft);
       // "How many do I have now" at set-up time is a first count.
       if (!f.id && (whole(f.boxes) > 0 || whole(f.loose) > 0))
-        saved = await countMedication(saved.id, whole(f.boxes), whole(f.loose));
+        saved = (await countMedication(saved.id, whole(f.boxes), whole(f.loose))).medication;
       if (disposed) return;
       replace(saved);
       form = null;
@@ -359,15 +360,16 @@
         error = '请填写补了几盒或几颗';
         return;
       }
+      const kind = p.kind;
       void guard(async () => {
-        const saved =
-          p.kind === 'restock'
+        const change =
+          kind === 'restock'
             ? await restockMedication(med.id, whole(p.boxes), whole(p.pills))
             : await countMedication(med.id, whole(p.boxes), whole(p.pills));
         if (disposed) return;
-        replace(saved);
+        replace(change.medication);
         panel = null;
-        notice = `${p.kind === 'restock' ? '已补货' : '已盘点'}：${med.name} 原有 ${stockText(med)}，现有 ${stockText(saved)}`;
+        notice = stockChangeText(kind, change);
       });
       return;
     }
