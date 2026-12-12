@@ -277,11 +277,14 @@ def restock(
     # The row lock queues other restocks and counts of this medicine, so "before" is what this
     # change really started from, not what the client last saw.
     med = owned_medication(db, owner, identifier, lock=True)
-    before = _pills_on_hand(db, owner, med) if med.id in _sums(db, StockMovement, owner) else None
+    # Doses logged before the first stock entry still count against it, so "after" starts from
+    # the balance even when there is no "before" to report.
+    on_hand = _pills_on_hand(db, owner, med)
+    has_ledger = med.id in _sums(db, StockMovement, owner)
     added = _whole_pills(med, payload.boxes, payload.pills)
     db.add(StockMovement(user_id=owner, medication_id=med.id, kind="restock", pills=added))
     db.flush()
-    return _stock_change(db, owner, med, now, before, (before or ZERO) + added)
+    return _stock_change(db, owner, med, now, on_hand if has_ledger else None, on_hand + added)
 
 
 def count_stock(

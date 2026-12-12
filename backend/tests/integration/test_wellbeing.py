@@ -1368,6 +1368,14 @@ def test_restock_and_count_report_the_stock_they_started_from_not_the_clients_co
     assert raced.status_code == 200, raced.text
     assert (raced.json()["data"]["stock_before"], raced.json()["data"]["stock_after"]) == (40, 45)
     assert stock(a, med["id"])["pills"] == 45
+    # Pills logged before the first stock entry still count: no "before", and "after" is the
+    # balance the list shows, not just what was added.
+    early = post(a, "/medications", **med_body(name="先吃后补")).json()["data"]
+    post(
+        a, "/doses", medication_name="先吃后补", medication_id=early["id"], pills=2, taken_at=taken
+    )
+    opened = post(a, f"/medications/{early['id']}/stock", pills=10).json()["data"]
+    assert (opened["stock_before"], opened["stock_after"], opened["stock"]["pills"]) == (None, 8, 8)
     # Missing and foreign medicines stay 404 on both routes.
     for route in ("stock", "stock/count"):
         assert post(a, f"/medications/{uuid4()}/{route}", pills=1).status_code == 404
