@@ -1,5 +1,6 @@
 package com.tingchieh.runnote.data
 
+import java.math.RoundingMode
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.time.DayOfWeek
@@ -32,10 +33,16 @@ object CompanionFormatters {
     private fun oneDecimalFormatter(): DecimalFormat =
         DecimalFormat("#,##0.#", DecimalFormatSymbols(Locale.CHINA))
 
+    // Always one decimal ("8.0", not "8") and half-up like the Web's Intl formatter, so both
+    // platforms print the same figure and distances in a column line up.
+    private fun fixedOneDecimalFormatter(): DecimalFormat =
+        DecimalFormat("#,##0.0", DecimalFormatSymbols(Locale.CHINA)).apply { roundingMode = RoundingMode.HALF_UP }
+
+    /** A measured or stored distance in metres as kilometres with exactly one decimal. */
     fun formatDistanceValue(metres: Double?): String {
         if (metres == null || !metres.isFinite() || metres < 0.0) return MISSING_VALUE
         val km = metres / 1000.0
-        return oneDecimalFormatter().format(km)
+        return fixedOneDecimalFormatter().format(km)
     }
 
     fun formatDistanceKm(metres: Double?): String {
@@ -43,6 +50,7 @@ object CompanionFormatters {
         return if (value == MISSING_VALUE) MISSING_VALUE else "$value km"
     }
 
+    /** A goal the owner typed in kilometres: shown as typed, so 30 stays "30". */
     fun formatKilometresValue(km: Double?): String {
         if (km == null || !km.isFinite() || km < 0.0) return MISSING_VALUE
         return oneDecimalFormatter().format(km)

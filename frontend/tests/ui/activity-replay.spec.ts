@@ -26,7 +26,7 @@ async function openReplay(page: Page, override?: () => Promise<unknown>) {
 test('replay plays, pauses, seeks, changes speed and camera, and restarts after the end', async ({ page }) => {
   const { dialog, errors } = await openReplay(page);
   await expect(dialog.getByText('经过时间', { exact: true })).toBeVisible();
-  await expect(dialog.getByTestId('replay-distance')).toHaveText('0 km');
+  await expect(dialog.getByTestId('replay-distance')).toHaveText('0.0 km');
   await expect(dialog.getByTestId('replay-time')).toHaveText('0:00 / 13:35');
   const toggle = dialog.getByTestId('replay-toggle');
 

@@ -62,7 +62,7 @@ describe('trend chart option', () => {
     const [jan, feb, mar, apr] = series.data;
     expect(jan.itemStyle.color).toBe('#17745c');
     expect(jan.itemStyle.opacity).toBe(1);
-    expect(jan.label.formatter()).toBe('12');
+    expect(jan.label.formatter()).toBe('12.0');
     expect(feb.label).toBeUndefined();
     expect(mar.itemStyle.color).toBe('#e0ab00');
     expect(mar.label.fontWeight).toBe(700);

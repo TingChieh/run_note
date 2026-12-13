@@ -66,7 +66,7 @@ describe('monthly chart option', () => {
     const distance: any = monthlyChartOption(months, 'distance', colors, true);
     expect(distance.tooltip.formatter([{ dataIndex: 2 }])).toBe('2026-02\n里程 30.5 km\n3 次 · 配速 5:30 /km');
     const pace: any = monthlyChartOption(months, 'pace', colors, true);
-    expect(pace.tooltip.formatter([{ dataIndex: 1 }])).toBe('2026-01\n配速 —（无可靠配速）\n0 次 · 里程 0 km');
+    expect(pace.tooltip.formatter([{ dataIndex: 1 }])).toBe('2026-01\n配速 —（无可靠配速）\n0 次 · 里程 0.0 km');
     expect(pace.tooltip.formatter([])).toBe('');
   });
   it('draws Editorial Receipt square bars with receipt yellow peak and contrast outline on light paper', () => {
