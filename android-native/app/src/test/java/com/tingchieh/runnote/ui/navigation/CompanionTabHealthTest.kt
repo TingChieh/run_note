@@ -16,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
@@ -31,6 +32,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
@@ -501,7 +503,9 @@ class CompanionTabHealthTest {
         // 2. From Records: select category filter, open Footprints from top bar, pop back -> Records keeps filter
         composeRule.onNodeWithTag("nav_tab_activities").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("category_chip_长距离").performClick()
+        composeRule.onNodeWithTag("records_filter_action").performClick()
+        composeRule.onNodeWithTag("filter_sheet_category_长距离").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.onNodeWithTag("filter_sheet_done").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("activity_row_act-02").assertIsDisplayed()
         composeRule.onNodeWithTag("activity_row_act-01").assertDoesNotExist()

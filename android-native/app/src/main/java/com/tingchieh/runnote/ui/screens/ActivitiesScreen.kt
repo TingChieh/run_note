@@ -54,6 +54,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -110,6 +111,8 @@ fun ActivitiesScreen(
     lastSyncLabel: String? = null,
     showFilterSheet: Boolean = false,
     onDismissFilterSheet: () -> Unit = {},
+    /** Opens the filter sheet (the shell's top-bar action); the active-filter chips use it too. */
+    onOpenFilters: () -> Unit = {},
     onDismissRefreshError: (Long) -> Unit = {},
     externalSnackbarManaged: Boolean = false,
     scrollToTopTrigger: Int = 0,
@@ -232,9 +235,7 @@ fun ActivitiesScreen(
                         RecordsFilterSection(
                             state = state,
                             horizontalMargin = horizontalMargin,
-                            onSelectCategory = onSelectCategory,
-                            onSelectMonth = onSelectMonth,
-                            onOpenMonthPicker = { showMonthPicker = true },
+                            onOpenFilters = onOpenFilters,
                             onClearFilters = onClearFilters,
                         )
                     }
@@ -419,138 +420,79 @@ private fun RecordsOfflineBanner(
     )
 }
 
+/**
+ * The filters in force, shown only while any is: one selected chip per filter (tapping it opens
+ * the filter sheet), the matching count and a way to clear them. Choosing filters lives in the
+ * sheet behind the top-bar action, so the list is not led by two rows of chips.
+ */
 @Composable
 private fun RecordsFilterSection(
     state: ActivitiesUiState,
     horizontalMargin: Dp,
-    onSelectCategory: (String?) -> Unit,
-    onSelectMonth: (ActivitiesMonthFilter) -> Unit,
-    onOpenMonthPicker: () -> Unit,
+    onOpenFilters: () -> Unit,
     onClearFilters: () -> Unit,
 ) {
+    if (!state.hasActiveFilter) return
     val scheme = MaterialTheme.colorScheme
-    Column(
+    val monthLabel = ActivitiesFilterSupport.formatMonthSummaryLabel(state.selectedMonth, state.referenceMonth)
+    val showCount = !state.isInitialLoading && state.errorMessage == null
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(
-                top = RunNoteTheme.androidSpacing.space2,
-                bottom = RunNoteTheme.androidSpacing.space2,
-            )
+            .padding(start = horizontalMargin, top = RunNoteTheme.androidSpacing.space2, end = horizontalMargin)
             .testTag("activities_filter_section"),
-        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Category chips row (shown when categories exist or a category is active)
-        val displayedCategories = remember(state.categories, state.selectedCategory) {
-            displayedCategoriesFor(state.categories, state.selectedCategory)
-        }
-        if (displayedCategories.isNotEmpty()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = horizontalMargin)
-                    .testTag("activities_category_row"),
-                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
-            ) {
-                RunNoteFilterChip(
-                    label = "全部",
-                    selected = state.selectedCategory == null,
-                    onClick = { onSelectCategory(null) },
-                    modifier = Modifier.testTag("category_chip_all"),
-                )
-                displayedCategories.forEach { category ->
-                    RunNoteFilterChip(
-                        label = category,
-                        selected = state.selectedCategory == category,
-                        onClick = { onSelectCategory(category) },
-                        modifier = Modifier.testTag("category_chip_$category"),
-                    )
-                }
-            }
-        }
-
-        // Month chips row: 全部 / 本月 / 上月 / 选择月份
         Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = horizontalMargin)
-                .testTag("activities_month_row"),
+                .weight(1f)
+                .horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
         ) {
-            RunNoteFilterChip(
-                label = "全部",
-                selected = state.selectedMonth is ActivitiesMonthFilter.All,
-                onClick = { onSelectMonth(ActivitiesMonthFilter.All) },
-                modifier = Modifier.testTag("month_chip_all"),
-            )
-            RunNoteFilterChip(
-                label = "本月",
-                selected = state.selectedMonth is ActivitiesMonthFilter.CurrentMonth,
-                onClick = { onSelectMonth(ActivitiesMonthFilter.CurrentMonth) },
-                modifier = Modifier.testTag("month_chip_current"),
-            )
-            RunNoteFilterChip(
-                label = "上月",
-                selected = state.selectedMonth is ActivitiesMonthFilter.LastMonth,
-                onClick = { onSelectMonth(ActivitiesMonthFilter.LastMonth) },
-                modifier = Modifier.testTag("month_chip_last"),
-            )
-            RunNoteFilterChip(
-                label = ActivitiesFilterSupport.formatPickedChipLabel(state.selectedMonth),
-                selected = state.selectedMonth is ActivitiesMonthFilter.Picked,
-                onClick = onOpenMonthPicker,
-                modifier = Modifier.testTag("month_chip_pick"),
-            )
-        }
-
-        // Result count + clear action
-        if (!state.isInitialLoading && state.errorMessage == null) {
-            val countText = buildResultCountText(state)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = horizontalMargin),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
+            state.selectedCategory?.takeIf { it.isNotBlank() }?.let { category ->
+                RunNoteFilterChip(
+                    label = category,
+                    selected = true,
+                    onClick = onOpenFilters,
+                    modifier = Modifier.testTag("category_chip_$category"),
+                )
+            }
+            monthLabel?.let { label ->
+                RunNoteFilterChip(
+                    label = label,
+                    selected = true,
+                    onClick = onOpenFilters,
+                    modifier = Modifier.testTag("month_chip_active"),
+                )
+            }
+            if (showCount) {
                 Text(
-                    text = countText,
+                    text = buildResultCountText(state),
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("activities_result_count"),
+                    maxLines = 1,
+                    modifier = Modifier.testTag("activities_result_count"),
                 )
-                if (state.hasActiveFilter) {
-                    RunNoteButton(
-                        text = "清除筛选",
-                        onClick = onClearFilters,
-                        emphasis = RunNoteButtonEmphasis.Text,
-                        modifier = Modifier.testTag("activities_clear_filters"),
-                    )
-                }
             }
         }
+        RunNoteButton(
+            text = "清除",
+            onClick = onClearFilters,
+            emphasis = RunNoteButtonEmphasis.Text,
+            modifier = Modifier
+                .testTag("activities_clear_filters")
+                .semantics { contentDescription = "清除筛选" },
+        )
     }
 }
 
-internal fun buildResultCountText(state: ActivitiesUiState): String {
-    val countPart = if (state.hasExactTotal && state.total >= state.items.size) {
+internal fun buildResultCountText(state: ActivitiesUiState): String =
+    if (state.hasExactTotal && state.total >= state.items.size) {
         "共 ${state.total} 次"
     } else {
         "已加载 ${state.items.size} 次"
     }
-    val parts = buildList {
-        add(countPart)
-        state.selectedCategory?.takeIf { it.isNotBlank() }?.let { add(it) }
-        ActivitiesFilterSupport.formatMonthSummaryLabel(state.selectedMonth, state.referenceMonth)
-            ?.let { add(it) }
-    }
-    return parts.joinToString(" · ")
-}
 
 @Composable
 private fun StickyMonthHeader(
