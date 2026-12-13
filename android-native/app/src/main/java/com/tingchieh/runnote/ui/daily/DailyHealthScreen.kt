@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,8 +33,10 @@ import androidx.compose.ui.res.painterResource
 import com.tingchieh.runnote.R
 import com.tingchieh.runnote.health.HealthMetric
 import com.tingchieh.runnote.health.HealthReading
+import com.tingchieh.runnote.ui.components.RunNoteCard
 import com.tingchieh.runnote.ui.components.RunNoteListRow
 import com.tingchieh.runnote.ui.components.RunNoteSectionHeader
+import com.tingchieh.runnote.ui.components.RunNoteSurfaceLevel
 import com.tingchieh.runnote.ui.health.HEALTH_PRIVACY_LINE
 import com.tingchieh.runnote.ui.health.HealthContent
 import com.tingchieh.runnote.ui.health.HealthContentActions
@@ -127,9 +130,9 @@ fun DailyHealthScreen(
     ) {
         val expanded = maxWidth >= RunNoteTheme.dimens.windowWidthExpandedMin
         val margin = if (maxWidth >= RunNoteTheme.dimens.windowWidthMediumMin) {
-            RunNoteTheme.layout.appPageMarginTablet
+            RunNoteTheme.dimens.pageMarginMedium
         } else {
-            RunNoteTheme.layout.appPageMarginPhone
+            RunNoteTheme.dimens.pageMarginCompact
         }
         val maxContent = if (expanded) RunNoteTheme.layout.contentMaxWidth else RunNoteTheme.dimens.contentMaxWidthSingle
         val sectionSpacing = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space6)
@@ -149,7 +152,6 @@ fun DailyHealthScreen(
             val column = Modifier.widthIn(max = maxContent).fillMaxWidth()
             HealthDateBar(
                 label = dailyDateLabel(state.date, state.today),
-                caption = "可查看最近 ${state.earliest.until(state.today).days + 1} 天",
                 canGoPrevious = state.canGoPrevious,
                 canGoNext = state.canGoNext,
                 isToday = state.isToday,
@@ -182,10 +184,13 @@ fun DailyHealthScreen(
                     }
                 }
             } else {
+                // Without Health Connect on this device the section is only a notice; the check-in leads.
+                val healthLeads = health != HealthUiState.Unsupported
                 Column(modifier = column, verticalArrangement = sectionSpacing) {
-                    HealthConnectSection(health, actions, zone)
+                    if (healthLeads) HealthConnectSection(health, actions, zone)
                     WellbeingSection(state, sleepHint, actions)
                     JournalEntryRows(state, actions)
+                    if (!healthLeads) HealthConnectSection(health, actions, zone)
                     CloudHealthSection(state, health, actions)
                 }
             }
@@ -233,7 +238,7 @@ private fun JournalEntryRows(state: DailyUiState, actions: DailyHealthActions) {
         actions.onOpenReport?.let { JournalEntry("report", "总结", "阶段总结 · 对比上一段 · 导出 CSV", it) },
     )
     if (entries.isEmpty()) return
-    Column(modifier = Modifier.fillMaxWidth()) {
+    RunNoteCard(level = RunNoteSurfaceLevel.Low, contentPadding = PaddingValues()) {
         entries.forEachIndexed { index, entry ->
             RunNoteListRow(
                 headline = entry.title,

@@ -117,9 +117,11 @@ class MedicationsScreenUiTest {
         compose.onNodeWithContentDescription("记录现在吃了 1.5 颗 合成药A").performScrollTo().performClick()
         compose.onNodeWithContentDescription("给 合成药A 补货").performScrollTo().performClick()
         compose.onNodeWithContentDescription("盘点 合成药A").performScrollTo().performClick()
-        compose.onNodeWithContentDescription("补录 合成药A 多天记录").performScrollTo().performClick()
-        compose.onNodeWithContentDescription("编辑药物 合成药A").performScrollTo().performClick()
-        compose.onNodeWithContentDescription("移除药物 合成药A").performScrollTo().performClick()
+        // The less frequent actions sit in the card's overflow menu.
+        listOf("补录 合成药A 多天记录", "编辑药物 合成药A", "移除药物 合成药A").forEach { item ->
+            compose.onNodeWithContentDescription("更多操作 合成药A").performScrollTo().performClick()
+            compose.onNodeWithContentDescription(item).performClick()
+        }
         // No usual pill count: one tap logs one.
         compose.onNodeWithContentDescription("记录现在吃了 1 片 ${fixtureMedB.name}").performScrollTo().assertExists()
         assertEquals(

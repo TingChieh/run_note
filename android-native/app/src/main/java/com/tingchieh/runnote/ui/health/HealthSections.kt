@@ -159,12 +159,13 @@ private const val SINGLE_COLUMN_FONT_SCALE = 1.3f
 /** Full-width tiles: their detail lines do not fit half a phone. */
 private val WIDE_METRICS = setOf(HealthMetric.SLEEP, HealthMetric.EXERCISE_SESSIONS)
 
-/** Previous / next day and a jump back to today; days outside the readable window are disabled. */
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * Previous / next day, plus a jump back to today from any earlier day; the arrows disable at the
+ * edges of the readable window.
+ */
 @Composable
 fun HealthDateBar(
     label: String,
-    caption: String,
     canGoPrevious: Boolean,
     canGoNext: Boolean,
     isToday: Boolean,
@@ -209,16 +210,11 @@ fun HealthDateBar(
                 modifier = Modifier.testTag("${tagPrefix}_next_day"),
             )
         }
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
-            itemVerticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(text = caption, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+        if (!isToday) {
             RunNoteButton(
-                text = "今天",
+                text = "回到今天",
                 onClick = onToday,
                 emphasis = RunNoteButtonEmphasis.Text,
-                enabled = !isToday,
                 modifier = Modifier.testTag("${tagPrefix}_today"),
             )
         }
@@ -311,9 +307,10 @@ fun HealthContent(
         val onAction: () -> Unit = { action?.let(actions::run) }
         when (state) {
             HealthUiState.Checking -> RunNoteSkeletonBlock(lineCount = 4, modifier = Modifier.testTag("health_loading"))
-            HealthUiState.Unsupported -> RunNoteEmptyState(
-                title = "此设备不支持 Health Connect",
-                description = "其余 RunNote 功能不受影响。",
+            // Nothing here can change on this device, so a one-line notice instead of a full empty state.
+            HealthUiState.Unsupported -> RunNoteInlineBanner(
+                message = "此设备不支持 Health Connect，其余功能不受影响。",
+                tone = RunNoteBannerTone.Info,
                 actionLabel = action?.label,
                 onAction = onAction,
                 modifier = Modifier.testTag("health_unsupported"),

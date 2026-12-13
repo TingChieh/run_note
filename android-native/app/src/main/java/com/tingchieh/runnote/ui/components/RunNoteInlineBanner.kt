@@ -56,6 +56,8 @@ fun RunNoteInlineBanner(
     modifier: Modifier = Modifier,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
+    actionEnabled: Boolean = true,
+    actionModifier: Modifier = Modifier,
 ) {
     val fixed = RunNoteTheme.fixed
     val scheme = MaterialTheme.colorScheme
@@ -135,7 +137,9 @@ fun RunNoteInlineBanner(
                         text = actionLabel,
                         onClick = onAction,
                         emphasis = RunNoteButtonEmphasis.Text,
+                        enabled = actionEnabled,
                         danger = tone == RunNoteBannerTone.Error,
+                        modifier = actionModifier,
                     )
                 }
             }

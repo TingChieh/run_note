@@ -135,6 +135,8 @@ fun RunNoteSectionHeader(
     compact: Boolean = false,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
+    actionEnabled: Boolean = true,
+    actionModifier: Modifier = Modifier,
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -154,6 +156,8 @@ fun RunNoteSectionHeader(
                 text = actionLabel,
                 onClick = onAction,
                 emphasis = RunNoteButtonEmphasis.Text,
+                enabled = actionEnabled,
+                modifier = actionModifier,
             )
         }
     }

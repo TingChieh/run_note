@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -31,25 +32,25 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
-import com.tingchieh.runnote.ui.components.PerforatedDivider
-import com.tingchieh.runnote.ui.components.RunNoteSecondaryButton
+import com.tingchieh.runnote.R
+import com.tingchieh.runnote.ui.components.RunNoteIconAction
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 import com.tingchieh.runnote.wellbeing.Symptom
 
 /** One side-effect name, in the error tone with a border so it does not depend on colour alone. */
 @Composable
 private fun EffectTag(text: String, modifier: Modifier = Modifier) {
-    val colors = RunNoteTheme.colors
+    val fixed = RunNoteTheme.fixed
     Text(
         text = text,
-        style = RunNoteTheme.typography.caption,
-        color = colors.statusError,
+        style = MaterialTheme.typography.bodySmall,
+        color = fixed.onErrorContainer,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = modifier
-            .border(RunNoteTheme.borders.hairline, colors.statusErrorBorder, RunNoteTheme.shapes.pill)
-            .background(colors.statusErrorSoft, RunNoteTheme.shapes.pill)
-            .padding(horizontal = RunNoteTheme.spacing.space2),
+            .border(RunNoteTheme.borders.hairline, fixed.errorBorder, RunNoteTheme.androidShapes.full)
+            .background(fixed.errorContainer, RunNoteTheme.androidShapes.full)
+            .padding(horizontal = RunNoteTheme.androidSpacing.space2),
     )
 }
 
@@ -62,9 +63,9 @@ private fun EffectTag(text: String, modifier: Modifier = Modifier) {
 @Composable
 private fun OneLineEffectTags(names: List<String>, onHidden: (Int) -> Unit, modifier: Modifier = Modifier) {
     val measurer = rememberTextMeasurer()
-    val style = LocalTextStyle.current.merge(RunNoteTheme.typography.caption)
-    val gapDp = RunNoteTheme.spacing.space1
-    val padDp = RunNoteTheme.spacing.space2
+    val style = LocalTextStyle.current.merge(MaterialTheme.typography.bodySmall)
+    val gapDp = RunNoteTheme.androidSpacing.space1
+    val padDp = RunNoteTheme.androidSpacing.space2
     SubcomposeLayout(modifier = modifier.testTag("medications_dose_effects_line")) { constraints ->
         val gap = gapDp.roundToPx()
         val max = constraints.maxWidth
@@ -136,8 +137,8 @@ internal fun DoseEffectTags(doseId: String, names: List<String>, enabled: Boolea
     Column(modifier = modifier, verticalArrangement = Arrangement.Center) {
         if (expanded) {
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space1),
-                verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space1),
+                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
+                verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
             ) {
                 names.forEach { EffectTag(it, Modifier.testTag("medications_dose_effect_tag")) }
                 EffectTag("收起", Modifier.testTag("medications_dose_effect_fold"))
@@ -155,39 +156,35 @@ internal fun DoseEffectTags(doseId: String, names: List<String>, enabled: Boolea
 @Composable
 internal fun LooseSymptoms(rows: List<Symptom>, busy: Boolean, onDelete: (String) -> Unit) {
     if (rows.isEmpty()) return
-    val colors = RunNoteTheme.colors
     Column(
         modifier = Modifier.fillMaxWidth().testTag("medications_loose_symptoms"),
-        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space1),
+        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
     ) {
-        PerforatedDivider()
         Text(
             text = "没有关联到某次服药的副作用",
-            style = RunNoteTheme.typography.labelSemibold,
-            color = colors.textDefault,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.semantics { heading() },
         )
         rows.forEach { row ->
             Row(
                 modifier = Modifier.fillMaxWidth().testTag("medications_loose_symptom"),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2),
+                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
             ) {
                 Text(
                     text = row.symptom,
-                    style = RunNoteTheme.typography.body,
-                    color = colors.textDefault,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f),
                 )
-                RunNoteSecondaryButton(
-                    text = "删除",
+                RunNoteIconAction(
+                    iconRes = R.drawable.ic_rn_delete,
+                    contentDescription = "删除副作用记录 ${row.symptom}",
                     onClick = { onDelete(row.id) },
                     enabled = !busy,
-                    danger = true,
-                    modifier = Modifier
-                        .weight(0.4f)
-                        .testTag("medications_loose_symptom_delete")
-                        .semantics { contentDescription = "删除副作用记录 ${row.symptom}" },
+                    tint = RunNoteTheme.fixed.error,
+                    modifier = Modifier.testTag("medications_loose_symptom_delete"),
                 )
             }
         }

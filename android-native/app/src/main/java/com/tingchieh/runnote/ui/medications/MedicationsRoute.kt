@@ -35,6 +35,7 @@ fun MedicationsRoute(
         actions = MedicationsActions(
             onPreviousDay = viewModel::previousDay,
             onNextDay = viewModel::nextDay,
+            onToday = { viewModel.selectDate(state.today) },
             onRetry = viewModel::retry,
             onDismissMessage = viewModel::dismissMessage,
             onAddMedication = viewModel::openAddMedication,

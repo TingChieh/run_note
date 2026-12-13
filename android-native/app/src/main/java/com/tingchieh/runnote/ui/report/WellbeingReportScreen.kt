@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,15 +26,12 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import com.tingchieh.runnote.ui.components.FeedbackTone
 import com.tingchieh.runnote.ui.components.RunNoteButton
 import com.tingchieh.runnote.ui.components.RunNoteButtonEmphasis
-import com.tingchieh.runnote.ui.components.RunNoteCard
-import com.tingchieh.runnote.ui.components.RunNoteFeedbackState
-import com.tingchieh.runnote.ui.components.RunNoteSegmentOption
-import com.tingchieh.runnote.ui.components.RunNoteSegmentedSelector
+import com.tingchieh.runnote.ui.components.RunNoteEmptyState
+import com.tingchieh.runnote.ui.components.RunNoteErrorState
+import com.tingchieh.runnote.ui.components.RunNoteFilterChip
 import com.tingchieh.runnote.ui.components.RunNoteSkeletonBlock
-import com.tingchieh.runnote.ui.components.RunNoteSurfaceLevel
 import com.tingchieh.runnote.ui.components.RunNoteTextField
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 import com.tingchieh.runnote.wellbeing.WellbeingCsvKind
@@ -55,32 +54,24 @@ data class WellbeingReportActions(
     val onRetryExport: () -> Unit = {},
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WellbeingReportScreen(
     state: WellbeingReportUiState,
     actions: WellbeingReportActions,
     modifier: Modifier = Modifier,
 ) {
-    val colors = RunNoteTheme.colors
-    val modeOptions = WellbeingReportRangeMode.entries.map { mode ->
-        RunNoteSegmentOption(
-            value = mode,
-            label = mode.label,
-            testTag = "report_range_${mode.days?.toString() ?: "custom"}",
-        )
-    }
-
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.surfaceBackground)
+            .background(MaterialTheme.colorScheme.surface)
             .testTag("wellbeing_report_screen"),
     ) {
         val expanded = maxWidth >= RunNoteTheme.dimens.windowWidthExpandedMin
         val margin = if (maxWidth >= RunNoteTheme.dimens.windowWidthMediumMin) {
-            RunNoteTheme.layout.appPageMarginTablet
+            RunNoteTheme.dimens.pageMarginMedium
         } else {
-            RunNoteTheme.layout.appPageMarginPhone
+            RunNoteTheme.dimens.pageMarginCompact
         }
         val maxContent = if (expanded) {
             RunNoteTheme.layout.contentMaxWidth
@@ -92,36 +83,36 @@ fun WellbeingReportScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = margin, vertical = RunNoteTheme.spacing.space4),
+                .padding(horizontal = margin, vertical = RunNoteTheme.androidSpacing.space4),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space4),
+            verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space4),
         ) {
             val column = Modifier.widthIn(max = maxContent).fillMaxWidth()
 
-            Text(
-                text = REPORT_PRIVACY_SUMMARY,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.textMuted,
-                modifier = column.testTag("report_privacy"),
-            )
-
-            RunNoteCard(
-                level = RunNoteSurfaceLevel.Low,
-                bordered = true,
+            Column(
                 modifier = column.testTag("report_controls_card"),
+                verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
             ) {
-                RunNoteSegmentedSelector(
-                    options = modeOptions,
-                    selectedValue = state.selectedMode,
-                    onSelect = actions.onSelectMode,
-                    modifier = Modifier.testTag("report_range_selector"),
-                )
+                // Four periods do not fit one segmented row on a phone; chips wrap instead of stacking.
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth().testTag("report_range_selector"),
+                    horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
+                ) {
+                    WellbeingReportRangeMode.entries.forEach { mode ->
+                        RunNoteFilterChip(
+                            label = mode.label,
+                            selected = mode == state.selectedMode,
+                            onClick = { actions.onSelectMode(mode) },
+                            modifier = Modifier.testTag("report_range_${mode.days?.toString() ?: "custom"}"),
+                        )
+                    }
+                }
 
                 if (state.selectedMode == WellbeingReportRangeMode.CUSTOM) {
                     if (expanded) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space3),
+                            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
                         ) {
                             CustomDateInput(
                                 value = state.customStartText,
@@ -169,7 +160,7 @@ fun WellbeingReportScreen(
                         Text(
                             text = err,
                             style = MaterialTheme.typography.bodySmall,
-                            color = colors.statusError,
+                            color = RunNoteTheme.fixed.error,
                             modifier = Modifier
                                 .semantics { liveRegion = LiveRegionMode.Polite }
                                 .testTag("report_custom_range_error"),
@@ -187,28 +178,12 @@ fun WellbeingReportScreen(
                     )
                 }
 
-                RunNoteButton(
-                    text = if (state.loading) "生成中…" else "重新生成",
-                    onClick = actions.onRegenerate,
-                    emphasis = RunNoteButtonEmphasis.Outlined,
-                    enabled = !state.loading,
-                    fullWidth = true,
-                    modifier = Modifier.testTag("report_regenerate"),
-                )
-
-                Text(
-                    text = REPORT_CAVEAT,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textMuted,
-                    modifier = Modifier.testTag("report_caveat_disclaimer"),
-                )
             }
 
             if (state.unavailableMessage != null) {
-                RunNoteFeedbackState(
+                RunNoteEmptyState(
                     title = "总结不可用",
-                    detail = state.unavailableMessage,
-                    tone = FeedbackTone.Info,
+                    description = state.unavailableMessage,
                     actionLabel = "重新检查",
                     onAction = actions.onRetry,
                     modifier = column.testTag("report_unavailable"),
@@ -233,10 +208,9 @@ fun WellbeingReportScreen(
                         append(state.errorMessage)
                     }
                 }
-                RunNoteFeedbackState(
+                RunNoteErrorState(
                     title = if (state.offline) "暂时无法连接服务器" else "生成总结失败",
-                    detail = detail,
-                    tone = FeedbackTone.Error,
+                    description = detail,
                     actionLabel = "重试",
                     onAction = actions.onRetry,
                     modifier = column.testTag("report_error"),
@@ -252,7 +226,7 @@ fun WellbeingReportScreen(
                         .semantics { liveRegion = LiveRegionMode.Polite }
                         .testTag("report_refreshing"),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2),
+                    horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
                 ) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(RunNoteTheme.iconSizes.stepper),
@@ -262,20 +236,24 @@ fun WellbeingReportScreen(
                     Text(
                         text = "正在生成 ${state.requestedStart} 至 ${state.requestedEnd} 的总结…（当前显示 ${report.start} 至 ${report.end}）",
                         style = MaterialTheme.typography.bodySmall,
-                        color = colors.textMuted,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
 
             Column(
                 modifier = column.testTag("report_summary"),
-                verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space1),
+                verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
             ) {
-                Text(
-                    text = "${report.start} 至 ${report.end}（共 ${report.coverage.daysInRange} 天，${report.timezone}）· 生成于 ${report.generatedOn}",
-                    style = RunNoteTheme.typography.labelSemibold,
-                    color = colors.textDefault,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "${report.start} 至 ${report.end}（共 ${report.coverage.daysInRange} 天，${report.timezone}）· 生成于 ${report.generatedOn}",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    RegenerateButton(state.loading, actions.onRegenerate)
+                }
                 val comparisonText = if (state.previousReport != null) {
                     "涨跌箭头与紧邻的前 ${report.coverage.daysInRange} 天（${state.previousReport.start} 至 ${state.previousReport.end}）相比。"
                 } else {
@@ -284,7 +262,7 @@ fun WellbeingReportScreen(
                 Text(
                     text = "${report.coverage.daysWithEntry} 天填写了状态，${report.coverage.daysWithoutEntry} 天未填写。$comparisonText",
                     style = MaterialTheme.typography.bodySmall,
-                    color = colors.textMuted,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
 
@@ -343,7 +321,38 @@ fun WellbeingReportScreen(
                 onRetryExport = actions.onRetryExport,
                 modifier = column,
             )
+            ReportFooter(column)
         }
+    }
+}
+
+@Composable
+private fun RegenerateButton(loading: Boolean, onRegenerate: () -> Unit) {
+    RunNoteButton(
+        text = if (loading) "生成中…" else "重新生成",
+        onClick = onRegenerate,
+        emphasis = RunNoteButtonEmphasis.Text,
+        enabled = !loading,
+        modifier = Modifier.testTag("report_regenerate"),
+    )
+}
+
+/** What the report is and is not, and who can see it; after the content it describes. */
+@Composable
+private fun ReportFooter(modifier: Modifier) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2)) {
+        Text(
+            text = REPORT_CAVEAT,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("report_caveat_disclaimer"),
+        )
+        Text(
+            text = REPORT_PRIVACY_SUMMARY,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("report_privacy"),
+        )
     }
 }
 

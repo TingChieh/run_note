@@ -21,7 +21,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import com.tingchieh.runnote.health.HealthPolicy
 import com.tingchieh.runnote.ui.components.RunNoteButton
 import com.tingchieh.runnote.ui.components.RunNoteButtonEmphasis
 import com.tingchieh.runnote.ui.navigation.runNoteScrollBottomPadding
@@ -65,9 +64,9 @@ fun HealthScreen(
             .background(MaterialTheme.colorScheme.surface)
             .verticalScroll(scrollState)
             .padding(
-                start = RunNoteTheme.layout.appPageMarginPhone,
+                start = RunNoteTheme.dimens.pageMarginCompact,
                 top = RunNoteTheme.androidSpacing.space4,
-                end = RunNoteTheme.layout.appPageMarginPhone,
+                end = RunNoteTheme.dimens.pageMarginCompact,
                 bottom = runNoteScrollBottomPadding(),
             )
             .testTag("health_screen"),
@@ -86,7 +85,6 @@ fun HealthScreen(
         (state as? HealthUiState.Ready)?.let { ready ->
             HealthDateBar(
                 label = healthDateLabel(ready.date, ready.today),
-                caption = "可查看最近 ${HealthPolicy.HISTORY_DAYS + 1} 天",
                 canGoPrevious = ready.canGoPrevious,
                 canGoNext = ready.canGoNext,
                 isToday = ready.date == ready.today,

@@ -71,7 +71,6 @@ fun WellbeingSideEffectsCard(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = RunNoteTheme.colors
     val fixed = RunNoteTheme.fixed
     val reduceMotion = RunNoteTheme.reduceMotion
     val withWeekdays = series.size > 7
@@ -91,37 +90,36 @@ fun WellbeingSideEffectsCard(
 
     RunNoteCard(
         level = RunNoteSurfaceLevel.Low,
-        bordered = true,
         modifier = modifier.testTag("trends_side_effects_card"),
     ) {
         Text(
             text = "副作用",
             style = MaterialTheme.typography.titleMedium,
-            color = colors.textDefault,
+            color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.semantics { heading() },
         )
         Text(
             text = "近 ${series.size} 天，选一天查看那天的副作用",
             style = MaterialTheme.typography.bodySmall,
-            color = colors.textMuted,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("trends_side_effects_calendar"),
-            verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space1),
+            verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
         ) {
             if (withWeekdays) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space1),
+                    horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
                 ) {
                     WEEKDAY_HEADERS.forEach { dayName ->
                         Text(
                             text = dayName,
                             style = MaterialTheme.typography.labelSmall,
-                            color = colors.textMuted,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
                             modifier = Modifier
                                 .weight(1f)
@@ -134,7 +132,7 @@ fun WellbeingSideEffectsCard(
             rows.forEach { weekRow ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space1),
+                    horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
                 ) {
                     weekRow.forEach { day ->
                         if (day == null) {
@@ -181,7 +179,7 @@ fun WellbeingSideEffectsCard(
                 val relative = endDate?.let { WellbeingChartSpec.relativeDayLabel(day, it) }.orEmpty()
                 Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2),
+                    verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -191,13 +189,13 @@ fun WellbeingSideEffectsCard(
                         Text(
                             text = "${day.monthValue} 月 ${day.dayOfMonth} 日",
                             style = MaterialTheme.typography.titleSmall,
-                            color = colors.textDefault,
+                            color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.testTag("trends_side_effects_selected_date"),
                         )
                         Text(
                             text = "周${WellbeingChartSpec.weekdayChar(day.dayOfWeek)} · $relative",
                             style = MaterialTheme.typography.bodySmall,
-                            color = colors.textMuted,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
 
@@ -206,7 +204,7 @@ fun WellbeingSideEffectsCard(
                             Text(
                                 text = dayError,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = colors.statusError,
+                                color = RunNoteTheme.fixed.error,
                                 modifier = Modifier.testTag("trends_side_effects_error"),
                             )
                             RunNoteButton(
@@ -220,7 +218,7 @@ fun WellbeingSideEffectsCard(
                             Text(
                                 text = "正在读取…",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = colors.textMuted,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.testTag("trends_side_effects_loading"),
                             )
                         }
@@ -231,8 +229,8 @@ fun WellbeingSideEffectsCard(
                                     .fillMaxWidth()
                                     .semantics(mergeDescendants = true) { contentDescription = spokenNames }
                                     .testTag("trends_side_effects_list"),
-                                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2),
-                                verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2),
+                                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
+                                verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
                             ) {
                                 dayNames.forEach { name ->
                                     SideEffectChip(name = name, dotColor = fixed.wellbeingEffect)
@@ -242,17 +240,17 @@ fun WellbeingSideEffectsCard(
                         dayNames != null -> {
                             Column(
                                 modifier = Modifier.testTag("trends_side_effects_empty"),
-                                verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space1),
+                                verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
                             ) {
                                 Text(
                                     text = "没有记录副作用",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = colors.textMuted,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 Text(
                                     text = "没有记录不等于没有症状。",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = colors.textMuted,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                         }
@@ -271,7 +269,6 @@ private fun SideEffectDayCell(
     onSelect: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = RunNoteTheme.colors
     val scheme = MaterialTheme.colorScheme
     val marked = day.symptomCount > 0
     val spoken = buildString {
@@ -318,7 +315,7 @@ private fun SideEffectDayCell(
                     color = when {
                         marked -> effectColor
                         isSelected -> scheme.primary
-                        else -> colors.borderDefault
+                        else -> scheme.outlineVariant
                     },
                     radius = radius,
                     center = center,
@@ -337,7 +334,7 @@ private fun SideEffectDayCell(
                 style = MaterialTheme.typography.bodySmall.copy(
                     fontWeight = if (isSelected || marked) FontWeight.SemiBold else FontWeight.Normal,
                 ),
-                color = if (isSelected) scheme.onPrimary else colors.textDefault,
+                color = if (isSelected) scheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.clearAndSetSemantics {},
             )
         }
@@ -349,26 +346,25 @@ private fun SideEffectChip(
     name: String,
     dotColor: androidx.compose.ui.graphics.Color,
 ) {
-    val colors = RunNoteTheme.colors
     Row(
         modifier = Modifier
-            .border(RunNoteTheme.borders.hairline, dotColor.copy(alpha = 0.45f), RunNoteTheme.shapes.pill)
-            .background(dotColor.copy(alpha = 0.14f), RunNoteTheme.shapes.pill)
-            .padding(horizontal = RunNoteTheme.spacing.space3, vertical = RunNoteTheme.spacing.space1)
+            .border(RunNoteTheme.borders.hairline, dotColor.copy(alpha = 0.45f), RunNoteTheme.androidShapes.full)
+            .background(dotColor.copy(alpha = 0.14f), RunNoteTheme.androidShapes.full)
+            .padding(horizontal = RunNoteTheme.androidSpacing.space3, vertical = RunNoteTheme.androidSpacing.space1)
             .testTag("trends_side_effect_chip"),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2),
+        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
     ) {
         Box(
             modifier = Modifier
-                .size(RunNoteTheme.spacing.space2)
-                .clip(RunNoteTheme.shapes.pill)
+                .size(RunNoteTheme.androidSpacing.space2)
+                .clip(RunNoteTheme.androidShapes.full)
                 .background(dotColor),
         )
         Text(
             text = name,
             style = MaterialTheme.typography.bodyMedium,
-            color = colors.textDefault,
+            color = MaterialTheme.colorScheme.onSurface,
         )
     }
 }
