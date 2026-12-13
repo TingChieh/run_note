@@ -135,7 +135,7 @@ describe('records contract', () => {
   it('formats signed distance and pace differences', () => {
     expect(signedDistance('42500')).toBe('+42.5 km');
     expect(signedDistance('-1500.5')).toBe('−1.5 km');
-    expect(signedDistance(0)).toBe('0 km');
+    expect(signedDistance(0)).toBe('0.0 km');
     expect(signedDistance(null)).toBe('—');
     expect(paceDelta('-42.456')).toBe('快 0:42 /km');
     expect(paceDelta('12')).toBe('慢 0:12 /km');

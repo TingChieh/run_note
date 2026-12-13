@@ -2,6 +2,7 @@
   import { onDestroy, onMount } from 'svelte';
   import { ActivityError } from '#lib/api/activities.ts';
   import { redirectToLogin } from '#lib/api/auth.ts';
+  import { dashboardDistance } from '#lib/api/dashboard-format.ts';
   import {
     readGlobalFootprints as scoped_readGlobalFootprints,
     type GlobalFootprintCity,
@@ -105,8 +106,7 @@
 
   function formatKm(meters?: number): string {
     if (!meters || meters <= 0) return '';
-    const km = meters / 1000;
-    return `${km.toLocaleString('zh-CN', { maximumFractionDigits: km >= 100 ? 0 : 1 })} km`;
+    return dashboardDistance(meters);
   }
 
   const activeFocus = $derived.by(() => {

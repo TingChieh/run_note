@@ -10,8 +10,13 @@ class CompanionFormattersTest {
     fun formatsDistanceDurationAndPaceMatchingWebRules() {
         assertEquals("10.2", CompanionFormatters.formatDistanceValue(10_200.0))
         assertEquals("10.2 km", CompanionFormatters.formatDistanceKm(10_200.0))
-        assertEquals("5 km", CompanionFormatters.formatDistanceKm(5_000.0))
-        assertEquals("0 km", CompanionFormatters.formatDistanceKm(0.0))
+        // Always one decimal, as on the Web, so a column of distances lines up.
+        assertEquals("5.0 km", CompanionFormatters.formatDistanceKm(5_000.0))
+        assertEquals("8.0 km", CompanionFormatters.formatDistanceKm(8_040.0))
+        assertEquals("1,234.5 km", CompanionFormatters.formatDistanceKm(1_234_500.0))
+        assertEquals("0.0 km", CompanionFormatters.formatDistanceKm(0.0))
+        // Goal targets are shown as typed.
+        assertEquals("30", CompanionFormatters.formatKilometresValue(30.0))
         assertEquals("—", CompanionFormatters.formatDistanceKm(null))
         assertEquals("—", CompanionFormatters.formatDistanceKm(Double.NaN))
 

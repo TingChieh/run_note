@@ -24,7 +24,7 @@ test('the records page opens with the hero banner and a plain-language summary',
   await expect(page.getByTestId('records-banner-5km')).toContainText('5:30');
 
   const summary = page.getByTestId('records-summary');
-  await expect(summary).toHaveText('今年已跑 265 km，比去年同期多 52 km');
+  await expect(summary).toHaveText('今年已跑 265.0 km，比去年同期多 52.0 km');
   // The summary sits right below the banner, before the monthly card.
   const [bannerBox, summaryBox, monthlyBox] = [await box(banner), await box(summary), await box(page.getByTestId('records-monthly'))];
   expect(summaryBox.y).toBeGreaterThanOrEqual(bannerBox.y + bannerBox.height);
@@ -71,8 +71,8 @@ test('the yearly review lists the latest year first with honest change labels', 
   await expect(rows.nth(0)).toHaveAttribute('data-testid', 'records-year-2026');
   const current = page.getByTestId('records-year-2026'), first = page.getByTestId('records-year-2025');
   await expect(current).toContainText('进行中');
-  await expect(current).toContainText('较去年同期 +52 km');
-  await expect(current).toContainText('265 km');
+  await expect(current).toContainText('较去年同期 +52.0 km');
+  await expect(current).toContainText('265.0 km');
   await expect(first).not.toContainText('较');
   await expect(first).not.toContainText('进行中');
   await expect(years.locator('details tbody tr')).toHaveCount(2);
@@ -192,7 +192,7 @@ test('the period report switches between month and year for signed-in users and 
   const monthInput = card.getByLabel('选择月份', { exact: true });
   await monthInput.fill('2024-01');
   await expect(card.getByTestId('period-report-count')).toHaveText('3 次');
-  await expect(card.getByTestId('period-report-distance')).toHaveText('6 km');
+  await expect(card.getByTestId('period-report-distance')).toHaveText('6.0 km');
   await expect(card.getByTestId('period-report-duration')).toHaveText('25:00');
   await expect(card.getByTestId('period-report-pace')).toContainText('6:15 /km');
   await expect(card.getByTestId('period-report-range')).toContainText('2024-01-01 至 2024-01-31');
@@ -201,7 +201,7 @@ test('the period report switches between month and year for signed-in users and 
   // Step forward to leap month 2024-02 (1 run / 0 km / 0:00 / missing pace).
   await card.getByRole('button', { name: '下一个月' }).click();
   await expect(card.getByTestId('period-report-count')).toHaveText('1 次');
-  await expect(card.getByTestId('period-report-distance')).toHaveText('0 km');
+  await expect(card.getByTestId('period-report-distance')).toHaveText('0.0 km');
   await expect(card.getByTestId('period-report-duration')).toHaveText('0:00');
   await expect(card.getByTestId('period-report-pace')).toContainText('—');
   await expect(card.getByTestId('period-report-range')).toContainText('2024-02-01 至 2024-02-29');
@@ -211,7 +211,7 @@ test('the period report switches between month and year for signed-in users and 
   await mode.getByRole('button', { name: '年度' }).click();
   await expect(mode.getByRole('button', { name: '年度' })).toHaveAttribute('aria-pressed', 'true');
   await expect(card.getByTestId('period-report-count')).toHaveText('4 次');
-  await expect(card.getByTestId('period-report-distance')).toHaveText('6 km');
+  await expect(card.getByTestId('period-report-distance')).toHaveText('6.0 km');
   await expect(card.getByTestId('period-report-duration')).toHaveText('25:00');
   await expect(card.getByTestId('period-report-pace')).toContainText('6:15 /km');
   await expect(card.getByTestId('period-report-range')).toContainText('2024-01-01 至 2024-12-31');

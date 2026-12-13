@@ -439,11 +439,11 @@ test('home has real period goals, streaks, province lighting and a private wall 
   await expect(regionRail).toContainText('台湾');
   await regionRail.getByRole('button', { name: /台湾/ }).click();
   await expect(map.getByRole('group', { name: '台湾已点亮城市' })).toContainText('台北');
-  await expect(map.getByTestId('global-focus')).toHaveText(/^台湾\s+1 次活动\s+10 km$/);
+  await expect(map.getByTestId('global-focus')).toHaveText(/^台湾\s+1 次活动\s+10\.0 km$/);
   await expect(regionRail.getByRole('button', { name: /台湾/ })).toHaveAttribute('aria-pressed', 'true');
   await expect(regionRail.getByRole('button', { name: /上海/ })).toHaveAttribute('aria-pressed', 'false');
   await map.getByRole('group', { name: '台湾已点亮城市' }).getByRole('button', { name: /台北/ }).click();
-  await expect(map.getByTestId('global-focus')).toHaveText(/^台湾 · 台北\s+1 次活动\s+10 km$/);
+  await expect(map.getByTestId('global-focus')).toHaveText(/^台湾 · 台北\s+1 次活动\s+10\.0 km$/);
   await countryRail.getByRole('button', { name: /日本/ }).click();
   await expect(map.getByRole('group', { name: '东京都已点亮城市' })).toContainText('东京');
   await countryRail.getByRole('button', { name: /中国/ }).click();

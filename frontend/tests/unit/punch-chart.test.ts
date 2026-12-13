@@ -52,7 +52,7 @@ describe('buildPunchChartModel', () => {
     expect(model.observedCount).toBe(4);
     expect(model.peakIndices).toEqual([2]);
     expect(model.peakSummary).toContain('3月');
-    expect(model.peakSummary).toContain('30 km');
+    expect(model.peakSummary).toContain('30.0 km');
 
     const [jan, feb, mar, apr] = model.columns;
     expect(jan.blocks).toBe(5);
@@ -145,8 +145,8 @@ describe('buildPunchChartModel', () => {
     expect(dist.columns[0].isZeroValue).toBe(true);
     expect(dist.columns[0].isMetricMissing).toBe(false);
     expect(dist.columns[0].blocks).toBe(0);
-    expect(dist.columns[0].readoutText).toBe('0 km');
-    expect(dist.columns[0].ariaLabel).toBe('1月，距离 0 km，1 次活动，里程 0 km（进行中）');
+    expect(dist.columns[0].readoutText).toBe('0.0 km');
+    expect(dist.columns[0].ariaLabel).toBe('1月，距离 0.0 km，1 次活动，里程 0.0 km（进行中）');
     expect(dist.columns[0].ariaLabel).not.toContain('无记录');
 
     expect(dist.columns[1].hasActivity).toBe(false);
@@ -154,7 +154,7 @@ describe('buildPunchChartModel', () => {
     expect(dist.columns[1].isZeroValue).toBe(false);
     expect(dist.columns[1].isMetricMissing).toBe(false);
     expect(dist.columns[1].readoutText).toBe('无记录');
-    expect(dist.columns[1].ariaLabel).toBe('2月，距离 无记录，0 次活动，里程 0 km');
+    expect(dist.columns[1].ariaLabel).toBe('2月，距离 无记录，0 次活动，里程 0.0 km');
 
     const dur = buildPunchChartModel(mixed, 'duration', { today: '2026-04-17', year: 2026 });
     expect(dur.activeCount).toBe(3);
@@ -165,7 +165,7 @@ describe('buildPunchChartModel', () => {
     expect(dur.columns[2].ariaLabel).toBe('3月，已知耗时 不可用，1 次活动，里程 5.1 km');
     expect(dur.columns[2].ariaLabel).not.toContain('无记录');
     expect(dur.columns[1].readoutText).toBe('无记录');
-    expect(dur.columns[1].ariaLabel).toBe('2月，已知耗时 无记录，0 次活动，里程 0 km');
+    expect(dur.columns[1].ariaLabel).toBe('2月，已知耗时 无记录，0 次活动，里程 0.0 km');
 
     const pace = buildPunchChartModel(mixed, 'pace', { today: '2026-04-17', year: 2026 });
     expect(pace.activeCount).toBe(3);
@@ -177,7 +177,7 @@ describe('buildPunchChartModel', () => {
     expect(pace.columns[2].ariaLabel).toBe('3月，可靠配速 不可用，1 次活动，里程 5.1 km');
     expect(pace.columns[2].ariaLabel).not.toContain('无记录');
     expect(pace.columns[1].readoutText).toBe('无记录');
-    expect(pace.columns[1].ariaLabel).toBe('2月，可靠配速 无记录，0 次活动，里程 0 km');
+    expect(pace.columns[1].ariaLabel).toBe('2月，可靠配速 无记录，0 次活动，里程 0.0 km');
 
     // When only zero-distance activity exists in the whole year, activeCount stays 1 and summary avoids "无记录".
     const zeroOnly: Trends = {

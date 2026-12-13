@@ -410,7 +410,7 @@ test('punch chart exposes interactive period buttons and readings in the accessi
   await expect(barGroup.getByRole('button')).toHaveCount(12);
   const barTree = await barGroup.ariaSnapshot();
   expect(barTree).toContain('- button "10月，距离 10.2 km，2 次活动，里程 10.2 km（年度峰值）"');
-  expect(barTree).toContain('- button "1月，距离 无记录，0 次活动，里程 0 km"');
+  expect(barTree).toContain('- button "1月，距离 无记录，0 次活动，里程 0.0 km"');
 
   const octBar = barGroup.getByRole('button', { name: '10月，距离 10.2 km，2 次活动，里程 10.2 km（年度峰值）', exact: true });
   await octBar.focus();
@@ -420,7 +420,7 @@ test('punch chart exposes interactive period buttons and readings in the accessi
   await expect(readout).toContainText('10.2 km');
   await expect(readout).toContainText('2 次 · 10.2 km');
   await page.keyboard.press('Tab');
-  const novBar = barGroup.getByRole('button', { name: '11月，距离 无记录，0 次活动，里程 0 km（进行中）', exact: true });
+  const novBar = barGroup.getByRole('button', { name: '11月，距离 无记录，0 次活动，里程 0.0 km（进行中）', exact: true });
   await expect(novBar).toBeFocused();
   await expect(readout).toContainText('11月 · 进行中');
   await expect(readout).toContainText('无记录');
@@ -434,7 +434,7 @@ test('punch chart exposes interactive period buttons and readings in the accessi
   await expect(paceGroup.getByRole('button')).toHaveCount(12);
   const paceTree = await paceGroup.ariaSnapshot();
   expect(paceTree).toContain('- button "10月，可靠配速 5:51 /km，2 次活动，里程 10.2 km（最快均配）"');
-  expect(paceTree).toContain('- button "1月，可靠配速 无记录，0 次活动，里程 0 km"');
+  expect(paceTree).toContain('- button "1月，可靠配速 无记录，0 次活动，里程 0.0 km"');
 
   const octPace = paceGroup.getByRole('button', {
     name: '10月，可靠配速 5:51 /km，2 次活动，里程 10.2 km（最快均配）',
@@ -512,14 +512,14 @@ test('punch chart distinguishes zero-distance activities, missing metrics, and e
   // 1. Distance view: zero-distance month shows "0 km" (never "无记录"); truly empty month stays "无记录".
   const distGroup = chart.getByRole('group', { name: /每月距离打孔节律图/ });
   const distTree = await distGroup.ariaSnapshot();
-  expect(distTree).toContain('- button "1月，距离 0 km，1 次活动，里程 0 km"');
-  expect(distTree).toContain('- button "2月，距离 无记录，0 次活动，里程 0 km"');
-  const janDist = distGroup.getByRole('button', { name: '1月，距离 0 km，1 次活动，里程 0 km', exact: true });
+  expect(distTree).toContain('- button "1月，距离 0.0 km，1 次活动，里程 0.0 km"');
+  expect(distTree).toContain('- button "2月，距离 无记录，0 次活动，里程 0.0 km"');
+  const janDist = distGroup.getByRole('button', { name: '1月，距离 0.0 km，1 次活动，里程 0.0 km', exact: true });
   await janDist.focus();
   await expect(janDist).toBeFocused();
   await expect(readout).toContainText('0 km');
   await expect(readout).not.toContainText('无记录');
-  const febDist = distGroup.getByRole('button', { name: '2月，距离 无记录，0 次活动，里程 0 km', exact: true });
+  const febDist = distGroup.getByRole('button', { name: '2月，距离 无记录，0 次活动，里程 0.0 km', exact: true });
   await febDist.focus();
   await expect(readout).toContainText('无记录');
 
@@ -529,7 +529,7 @@ test('punch chart distinguishes zero-distance activities, missing metrics, and e
   const durGroup = chart.getByRole('group', { name: /每月已知耗时打孔节律图/ });
   const durTree = await durGroup.ariaSnapshot();
   expect(durTree).toContain('- button "3月，已知耗时 不可用，1 次活动，里程 5.1 km"');
-  expect(durTree).toContain('- button "2月，已知耗时 无记录，0 次活动，里程 0 km"');
+  expect(durTree).toContain('- button "2月，已知耗时 无记录，0 次活动，里程 0.0 km"');
   const marDur = durGroup.getByRole('button', { name: '3月，已知耗时 不可用，1 次活动，里程 5.1 km', exact: true });
   await marDur.focus();
   await expect(readout).toContainText('耗时未知');
@@ -540,12 +540,12 @@ test('punch chart distinguishes zero-distance activities, missing metrics, and e
   const paceGroup = chart.getByRole('group', { name: /每月可靠配速打孔节律图/ });
   const paceTree = await paceGroup.ariaSnapshot();
   expect(paceTree).toContain('- button "3月，可靠配速 不可用，1 次活动，里程 5.1 km"');
-  expect(paceTree).toContain('- button "2月，可靠配速 无记录，0 次活动，里程 0 km"');
+  expect(paceTree).toContain('- button "2月，可靠配速 无记录，0 次活动，里程 0.0 km"');
   const marPace = paceGroup.getByRole('button', { name: '3月，可靠配速 不可用，1 次活动，里程 5.1 km', exact: true });
   await marPace.focus();
   await expect(readout).toContainText('配速不可用');
   await expect(readout).not.toContainText('无记录');
-  const febPace = paceGroup.getByRole('button', { name: '2月，可靠配速 无记录，0 次活动，里程 0 km', exact: true });
+  const febPace = paceGroup.getByRole('button', { name: '2月，可靠配速 无记录，0 次活动，里程 0.0 km', exact: true });
   await febPace.focus();
   await expect(readout).toContainText('无记录');
 
