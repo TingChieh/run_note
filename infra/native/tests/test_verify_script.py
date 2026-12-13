@@ -26,7 +26,7 @@ JOBS = (
     "infra",
 )
 CHECKS = re.compile(
-    r"^(\.venv/bin/(ruff|pytest)|pnpm (test|check|build|exec playwright)|shellcheck|"
+    r"^(\.venv/bin/(ruff|pytest)|pnpm (test|check|lint:style|build|exec playwright)|shellcheck|"
     r"backend/\.venv/bin/python -m unittest|python3 design/tokens/tools/build_\w+\.py --check|"
     r"\./gradlew)\b"
 )

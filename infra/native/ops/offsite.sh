@@ -144,8 +144,11 @@ print(len(snaps), int(newest))')
     [ -f "$sums" ] || die "restored $(basename "$dump") has no checksum file"
     [ "$(awk '{print $1}' "$sums")" = "$(sha256_of "$dump")" ] \
       || die "restored $(basename "$dump") does not match its recorded checksum"
-    pg_restore --list "$dump" | grep -q 'TABLE DATA public alembic_version' \
-      || die "restored $(basename "$dump") is not a Run Note archive"
+    local toc
+    toc="$(pg_restore --list "$dump")" || die "restored $(basename "$dump") is not a Run Note archive"
+    if ! grep -q 'TABLE DATA public alembic_version' <<< "$toc"; then
+      die "restored $(basename "$dump") is not a Run Note archive"
+    fi
     if [ "$drill" -eq 1 ]; then
       log "restore drill on the off-site copy $(basename "$dump")"
       "$OPS_DIR/restore-drill.sh" "$dump" || die "restore drill failed on the off-site copy"

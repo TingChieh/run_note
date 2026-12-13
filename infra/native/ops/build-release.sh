@@ -68,7 +68,8 @@ META
 
 tarball="$out/run-note-$id.tar.gz"
 tar_flags=(-czf "$tarball" -C "$stage")
-if tar --version 2>/dev/null | grep -qi 'gnu tar'; then
+tar_ver="$(tar --version 2>/dev/null || true)"
+if grep -qi 'gnu tar' <<< "$tar_ver"; then
   tar_flags+=(--owner=0 --group=0)
 else
   # bsdtar: never archive extended attributes / AppleDouble data (older bsdtar lacks the flags,

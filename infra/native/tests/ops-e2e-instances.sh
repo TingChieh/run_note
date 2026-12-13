@@ -263,7 +263,10 @@ only_release "$P/opt" 1
 [ "$(readlink "$L/root/current")" != "$(readlink "$P/opt/current")" ] || fail "release directories are not isolated"
 case "$(readlink "$P/opt/current")" in "$P/opt/releases/"*) ;; *) fail "production current points outside its own root" ;; esac
 case "$(readlink "$L/root/current")" in "$L/root/releases/"*) ;; *) fail "legacy current points outside its own root" ;; esac
-head -1 "$P/opt/current/backend/.venv/bin/uvicorn" | grep -qF "$P/opt/releases/" || fail "production venv is not rooted in its own release directory"
+uvicorn_shebang="$(head -1 "$P/opt/current/backend/.venv/bin/uvicorn")"
+if ! grep -qF "$P/opt/releases/" <<< "$uvicorn_shebang"; then
+  fail "production venv is not rooted in its own release directory"
+fi
 
 step "7. the installed production release runs for real on ITS ports; legacy listeners are untouched"
 kill "$fake_p_api" "$fake_p_web" 2>/dev/null || true; wait "$fake_p_api" "$fake_p_web" 2>/dev/null || true

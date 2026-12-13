@@ -205,6 +205,7 @@ def plan(
             ),
             Step("frontend", "vitest", ["pnpm", "test"], FRONTEND),
             Step("frontend", "svelte-check", ["pnpm", "check"], FRONTEND),
+            Step("frontend", "stylelint", ["pnpm", "lint:style"], FRONTEND),
         ]
         if full:
             steps += [

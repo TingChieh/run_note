@@ -1,5 +1,4 @@
 import { ActivityError, calendarDate, number, request, type Metric } from './activities';
-import type { Calendar, Summary } from './statistics';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export interface PublicActivity {
   id: string;
@@ -10,18 +9,6 @@ export interface PublicActivity {
   avg_pace_seconds_per_km: Metric;
   author: { username: string; display_name: string };
   has_shared_route: false;
-}
-export interface PublicProfile {
-  username: string;
-  display_name: string;
-  bio: string;
-  summary: Summary;
-}
-export interface PublicList {
-  items: PublicActivity[];
-  total: number;
-  limit: number;
-  offset: number;
 }
 export interface Share {
   link_id: string;
@@ -114,19 +101,6 @@ export async function sharingWrite<T>(
   )) as T;
 }
 export const readPublicActivity = async (path: string) => parsePublicActivity(await request(path, {}, fetch));
-export const readProfile = async (username: string) =>
-  (await request(`/api/v1/public/users/${encodeURIComponent(username)}`, {}, fetch)) as PublicProfile;
-export const readPublicCalendar = async (username: string, year: number) =>
-  (await request(`/api/v1/public/users/${encodeURIComponent(username)}/calendar?year=${year}`, {}, fetch)) as Calendar;
-export async function readPublicList(username: string, offset: number, day: string | null): Promise<PublicList> {
-  const v = (await request(
-    `/api/v1/public/users/${encodeURIComponent(username)}/activities?limit=20&offset=${offset}${day ? `&activity_date=${day}` : ''}`,
-    {},
-    fetch,
-  )) as PublicList;
-  if (!Array.isArray(v?.items) || !Number.isInteger(v.total)) throw new ActivityError('公开列表无效', 502);
-  return { ...v, items: v.items.map(parsePublicActivity) };
-}
 export async function readShares(id: string, fetcher: typeof fetch = fetch): Promise<{ items: Share[] }> {
   return parseShares(await request(`/api/v1/activities/${id}/shares`, {}, fetcher));
 }

@@ -142,10 +142,12 @@ ok "staging keeps basic auth and proxies only its own upstreams"
 for path in / /api/v1/health/ready /dashboard; do
   [ "$(code prod.example.test "$path")" = 503 ] || fail "maintenance site answered something other than 503 for $path"
 done
-get prod.example.test / | grep -q "即将上线" || fail "maintenance page text missing"
-curl -sSI --max-time 5 -H "Host: prod.example.test" http://127.0.0.1:18080/ | tr -d '\r' | grep -iq '^retry-after: 3600' || fail "Retry-After header missing"
-curl -sSI --max-time 5 -H "Host: prod.example.test" http://127.0.0.1:18080/ | tr -d '\r' | grep -iq '^www-authenticate' && fail "maintenance site asks for credentials"
-if get prod.example.test / | grep -q "prod-"; then fail "maintenance site reached a production upstream"; fi
+maint_body="$(get prod.example.test /)"
+if ! grep -q "即将上线" <<< "$maint_body"; then fail "maintenance page text missing"; fi
+maint_headers="$(curl -sSI --max-time 5 -H "Host: prod.example.test" http://127.0.0.1:18080/ | tr -d '\r')"
+if ! grep -iq '^retry-after: 3600' <<< "$maint_headers"; then fail "Retry-After header missing"; fi
+if grep -iq '^www-authenticate' <<< "$maint_headers"; then fail "maintenance site asks for credentials"; fi
+if grep -q "prod-" <<< "$maint_body"; then fail "maintenance site reached a production upstream"; fi
 ok "production is a 503 maintenance page and reaches no upstream, with no basic auth"
 stop_caddy
 
@@ -159,9 +161,9 @@ case "$body" in "prod-web "*) ;; *) fail "live / did not reach the production we
 [ "$(code prod.example.test /)" = 200 ] || fail "live site must not require basic auth"
 headers="$(curl -sSI --max-time 5 -H "Host: prod.example.test" http://127.0.0.1:18080/ | tr -d '\r')"
 for h in strict-transport-security x-content-type-options x-frame-options content-security-policy-report-only; do
-  printf '%s\n' "$headers" | grep -iq "^$h:" || fail "live site lacks the $h header"
+  if ! grep -iq "^$h:" <<< "$headers"; then fail "live site lacks the $h header"; fi
 done
-printf '%s\n' "$headers" | grep -iq '^server:' && fail "live site leaks a Server header"
+if grep -iq '^server:' <<< "$headers"; then fail "live site leaks a Server header"; fi
 ok "live production proxies only its own upstreams, needs no basic auth and carries the security headers"
 [ "$(code staging.example.test /)" = 401 ] || fail "staging lost its basic auth after production went live"
 body="$(get prod.example.test /api/v1/x -H 'X-Forwarded-For: 203.0.113.9')"

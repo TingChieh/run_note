@@ -171,6 +171,7 @@ jobs:
         run: python3 design/tokens/tools/build_tokens.py --check
       - run: pnpm test
       - run: pnpm check
+      - run: pnpm lint:style
       - run: pnpm build
 
   # Synthetic-API browser tests (no backend, no database). Sharded across 6 isolated runners
