@@ -351,6 +351,19 @@ class WellbeingReportScreenUiTest {
         compose.onNodeWithText("重试").performClick()
         assertEquals(1, retried)
 
+        // Refresh error while an existing report is displayed stays inline and keeps the report visible
+        show(
+            baseState().copy(
+                errorMessage = "网络超时",
+                failedRangeLabel = "2026-10-01 至 2026-10-30",
+            ),
+            actions = WellbeingReportActions(onRetry = { retried++ }),
+        )
+        compose.onNodeWithTag("report_error").assertShows("网络超时")
+        compose.onNodeWithTag("report_overview").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("重试").performScrollTo().performClick()
+        assertEquals(2, retried)
+
         // Empty report
         show(baseState(report = sampleReport(empty = true), previousReport = null))
         compose.onNodeWithTag("report_medications_card").performScrollTo().assertShows("这段时间没有服药记录")

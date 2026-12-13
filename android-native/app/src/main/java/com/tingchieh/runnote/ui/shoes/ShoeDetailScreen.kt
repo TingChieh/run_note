@@ -36,7 +36,6 @@ import com.tingchieh.runnote.ui.components.RunNoteInlineBanner
 import com.tingchieh.runnote.ui.components.RunNoteKeyValueRow
 import com.tingchieh.runnote.ui.components.RunNoteSectionHeader
 import com.tingchieh.runnote.ui.components.RunNoteSkeleton
-import com.tingchieh.runnote.ui.components.RunNoteSurfaceLevel
 import com.tingchieh.runnote.ui.navigation.runNoteScrollBottomPadding
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 
@@ -133,7 +132,7 @@ private fun ShoeDetailContent(
     onRequestDelete: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    RunNoteCard(level = RunNoteSurfaceLevel.Low, modifier = Modifier.testTag("shoe_detail_card")) {
+    RunNoteCard(modifier = Modifier.testTag("shoe_detail_card")) {
         Text(
             text = shoe.name,
             style = MaterialTheme.typography.titleLarge,

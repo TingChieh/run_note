@@ -8,12 +8,17 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.material3.InputChip
+import androidx.compose.material3.InputChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -21,6 +26,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import com.tingchieh.runnote.R
 import com.tingchieh.runnote.ui.components.RunNoteBannerTone
 import com.tingchieh.runnote.ui.components.RunNoteButton
 import com.tingchieh.runnote.ui.components.RunNoteButtonEmphasis
@@ -140,7 +146,7 @@ private fun ChoiceChips(
 ) {
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
+        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
     ) {
         choices.forEach { choice ->
             val chosen = choice == selected
@@ -268,16 +274,36 @@ private fun MedicineEditor(state: MedicationsUiState, editor: MedicationEditor.E
 
         Label("常见副作用（可选，最多 ${MedicationLimits.SIDE_EFFECTS_MAX} 个）")
         if (form.sideEffects.isNotEmpty()) {
+            val scheme = MaterialTheme.colorScheme
             FlowRow(
                 modifier = Modifier.fillMaxWidth().testTag("medication_form_effects"),
-                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
+                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
             ) {
                 form.sideEffects.forEach { effect ->
-                    RunNoteFilterChip(
-                        label = "$effect ×",
+                    InputChip(
                         selected = true,
-                        enabled = enabled,
                         onClick = { actions.onRemoveSideEffect(effect) },
+                        enabled = enabled,
+                        shape = RunNoteTheme.androidShapes.small,
+                        label = { Text(text = effect, style = MaterialTheme.typography.titleSmall) },
+                        trailingIcon = {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_rn_close),
+                                contentDescription = null,
+                                modifier = Modifier.size(InputChipDefaults.IconSize),
+                            )
+                        },
+                        colors = InputChipDefaults.inputChipColors(
+                            selectedContainerColor = scheme.secondaryContainer,
+                            selectedLabelColor = scheme.onSecondaryContainer,
+                            selectedTrailingIconColor = scheme.onSecondaryContainer,
+                        ),
+                        border = InputChipDefaults.inputChipBorder(
+                            enabled = enabled,
+                            selected = true,
+                            borderColor = scheme.outline,
+                            selectedBorderColor = scheme.secondaryContainer,
+                        ),
                         modifier = Modifier.semantics { contentDescription = "去掉副作用 $effect" },
                     )
                 }
@@ -301,14 +327,16 @@ private fun MedicineEditor(state: MedicationsUiState, editor: MedicationEditor.E
                 text = "添加",
                 onClick = { actions.onAddSideEffect(null) },
                 enabled = enabled && form.sideEffectText.isNotBlank(),
-                modifier = Modifier.weight(0.4f).testTag("medication_form_effect_add"),
+                modifier = Modifier
+                    .defaultMinSize(minWidth = RunNoteTheme.dimens.touchMin, minHeight = RunNoteTheme.dimens.touchMin)
+                    .testTag("medication_form_effect_add"),
             )
         }
         val suggestions = MedicationLimits.COMMON_SYMPTOMS.filter { name -> form.sideEffects.none { it.equals(name, ignoreCase = true) } }
         if (suggestions.isNotEmpty()) {
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
+                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
             ) {
                 suggestions.forEach { name ->
                     RunNoteFilterChip(
@@ -352,7 +380,7 @@ private fun DoseEditor(state: MedicationsUiState, editor: MedicationEditor.EditD
             Label("选择药物")
             FlowRow(
                 modifier = Modifier.fillMaxWidth().testTag("dose_form_medications"),
-                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
+                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
             ) {
                 state.items.forEach { item ->
                     val chosen = !form.custom && form.medicationId == item.id
@@ -507,7 +535,7 @@ private fun DoseEffectsSection(state: MedicationsUiState, editor: MedicationEdit
     Label("副作用（可选，点选）")
     FlowRow(
         modifier = Modifier.fillMaxWidth().testTag("dose_form_effects"),
-        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
+        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
     ) {
         choices.forEach { name ->
             val chosen = form.effects.any { SideEffects.same(it, name) }
@@ -645,7 +673,7 @@ private fun BatchEditor(state: MedicationsUiState, editor: MedicationEditor.Batc
                         onClick = { actions.onBatchForm(form.copy(times = form.times.filterIndexed { i, _ -> i != index })) },
                         enabled = enabled,
                         modifier = Modifier
-                            .weight(0.4f)
+                            .defaultMinSize(minWidth = RunNoteTheme.dimens.touchMin, minHeight = RunNoteTheme.dimens.touchMin)
                             .testTag("batch_form_time_remove_$index")
                             .semantics { contentDescription = "删除第 ${index + 1} 个时间点" },
                     )

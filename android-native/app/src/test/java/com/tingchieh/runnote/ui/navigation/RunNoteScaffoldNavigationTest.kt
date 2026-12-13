@@ -19,6 +19,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -53,6 +54,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets as AndroidXInsets
 import androidx.core.view.ViewCompat
@@ -331,6 +333,10 @@ class RunNoteScaffoldNavigationTest {
             .assertIsDisplayed()
             .assertWidthIsAtLeast(48.dp)
             .assertHeightIsAtLeast(48.dp)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("开跑")))
+        // Compact StartRun lives inside the top app bar; nothing floats over idle content.
+        assertNodeInside("nav_record", "shell_top_bar")
+        composeRule.onNodeWithTag("recording_return_strip").assertDoesNotExist()
 
         // Selected state on initial destination
         composeRule.onNodeWithTag("nav_tab_dashboard").assertIsSelected().assertHeightIsAtLeast(48.dp)
@@ -354,11 +360,17 @@ class RunNoteScaffoldNavigationTest {
         composeRule.onNodeWithTag("shell_top_bar_title").assertTextEquals("记录")
         composeRule.onNodeWithTag("nav_tab_activities").assertIsSelected()
         composeRule.onNodeWithTag("nav_tab_dashboard").assertIsNotSelected()
-        composeRule.onNodeWithTag("nav_record").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_record").assertDoesNotExist()
         composeRule.onNodeWithTag("records_footprints_action")
             .assertIsDisplayed()
             .assertWidthIsAtLeast(48.dp)
             .assertHeightIsAtLeast(48.dp)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("足迹地图")))
+        composeRule.onNodeWithTag("records_filter_action")
+            .assertIsDisplayed()
+            .assertWidthIsAtLeast(48.dp)
+            .assertHeightIsAtLeast(48.dp)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("筛选")))
 
         // Push Footprints from Records top bar, verify bottom nav hidden, and pop back to Records
         composeRule.onNodeWithTag("records_footprints_action").performClick()
@@ -935,7 +947,7 @@ class RunNoteScaffoldNavigationTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Config(sdk = [35], qualifiers = "w390dp-h720dp-xxhdpi")
-    fun compactBottomScrollClearsExtendedFabOnScrollableTabs() {
+    fun compactIdlePagesHaveNoFloatingFabAndRecordingPillClearsScrollableTabs() {
         val multiActivities = (1..15).map { idx ->
             val day = (20 - idx).coerceAtLeast(1).toString().padStart(2, '0')
             sampleActivity(
@@ -973,39 +985,75 @@ class RunNoteScaffoldNavigationTest {
         }
         composeRule.waitForIdle()
 
-        val fabBounds = composeRule.onNodeWithTag("nav_record").getBoundsInRoot()
+        // Idle Compact pages: StartRun sits in the top bar, nothing floats, and the last rows end
+        // right above the bottom navigation (no FAB dead zone).
+        assertNodeInside("nav_record", "shell_top_bar")
+        composeRule.onNodeWithTag("recording_return_strip").assertDoesNotExist()
+        val bottomNavTop = composeRule.onNodeWithTag("companion_bottom_nav").getBoundsInRoot().top
 
-        // 1. Dashboard bottom-most content scrolls clear above the Compact Extended FAB
+        // 1. Dashboard bottom-most content scrolls fully into view above the bottom navigation
         repeat(4) {
             composeRule.onNode(hasScrollAction()).performTouchInput { swipeUp() }
             composeRule.waitForIdle()
         }
         val dashBottomRow = composeRule.onNodeWithTag("today_yearly_total").getBoundsInRoot()
         assertTrue(
-            "Expected scrolled Dashboard bottom row (${dashBottomRow.bottom}) above Compact FAB (${fabBounds.top})",
-            dashBottomRow.bottom <= fabBounds.top,
+            "Expected scrolled Dashboard bottom row (${dashBottomRow.bottom}) above bottom nav ($bottomNavTop)",
+            dashBottomRow.bottom <= bottomNavTop,
+        )
+        assertTrue(
+            "Idle Dashboard must not reserve the old FAB clearance (gap ${bottomNavTop - dashBottomRow.bottom})",
+            bottomNavTop - dashBottomRow.bottom < 56.dp,
         )
 
-        // 2. Activities last row clears above the Compact Extended FAB when scrolled to footer
+        // 2. Activities last row scrolls fully into view and nav_record is absent on Records
         composeRule.onNodeWithTag("nav_tab_activities").performClick()
+        composeRule.onNodeWithTag("nav_record").assertDoesNotExist()
         composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("activities_all_loaded"))
         composeRule.waitForIdle()
         composeRule.onNode(hasScrollAction()).performTouchInput { swipeUp() }
         composeRule.waitForIdle()
         val actLastRow = composeRule.onNodeWithTag("activity_row_act-15").getBoundsInRoot()
         assertTrue(
-            "Expected scrolled Activities last row (${actLastRow.bottom}) above Compact FAB (${fabBounds.top})",
-            actLastRow.bottom <= fabBounds.top,
+            "Expected scrolled Activities last row (${actLastRow.bottom}) above bottom nav ($bottomNavTop)",
+            actLastRow.bottom <= bottomNavTop,
         )
 
-        // Start a live recording so the recording pill is shown on Health, Account, and pushed Footprints
+        // Start a live recording from Today so the pill floats on every top-level tab and Footprints
+        composeRule.onNodeWithTag("nav_tab_dashboard").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("nav_record").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("record_start").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("record_back").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("nav_record").assertDoesNotExist()
         val pillBoundsOnTabs = composeRule.onNodeWithTag("recording_return_strip").getBoundsInRoot()
+
+        // 2b. While recording, Dashboard and Activities bottom rows clear the floating pill again
+        composeRule.onNodeWithTag("nav_tab_dashboard").performClick()
+        composeRule.waitForIdle()
+        repeat(4) {
+            composeRule.onNode(hasScrollAction()).performTouchInput { swipeUp() }
+            composeRule.waitForIdle()
+        }
+        val dashBottomWhileRecording = composeRule.onNodeWithTag("today_yearly_total").getBoundsInRoot()
+        assertTrue(
+            "Expected Dashboard bottom row (${dashBottomWhileRecording.bottom}) above recording pill (${pillBoundsOnTabs.top})",
+            dashBottomWhileRecording.bottom <= pillBoundsOnTabs.top,
+        )
+        composeRule.onNodeWithTag("nav_tab_activities").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("activities_all_loaded"))
+        composeRule.waitForIdle()
+        composeRule.onNode(hasScrollAction()).performTouchInput { swipeUp() }
+        composeRule.waitForIdle()
+        val actLastWhileRecording = composeRule.onNodeWithTag("activity_row_act-15").getBoundsInRoot()
+        assertTrue(
+            "Expected Activities last row (${actLastWhileRecording.bottom}) above recording pill (${pillBoundsOnTabs.top})",
+            actLastWhileRecording.bottom <= pillBoundsOnTabs.top,
+        )
 
         // 3. Health tab bottom card clears above the Compact recording pill when scrolled to bottom
         composeRule.onNodeWithTag("nav_tab_health").performClick()
@@ -1051,6 +1099,120 @@ class RunNoteScaffoldNavigationTest {
         assertTrue(
             "Expected scrolled Footprints notes toggle (${footprintsNotesBounds.bottom}) above recording pill (${pillBoundsOnFootprints.top})",
             footprintsNotesBounds.bottom <= pillBoundsOnFootprints.top,
+        )
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w1440dp-h900dp-mdpi")
+    fun compactAndMediumRenderExactlyOneStartRunNodeOnToday() {
+        var boxWidth by mutableStateOf(390.dp)
+        composeRule.setContent {
+            CompositionLocalProvider(LocalMapRendererMode provides MapRendererMode.LocalCanvasFallback) {
+                RunNoteTheme(darkTheme = false) {
+                    Box(modifier = Modifier.size(boxWidth, 900.dp)) {
+                        CompanionShell(
+                            authState = AuthUiState.Authenticated(session("11111111-1111-4111-8111-111111111111")),
+                            repository = fakeRepository(),
+                            onRefreshSession = {},
+                            onLogout = {},
+                            healthDataSource = fakeHealthSource(),
+                            recordingSupport = fakeRecordingSupport(),
+                        )
+                    }
+                }
+            }
+        }
+
+        fun assertSingleStartRunInTopBar() {
+            composeRule.waitForIdle()
+            composeRule.onAllNodesWithTag("nav_record").assertCountEquals(1)
+            composeRule.onNodeWithTag("companion_nav_rail").assertDoesNotExist()
+            assertNodeInside("nav_record", "shell_top_bar")
+        }
+
+        assertSingleStartRunInTopBar()
+
+        for (width in listOf(768.dp, 1440.dp)) {
+            boxWidth = width
+            composeRule.waitForIdle()
+            composeRule.onAllNodesWithTag("nav_record").assertCountEquals(1)
+            val rail = composeRule.onNodeWithTag("companion_nav_rail").getBoundsInRoot()
+            val record = composeRule.onNodeWithTag("nav_record").assertIsDisplayed().getBoundsInRoot()
+            assertTrue(
+                "Rail StartRun ($record) must sit inside the rail ($rail) at $width",
+                record.left >= rail.left && record.right <= rail.right,
+            )
+            val topBar = composeRule.onNodeWithTag("shell_top_bar").getBoundsInRoot()
+            assertTrue("Top bar must start right of the rail at $width", topBar.left >= rail.right - 1.dp)
+        }
+
+        boxWidth = 390.dp
+        assertSingleStartRunInTopBar()
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w320dp-h720dp-xxhdpi")
+    fun narrowHighFontScaleTopBarsCollapseToIconActionsWithoutOverlap() {
+        composeRule.setContent {
+            val base = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(density = base.density, fontScale = 2.0f),
+                LocalMapRendererMode provides MapRendererMode.LocalCanvasFallback,
+            ) {
+                RunNoteTheme(darkTheme = false) {
+                    CompanionShell(
+                        authState = AuthUiState.Authenticated(session("11111111-1111-4111-8111-111111111111")),
+                        repository = fakeRepository(),
+                        onRefreshSession = {},
+                        onLogout = {},
+                        healthDataSource = fakeHealthSource(),
+                        recordingSupport = fakeRecordingSupport(),
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        fun assertNoOverlap(tags: List<String>) {
+            val bounds = tags.map { tag ->
+                tag to composeRule.onNodeWithTag(tag)
+                    .assertIsDisplayed()
+                    .assertWidthIsAtLeast(48.dp)
+                    .assertHeightIsAtLeast(48.dp)
+                    .getBoundsInRoot()
+            }
+            val topBar = composeRule.onNodeWithTag("shell_top_bar").getBoundsInRoot()
+            bounds.forEach { (tag, b) ->
+                assertTrue("$tag ($b) must stay inside the top bar ($topBar)", b.right <= topBar.right + 1.dp && b.left >= topBar.left)
+            }
+            bounds.zipWithNext().forEach { (a, b) ->
+                assertTrue("${a.first} (${a.second}) overlaps ${b.first} (${b.second})", a.second.right <= b.second.left + 1.dp)
+            }
+        }
+
+        // Today: StartRun collapses to an icon pill that keeps its accessible name.
+        composeRule.onNodeWithTag("nav_record")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("开跑")))
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Text))
+        assertNoOverlap(listOf("shell_refresh_action", "nav_record"))
+
+        // Records: 足迹 / 筛选 fall back to icon buttons with full descriptions.
+        composeRule.onNodeWithTag("nav_tab_activities").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("records_footprints_action")
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Text))
+        composeRule.onNodeWithContentDescription("足迹地图").assertExists()
+        composeRule.onNodeWithContentDescription("筛选").assertExists()
+        assertNoOverlap(listOf("records_footprints_action", "records_filter_action", "shell_refresh_action"))
+    }
+
+    private fun assertNodeInside(childTag: String, parentTag: String) {
+        val child = composeRule.onNodeWithTag(childTag).getBoundsInRoot()
+        val parent = composeRule.onNodeWithTag(parentTag).getBoundsInRoot()
+        assertTrue(
+            "$childTag ($child) should be inside $parentTag ($parent)",
+            child.top >= parent.top - 1.dp && child.bottom <= parent.bottom + 1.dp &&
+                child.left >= parent.left - 1.dp && child.right <= parent.right + 1.dp,
         )
     }
 

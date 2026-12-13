@@ -73,6 +73,7 @@ fun DailyHealthRoute(
             onRating = dailyViewModel::setRating,
             onSleepHours = dailyViewModel::setSleepHours,
             onSleepWakeups = dailyViewModel::setSleepWakeups,
+            onApplyHealthSleep = dailyViewModel::applyHealthConnectSleep,
             onNote = dailyViewModel::setNote,
             onSave = dailyViewModel::save,
             onDiscard = dailyViewModel::discardChanges,

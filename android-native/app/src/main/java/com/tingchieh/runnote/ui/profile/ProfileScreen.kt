@@ -61,7 +61,6 @@ import com.tingchieh.runnote.ui.components.RunNoteFilterChip
 import com.tingchieh.runnote.ui.components.RunNoteInlineBanner
 import com.tingchieh.runnote.ui.components.RunNoteSectionHeader
 import com.tingchieh.runnote.ui.components.RunNoteSkeleton
-import com.tingchieh.runnote.ui.components.RunNoteSurfaceLevel
 import com.tingchieh.runnote.ui.components.RunNoteTextField
 import com.tingchieh.runnote.ui.navigation.runNoteScrollBottomPadding
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
@@ -228,7 +227,7 @@ fun ProfileScreen(
         ) {
             when {
                 state.isLoading && state.profile == null -> {
-                    RunNoteCard(level = RunNoteSurfaceLevel.Low) {
+                    RunNoteCard {
                         RunNoteSkeleton(
                             lineCount = 4,
                             delayMs = 0,
@@ -358,7 +357,6 @@ private fun BasicProfileSection(
     Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2)) {
         RunNoteSectionHeader(title = "头像", compact = true)
         RunNoteCard(
-            level = RunNoteSurfaceLevel.Low,
             modifier = Modifier.testTag("profile_avatar_section"),
         ) {
             Row(
@@ -440,7 +438,6 @@ private fun BasicProfileSection(
     Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2)) {
         RunNoteSectionHeader(title = "基本信息", compact = true)
         RunNoteCard(
-            level = RunNoteSurfaceLevel.Low,
             modifier = Modifier.testTag("profile_basic_form"),
         ) {
             if (!state.profileError.isNullOrBlank()) {
@@ -550,7 +547,7 @@ private fun UsernameSection(
 
     Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2)) {
         RunNoteSectionHeader(title = "修改用户名", compact = true)
-        RunNoteCard(level = RunNoteSurfaceLevel.Low) {
+        RunNoteCard {
             Text(
                 text = "当前用户名：@${profile.username}",
                 style = MaterialTheme.typography.titleSmall,
@@ -633,7 +630,7 @@ private fun PasswordSection(
             tone = RunNoteBannerTone.Info,
             modifier = Modifier.testTag("profile_password_notice"),
         )
-        RunNoteCard(level = RunNoteSurfaceLevel.Low) {
+        RunNoteCard {
             if (!state.passwordError.isNullOrBlank()) {
                 RunNoteInlineBanner(
                     message = state.passwordError,

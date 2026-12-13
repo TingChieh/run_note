@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -21,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -35,6 +37,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -46,16 +49,16 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import com.tingchieh.runnote.data.CompanionFormatters
 import com.tingchieh.runnote.ui.components.RunNoteBannerTone
 import com.tingchieh.runnote.ui.components.RunNoteButton
 import com.tingchieh.runnote.ui.components.RunNoteButtonEmphasis
 import com.tingchieh.runnote.ui.components.RunNoteCard
+import com.tingchieh.runnote.ui.components.RunNoteCardDefaults
 import com.tingchieh.runnote.ui.components.RunNoteDisclosure
 import com.tingchieh.runnote.ui.components.RunNoteDivider
-import com.tingchieh.runnote.ui.components.RunNoteErrorState
 import com.tingchieh.runnote.ui.components.RunNoteInlineBanner
-import com.tingchieh.runnote.ui.components.RunNoteSurfaceLevel
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 import com.tingchieh.runnote.ui.trends.WellbeingChartSpec
 import com.tingchieh.runnote.wellbeing.Dose
@@ -168,12 +171,15 @@ internal fun ReportOverviewSection(
 
     if (expanded) {
         Row(
-            modifier = modifier.fillMaxWidth().testTag("report_overview"),
+            modifier = modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Max)
+                .testTag("report_overview"),
             horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.layout.gridGutterMedium),
         ) {
-            daysCard(Modifier.weight(1f))
-            dosesCard(Modifier.weight(1f))
-            effectsCard(Modifier.weight(1f))
+            daysCard(Modifier.weight(1f).fillMaxHeight())
+            dosesCard(Modifier.weight(1f).fillMaxHeight())
+            effectsCard(Modifier.weight(1f).fillMaxHeight())
         }
     } else {
         Column(
@@ -200,7 +206,6 @@ private fun OverviewTileCard(
     modifier: Modifier = Modifier,
 ) {
     RunNoteCard(
-        level = RunNoteSurfaceLevel.Low,
         modifier = modifier,
     ) {
         Row(
@@ -225,12 +230,14 @@ private fun OverviewTileCard(
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
         ) {
-            Text(
-                text = figure,
-                style = RunNoteTheme.androidTypography.metricLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.alignByBaseline(),
-            )
+            CompositionLocalProvider(LocalDensity provides cappedMetricDensity()) {
+                Text(
+                    text = figure,
+                    style = RunNoteTheme.androidTypography.metricLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.alignByBaseline(),
+                )
+            }
             Text(
                 text = unit,
                 style = MaterialTheme.typography.bodyMedium,
@@ -376,7 +383,6 @@ private fun RatingMeasureCard(
     val deltaSpoken = WellbeingReportMath.deltaSpoken(delta)
 
     RunNoteCard(
-        level = RunNoteSurfaceLevel.Low,
         modifier = modifier.testTag("report_measure_${rating.wire}"),
     ) {
         Row(
@@ -415,12 +421,14 @@ private fun RatingMeasureCard(
                 verticalAlignment = Alignment.Bottom,
                 horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
             ) {
-                Text(
-                    text = WellbeingReportMath.formatDecimal(stat.mean),
-                    style = RunNoteTheme.androidTypography.metricLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.alignByBaseline(),
-                )
+                CompositionLocalProvider(LocalDensity provides cappedMetricDensity()) {
+                    Text(
+                        text = WellbeingReportMath.formatDecimal(stat.mean),
+                        style = RunNoteTheme.androidTypography.metricLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.alignByBaseline(),
+                    )
+                }
                 Text(
                     text = "/ 10 平均",
                     style = MaterialTheme.typography.bodyMedium,
@@ -436,7 +444,7 @@ private fun RatingMeasureCard(
                 values = series.map { it.rating(rating)?.toFloat() },
                 maxValue = 10f,
                 lineColor = tone,
-                haloColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                haloColor = RunNoteCardDefaults.containerColor(),
                 spokenSummary = "${rating.label}折线图，共 ${stat.answeredDays} 天有记录，平均 ${WellbeingReportMath.formatDecimal(stat.mean)} 分，$direction",
                 modifier = Modifier.testTag("report_spark_${rating.wire}"),
             )
@@ -491,7 +499,6 @@ private fun SleepSummaryCard(
     val clearNights = wakeValues.count { it == 0 }
 
     RunNoteCard(
-        level = RunNoteSurfaceLevel.Low,
         modifier = modifier.testTag("report_measure_sleep"),
     ) {
         Row(
@@ -560,11 +567,13 @@ private fun SleepSummaryCard(
                     }
                 }
                 if (sleep.meanHours != null && sleep.answeredDays > 0) {
-                    Text(
-                        text = WellbeingChartSpec.formatSleepHours(BigDecimal.valueOf(sleep.meanHours)),
-                        style = RunNoteTheme.androidTypography.metricMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
+                    CompositionLocalProvider(LocalDensity provides cappedMetricDensity()) {
+                        Text(
+                            text = WellbeingChartSpec.formatSleepHours(BigDecimal.valueOf(sleep.meanHours)),
+                            style = RunNoteTheme.androidTypography.metricMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
                     RangeBar(
                         minFraction = ((sleep.minHours ?: 0.0) / 14.0).toFloat().coerceIn(0f, 1f),
                         maxFraction = ((sleep.maxHours ?: 0.0) / 14.0).toFloat().coerceIn(0f, 1f),
@@ -613,12 +622,14 @@ private fun SleepSummaryCard(
                         verticalAlignment = Alignment.Bottom,
                         horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
                     ) {
-                        Text(
-                            text = WellbeingReportMath.formatDecimal(sleep.meanQuality),
-                            style = RunNoteTheme.androidTypography.metricMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.alignByBaseline(),
-                        )
+                        CompositionLocalProvider(LocalDensity provides cappedMetricDensity()) {
+                            Text(
+                                text = WellbeingReportMath.formatDecimal(sleep.meanQuality),
+                                style = RunNoteTheme.androidTypography.metricMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.alignByBaseline(),
+                            )
+                        }
                         Text(
                             text = "/ 10 平均",
                             style = MaterialTheme.typography.bodySmall,
@@ -674,12 +685,14 @@ private fun SleepSummaryCard(
                         verticalAlignment = Alignment.Bottom,
                         horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
                     ) {
-                        Text(
-                            text = WellbeingReportMath.formatDecimal(sleep.meanWakeups),
-                            style = RunNoteTheme.androidTypography.metricMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.alignByBaseline(),
-                        )
+                        CompositionLocalProvider(LocalDensity provides cappedMetricDensity()) {
+                            Text(
+                                text = WellbeingReportMath.formatDecimal(sleep.meanWakeups),
+                                style = RunNoteTheme.androidTypography.metricMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.alignByBaseline(),
+                            )
+                        }
                         Text(
                             text = "次",
                             style = MaterialTheme.typography.bodySmall,
@@ -709,7 +722,6 @@ internal fun ReportDailyDataTableCard(
     var expanded by remember(series) { mutableStateOf(false) }
 
     RunNoteCard(
-        level = RunNoteSurfaceLevel.Low,
         modifier = modifier.testTag("report_daily_table_card"),
     ) {
         RunNoteDisclosure(
@@ -792,7 +804,6 @@ internal fun ReportMedicationsCard(
     }
 
     RunNoteCard(
-        level = RunNoteSurfaceLevel.Low,
         modifier = modifier.testTag("report_medications_card"),
     ) {
         Text(
@@ -808,7 +819,8 @@ internal fun ReportMedicationsCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
-            report.medications.forEach { med ->
+            report.medications.forEachIndexed { index, med ->
+                if (index > 0) RunNoteDivider()
                 val earlierCount = previous?.let { prev ->
                     prev.medications.firstOrNull { it.name == med.name }?.doseCount ?: 0
                 }
@@ -821,10 +833,6 @@ internal fun ReportMedicationsCard(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RunNoteTheme.androidShapes.medium)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .border(RunNoteTheme.borders.hairline, MaterialTheme.colorScheme.outlineVariant, RunNoteTheme.androidShapes.medium)
-                        .padding(RunNoteTheme.androidSpacing.space3)
                         .testTag("report_medication_${med.name}"),
                     verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
                 ) {
@@ -859,12 +867,14 @@ internal fun ReportMedicationsCard(
                         verticalAlignment = Alignment.Bottom,
                         horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
                     ) {
-                        Text(
-                            text = "${med.doseCount}",
-                            style = RunNoteTheme.androidTypography.metricMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.alignByBaseline(),
-                        )
+                        CompositionLocalProvider(LocalDensity provides cappedMetricDensity()) {
+                            Text(
+                                text = "${med.doseCount}",
+                                style = RunNoteTheme.androidTypography.metricMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.alignByBaseline(),
+                            )
+                        }
                         Text(
                             text = buildString {
                                 append("次")
@@ -882,8 +892,8 @@ internal fun ReportMedicationsCard(
                         horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
                         verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
                     ) {
-                        SmallPillTag("常规 ${med.scheduledCount}", MaterialTheme.colorScheme.surfaceContainerLow, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.colorScheme.onSurfaceVariant)
-                        SmallPillTag("按需 ${med.asNeededCount}", MaterialTheme.colorScheme.surfaceContainerLow, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.colorScheme.onSurfaceVariant)
+                        SmallPillTag("常规 ${med.scheduledCount}", MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.colorScheme.onSurfaceVariant)
+                        SmallPillTag("按需 ${med.asNeededCount}", MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.colorScheme.onSurfaceVariant)
                     }
 
                     Text(
@@ -898,7 +908,6 @@ internal fun ReportMedicationsCard(
                         changedDates = changedDates,
                         accentColor = fixed.wellbeingDose,
                         mutedColor = MaterialTheme.colorScheme.outlineVariant,
-                        surfaceColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                         spokenSummary = "${med.name}：${perDay.size} 天有服药，共 ${med.doseCount} 次",
                     )
 
@@ -948,16 +957,33 @@ private fun MedicationTimelineList(med: ReportMedicationStat, zone: ZoneId) {
             )
             changes.forEach { (item, prevDesc, currentDesc) ->
                 val whenText = formatReportDateTime(item.takenAt, zone)
+                val changed = item.kind == DoseChangeKind.CHANGED
                 val lineText = if (item.kind == DoseChangeKind.FIRST_IN_RANGE || prevDesc == null) {
                     "$whenText · 起始 $currentDesc"
                 } else {
                     "$whenText · $prevDesc → $currentDesc"
                 }
-                Text(
-                    text = lineText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (item.kind == DoseChangeKind.CHANGED) fixed.wellbeingDose else MaterialTheme.colorScheme.onSurface,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
+                ) {
+                    if (changed) {
+                        Box(
+                            modifier = Modifier
+                                .size(RunNoteTheme.androidSpacing.space2)
+                                .clip(RunNoteTheme.androidShapes.full)
+                                .background(fixed.wellbeingDose),
+                        )
+                    }
+                    Text(
+                        text = lineText,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontWeight = if (changed) FontWeight.SemiBold else FontWeight.Normal,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
             }
         }
     }
@@ -986,7 +1012,6 @@ internal fun ReportSymptomsCard(
     }
 
     RunNoteCard(
-        level = RunNoteSurfaceLevel.Low,
         modifier = modifier.testTag("report_symptoms_card"),
     ) {
         Text(
@@ -1003,7 +1028,8 @@ internal fun ReportSymptomsCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
-            ranked.forEach { stat ->
+            ranked.forEachIndexed { index, stat ->
+                if (index > 0) RunNoteDivider()
                 val symptomEvents = eventsBySymptom[stat.symptom].orEmpty()
                 val medicineCounts = linkedMedicationCounts(symptomEvents, doseMedNames)
                 val precedingList = symptomEvents.mapNotNull { ev ->
@@ -1013,10 +1039,6 @@ internal fun ReportSymptomsCard(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RunNoteTheme.androidShapes.medium)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .border(RunNoteTheme.borders.hairline, fixed.wellbeingEffect.copy(alpha = 0.35f), RunNoteTheme.androidShapes.medium)
-                        .padding(RunNoteTheme.androidSpacing.space3)
                         .testTag("report_symptom_${stat.symptom}"),
                     verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
                 ) {
@@ -1104,7 +1126,6 @@ internal fun ReportNotesCard(
     val visible = if (showAll) sorted else sorted.take(COLLAPSED_NOTES_LIMIT)
 
     RunNoteCard(
-        level = RunNoteSurfaceLevel.Low,
         modifier = modifier.testTag("report_notes_card"),
     ) {
         Text(
@@ -1189,7 +1210,6 @@ internal fun ReportExportCard(
     val kinds = WellbeingCsvKind.entries
 
     RunNoteCard(
-        level = RunNoteSurfaceLevel.Low,
         modifier = modifier.testTag("report_export_card"),
     ) {
         Row(
@@ -1255,9 +1275,9 @@ internal fun ReportExportCard(
         }
 
         exportError?.let { err ->
-            RunNoteErrorState(
-                title = "导出失败",
-                description = err,
+            RunNoteInlineBanner(
+                message = "导出失败：$err",
+                tone = RunNoteBannerTone.Error,
                 actionLabel = failedExportKind?.let { "重试导出${it.label}" },
                 onAction = failedExportKind?.let { { onRetryExport() } },
                 modifier = Modifier.testTag("report_export_error"),
@@ -1310,7 +1330,7 @@ private fun DeltaPill(text: String, spoken: String) {
         color = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier
             .clip(RunNoteTheme.androidShapes.full)
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .border(RunNoteTheme.borders.hairline, MaterialTheme.colorScheme.outlineVariant, RunNoteTheme.androidShapes.full)
             .padding(horizontal = RunNoteTheme.androidSpacing.space2, vertical = RunNoteTheme.androidSpacing.space1)
             .semantics {
@@ -1467,7 +1487,6 @@ private fun MedicationActivityStrip(
     changedDates: Set<LocalDate>,
     accentColor: Color,
     mutedColor: Color,
-    surfaceColor: Color,
     spokenSummary: String,
 ) {
     val strokePx = RunNoteTheme.borders.rule
@@ -1602,3 +1621,12 @@ private fun linkedMedicationCounts(
 /** Dates and values in readouts and tables: body size with tabular figures, not monospace. */
 private val tabularBody: TextStyle
     @Composable get() = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum")
+
+@Composable
+private fun cappedMetricDensity(): Density {
+    val density = LocalDensity.current
+    return Density(
+        density = density.density,
+        fontScale = density.fontScale.coerceAtMost(RunNoteTheme.androidTypography.METRIC_MAX_FONT_SCALE),
+    )
+}

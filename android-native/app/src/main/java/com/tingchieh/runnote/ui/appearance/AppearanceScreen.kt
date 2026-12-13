@@ -33,12 +33,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tingchieh.runnote.ui.components.RunNoteBannerTone
 import com.tingchieh.runnote.ui.components.RunNoteCard
+import com.tingchieh.runnote.ui.components.RunNoteCardDefaults
 import com.tingchieh.runnote.ui.components.RunNoteInlineBanner
 import com.tingchieh.runnote.ui.components.RunNoteListRow
 import com.tingchieh.runnote.ui.components.RunNoteSectionHeader
 import com.tingchieh.runnote.ui.components.RunNoteSegmentOption
 import com.tingchieh.runnote.ui.components.RunNoteSegmentedSelector
-import com.tingchieh.runnote.ui.components.RunNoteSurfaceLevel
 import com.tingchieh.runnote.ui.navigation.runNoteScrollBottomPadding
 import com.tingchieh.runnote.ui.theme.AppearancePreference
 import com.tingchieh.runnote.ui.theme.AppearancePreferenceStore
@@ -117,7 +117,7 @@ fun AppearanceScreen(
             // Theme mode section
             Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2)) {
                 RunNoteSectionHeader(title = "主题模式", compact = true)
-                RunNoteCard(level = RunNoteSurfaceLevel.Low) {
+                RunNoteCard {
                     RunNoteSegmentedSelector(
                         options = modeOptions,
                         selectedValue = preference.themeMode,
@@ -137,12 +137,11 @@ fun AppearanceScreen(
                 RunNoteSectionHeader(title = "配色", compact = true)
                 if (dynamicColorSupported) {
                     RunNoteCard(
-                        level = RunNoteSurfaceLevel.Low,
                         contentPadding = PaddingValues(),
                     ) {
                         RunNoteListRow(
                             headline = "使用系统取色",
-                            supportingText = "跟随系统壁纸调整界面配色；图表、地图、健康指标与记录状态保持固定配色",
+                            supportingText = "跟随系统壁纸调整按钮、导航与选中强调色；页面底色、卡片与数据图表保持澄净固定配色",
                             trailingContent = {
                                 Switch(
                                     checked = preference.useSystemColor,
@@ -172,7 +171,6 @@ fun AppearanceScreen(
             Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2)) {
                 RunNoteSectionHeader(title = "当前效果预览", compact = true)
                 RunNoteCard(
-                    level = RunNoteSurfaceLevel.Low,
                     modifier = Modifier.testTag("appearance_preview_card"),
                 ) {
                     Text(
@@ -185,14 +183,14 @@ fun AppearanceScreen(
                         horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
                         verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
                     ) {
-                        ColorSwatch(label = "主操作", color = scheme.primary)
-                        ColorSwatch(label = "界面容器", color = scheme.secondaryContainer)
+                        ColorSwatch(label = "强调色", color = scheme.primary)
+                        ColorSwatch(label = "浅强调容器", color = scheme.primaryContainer)
+                        ColorSwatch(label = "卡片底色", color = RunNoteCardDefaults.containerColor())
                         ColorSwatch(label = "数据主色", color = fixed.dataPrimary)
-                        ColorSwatch(label = "峰值高亮", color = fixed.dataHighlight)
                         ColorSwatch(label = "记录中", color = fixed.recordingPill)
                     }
                     Text(
-                        text = "数据主色、峰值高亮与记录中状态始终使用固定高对比配色。",
+                        text = "卡片底色、数据主色与记录中状态始终使用固定配色。",
                         style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant,
                     )

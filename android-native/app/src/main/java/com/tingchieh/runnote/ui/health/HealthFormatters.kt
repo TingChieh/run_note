@@ -1,5 +1,6 @@
 package com.tingchieh.runnote.ui.health
 
+import com.tingchieh.runnote.data.CompanionFormatters
 import com.tingchieh.runnote.health.HealthReading
 import java.time.Instant
 import java.time.LocalDate
@@ -23,7 +24,7 @@ fun healthDateLabel(date: LocalDate, today: LocalDate): String {
 
 fun formatReading(reading: HealthReading, zone: ZoneId): HealthText = when (reading) {
     is HealthReading.Steps -> HealthText("${reading.count} 步")
-    is HealthReading.Distance -> HealthText(decimal(reading.meters / 1_000.0, 2) + " km")
+    is HealthReading.Distance -> HealthText(CompanionFormatters.formatDistanceKm(reading.meters))
     is HealthReading.ActiveCalories -> HealthText(decimal(reading.kcal, 0) + " kcal")
     is HealthReading.HeartRate -> HealthText(
         "平均 ${reading.average} bpm",
@@ -41,6 +42,7 @@ fun formatReading(reading: HealthReading, zone: ZoneId): HealthText = when (read
             buildList {
                 add("入睡–醒来" to "${clockTime(sleep.bedtime, zone)}–${clockTime(sleep.wakeTime, zone)}")
                 add("卧床" to duration(sleep.inBedMinutes))
+                sleep.nightWakeups?.let { add("夜醒" to "$it 次") }
                 sleep.stages?.let {
                     add("深睡 / REM" to "${duration(it.deep)} / ${duration(it.rem)}")
                     add("浅睡 / 清醒" to "${duration(it.light)} / ${duration(it.awake)}")

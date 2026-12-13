@@ -1413,10 +1413,20 @@ class CompanionScreensUiTest {
             fetchesBeforeDetail,
             activitiesFetches,
         )
-        // Scrolling back to top confirms the active category chip is still shown
+        // Scrolling back to top confirms the active category chip, count, badge and clear action work
         composeRule.onNode(hasScrollToNodeAction())
             .performScrollToNode(hasTestTag("activities_filter_section"))
-        composeRule.onNodeWithTag("category_chip_有氧").assertIsSelected()
+        composeRule.onNodeWithTag("records_filter_action_badge", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("activities_result_count").assertTextEquals("共 25 次")
+        composeRule.onNodeWithTag("category_chip_有氧").assertIsSelected().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("activities_filter_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("filter_sheet_done").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("activities_clear_filters").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("activities_filter_section").assertDoesNotExist()
+        composeRule.onNodeWithTag("records_filter_action_badge", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test

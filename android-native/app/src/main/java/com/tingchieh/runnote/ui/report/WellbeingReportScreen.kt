@@ -26,11 +26,13 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import com.tingchieh.runnote.ui.components.RunNoteBannerTone
 import com.tingchieh.runnote.ui.components.RunNoteButton
 import com.tingchieh.runnote.ui.components.RunNoteButtonEmphasis
 import com.tingchieh.runnote.ui.components.RunNoteEmptyState
 import com.tingchieh.runnote.ui.components.RunNoteErrorState
 import com.tingchieh.runnote.ui.components.RunNoteFilterChip
+import com.tingchieh.runnote.ui.components.RunNoteInlineBanner
 import com.tingchieh.runnote.ui.components.RunNoteSkeletonBlock
 import com.tingchieh.runnote.ui.components.RunNoteTextField
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
@@ -200,6 +202,7 @@ fun WellbeingReportScreen(
             }
 
             if (state.errorMessage != null) {
+                val title = if (state.offline) "暂时无法连接服务器" else "生成总结失败"
                 val detail = buildString {
                     if (state.failedRangeLabel != null && state.report != null) {
                         append("无法读取 ${state.failedRangeLabel}：${state.errorMessage}。")
@@ -208,14 +211,24 @@ fun WellbeingReportScreen(
                         append(state.errorMessage)
                     }
                 }
-                RunNoteErrorState(
-                    title = if (state.offline) "暂时无法连接服务器" else "生成总结失败",
-                    description = detail,
-                    actionLabel = "重试",
-                    onAction = actions.onRetry,
-                    modifier = column.testTag("report_error"),
-                )
-                if (state.report == null) return@Column
+                if (state.report == null) {
+                    RunNoteErrorState(
+                        title = title,
+                        description = detail,
+                        actionLabel = "重试",
+                        onAction = actions.onRetry,
+                        modifier = column.testTag("report_error"),
+                    )
+                    return@Column
+                } else {
+                    RunNoteInlineBanner(
+                        message = "$title：$detail",
+                        tone = RunNoteBannerTone.Error,
+                        actionLabel = "重试",
+                        onAction = actions.onRetry,
+                        modifier = column.testTag("report_error"),
+                    )
+                }
             }
 
             val report = state.report ?: return@Column
@@ -245,7 +258,11 @@ fun WellbeingReportScreen(
                 modifier = column.testTag("report_summary"),
                 verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
+                ) {
                     Text(
                         text = "${report.start} 至 ${report.end}（共 ${report.coverage.daysInRange} 天，${report.timezone}）· 生成于 ${report.generatedOn}",
                         style = MaterialTheme.typography.titleSmall,

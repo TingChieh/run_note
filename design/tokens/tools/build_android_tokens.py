@@ -690,8 +690,8 @@ def generate_android_shapes(android: dict) -> str:
         [
             "    val full: RoundedCornerShape = CircleShape",
             "    val bottomSheetTop: RoundedCornerShape = RoundedCornerShape(",
-            "        topStart = RunNoteAndroidRadius.extraLarge,",
-            "        topEnd = RunNoteAndroidRadius.extraLarge,",
+            "        topStart = RunNoteAndroidRadius.large,",
+            "        topEnd = RunNoteAndroidRadius.large,",
             "    )",
             "",
             "    val Material3Shapes: Shapes = Shapes(",

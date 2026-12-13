@@ -2,13 +2,22 @@ package com.tingchieh.runnote.ui.daily
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,15 +26,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import com.tingchieh.runnote.R
 import com.tingchieh.runnote.health.HealthReading
 import com.tingchieh.runnote.ui.components.RunNoteBannerTone
 import com.tingchieh.runnote.ui.components.RunNoteButton
 import com.tingchieh.runnote.ui.components.RunNoteButtonEmphasis
-import com.tingchieh.runnote.ui.components.RunNoteDisclosure
+import com.tingchieh.runnote.ui.components.RunNoteCard
 import com.tingchieh.runnote.ui.components.RunNoteInlineBanner
 import com.tingchieh.runnote.ui.components.RunNoteKeyValueRow
+import com.tingchieh.runnote.ui.components.RunNoteListRow
 import com.tingchieh.runnote.ui.components.RunNoteSectionHeader
+import com.tingchieh.runnote.ui.components.RunNoteSheetDefaults
 import com.tingchieh.runnote.ui.components.RunNoteSkeletonBlock
 import com.tingchieh.runnote.ui.health.HealthRowState
 import com.tingchieh.runnote.ui.health.HealthUiState
@@ -47,32 +60,81 @@ fun readingsOnScreen(health: HealthUiState, date: LocalDate): List<HealthReading
         ?.rows?.values?.mapNotNull { (it as? HealthRowState.Value)?.reading }.orEmpty()
 
 /**
- * "数据与隐私": what stays on this device versus the optional cloud copy. The copy's controls sit
- * behind a disclosure; its confirmations live outside it so they never disappear with it.
+ * Compact single-row entry for "数据与隐私 / 云端副本" at the bottom of the Daily Health page.
+ * Tapping opens a modal bottom sheet with cloud sync controls and privacy details; confirmation
+ * dialogs stay outside the sheet so they never disappear with it.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun CloudHealthSection(state: DailyUiState, health: HealthUiState, actions: DailyHealthActions) {
-    val scheme = MaterialTheme.colorScheme
+internal fun CloudHealthSection(
+    state: DailyUiState,
+    health: HealthUiState,
+    actions: DailyHealthActions,
+    onOpenPrivacy: () -> Unit = {},
+) {
     val cloud = state.cloud
-    var expanded by rememberSaveable { mutableStateOf(false) }
-    Column(
-        modifier = Modifier.fillMaxWidth().testTag("daily_cloud_card"),
-        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
+    var showSheet by rememberSaveable { mutableStateOf(false) }
+    val supporting = when {
+        cloud.day is CloudDayState.Stored -> "这一天已上传 · 本机 Health Connect 仅只读 · 身心记录仅你可见"
+        cloud.error != null -> "${cloud.error} · 点击处理"
+        else -> "本机 Health Connect 仅只读 · 身心记录仅你可见"
+    }
+    RunNoteCard(
+        contentPadding = PaddingValues(),
+        modifier = Modifier.testTag("daily_cloud_card"),
     ) {
-        RunNoteSectionHeader(title = "数据与隐私")
-        Text(
-            text = "本机 Health Connect：只在本机读取和显示。云端副本：你主动上传到自己服务器的每日汇总。",
-            style = MaterialTheme.typography.bodySmall,
-            color = scheme.onSurfaceVariant,
-            modifier = Modifier.testTag("cloud_vs_device"),
+        RunNoteListRow(
+            headline = cloudTitle(cloud),
+            supportingText = supporting,
+            onClick = { showSheet = true },
+            trailingContent = {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_rn_chevron_right),
+                    contentDescription = null,
+                    modifier = Modifier.size(RunNoteTheme.iconSizes.control),
+                )
+            },
+            modifier = Modifier.testTag("daily_privacy"),
+            itemModifier = Modifier.testTag("cloud_disclosure"),
         )
-        RunNoteDisclosure(
-            title = cloudTitle(cloud),
-            expanded = expanded,
-            onToggle = { expanded = !expanded },
-            modifier = Modifier.testTag("cloud_disclosure"),
+    }
+    if (showSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            shape = RunNoteSheetDefaults.shape,
+            containerColor = RunNoteSheetDefaults.containerColor(),
         ) {
-            CloudHealthControls(state, health, actions)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(
+                        start = RunNoteTheme.androidSpacing.space5,
+                        top = RunNoteTheme.androidSpacing.space2,
+                        end = RunNoteTheme.androidSpacing.space5,
+                        bottom = RunNoteTheme.androidSpacing.space6,
+                    )
+                    .testTag("cloud_sheet"),
+                verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
+            ) {
+                RunNoteSectionHeader(
+                    title = "数据与隐私",
+                    actionLabel = "隐私说明",
+                    onAction = {
+                        showSheet = false
+                        onOpenPrivacy()
+                    },
+                    actionModifier = Modifier.testTag("health_privacy_info"),
+                )
+                Text(
+                    text = "本机 Health Connect：只在本机读取和显示。云端副本：你主动上传到自己服务器的每日汇总。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("cloud_vs_device"),
+                )
+                CloudHealthControls(state, health, actions)
+            }
         }
     }
     when (cloud.confirm) {

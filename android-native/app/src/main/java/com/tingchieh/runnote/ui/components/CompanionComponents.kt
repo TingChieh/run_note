@@ -46,6 +46,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
@@ -485,6 +486,9 @@ fun ActivityListRow(
     )
 
     val monthDay = CompanionFormatters.formatMonthDay(activity.activityDate)
+    val dayOfMonth = CompanionFormatters.parseLocalDate(activity.activityDate)
+        ?.dayOfMonth?.toString()?.padStart(2, '0')
+        ?: monthDay
     val weekday = CompanionFormatters.formatWeekdayZh(activity.activityDate)
     val distanceVal = CompanionFormatters.formatDistanceValue(activity.distanceM)
     val durationVal = CompanionFormatters.formatDuration(activity.primaryDurationSeconds)
@@ -530,11 +534,6 @@ fun ActivityListRow(
             append("，可见性：")
             append(CompanionFormatters.visibilityLabel(nonPrivateVisibility))
         }
-    }
-
-    val metaParts = buildList {
-        if (startTime != CompanionFormatters.MISSING_VALUE) add(startTime)
-        if (activity.category.isNotBlank()) add(activity.category)
     }
 
     val visibilityIconRes = when (nonPrivateVisibility) {
@@ -588,7 +587,7 @@ fun ActivityListRow(
                     ) {
                         Text(
                             text = distanceVal,
-                            style = RunNoteTheme.androidTypography.metricSmall,
+                            style = RunNoteTheme.androidTypography.metricMedium,
                             color = scheme.onSurface,
                             maxLines = 1,
                         )
@@ -596,7 +595,7 @@ fun ActivityListRow(
                             Text(
                                 text = "km",
                                 style = RunNoteTheme.androidTypography.unit,
-                                color = scheme.primary,
+                                color = scheme.onSurfaceVariant,
                                 maxLines = 1,
                             )
                         }
@@ -630,20 +629,25 @@ fun ActivityListRow(
         } else {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
+                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
             ) {
-                // Leading date column (48dp token)
+                // Leading tonal date badge (48x48dp token)
                 CompositionLocalProvider(LocalDensity provides cappedMetricDensity) {
                     Column(
                         modifier = Modifier
-                            .width(RunNoteTheme.dimens.activityRowLeading)
-                            .padding(top = RunNoteTheme.androidSpacing.space1),
-                        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
+                            .size(RunNoteTheme.dimens.activityRowLeading)
+                            .clip(RunNoteTheme.androidShapes.small)
+                            .background(RunNoteCardDefaults.wellColor()),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
                     ) {
                         Text(
-                            text = monthDay,
-                            style = MaterialTheme.typography.titleSmall,
+                            text = dayOfMonth,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = "tnum",
+                            ),
                             color = scheme.onSurface,
                             maxLines = 1,
                         )
@@ -663,10 +667,10 @@ fun ActivityListRow(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
                 ) {
-                    // Row 1: title + primary distance
+                    // Row 1: title + hero distance
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.Top,
+                        verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
                     ) {
                         Text(
@@ -684,7 +688,7 @@ fun ActivityListRow(
                             ) {
                                 Text(
                                     text = distanceVal,
-                                    style = RunNoteTheme.androidTypography.metricSmall,
+                                    style = RunNoteTheme.androidTypography.metricMedium,
                                     color = scheme.onSurface,
                                     maxLines = 1,
                                 )
@@ -692,7 +696,7 @@ fun ActivityListRow(
                                     Text(
                                         text = "km",
                                         style = RunNoteTheme.androidTypography.unit,
-                                        color = scheme.primary,
+                                        color = scheme.onSurfaceVariant,
                                         maxLines = 1,
                                     )
                                 }
@@ -700,13 +704,8 @@ fun ActivityListRow(
                         }
                     }
 
-                    // Row 2: duration · pace first (they must not be the part an ellipsis cuts), then
-                    // start time · category, and the status icons (route, quality, non-private visibility).
-                    val detailLine = buildList {
-                        add(durationVal)
-                        add(paceDisplay)
-                        addAll(metaParts)
-                    }.joinToString(" · ")
+                    // Row 2: duration · pace on the left; subtle category pill + status icons on the right.
+                    val metricLine = "$durationVal · $paceDisplay"
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -714,13 +713,32 @@ fun ActivityListRow(
                     ) {
                         CompositionLocalProvider(LocalDensity provides cappedMetricDensity) {
                             Text(
-                                text = detailLine,
+                                text = metricLine,
                                 style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                                 color = scheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
+                        }
+                        if (activity.category.isNotBlank()) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RunNoteTheme.androidShapes.small)
+                                    .background(RunNoteCardDefaults.wellColor())
+                                    .padding(
+                                        horizontal = RunNoteTheme.androidSpacing.space2,
+                                        vertical = RunNoteTheme.androidSpacing.space1,
+                                    ),
+                            ) {
+                                Text(
+                                    text = activity.category,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                         ActivityStatusIcons(
                             activityId = activity.id,

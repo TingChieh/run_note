@@ -32,7 +32,6 @@ import com.tingchieh.runnote.ui.components.RunNoteCard
 import com.tingchieh.runnote.ui.components.RunNoteErrorState
 import com.tingchieh.runnote.ui.components.RunNoteInlineBanner
 import com.tingchieh.runnote.ui.components.RunNoteSkeleton
-import com.tingchieh.runnote.ui.components.RunNoteSurfaceLevel
 import com.tingchieh.runnote.ui.components.RunNoteTextField
 import com.tingchieh.runnote.ui.navigation.runNoteScrollBottomPadding
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
@@ -157,7 +156,6 @@ private fun GoalCard(
     val key = period.wireValue
     val saving = period in state.saving
     RunNoteCard(
-        level = RunNoteSurfaceLevel.Low,
         modifier = Modifier.testTag("goal_card_$key"),
     ) {
         Text(

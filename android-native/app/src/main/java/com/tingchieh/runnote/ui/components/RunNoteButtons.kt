@@ -62,7 +62,8 @@ fun RunNoteButton(
         horizontal = RunNoteTheme.androidSpacing.space4,
         vertical = RunNoteTheme.androidSpacing.space2,
     )
-    val shape = RunNoteTheme.androidShapes.full
+    // Editorial Bento: compact 12dp corners; only status pills and the top-bar run pill stay full.
+    val shape = RunNoteTheme.androidShapes.medium
     val flatElevation = ButtonDefaults.buttonElevation(
         defaultElevation = RunNoteTheme.androidElevation.level0,
         pressedElevation = RunNoteTheme.androidElevation.level0,
@@ -205,28 +206,32 @@ fun RunNoteIconAction(
         Icon(
             painter = painterResource(id = iconRes),
             contentDescription = contentDescription,
-            tint = tint ?: LocalContentColor.current,
+            tint = LocalContentColor.current,
             modifier = Modifier.size(RunNoteTheme.dimens.navigationIconSize),
         )
     }
 
     if (tonal) {
+        val baseContent = tint ?: MaterialTheme.colorScheme.onSecondaryContainer
         FilledTonalIconButton(
             onClick = onClick,
             enabled = enabled,
             colors = IconButtonDefaults.filledTonalIconButtonColors(
                 containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                contentColor = baseContent,
+                disabledContentColor = baseContent.copy(alpha = 0.38f),
             ),
             modifier = actionModifier,
             content = iconSlot,
         )
     } else {
+        val baseContent = tint ?: MaterialTheme.colorScheme.onSurfaceVariant
         IconButton(
             onClick = onClick,
             enabled = enabled,
             colors = IconButtonDefaults.iconButtonColors(
-                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                contentColor = baseContent,
+                disabledContentColor = baseContent.copy(alpha = 0.38f),
             ),
             modifier = actionModifier,
             content = iconSlot,

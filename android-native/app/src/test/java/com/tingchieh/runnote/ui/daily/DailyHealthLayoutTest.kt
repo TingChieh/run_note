@@ -27,6 +27,9 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.assertTouchHeightIsEqualTo
+import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.CompositionLocalProvider
 
@@ -48,6 +51,12 @@ class DailyHealthLayoutTest {
     private val darkTheme = mutableStateOf(false)
     private var mounted = false
 
+    private val previewActions = DailyHealthActions(
+        onOpenMedications = {},
+        onOpenTrends = {},
+        onOpenReport = {},
+    )
+
     private fun show(dark: Boolean) {
         darkTheme.value = dark
         if (!mounted) {
@@ -55,7 +64,12 @@ class DailyHealthLayoutTest {
             compose.setContent {
                 RunNoteTheme(darkTheme = darkTheme.value) {
                     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                        DailyHealthScreen(state = editedState(), health = fixtureHealth, actions = DailyHealthActions(), zone = ZoneId.of("Asia/Shanghai"))
+                        DailyHealthScreen(
+                            state = editedState().copy(doseCount = 2),
+                            health = fixtureHealth,
+                            actions = previewActions,
+                            zone = ZoneId.of("Asia/Shanghai"),
+                        )
                     }
                 }
             }
@@ -97,27 +111,45 @@ class DailyHealthLayoutTest {
         save("daily_390_fullpage_dark")
     }
 
+    // The editor sheet is a dialog window: it takes its font scale from the configuration, so the
+    // whole test runs at 200% through the qualifier instead of a LocalDensity override.
     @Test
-    @Config(sdk = [35], qualifiers = "w320dp-h720dp-mdpi")
+    @Config(sdk = [35], qualifiers = "w320dp-h720dp-mdpi", fontScale = 2.0f)
     fun doubleFontSizeKeepsEveryControlInsideTheWidth() {
         compose.setContent {
-            val density = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 2f)) {
-                RunNoteTheme {
-                    DailyHealthScreen(state = editedState(), health = fixtureHealth, actions = DailyHealthActions(), zone = ZoneId.of("Asia/Shanghai"))
-                }
+            RunNoteTheme {
+                DailyHealthScreen(state = editedState(), health = fixtureHealth, actions = DailyHealthActions(), zone = ZoneId.of("Asia/Shanghai"))
             }
         }
         val width = compose.onRoot().getUnclippedBoundsInRoot().right
+        compose.onNodeWithTag("wellbeing_open_editor").performScrollTo().assertIsDisplayed()
+        assertTrue(bounds("wellbeing_open_editor").right <= width)
+        compose.onNodeWithTag("wellbeing_open_editor").performClick()
+        compose.waitForIdle()
+
+        val sheetWidth = bounds("wellbeing_editor_sheet").right
+        val close = bounds("wellbeing_editor_close")
+        assertTrue("close stays inside the width: $close vs $sheetWidth", close.right <= sheetWidth)
+        // 40dp visible icon container, 48dp touch target via minimumInteractiveComponentSize.
+        compose.onNodeWithTag("wellbeing_editor_close").assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
         val controls = listOf(
-            "wellbeing_mood_slider", "wellbeing_mood_clear", "wellbeing_sleep_hours_pick", "wellbeing_sleep_hours_clear",
+            "wellbeing_sleep_apply", "wellbeing_sleep_hours_pick", "wellbeing_sleep_hours_clear",
             "wellbeing_sleep_wakeups_minus", "wellbeing_sleep_wakeups_plus", "wellbeing_sleep_wakeups_clear",
             "wellbeing_note", "wellbeing_save",
         )
         controls.forEach { tag ->
             compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
             val bounds = bounds(tag)
-            assertTrue("$tag stays inside the width", bounds.left >= 0.dp && bounds.right <= width)
+            assertTrue("$tag stays inside the width", bounds.left >= 0.dp && bounds.right <= sheetWidth)
+        }
+        // Rating steppers wrap under their label at 200% and stay inside the sheet.
+        listOf("mood", "functioning").forEach { key ->
+            listOf("minus", "plus", "clear").filter { it != "clear" || key == "mood" }.forEach { part ->
+                val tag = "wellbeing_rating_${key}_$part"
+                compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
+                val b = bounds(tag)
+                assertTrue("$tag stays inside the width", b.left >= 0.dp && b.right <= sheetWidth)
+            }
         }
     }
 

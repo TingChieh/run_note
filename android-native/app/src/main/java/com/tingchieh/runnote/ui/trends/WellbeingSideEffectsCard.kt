@@ -47,7 +47,6 @@ import com.tingchieh.runnote.ui.components.RunNoteButton
 import com.tingchieh.runnote.ui.components.RunNoteButtonEmphasis
 import com.tingchieh.runnote.ui.components.RunNoteCard
 import com.tingchieh.runnote.ui.components.RunNoteDivider
-import com.tingchieh.runnote.ui.components.RunNoteSurfaceLevel
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 import com.tingchieh.runnote.wellbeing.TrendDay
 import java.time.LocalDate
@@ -89,7 +88,6 @@ fun WellbeingSideEffectsCard(
     }
 
     RunNoteCard(
-        level = RunNoteSurfaceLevel.Low,
         modifier = modifier.testTag("trends_side_effects_card"),
     ) {
         Text(

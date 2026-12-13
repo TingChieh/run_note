@@ -712,7 +712,7 @@ class CompanionTabHealthTest {
     }
 
     @Test
-    fun startRunFabShownOnlyOnTodayAndRecordsWhileHiddenOnHealthAccountAndFootprints() {
+    fun startRunShownOnlyOnTodayWhileHiddenOnRecordsHealthAccountAndFootprints() {
         composeRule.setContent {
             CompositionLocalProvider(LocalMapRendererMode provides MapRendererMode.LocalCanvasFallback) {
                 RunNoteTheme(darkTheme = false, reduceMotion = true) {
@@ -733,7 +733,8 @@ class CompanionTabHealthTest {
 
         composeRule.onNodeWithTag("nav_tab_activities").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("nav_record").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_record").assertDoesNotExist()
+        composeRule.onNodeWithTag("records_filter_action").assertIsDisplayed()
 
         composeRule.onNodeWithTag("records_footprints_action").performClick()
         composeRule.waitForIdle()
@@ -888,7 +889,7 @@ class CompanionTabHealthTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Config(sdk = [35], qualifiers = "w390dp-h720dp-mdpi")
-    fun topBarTintResetsAfterRepeatedTapScrollToTop() {
+    fun topBarHairlineResetsAfterRepeatedTapScrollToTop() {
         val multiActivities = (1..15).map { idx ->
             val day = (20 - idx).coerceAtLeast(1).toString().padStart(2, '0')
             sampleActivity(
@@ -913,37 +914,46 @@ class CompanionTabHealthTest {
         }
         composeRule.waitForIdle()
 
-        fun sampleTopBarPixel(): Int {
+        // The bar keeps the paper surface while scrolled; only its bottom hairline appears.
+        fun sampleTopBarPixel(): Int = samplePixelAt { it.width / 2 to 12 }
+        fun sampleHairlinePixel(): Int {
             composeRule.waitForIdle()
-            var pixel = 0
-            composeRule.runOnUiThread {
-                val contentRoot = composeRule.activity.findViewById<ViewGroup>(android.R.id.content)
-                val target = contentRoot.getChildAt(0) ?: contentRoot
-                val bmp = Bitmap.createBitmap(target.width.coerceAtLeast(1), target.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
-                target.draw(Canvas(bmp))
-                // Sample clear background area in top-center of TopAppBar
-                pixel = bmp.getPixel(target.width / 2, 12)
-                bmp.recycle()
-            }
-            return pixel
+            val divider = composeRule.onNodeWithTag("shell_top_bar_divider").fetchSemanticsNode().boundsInRoot
+            return samplePixelAt { it.width / 2 to divider.center.y.toInt() }
         }
 
         composeRule.onNodeWithTag("nav_tab_activities").performClick()
         composeRule.waitForIdle()
-        val untintedPixel = sampleTopBarPixel()
+        val restingSurface = sampleTopBarPixel()
+        val restingHairline = sampleHairlinePixel()
+        assertEquals("Resting top bar shows no hairline", restingSurface, restingHairline)
 
-        // Swipe up so nestedScroll updates pinnedScrollBehavior contentOffset and tints the TopAppBar
+        // Swipe up so nestedScroll updates pinnedScrollBehavior contentOffset and reveals the hairline
         repeat(3) {
             composeRule.onNode(hasScrollToNodeAction()).performTouchInput { swipeUp() }
             composeRule.waitForIdle()
         }
-        val scrolledPixel = sampleTopBarPixel()
-        assertNotEquals("TopAppBar should tint to scrolledContainerColor after scrolling", untintedPixel, scrolledPixel)
+        assertEquals("Top bar must keep the paper surface while scrolled", restingSurface, sampleTopBarPixel())
+        assertNotEquals("Top bar hairline should appear after scrolling", restingHairline, sampleHairlinePixel())
 
-        // Repeated tap scrolls to top AND resets pinnedScrollBehavior contentOffset back to untinted surface
+        // Repeated tap scrolls to top AND resets pinnedScrollBehavior contentOffset (hairline hidden)
         composeRule.onNodeWithTag("nav_tab_activities").performClick()
         composeRule.waitForIdle()
-        val resetPixel = sampleTopBarPixel()
-        assertEquals("TopAppBar should reset to untinted surface after repeated-tap scroll-to-top", untintedPixel, resetPixel)
+        assertEquals("Hairline should hide after repeated-tap scroll-to-top", restingHairline, sampleHairlinePixel())
+    }
+
+    private fun samplePixelAt(point: (android.view.View) -> Pair<Int, Int>): Int {
+        composeRule.waitForIdle()
+        var pixel = 0
+        composeRule.runOnUiThread {
+            val contentRoot = composeRule.activity.findViewById<ViewGroup>(android.R.id.content)
+            val target = contentRoot.getChildAt(0) ?: contentRoot
+            val bmp = Bitmap.createBitmap(target.width.coerceAtLeast(1), target.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+            target.draw(Canvas(bmp))
+            val (x, y) = point(target)
+            pixel = bmp.getPixel(x, y)
+            bmp.recycle()
+        }
+        return pixel
     }
 }

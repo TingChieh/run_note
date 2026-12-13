@@ -51,7 +51,6 @@ import androidx.compose.ui.text.style.TextAlign
 import com.tingchieh.runnote.data.CompanionFormatters
 import com.tingchieh.runnote.ui.components.RunNoteCard
 import com.tingchieh.runnote.ui.components.RunNoteDisclosure
-import com.tingchieh.runnote.ui.components.RunNoteSurfaceLevel
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 import com.tingchieh.runnote.wellbeing.TrendDay
 import com.tingchieh.runnote.wellbeing.WellbeingRating
@@ -79,7 +78,6 @@ fun WellbeingTrendChartCard(
     var selectedIndex by remember(kind, series) { mutableIntStateOf(-1) }
 
     RunNoteCard(
-        level = RunNoteSurfaceLevel.Low,
         modifier = modifier.testTag("trends_card_${kind.wire}"),
     ) {
         Text(
@@ -139,7 +137,7 @@ fun WellbeingTrendChartCard(
             }
             val textMeasurer = rememberTextMeasurer()
             val axisStyle = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
-            val wakeLabelStyle = MaterialTheme.typography.labelSmall.copy(color = fixed.wellbeingWakeups)
+            val wakeLabelStyle = MaterialTheme.typography.labelSmall.copy(color = scheme.onSurface)
 
             Box(
                 modifier = Modifier

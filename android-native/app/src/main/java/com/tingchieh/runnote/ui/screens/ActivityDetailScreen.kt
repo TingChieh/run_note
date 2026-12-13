@@ -83,6 +83,7 @@ import com.tingchieh.runnote.ui.components.RunNoteBannerTone
 import com.tingchieh.runnote.ui.components.RunNoteButton
 import com.tingchieh.runnote.ui.components.RunNoteButtonEmphasis
 import com.tingchieh.runnote.ui.components.RunNoteCard
+import com.tingchieh.runnote.ui.components.RunNoteCardDefaults
 import com.tingchieh.runnote.ui.components.RunNoteDisclosure
 import com.tingchieh.runnote.ui.components.RunNoteDivider
 import com.tingchieh.runnote.ui.components.RunNoteErrorState
@@ -91,7 +92,6 @@ import com.tingchieh.runnote.ui.components.RunNoteKeyValueRow
 import com.tingchieh.runnote.ui.components.RunNoteListRow
 import com.tingchieh.runnote.ui.components.RunNoteSectionHeader
 import com.tingchieh.runnote.ui.components.RunNoteSkeleton
-import com.tingchieh.runnote.ui.components.RunNoteSurfaceLevel
 import com.tingchieh.runnote.ui.navigation.LocalRunNoteWindowWidthClass
 import com.tingchieh.runnote.ui.navigation.RunNoteWindowWidthClass
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
@@ -443,7 +443,6 @@ fun ActivityDetailScreen(
                         when (val activityState = state.activity) {
                             Loadable.Loading -> {
                                 RunNoteCard(
-                                    level = RunNoteSurfaceLevel.Low,
                                     modifier = Modifier.testTag("activity_detail_loading"),
                                 ) {
                                     RunNoteSkeleton(
@@ -488,7 +487,7 @@ fun ActivityDetailScreen(
                     color = scheme.outlineVariant,
                 )
                 Surface(
-                    color = scheme.surfaceContainerLow,
+                    color = RunNoteCardDefaults.containerColor(),
                     contentColor = scheme.onSurface,
                     modifier = Modifier
                         .widthIn(
@@ -685,8 +684,8 @@ private fun ActivityDetailBody(
             }
             RouteLoadState.NoRoute -> {
                 Surface(
-                    shape = RunNoteTheme.androidShapes.large,
-                    color = scheme.surfaceContainerLow,
+                    shape = RunNoteCardDefaults.shape,
+                    color = RunNoteCardDefaults.containerColor(),
                     contentColor = scheme.onSurfaceVariant,
                     tonalElevation = RunNoteTheme.androidElevation.level0,
                     shadowElevation = RunNoteTheme.androidElevation.level0,

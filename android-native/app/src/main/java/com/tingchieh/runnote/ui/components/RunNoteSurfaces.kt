@@ -50,11 +50,55 @@ enum class RunNoteSurfaceLevel {
     }
 }
 
+/**
+ * Editorial Bento card face: crisp white on warm paper in light mode, warm charcoal one step
+ * above the OLED page in dark mode. Never follows Material You (neutral roles stay on brand).
+ */
+object RunNoteCardDefaults {
+    @Composable
+    @ReadOnlyComposable
+    fun containerColor(): Color =
+        if (RunNoteTheme.isDark) {
+            MaterialTheme.colorScheme.surfaceContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLowest
+        }
+
+    /** Recessed wells inside a card: date blocks, badges, segmented tracks. */
+    @Composable
+    @ReadOnlyComposable
+    fun wellColor(): Color =
+        if (RunNoteTheme.isDark) {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        } else {
+            MaterialTheme.colorScheme.surfaceContainer
+        }
+
+    val shape: Shape
+        get() = RunNoteTheme.androidShapes.medium
+}
+
+/** Shared bottom-sheet surface so every sheet matches the card face and the 16dp top radius. */
+object RunNoteSheetDefaults {
+    @Composable
+    @ReadOnlyComposable
+    fun containerColor(): Color = RunNoteCardDefaults.containerColor()
+
+    @Composable
+    @ReadOnlyComposable
+    fun contentColor(): Color = MaterialTheme.colorScheme.onSurface
+
+    val shape: Shape
+        get() = RunNoteTheme.androidShapes.bottomSheetTop
+}
+
 internal val LocalRunNoteCardHostView = compositionLocalOf<View?> { null }
 internal val LocalRunNoteCardDepth = compositionLocalOf { 0 }
 
 /**
- * Flat tonal card primitive using `surfaceContainer*` roles and zero shadow elevation.
+ * Flat Editorial Bento card: card face from [RunNoteCardDefaults], 1dp `outlineVariant`
+ * hairline, 12dp corners and zero elevation. Pass [level] only to render a specific
+ * `surfaceContainer*` step of the tonal ladder.
  *
  * Tracks the host [View] and card nesting depth via [CompositionLocalProvider] so popups,
  * dialogs, and bottom sheets (which render in their own window/view) reset to top-level card
@@ -63,9 +107,9 @@ internal val LocalRunNoteCardDepth = compositionLocalOf { 0 }
 @Composable
 fun RunNoteCard(
     modifier: Modifier = Modifier,
-    level: RunNoteSurfaceLevel = RunNoteSurfaceLevel.Low,
-    shape: Shape = RunNoteTheme.androidShapes.large,
-    bordered: Boolean = false,
+    level: RunNoteSurfaceLevel? = null,
+    shape: Shape = RunNoteCardDefaults.shape,
+    bordered: Boolean = true,
     contentPadding: PaddingValues = PaddingValues(RunNoteTheme.androidSpacing.space4),
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
@@ -80,7 +124,7 @@ fun RunNoteCard(
     } else {
         null
     }
-    val containerColor = level.containerColor()
+    val containerColor = level?.containerColor() ?: RunNoteCardDefaults.containerColor()
     val contentColor = MaterialTheme.colorScheme.onSurface
     val cardContent: @Composable () -> Unit = {
         CompositionLocalProvider(

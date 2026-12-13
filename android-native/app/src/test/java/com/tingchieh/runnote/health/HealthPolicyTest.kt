@@ -41,6 +41,75 @@ class HealthPolicyTest {
         assertEquals(480, summary.inBedMinutes)
         assertEquals(420, summary.asleepMinutes)
         assertEquals(SleepStageMinutes(awake = 60, light = 120, deep = 120, rem = 180), summary.stages)
+        assertEquals(1, summary.nightWakeups)
+        assertNotNull(summary.estimatedQuality)
+    }
+
+    @Test
+    fun midSleepWakeupsExcludePreSleepAndMorningAwakeAndMergeConsecutiveSegments() {
+        val night = SleepSessionInput(
+            start = at("2026-12-02T23:00:00"),
+            end = at("2026-12-03T07:00:00"),
+            stages = listOf(
+                // Pre-sleep latency: must not count as a mid-sleep wakeup.
+                SleepStageInput(at("2026-12-02T23:00:00"), at("2026-12-02T23:20:00"), SleepSessionRecord.STAGE_TYPE_AWAKE_IN_BED),
+                SleepStageInput(at("2026-12-02T23:20:00"), at("2026-12-03T01:00:00"), SleepSessionRecord.STAGE_TYPE_LIGHT),
+                // Micro-glitch (30s): ignored.
+                SleepStageInput(at("2026-12-03T01:00:00"), at("2026-12-03T01:00:30"), SleepSessionRecord.STAGE_TYPE_AWAKE),
+                SleepStageInput(at("2026-12-03T01:00:30"), at("2026-12-03T02:30:00"), SleepSessionRecord.STAGE_TYPE_DEEP),
+                // Wakeup #1: single 5-minute awake block.
+                SleepStageInput(at("2026-12-03T02:30:00"), at("2026-12-03T02:35:00"), SleepSessionRecord.STAGE_TYPE_AWAKE),
+                SleepStageInput(at("2026-12-03T02:35:00"), at("2026-12-03T04:10:00"), SleepSessionRecord.STAGE_TYPE_LIGHT),
+                // Wakeup #2: bathroom trip (awake in bed -> out of bed -> awake in bed) merges into 1 episode.
+                SleepStageInput(at("2026-12-03T04:10:00"), at("2026-12-03T04:12:00"), SleepSessionRecord.STAGE_TYPE_AWAKE_IN_BED),
+                SleepStageInput(at("2026-12-03T04:12:00"), at("2026-12-03T04:16:00"), SleepSessionRecord.STAGE_TYPE_OUT_OF_BED),
+                SleepStageInput(at("2026-12-03T04:16:00"), at("2026-12-03T04:18:00"), SleepSessionRecord.STAGE_TYPE_AWAKE_IN_BED),
+                SleepStageInput(at("2026-12-03T04:18:00"), at("2026-12-03T06:40:00"), SleepSessionRecord.STAGE_TYPE_REM),
+                // Morning wake-up: must not count as a mid-sleep wakeup.
+                SleepStageInput(at("2026-12-03T06:40:00"), at("2026-12-03T07:00:00"), SleepSessionRecord.STAGE_TYPE_AWAKE_IN_BED),
+            ),
+        )
+        assertEquals(2, HealthPolicy.countMidSleepWakeups(night))
+
+        val uninterrupted = SleepSessionInput(
+            start = at("2026-12-02T23:00:00"),
+            end = at("2026-12-03T07:00:00"),
+            stages = listOf(
+                SleepStageInput(at("2026-12-02T23:00:00"), at("2026-12-03T03:00:00"), SleepSessionRecord.STAGE_TYPE_DEEP),
+                SleepStageInput(at("2026-12-03T03:00:00"), at("2026-12-03T07:00:00"), SleepSessionRecord.STAGE_TYPE_REM),
+            ),
+        )
+        assertEquals(0, HealthPolicy.countMidSleepWakeups(uninterrupted))
+
+        val noStages = SleepSessionInput(at("2026-12-02T23:00:00"), at("2026-12-03T07:00:00"))
+        assertNull(HealthPolicy.countMidSleepWakeups(noStages))
+    }
+
+    @Test
+    fun estimatedSleepQualityReflectsDurationEfficiencyStagesAndWakeups() {
+        val restful = HealthPolicy.estimateSleepQuality(
+            inBedMinutes = 490,
+            asleepMinutes = 475,
+            stages = SleepStageMinutes(awake = 15, light = 245, deep = 115, rem = 115),
+            nightWakeups = 0,
+        )!!
+        val average = HealthPolicy.estimateSleepQuality(
+            inBedMinutes = 420,
+            asleepMinutes = 360,
+            stages = SleepStageMinutes(awake = 60, light = 250, deep = 55, rem = 55),
+            nightWakeups = 2,
+        )!!
+        val fragmented = HealthPolicy.estimateSleepQuality(
+            inBedMinutes = 330,
+            asleepMinutes = 210,
+            stages = SleepStageMinutes(awake = 120, light = 180, deep = 15, rem = 15),
+            nightWakeups = 4,
+        )!!
+        assertEquals(10, restful)
+        assertEquals(7, average)
+        assertEquals(3, fragmented)
+        assertNotNull(HealthPolicy.estimateSleepQuality(480, 450, stages = null, nightWakeups = null))
+        assertNull(HealthPolicy.estimateSleepQuality(480, 0, stages = null, nightWakeups = null))
     }
 
     @Test

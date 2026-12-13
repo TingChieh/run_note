@@ -65,6 +65,8 @@ fun readyHealthState(): HealthUiState.Ready {
                 inBedMinutes = 450,
                 asleepMinutes = 412,
                 stages = SleepStageMinutes(awake = 38, light = 210, deep = 92, rem = 110),
+                nightWakeups = 1,
+                estimatedQuality = 9,
             ),
         ),
     )
@@ -244,6 +246,21 @@ class HealthAndOfflineUiTest {
         val rows = HealthMetric.entries.associateWith<HealthMetric, HealthRowState> { HealthRowState.NoData }
         showHealth(HealthUiState.Ready(LocalDate.parse("2026-12-03"), true, false, rows))
         compose.onNodeWithTag("health_no_data").assertIsDisplayed()
+    }
+
+    @Test
+    fun healthDistanceUsesOneDecimalRule() {
+        val zone = ZoneId.of("Asia/Shanghai")
+        assertEquals("5.0 km", formatReading(HealthReading.Distance(5_000.0), zone).value)
+        assertEquals("5.2 km", formatReading(HealthReading.Distance(5_230.0), zone).value)
+    }
+
+    @Test
+    fun healthSleepIncludesNightWakeupsDetail() {
+        val zone = ZoneId.of("Asia/Shanghai")
+        val sleep = (readyHealthState().rows[HealthMetric.SLEEP] as HealthRowState.Value).reading
+        val formatted = formatReading(sleep, zone)
+        assertTrue(formatted.details.contains("夜醒" to "1 次"))
     }
 
     @Test

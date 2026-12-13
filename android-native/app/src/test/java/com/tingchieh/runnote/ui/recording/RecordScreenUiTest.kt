@@ -337,7 +337,7 @@ class RecordScreenUiTest {
         show(RecordUiState(RecordScreenState.Finished(FinishOutcome.Saved(item), item), online = true))
         compose.onNodeWithTag("record_saved_upload_status").assertTextContains("已上传到 RunNote")
         compose.onNodeWithText("服务端距离").assertIsDisplayed()
-        compose.onNodeWithText("5.01 km").assertIsDisplayed()
+        compose.onNodeWithText("5.0 km").assertIsDisplayed()
     }
 
     @Test

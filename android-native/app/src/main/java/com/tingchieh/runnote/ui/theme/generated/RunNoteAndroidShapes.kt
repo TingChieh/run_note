@@ -26,8 +26,8 @@ object RunNoteAndroidShapes {
     val extraLarge: RoundedCornerShape = RoundedCornerShape(RunNoteAndroidRadius.extraLarge)
     val full: RoundedCornerShape = CircleShape
     val bottomSheetTop: RoundedCornerShape = RoundedCornerShape(
-        topStart = RunNoteAndroidRadius.extraLarge,
-        topEnd = RunNoteAndroidRadius.extraLarge,
+        topStart = RunNoteAndroidRadius.large,
+        topEnd = RunNoteAndroidRadius.large,
     )
 
     val Material3Shapes: Shapes = Shapes(

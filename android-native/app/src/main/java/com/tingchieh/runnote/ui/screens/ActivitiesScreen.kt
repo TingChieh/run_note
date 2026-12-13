@@ -23,6 +23,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.ZeroCornerSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -50,12 +52,22 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -73,16 +85,20 @@ import com.tingchieh.runnote.ui.components.ActivityListRow
 import com.tingchieh.runnote.ui.components.RunNoteBannerTone
 import com.tingchieh.runnote.ui.components.RunNoteButton
 import com.tingchieh.runnote.ui.components.RunNoteButtonEmphasis
+import com.tingchieh.runnote.ui.components.RunNoteCard
 import com.tingchieh.runnote.ui.components.RunNoteDivider
 import com.tingchieh.runnote.ui.components.RunNoteEmptyState
 import com.tingchieh.runnote.ui.components.RunNoteErrorState
 import com.tingchieh.runnote.ui.components.RunNoteFilterChip
 import com.tingchieh.runnote.ui.components.RunNoteInlineBanner
 import com.tingchieh.runnote.ui.components.RunNoteSkeleton
+import com.tingchieh.runnote.ui.components.RunNoteCardDefaults
+import com.tingchieh.runnote.ui.components.RunNoteSheetDefaults
 import com.tingchieh.runnote.ui.navigation.LocalRunNoteWindowWidthClass
 import com.tingchieh.runnote.ui.navigation.RunNoteWindowWidthClass
 import com.tingchieh.runnote.ui.navigation.runNoteScrollBottomPadding
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
+import com.tingchieh.runnote.ui.theme.generated.RunNoteAndroidRadius
 import java.time.YearMonth
 
 private data class MonthGroup(
@@ -204,10 +220,15 @@ fun ActivitiesScreen(
                 widthClass == RunNoteWindowWidthClass.Compact &&
                     density.fontScale >= RunNoteTheme.androidTypography.METRIC_MAX_FONT_SCALE
 
+            val cardInnerPadding = RunNoteTheme.androidSpacing.space4
+            // Same 12dp corners as RunNoteCardDefaults.shape, typed for per-row corner splitting.
+            val cardShape = RunNoteTheme.androidShapes.medium
+            val cardFace = RunNoteCardDefaults.containerColor()
+            val cardOutline = scheme.outlineVariant
             val dividerStartInset = if (isCompactHighFontScale) {
-                horizontalMargin
+                cardInnerPadding
             } else {
-                horizontalMargin + RunNoteTheme.dimens.activityRowLeading + RunNoteTheme.androidSpacing.space3
+                cardInnerPadding + RunNoteTheme.dimens.activityRowLeading + RunNoteTheme.androidSpacing.space3
             }
 
             LazyColumn(
@@ -297,13 +318,53 @@ fun ActivitiesScreen(
                                 items = group.items,
                                 key = { _, activity -> "act_${activity.id}" },
                             ) { idx, activity ->
+                                val isFirst = idx == 0
+                                val isLast = idx == group.items.lastIndex
+                                val rowShape = when {
+                                    isFirst && isLast -> cardShape
+                                    isFirst -> RoundedCornerShape(
+                                        topStart = cardShape.topStart,
+                                        topEnd = cardShape.topEnd,
+                                        bottomEnd = ZeroCornerSize,
+                                        bottomStart = ZeroCornerSize,
+                                    )
+                                    isLast -> RoundedCornerShape(
+                                        topStart = ZeroCornerSize,
+                                        topEnd = ZeroCornerSize,
+                                        bottomEnd = cardShape.bottomEnd,
+                                        bottomStart = cardShape.bottomStart,
+                                    )
+                                    else -> RectangleShape
+                                }
                                 CenteredRecordsSlot {
-                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(
+                                                start = horizontalMargin,
+                                                end = horizontalMargin,
+                                                bottom = if (isLast) {
+                                                    RunNoteTheme.androidSpacing.space3
+                                                } else {
+                                                    RunNoteTheme.androidElevation.level0
+                                                },
+                                            )
+                                            // Background + drawBehind outline instead of an asymmetric
+                                            // clip, which Robolectric cannot hit-test reliably.
+                                            .background(cardFace, rowShape)
+                                            .groupedCardOutline(
+                                                isFirst = isFirst,
+                                                isLast = isLast,
+                                                radius = RunNoteAndroidRadius.medium,
+                                                stroke = RunNoteTheme.borders.hairline,
+                                                color = cardOutline,
+                                            ),
+                                    ) {
                                         if (idx > 0) {
                                             HorizontalDivider(
                                                 modifier = Modifier.padding(
                                                     start = dividerStartInset,
-                                                    end = horizontalMargin,
+                                                    end = cardInnerPadding,
                                                 ),
                                                 thickness = RunNoteTheme.borders.hairline,
                                                 color = scheme.outlineVariant,
@@ -313,7 +374,7 @@ fun ActivitiesScreen(
                                             activity = activity,
                                             onClick = { onActivityClick(activity.id) },
                                             stacked = isCompactHighFontScale,
-                                            horizontalPadding = horizontalMargin,
+                                            horizontalPadding = cardInnerPadding,
                                         )
                                     }
                                 }
@@ -439,9 +500,15 @@ private fun RecordsFilterSection(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = horizontalMargin, top = RunNoteTheme.androidSpacing.space2, end = horizontalMargin)
+            .padding(
+                start = horizontalMargin,
+                top = RunNoteTheme.androidSpacing.space2,
+                end = horizontalMargin,
+                bottom = RunNoteTheme.androidSpacing.space2,
+            )
             .testTag("activities_filter_section"),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
     ) {
         Row(
             modifier = Modifier
@@ -455,7 +522,9 @@ private fun RecordsFilterSection(
                     label = category,
                     selected = true,
                     onClick = onOpenFilters,
-                    modifier = Modifier.testTag("category_chip_$category"),
+                    modifier = Modifier
+                        .testTag("category_chip_$category")
+                        .semantics { onClick(label = "修改筛选条件", action = null) },
                 )
             }
             monthLabel?.let { label ->
@@ -463,18 +532,20 @@ private fun RecordsFilterSection(
                     label = label,
                     selected = true,
                     onClick = onOpenFilters,
-                    modifier = Modifier.testTag("month_chip_active"),
+                    modifier = Modifier
+                        .testTag("month_chip_active")
+                        .semantics { onClick(label = "修改筛选条件", action = null) },
                 )
             }
-            if (showCount) {
-                Text(
-                    text = buildResultCountText(state),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 1,
-                    modifier = Modifier.testTag("activities_result_count"),
-                )
-            }
+        }
+        if (showCount) {
+            Text(
+                text = buildResultCountText(state),
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                modifier = Modifier.testTag("activities_result_count"),
+            )
         }
         RunNoteButton(
             text = "清除",
@@ -518,8 +589,10 @@ private fun StickyMonthHeader(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(
-                                horizontal = horizontalMargin,
-                                vertical = RunNoteTheme.androidSpacing.space2,
+                                start = horizontalMargin,
+                                top = RunNoteTheme.androidSpacing.space3,
+                                end = horizontalMargin,
+                                bottom = RunNoteTheme.androidSpacing.space2,
                             ),
                         verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
                     ) {
@@ -531,7 +604,7 @@ private fun StickyMonthHeader(
                         )
                         Text(
                             text = summaryText,
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                             color = scheme.onSurfaceVariant,
                         )
                     }
@@ -540,8 +613,10 @@ private fun StickyMonthHeader(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(
-                                horizontal = horizontalMargin,
-                                vertical = RunNoteTheme.androidSpacing.space2,
+                                start = horizontalMargin,
+                                top = RunNoteTheme.androidSpacing.space3,
+                                end = horizontalMargin,
+                                bottom = RunNoteTheme.androidSpacing.space2,
                             ),
                         horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
                         verticalAlignment = Alignment.CenterVertically,
@@ -558,17 +633,13 @@ private fun StickyMonthHeader(
                         )
                         Text(
                             text = summaryText,
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                             color = scheme.onSurfaceVariant,
                             maxLines = 1,
                         )
                     }
                 }
             }
-            HorizontalDivider(
-                thickness = RunNoteTheme.borders.hairline,
-                color = scheme.outlineVariant,
-            )
         }
     }
 }
@@ -578,14 +649,11 @@ private fun RecordsLoadingSkeleton(
     horizontalMargin: Dp,
     modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(
-                horizontal = horizontalMargin,
-                vertical = RunNoteTheme.androidSpacing.space3,
-            ),
-        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space4),
+    RunNoteCard(
+        modifier = modifier.padding(
+            horizontal = horizontalMargin,
+            vertical = RunNoteTheme.androidSpacing.space3,
+        ),
     ) {
         repeat(5) { idx ->
             if (idx > 0) {
@@ -745,9 +813,9 @@ private fun ActivitiesFilterBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RunNoteTheme.androidShapes.bottomSheetTop,
-        containerColor = scheme.surfaceContainerLow,
-        contentColor = scheme.onSurface,
+        shape = RunNoteSheetDefaults.shape,
+        containerColor = RunNoteSheetDefaults.containerColor(),
+        contentColor = RunNoteSheetDefaults.contentColor(),
         modifier = Modifier.testTag("activities_filter_sheet"),
     ) {
         ActivitiesFilterSheetContent(
@@ -926,9 +994,9 @@ private fun MonthPickerBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RunNoteTheme.androidShapes.bottomSheetTop,
-        containerColor = scheme.surfaceContainerLow,
-        contentColor = scheme.onSurface,
+        shape = RunNoteSheetDefaults.shape,
+        containerColor = RunNoteSheetDefaults.containerColor(),
+        contentColor = RunNoteSheetDefaults.contentColor(),
         modifier = Modifier.testTag("month_picker_sheet"),
     ) {
         MonthPickerSheetContent(
@@ -1148,5 +1216,63 @@ private fun buildMonthGroups(
             items = monthItems,
             summaryText = summaryText,
         )
+    }
+}
+
+/**
+ * Continuous 1dp outline for a month card rendered one LazyColumn row at a time: the first row
+ * draws the top edge with rounded corners, the last row the bottom edge, every row both sides.
+ */
+private fun Modifier.groupedCardOutline(
+    isFirst: Boolean,
+    isLast: Boolean,
+    radius: Dp,
+    stroke: Dp,
+    color: Color,
+): Modifier = drawBehind {
+    val strokePx = stroke.toPx()
+    val half = strokePx / 2f
+    val r = (radius.toPx() - half).coerceAtLeast(0f)
+    val left = half
+    val right = size.width - half
+    val top = half
+    val bottom = size.height - half
+    val style = Stroke(width = strokePx)
+    when {
+        isFirst && isLast -> drawRoundRect(
+            color = color,
+            topLeft = Offset(left, top),
+            size = Size(right - left, bottom - top),
+            cornerRadius = CornerRadius(r, r),
+            style = style,
+        )
+        isFirst -> drawPath(
+            Path().apply {
+                moveTo(left, size.height)
+                lineTo(left, top + r)
+                arcTo(Rect(left, top, left + 2 * r, top + 2 * r), 180f, 90f, false)
+                lineTo(right - r, top)
+                arcTo(Rect(right - 2 * r, top, right, top + 2 * r), 270f, 90f, false)
+                lineTo(right, size.height)
+            },
+            color = color,
+            style = style,
+        )
+        isLast -> drawPath(
+            Path().apply {
+                moveTo(left, 0f)
+                lineTo(left, bottom - r)
+                arcTo(Rect(left, bottom - 2 * r, left + 2 * r, bottom), 180f, -90f, false)
+                lineTo(right - r, bottom)
+                arcTo(Rect(right - 2 * r, bottom - 2 * r, right, bottom), 90f, -90f, false)
+                lineTo(right, 0f)
+            },
+            color = color,
+            style = style,
+        )
+        else -> {
+            drawLine(color, Offset(left, 0f), Offset(left, size.height), strokePx)
+            drawLine(color, Offset(right, 0f), Offset(right, size.height), strokePx)
+        }
     }
 }

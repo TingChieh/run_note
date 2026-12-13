@@ -45,16 +45,23 @@ class ShellQaHarnessTest {
         composeRule.onNodeWithTag("qa_ime_input").performTextInput("b3-ime")
         composeRule.onNodeWithText("6").assertIsDisplayed()
 
-        // Scroll bottom confirmation action clear of the Compact Extended FAB
-        val fabBounds = composeRule.onNodeWithTag("nav_record").getBoundsInRoot()
+        // Compact StartRun sits in the top bar, so the scrolled bottom action only has to clear the
+        // bottom navigation (nothing floats over idle content).
+        val topBarBounds = composeRule.onNodeWithTag("shell_top_bar").getBoundsInRoot()
+        val startRunBounds = composeRule.onNodeWithTag("nav_record").getBoundsInRoot()
+        assertTrue(
+            "Expected Compact StartRun ($startRunBounds) inside the top bar ($topBarBounds)",
+            startRunBounds.top >= topBarBounds.top && startRunBounds.bottom <= topBarBounds.bottom,
+        )
+        val bottomNavBounds = composeRule.onNodeWithTag("companion_bottom_nav").getBoundsInRoot()
         repeat(2) {
             composeRule.onNode(hasScrollAction()).performTouchInput { swipeUp() }
             composeRule.waitForIdle()
         }
         val bottomActionBounds = composeRule.onNodeWithTag("qa_bottom_action_button").getBoundsInRoot()
         assertTrue(
-            "Expected scrolled harness bottom action (${bottomActionBounds.bottom}) above Compact FAB (${fabBounds.top})",
-            bottomActionBounds.bottom <= fabBounds.top,
+            "Expected scrolled harness bottom action (${bottomActionBounds.bottom}) above bottom nav (${bottomNavBounds.top})",
+            bottomActionBounds.bottom <= bottomNavBounds.top,
         )
 
         // Push detail route and pop via system back

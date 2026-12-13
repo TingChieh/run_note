@@ -1,5 +1,16 @@
 package com.tingchieh.runnote.ui.daily
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assertTouchWidthIsEqualTo
+import androidx.compose.ui.test.assertTouchHeightIsEqualTo
+import org.robolectric.shadows.ShadowDialog
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.semantics.Role
+import androidx.activity.ComponentDialog
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -17,11 +28,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTouchInput
 import com.tingchieh.runnote.healthsync.HealthSyncSettings
 import com.tingchieh.runnote.ui.health.HealthUiState
 import com.tingchieh.runnote.ui.health.PermissionPrompt
@@ -53,6 +61,7 @@ class DailyHealthScreenUiTest {
         onRating = { rating, value -> calls += "rating:${rating.wire}=$value" },
         onSleepHours = { calls += "sleep:$it" },
         onSleepWakeups = { calls += "wakeups:$it" },
+        onApplyHealthSleep = { hours, quality, wakeups -> calls += "apply_sleep:$hours/$quality/$wakeups" },
         onToday = { calls += "today" },
         onManageHealthPermissions = { calls += "hc_manage" },
         onNote = { calls += "note:$it" },
@@ -91,6 +100,27 @@ class DailyHealthScreenUiTest {
 
     private fun valueOf(tag: String) = compose.onNodeWithTag("${tag}_value", useUnmergedTree = true)
 
+    /** Opens the check-in editor sheet from the summary card. */
+    private fun openEditor() {
+        compose.onNodeWithTag("wellbeing_open_editor").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("wellbeing_editor_sheet").assertExists()
+    }
+
+    /** Clicks inside the sheet's dialog window through semantics (Robolectric hit-testing is unreliable there). */
+    private fun tapInSheet(tag: String, scroll: Boolean = true) {
+        val node = compose.onNodeWithTag(tag)
+        (if (scroll) node.performScrollTo() else node).performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+    }
+
+    private fun pressSystemBack() {
+        compose.runOnUiThread {
+            (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed()
+        }
+        compose.waitForIdle()
+    }
+
     @Test
     fun showsTheDayPrivacyCopyAndHealthSummary() {
         show(dailyState())
@@ -98,89 +128,189 @@ class DailyHealthScreenUiTest {
         compose.onNodeWithTag("daily_date").assertTextContains("今天", substring = true)
         compose.onNodeWithTag("daily_next_day").assertIsNotEnabled()
         compose.onNodeWithTag("daily_previous_day").assertIsEnabled().performClick()
-        compose.onNodeWithTag("daily_privacy").assertTextContains("仅你可见", substring = true)
         compose.onNodeWithTag("daily_hc_sleep").assertIsDisplayed()
+        compose.onNodeWithTag("daily_hc_sleep").assertTextContains("夜醒 1 次", substring = true)
         compose.onNodeWithTag("daily_hc_resting_heart_rate").assertIsDisplayed()
         compose.onNodeWithTag("daily_hc_heart_rate_variability").assertIsDisplayed()
         compose.onNodeWithTag("daily_hc_steps").assertIsDisplayed()
-        // The full ledger is one tap away.
+        compose.onNodeWithTag("daily_privacy").performScrollTo().assertShows("仅你可见")
+        // The full ledger opens cleanly in a modal bottom sheet.
         compose.onNodeWithTag("health_metric_body_fat").assertDoesNotExist()
         compose.onNodeWithTag("daily_hc_show_all").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("daily_hc_all_sheet").assertIsDisplayed()
         compose.onNodeWithTag("health_metric_body_fat").performScrollTo().assertIsDisplayed()
         assertEquals(listOf("previous"), calls)
     }
 
     @Test
-    fun sleepFromHealthConnectIsAHintNotAnAnswer() {
-        show(dailyState(wellbeing = emptyWellbeing()))
-        compose.onNodeWithTag("wellbeing_sleep_hint").performScrollTo().assertTextContains("不会自动填入", substring = true)
+    fun sleepFromHealthConnectOffersOneTapFillAndConfirmsWhenApplied() {
+        val currentState = mutableStateOf(dailyState(wellbeing = emptyWellbeing()))
+        compose.setContent {
+            RunNoteTheme {
+                DailyHealthScreen(
+                    state = currentState.value,
+                    health = fixtureHealth,
+                    actions = actions,
+                    zone = ZoneId.of("Asia/Shanghai"),
+                )
+            }
+        }
+        // The closed card already surfaces the reading as a quiet hint.
+        compose.onNodeWithTag("wellbeing_summary_sleep_hint").performScrollTo().assertShows("6 小时 52 分")
+        openEditor()
+        compose.onNodeWithTag("wellbeing_sleep_hint").performScrollTo()
+            .assertShows("6 小时 52 分")
+        compose.onNodeWithTag("wellbeing_sleep_hint").assertShows("参考质量 9/10")
+        compose.onNodeWithTag("wellbeing_sleep_hint").assertShows("夜醒 1 次")
         valueOf("wellbeing_sleep_hours").assertTextContains("未填写")
         valueOf("wellbeing_sleep_wakeups").assertTextContains("未填写")
+        tapInSheet("wellbeing_sleep_apply")
+        assertEquals(listOf("apply_sleep:6.87/9/1"), calls)
+
+        // When the form already matches Health Connect sleep, the strip confirms without a button.
+        val appliedForm = emptyWellbeing().form
+            .copy(sleepHours = "6.87", sleepWakeups = 1)
+            .withRating(WellbeingRating.SLEEP_QUALITY, 9)
+        currentState.value = dailyState(wellbeing = emptyWellbeing().copy(form = appliedForm, status = WellbeingStatus.Unsaved))
+        compose.waitForIdle()
+        compose.onNodeWithTag("wellbeing_sleep_hint").performScrollTo().assertShows("已按 Health Connect 填入")
+        compose.onNodeWithTag("wellbeing_sleep_apply").assertDoesNotExist()
+        // Filling never saves on its own.
+        assertTrue("save" !in calls)
     }
 
     @Test
-    fun ratingSlidersReportAdjustmentsAndClearing() {
+    fun theSummarySleepHintFillsAndOpensTheEditorWithoutSaving() {
+        show(dailyState(wellbeing = emptyWellbeing()))
+        compose.onNodeWithTag("wellbeing_editor_sheet").assertDoesNotExist()
+        compose.onNodeWithTag("wellbeing_summary_sleep_apply").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("wellbeing_editor_sheet").assertExists()
+        assertEquals(listOf("apply_sleep:6.87/9/1"), calls)
+    }
+
+    @Test
+    fun theHomeShowsASummaryNotTheForm() {
         show(dailyState())
-        valueOf("wellbeing_mood").assertTextContains("7 / 10")
-        valueOf("wellbeing_energy").assertTextContains("未填写")
-        compose.onNodeWithTag("wellbeing_mood_slider").performScrollTo()
-            .performSemanticsAction(SemanticsActions.SetProgress) { it(4f) }
-        compose.onNodeWithTag("wellbeing_energy_clear").performScrollTo().assertIsNotEnabled()
-        compose.onNodeWithTag("wellbeing_mood_clear").performScrollTo().assertIsEnabled().performClick()
-        assertEquals(listOf("rating:mood=4", "rating:mood=null"), calls)
+        compose.onNodeWithTag("daily_wellbeing_card").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("wellbeing_status").assertTextContains("已保存")
+        compose.onNodeWithTag("wellbeing_save").assertDoesNotExist()
+        compose.onNodeWithTag("wellbeing_rating_mood").assertDoesNotExist()
+        compose.onNodeWithTag("wellbeing_summary_mood", useUnmergedTree = true)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("开心程度：7/10")))
+        compose.onNodeWithTag("wellbeing_summary_sleep_hours", useUnmergedTree = true).assertExists()
+        // Unanswered items are left out instead of showing placeholders.
+        compose.onNodeWithTag("wellbeing_summary_energy", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("wellbeing_summary_note").assertTextContains("晨跑后精神不错", substring = true)
+        compose.onNodeWithTag("wellbeing_open_editor").assertTextContains("编辑今日身心")
     }
 
     @Test
-    fun anUnansweredSliderCanStillBeSetToZero() {
-        show(dailyState(wellbeing = emptyWellbeing()))
-        compose.onNodeWithTag("wellbeing_mood_slider").performScrollTo()
-            // Within the first step, where the resting thumb already is.
-            .performTouchInput { click(Offset(20f, centerY)) }
-        compose.waitForIdle()
-        assertEquals(listOf("rating:mood=0"), calls)
-        calls.clear()
-        val spoken = compose.onNodeWithTag("wellbeing_energy_slider").fetchSemanticsNode()
-            .config[SemanticsActions.CustomActions]
-        compose.runOnIdle { spoken.single { it.label == "记为 0 分" }.action() }
-        assertEquals(listOf("rating:energy=0"), calls)
+    fun ratingStepperAdjustsAndClears() {
+        show(dailyState())
+        openEditor()
+        valueOf("wellbeing_rating_mood").assertTextContains("7")
+        valueOf("wellbeing_rating_energy").assertTextContains("未填写")
+        compose.onNodeWithTag("wellbeing_rating_energy_clear").assertDoesNotExist()
+        tapInSheet("wellbeing_rating_mood_plus")
+        tapInSheet("wellbeing_rating_mood_minus")
+        tapInSheet("wellbeing_rating_mood_clear")
+        assertEquals(listOf("rating:mood=8", "rating:mood=6", "rating:mood=null"), calls)
     }
 
     @Test
-    fun aTapElsewhereOnTheSliderReportsOnlyThatValue() {
-        show(dailyState(wellbeing = emptyWellbeing()))
-        compose.onNodeWithTag("wellbeing_mood_slider").performScrollTo().performTouchInput { click(center) }
-        compose.waitForIdle()
-        assertEquals(listOf("rating:mood=5"), calls)
+    fun aBlankRatingStartsAtTheMidpointAndTheEndsStop() {
+        val blank = emptyWellbeing()
+        show(
+            dailyState(
+                wellbeing = blank.copy(
+                    form = blank.form.withRating(WellbeingRating.ANXIETY, 0).withRating(WellbeingRating.ENERGY, 10),
+                ),
+            ),
+        )
+        openEditor()
+        tapInSheet("wellbeing_rating_mood_plus")
+        tapInSheet("wellbeing_rating_sleep_quality_minus")
+        assertEquals(listOf("rating:mood=5", "rating:sleep_quality=5"), calls)
+        compose.onNodeWithTag("wellbeing_rating_anxiety_minus").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithTag("wellbeing_rating_anxiety_plus").assertIsEnabled()
+        compose.onNodeWithTag("wellbeing_rating_energy_plus").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithTag("wellbeing_rating_energy_minus").assertIsEnabled()
+    }
+
+    @Test
+    fun eachRatingIsOneCompactRowWithTouchSizedSteppers() {
+        show(dailyState())
+        openEditor()
+        WellbeingRating.entries.forEach { rating ->
+            val tag = "wellbeing_rating_${rating.wire}"
+            compose.onNodeWithTag(tag).performScrollTo()
+            val row = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot()
+            assertTrue("$tag stays one compact row (${row.bottom - row.top})", row.bottom - row.top <= 72.dp)
+            compose.onNodeWithTag("${tag}_minus").assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
+            compose.onNodeWithTag("${tag}_plus").assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
+        }
     }
 
     @Test
     fun wakeUpStepperDistinguishesNoneFromUnanswered() {
         show(dailyState(wellbeing = emptyWellbeing()))
-        compose.onNodeWithTag("wellbeing_sleep_wakeups_clear").performScrollTo().assertIsNotEnabled()
-        compose.onNodeWithTag("wellbeing_sleep_wakeups_minus").performScrollTo().performClick()
-        compose.onNodeWithTag("wellbeing_sleep_wakeups_plus").performScrollTo().performClick()
+        openEditor()
+        compose.onNodeWithTag("wellbeing_sleep_wakeups_clear").assertDoesNotExist()
+        tapInSheet("wellbeing_sleep_wakeups_minus")
+        tapInSheet("wellbeing_sleep_wakeups_plus")
         assertEquals(listOf("wakeups:0", "wakeups:1"), calls)
     }
 
     @Test
-    fun sleepDurationIsPickedAsHoursAndMinutes() {
+    fun sleepDurationIsPickedInPlaceInsideTheSameSheet() {
         show(dailyState(wellbeing = emptyWellbeing()))
-        compose.onNodeWithTag("wellbeing_sleep_hours_pick").performScrollTo().performClick()
+        openEditor()
+        tapInSheet("wellbeing_sleep_hours_pick")
+        // The wheel replaces the form inside the one sheet: no second sheet is stacked.
+        compose.onAllNodesWithTag("wellbeing_editor_sheet").assertCountEquals(1)
+        compose.onNodeWithTag("sleep_picker").assertExists()
+        compose.onNodeWithTag("wellbeing_sleep_hours_pick").assertDoesNotExist()
         valueOf("sleep_picker_hours").assertTextContains("7 小时")
-        repeat(6) { compose.onNodeWithTag("sleep_picker_minutes_plus").performClick() }
+        compose.onNodeWithTag("sleep_preset_450").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
         valueOf("sleep_picker_minutes").assertTextContains("30 分")
-        compose.onNodeWithTag("sleep_picker_confirm").performClick()
+        compose.onNodeWithTag("sleep_picker_confirm").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
         assertEquals(listOf("sleep:7.5"), calls)
+        compose.onNodeWithTag("sleep_picker").assertDoesNotExist()
+        compose.onNodeWithTag("wellbeing_sleep_hours_pick").assertExists()
+    }
+
+    @Test
+    fun systemBackOnTheSleepStepReturnsToTheFormAndKeepsTheSheetOpen() {
+        show(dailyState(wellbeing = emptyWellbeing()))
+        openEditor()
+        tapInSheet("wellbeing_sleep_hours_pick")
+        compose.onNodeWithTag("sleep_picker").assertExists()
+        pressSystemBack()
+        compose.onNodeWithTag("sleep_picker").assertDoesNotExist()
+        compose.onNodeWithTag("wellbeing_editor_sheet").assertExists()
+        compose.onNodeWithTag("wellbeing_sleep_hours_pick").assertExists()
+        // The on-screen back arrow does the same.
+        tapInSheet("wellbeing_sleep_hours_pick")
+        tapInSheet("sleep_picker_back", scroll = false)
+        compose.onNodeWithTag("wellbeing_editor_sheet").assertExists()
+        compose.onNodeWithTag("sleep_picker").assertDoesNotExist()
+        assertEquals(emptyList<String>(), calls)
     }
 
     @Test
     fun savedSleepDurationReadsInHoursAndRepickingItChangesNothing() {
         show(dailyState())
+        openEditor()
         valueOf("wellbeing_sleep_hours").assertTextContains("7 小时 30 分")
-        compose.onNodeWithTag("wellbeing_sleep_hours_pick").performScrollTo().performClick()
-        compose.onNodeWithTag("sleep_picker_confirm").performClick()
+        tapInSheet("wellbeing_sleep_hours_pick")
+        compose.onNodeWithTag("sleep_picker_confirm").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
         assertEquals(emptyList<String>(), calls)
-        compose.onNodeWithTag("wellbeing_sleep_hours_clear").performScrollTo().performClick()
+        tapInSheet("wellbeing_sleep_hours_clear")
         assertEquals(listOf("sleep:"), calls)
     }
 
@@ -188,13 +318,15 @@ class DailyHealthScreenUiTest {
     fun thePickerStopsAtTwentyFourHours() {
         val editing = emptyWellbeing()
         show(dailyState(wellbeing = editing.copy(form = editing.form.copy(sleepHours = "23.5"))))
-        compose.onNodeWithTag("wellbeing_sleep_hours_pick").performScrollTo().performClick()
-        compose.onNodeWithTag("sleep_picker_hours_plus").performClick()
+        openEditor()
+        tapInSheet("wellbeing_sleep_hours_pick")
+        compose.onNodeWithTag("sleep_picker_hours_plus").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
         valueOf("sleep_picker_hours").assertTextContains("24 小时")
         valueOf("sleep_picker_minutes").assertTextContains("0 分")
         compose.onNodeWithTag("sleep_picker_minutes_plus").assertIsNotEnabled()
         compose.onNodeWithTag("sleep_picker_hours_plus").assertIsNotEnabled()
-        compose.onNodeWithTag("sleep_picker_confirm").performClick()
+        compose.onNodeWithTag("sleep_picker_confirm").performSemanticsAction(SemanticsActions.OnClick)
         assertEquals(listOf("sleep:24"), calls)
     }
 
@@ -216,7 +348,9 @@ class DailyHealthScreenUiTest {
     fun theInfoButtonOpensThePrivacySheet() {
         show(dailyState())
         compose.onNodeWithTag("health_privacy_sheet").assertDoesNotExist()
-        compose.onNodeWithTag("health_privacy_info").performClick()
+        expandCloud()
+        compose.onNodeWithTag("health_privacy_info").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
         compose.onNodeWithText("不会进入分享", substring = true).assertExists()
         compose.onNodeWithTag("health_privacy_close").performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
@@ -235,27 +369,130 @@ class DailyHealthScreenUiTest {
                 )
             }
         }
-        compose.onNodeWithText("这一天 2 条服药记录").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("daily_medications_card").assertShows("2 条")
+        compose.onNodeWithTag("daily_open_medications")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("用药，这一天 2 条服药记录")))
     }
 
     @Test
     fun saveIsOnlyOfferedForChanges() {
         show(dailyState())
+        compose.onNodeWithTag("wellbeing_status").assertTextContains("已保存")
+        openEditor()
         compose.onNodeWithTag("wellbeing_save").performScrollTo().assertIsNotEnabled()
-        compose.onNodeWithTag("wellbeing_status").assertTextContains("已保存到云端")
         compose.onNodeWithTag("wellbeing_discard").assertDoesNotExist()
     }
 
     @Test
     fun unsavedChangesCanBeSavedOrDiscarded() {
         show(editedState())
-        compose.onNodeWithTag("wellbeing_status").performScrollTo().assertShows("未保存")
-        compose.onNodeWithTag("wellbeing_save").performScrollTo().assertIsEnabled().performClick()
-        compose.onNodeWithTag("wellbeing_discard").performScrollTo().performClick()
+        compose.onNodeWithTag("wellbeing_status").assertTextContains("有草稿")
+        compose.onNodeWithTag("wellbeing_open_editor").assertTextContains("继续编辑草稿")
+        openEditor()
+        compose.onNodeWithTag("wellbeing_editor_banner").performScrollTo().assertShows("未保存")
+        compose.onNodeWithTag("wellbeing_save").performScrollTo().assertIsEnabled()
+        tapInSheet("wellbeing_save")
+        tapInSheet("wellbeing_discard")
         compose.onNodeWithTag("wellbeing_note").performScrollTo().performTextInput("！")
         assertEquals("save", calls[0])
         assertEquals("discard", calls[1])
         assertTrue(calls[2].startsWith("note:"))
+    }
+
+    @Test
+    fun closingTheEditorKeepsTheDraftAndTheSummaryShowsIt() {
+        val current = mutableStateOf(dailyState())
+        fun editing() = current.value.wellbeing as WellbeingSectionState.Editing
+        compose.setContent {
+            RunNoteTheme {
+                DailyHealthScreen(
+                    state = current.value,
+                    health = fixtureHealth,
+                    actions = actions.copy(
+                        onRating = { rating, value ->
+                            current.value = current.value.copy(
+                                wellbeing = editing().copy(
+                                    form = editing().form.withRating(rating, value),
+                                    status = WellbeingStatus.Unsaved,
+                                ),
+                            )
+                        },
+                    ),
+                    zone = ZoneId.of("Asia/Shanghai"),
+                )
+            }
+        }
+        openEditor()
+        tapInSheet("wellbeing_rating_energy_plus")
+        tapInSheet("wellbeing_editor_close", scroll = false)
+        compose.onNodeWithTag("wellbeing_editor_sheet").assertDoesNotExist()
+        compose.onNodeWithTag("wellbeing_status").assertTextContains("有草稿")
+        compose.onNodeWithTag("wellbeing_summary_energy", useUnmergedTree = true)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("精力：5/10")))
+        compose.onNodeWithTag("wellbeing_open_editor").assertTextContains("继续编辑草稿")
+        // Reopening resumes the same draft.
+        openEditor()
+        compose.onNodeWithTag("wellbeing_rating_energy").performScrollTo()
+        valueOf("wellbeing_rating_energy").assertTextContains("5")
+    }
+
+    @Test
+    fun theEditorClosesOnlyAfterTheSaveIsConfirmed() {
+        val current = mutableStateOf(editedState())
+        fun editing() = current.value.wellbeing as WellbeingSectionState.Editing
+        val outcomes = ArrayDeque<WellbeingStatus>()
+        compose.setContent {
+            RunNoteTheme {
+                DailyHealthScreen(
+                    state = current.value,
+                    health = fixtureHealth,
+                    actions = actions.copy(
+                        onSave = {
+                            calls += "save"
+                            val next = outcomes.removeFirst()
+                            current.value = current.value.copy(
+                                wellbeing = if (next == WellbeingStatus.JustSaved) {
+                                    val saved = fixtureEntry.copy(
+                                        ratings = editing().form.ratings,
+                                        note = editing().form.note,
+                                    )
+                                    editing().copy(form = saved.toForm(), saved = saved, status = next)
+                                } else {
+                                    editing().copy(status = next)
+                                },
+                            )
+                        },
+                    ),
+                    zone = ZoneId.of("Asia/Shanghai"),
+                )
+            }
+        }
+        openEditor()
+
+        outcomes += WellbeingStatus.Error("保存失败，请稍后重试")
+        tapInSheet("wellbeing_save")
+        compose.onNodeWithTag("wellbeing_editor_sheet").assertExists()
+        compose.onNodeWithTag("wellbeing_editor_alert").performScrollTo().assertShows("保存失败")
+
+        outcomes += WellbeingStatus.Queued("内容已保存在本机，回到前台且联网时会自动重试")
+        tapInSheet("wellbeing_save")
+        compose.onNodeWithTag("wellbeing_editor_sheet").assertExists()
+        compose.onNodeWithTag("wellbeing_editor_alert").performScrollTo().assertShows("自动重试")
+
+        outcomes += WellbeingStatus.Conflict("这一天的记录已在其他页面或设备更新", null)
+        tapInSheet("wellbeing_save")
+        compose.onNodeWithTag("wellbeing_editor_sheet").assertExists()
+        compose.onNodeWithTag("wellbeing_conflict").performScrollTo().assertIsDisplayed()
+
+        // Back to an editable state, then a confirmed save closes the sheet.
+        current.value = current.value.copy(wellbeing = editing().copy(status = WellbeingStatus.Unsaved))
+        compose.waitForIdle()
+        outcomes += WellbeingStatus.JustSaved
+        tapInSheet("wellbeing_save")
+        compose.waitForIdle()
+        compose.onNodeWithTag("wellbeing_editor_sheet").assertDoesNotExist()
+        compose.onNodeWithTag("wellbeing_status").assertTextContains("已保存")
+        assertEquals(4, calls.count { it == "save" })
     }
 
     @Test
@@ -270,18 +507,26 @@ class DailyHealthScreenUiTest {
                 ),
             ),
         )
+        // The failure is visible on the closed card too.
+        compose.onNodeWithTag("wellbeing_status").assertTextContains("保存失败")
+        compose.onNodeWithTag("wellbeing_alert").performScrollTo().assertShows("0 到 24 小时")
+        openEditor()
         compose.onNodeWithTag("wellbeing_sleep_hours").performScrollTo()
-            .assertTextContains("睡眠时长需在 0 到 24 小时之间", substring = true)
+            .assertShows("睡眠时长需在 0 到 24 小时之间")
     }
 
     @Test
     fun conflictOffersBothVersions() {
         val editing = editedState().wellbeing as WellbeingSectionState.Editing
         show(dailyState(wellbeing = editing.copy(status = WellbeingStatus.Conflict("这一天的记录已在其他页面或设备更新，为避免覆盖，没有保存", null))))
+        compose.onNodeWithTag("wellbeing_status").assertTextContains("冲突待处理")
+        compose.onNodeWithTag("wellbeing_alert").performScrollTo().assertShows("其他页面或设备")
+        compose.onNodeWithTag("wellbeing_open_editor").assertTextContains("处理冲突")
+        openEditor()
         compose.onNodeWithTag("wellbeing_conflict").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("wellbeing_save").assertDoesNotExist()
-        compose.onNodeWithTag("wellbeing_use_server").performScrollTo().performClick()
-        compose.onNodeWithTag("wellbeing_overwrite").performScrollTo().performClick()
+        tapInSheet("wellbeing_use_server")
+        tapInSheet("wellbeing_overwrite")
         assertEquals(listOf("use_server", "overwrite"), calls)
     }
 
@@ -289,8 +534,18 @@ class DailyHealthScreenUiTest {
     fun queuedSaveExplainsTheRetry() {
         val editing = editedState().wellbeing as WellbeingSectionState.Editing
         show(dailyState(wellbeing = editing.copy(status = WellbeingStatus.Queued("无法连接服务器，请检查网络后重试。内容已保存在本机，回到前台且联网时会自动重试"))))
-        compose.onNodeWithTag("wellbeing_status").performScrollTo().assertShows("自动重试")
-        compose.onNodeWithTag("wellbeing_save").assertIsEnabled()
+        compose.onNodeWithTag("wellbeing_status").assertTextContains("待同步")
+        compose.onNodeWithTag("wellbeing_alert").performScrollTo().assertShows("自动重试")
+        openEditor()
+        compose.onNodeWithTag("wellbeing_save").performScrollTo().assertIsEnabled()
+    }
+
+    @Test
+    fun offlineAndRestoredDraftsAreFlaggedOnTheClosedCard() {
+        val editing = editedState().wellbeing as WellbeingSectionState.Editing
+        show(dailyState(wellbeing = editing.copy(offline = true)))
+        compose.onNodeWithTag("wellbeing_status").assertTextContains("离线草稿")
+        compose.onNodeWithTag("wellbeing_offline").performScrollTo().assertShows("离线")
     }
 
     @Test
@@ -329,7 +584,7 @@ class DailyHealthScreenUiTest {
         compose.onNodeWithTag("health_revoked").assertIsDisplayed()
         compose.onNodeWithTag("health_request_permission").assertDoesNotExist()
         compose.onNodeWithTag("health_manage_permission").performScrollTo().performClick()
-        compose.onNodeWithTag("wellbeing_save").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("wellbeing_open_editor").performScrollTo().assertIsDisplayed()
         assertEquals(listOf("hc_manage"), calls)
     }
 
@@ -345,7 +600,7 @@ class DailyHealthScreenUiTest {
     fun unsupportedHealthConnectKeepsTheRestUsable() {
         show(dailyState(), health = HealthUiState.Unsupported)
         compose.onNodeWithTag("health_unsupported").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithTag("wellbeing_mood").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("wellbeing_open_editor").performScrollTo().assertIsDisplayed()
         // Only a notice is left of Health Connect, so the check-in comes first.
         val checkIn = compose.onNodeWithTag("daily_wellbeing_card").getUnclippedBoundsInRoot()
         val notice = compose.onNodeWithTag("daily_hc_card").getUnclippedBoundsInRoot()
@@ -357,17 +612,18 @@ class DailyHealthScreenUiTest {
     @Test
     fun cloudUploadIsOffByDefaultAndEnablingAsksFirst() {
         show(dailyState())
-        compose.onNodeWithTag("cloud_vs_device").performScrollTo().assertTextContains("云端副本", substring = true)
-        compose.onNodeWithTag("cloud_vs_device").assertTextContains("本机 Health Connect", substring = true)
+        compose.onNodeWithTag("daily_privacy").performScrollTo().assertShows("本机 Health Connect")
         compose.onNodeWithTag("cloud_toggle").assertDoesNotExist()
         compose.onNodeWithText("云端副本 · 未开启").performScrollTo().assertIsDisplayed()
         expandCloud()
+        compose.onNodeWithTag("cloud_vs_device").assertTextContains("云端副本", substring = true)
+        compose.onNodeWithTag("cloud_vs_device").assertTextContains("本机 Health Connect", substring = true)
         compose.onNodeWithTag("cloud_explainer").performScrollTo().assertTextContains("默认关闭", substring = true)
         compose.onNodeWithTag("cloud_upload").assertDoesNotExist()
         compose.onNodeWithTag("cloud_delete_all").assertDoesNotExist()
         compose.onNodeWithTag("cloud_toggle").performScrollTo()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, androidx.compose.ui.state.ToggleableState.Off))
-            .performClick()
+            .performSemanticsAction(SemanticsActions.OnClick)
         assertEquals(listOf("enable"), calls)
     }
 
@@ -383,10 +639,12 @@ class DailyHealthScreenUiTest {
     fun enabledUploadNeedsHealthConnectData() {
         show(editedState())
         expandCloud()
-        compose.onNodeWithTag("cloud_upload").performScrollTo().assertIsEnabled().performClick()
+        compose.onNodeWithTag("cloud_upload").performScrollTo().assertIsEnabled()
+            .performSemanticsAction(SemanticsActions.OnClick)
         compose.onNodeWithTag("cloud_day_status").assertTextContains("云端已有汇总", substring = true)
         compose.onNodeWithTag("cloud_delete_day").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithTag("cloud_toggle").performScrollTo().performClick()
+        compose.onNodeWithTag("cloud_toggle").performScrollTo()
+            .performSemanticsAction(SemanticsActions.OnClick)
         assertEquals(listOf("upload", "disable"), calls)
     }
 
@@ -434,16 +692,68 @@ class DailyHealthScreenUiTest {
     @Test
     fun ratingsHaveSpokenLabels() {
         show(dailyState())
-        compose.onNodeWithTag("wellbeing_mood_slider").performScrollTo()
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("开心程度，0 为很不开心，10 为非常开心")))
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "7 / 10"))
-            .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
-        compose.onNodeWithTag("wellbeing_energy_slider").performScrollTo()
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "未填写"))
+        openEditor()
+        compose.onNodeWithTag("wellbeing_rating_mood").performScrollTo()
+        compose.onNodeWithTag("wellbeing_rating_mood_plus")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("增加开心程度")))
+        compose.onNodeWithTag("wellbeing_rating_mood_minus")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("减少开心程度")))
+        compose.onNodeWithTag("wellbeing_rating_mood_clear")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("清除开心程度")))
+        compose.onNodeWithText("0 很不开心 · 10 非常开心").assertExists()
+        valueOf("wellbeing_rating_energy").assertTextContains("未填写")
         compose.onNodeWithTag("wellbeing_sleep_wakeups_plus").performScrollTo()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("增加夜间醒来")))
-        compose.onNodeWithTag("wellbeing_mood_clear").performScrollTo()
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("清除开心程度")))
+        compose.onNodeWithTag("wellbeing_sleep_hours_clear").performScrollTo()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("清除睡眠时长")))
+        compose.onNodeWithTag("wellbeing_editor_close")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("关闭")))
+    }
+
+    @Test
+    fun theWeekOverviewSummarisesTheLastSevenDaysAndOpensTrends() {
+        var opened = 0
+        compose.setContent {
+            RunNoteTheme {
+                DailyHealthScreen(
+                    state = dailyState().copy(overview = WeekOverviewState.Ready(fixtureTrends())),
+                    health = fixtureHealth,
+                    actions = actions.copy(onOpenTrends = { opened++ }),
+                    zone = ZoneId.of("Asia/Shanghai"),
+                )
+            }
+        }
+        compose.onNodeWithTag("daily_overview_recorded", useUnmergedTree = true).assertTextContains("记录 3/7 天")
+        compose.onNodeWithTag("daily_overview_mood", useUnmergedTree = true)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("开心：近 7 天平均 6.0 分，3 天有记录")))
+        compose.onNodeWithTag("daily_overview_energy", useUnmergedTree = true)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("精力：近 7 天平均 7.0 分，2 天有记录")))
+        compose.onNodeWithTag("daily_overview_sleep", useUnmergedTree = true)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("睡眠：近 7 天平均 7 小时 0 分，3 天有记录")))
+        // The period overview leads the page, above the day navigation.
+        val overview = compose.onNodeWithTag("daily_overview_card").getUnclippedBoundsInRoot()
+        val dateBar = compose.onNodeWithTag("daily_date").getUnclippedBoundsInRoot()
+        assertTrue(overview.bottom <= dateBar.top)
+        compose.onNodeWithTag("daily_overview_card").performClick()
+        assertEquals(1, opened)
+    }
+
+    @Test
+    fun theWeekOverviewIsQuietWhenEmptyOrUnavailable() {
+        val current = mutableStateOf(dailyState().copy(overview = WeekOverviewState.Ready(fixtureTrends(recorded = false))))
+        compose.setContent {
+            RunNoteTheme {
+                DailyHealthScreen(state = current.value, health = fixtureHealth, actions = actions, zone = ZoneId.of("Asia/Shanghai"))
+            }
+        }
+        compose.onNodeWithTag("daily_overview_empty").assertTextContains("近 7 天还没有身心记录")
+        compose.onNodeWithTag("daily_overview_mood", useUnmergedTree = true).assertDoesNotExist()
+        current.value = dailyState().copy(overview = WeekOverviewState.Hidden)
+        compose.waitForIdle()
+        compose.onNodeWithTag("daily_overview_card").assertDoesNotExist()
+        current.value = dailyState().copy(overview = WeekOverviewState.Loading)
+        compose.waitForIdle()
+        compose.onNodeWithTag("daily_overview_loading").assertExists()
     }
 
     @Test
@@ -473,8 +783,11 @@ class DailyHealthScreenUiTest {
     @Test
     fun healthConnectValuesOfAnotherDayAreNeitherShownNorUploadable() {
         show(editedState(), health = (fixtureHealth as HealthUiState.Ready).copy(date = FIXTURE_DAY.minusDays(1)))
-        compose.onNodeWithTag("wellbeing_sleep_hint").assertDoesNotExist()
+        compose.onNodeWithTag("wellbeing_summary_sleep_hint").assertDoesNotExist()
         compose.onNodeWithText("8432 步", useUnmergedTree = true).assertDoesNotExist()
+        openEditor()
+        compose.onNodeWithTag("wellbeing_sleep_hint").assertDoesNotExist()
+        tapInSheet("wellbeing_editor_close", scroll = false)
         expandCloud()
         compose.onNodeWithTag("cloud_upload").performScrollTo().assertIsNotEnabled()
     }
@@ -483,6 +796,7 @@ class DailyHealthScreenUiTest {
     fun aDayAheadInTheAccountTimezoneExplainsWhySavingIsOff() {
         val editing = editedState().wellbeing as WellbeingSectionState.Editing
         show(dailyState(wellbeing = editing.copy(notYet = "按账号时区（Asia/Shanghai），这一天还没到（账号的今天是 2026-12-02），暂时不能保存。")))
+        openEditor()
         compose.onNodeWithTag("wellbeing_not_yet").performScrollTo().assertShows("还没到")
         compose.onNodeWithTag("wellbeing_save").performScrollTo().assertIsNotEnabled()
     }
@@ -526,8 +840,10 @@ class DailyHealthScreenUiTest {
         }
         val medsBounds = compose.onNodeWithTag("daily_medications_card").getUnclippedBoundsInRoot()
         val trendsBounds = compose.onNodeWithTag("daily_trends_card").getUnclippedBoundsInRoot()
-        assertTrue("trends card (${trendsBounds.top}) sits after medications card (${medsBounds.bottom})", trendsBounds.top >= medsBounds.bottom)
-        compose.onNodeWithTag("daily_open_trends").performScrollTo().performClick()
+        val hcBounds = compose.onNodeWithTag("daily_hc_card").getUnclippedBoundsInRoot()
+        assertTrue("trends quick entry sits after medications (${trendsBounds.left} >= ${medsBounds.right})", trendsBounds.left >= medsBounds.right)
+        assertTrue("quick entry strip sits above the health card (${trendsBounds.bottom} <= ${hcBounds.top})", trendsBounds.bottom <= hcBounds.top)
+        compose.onNodeWithTag("daily_open_trends").performClick()
         assertEquals(1, opened)
     }
 
@@ -545,7 +861,7 @@ class DailyHealthScreenUiTest {
             }
         }
         compose.onNodeWithTag("daily_medications_card").assertDoesNotExist()
-        compose.onNodeWithTag("daily_open_trends").performScrollTo().performClick()
+        compose.onNodeWithTag("daily_open_trends").performClick()
         assertEquals(1, opened)
     }
 
@@ -564,8 +880,8 @@ class DailyHealthScreenUiTest {
         }
         val trendsBounds = compose.onNodeWithTag("daily_trends_card").getUnclippedBoundsInRoot()
         val reportBounds = compose.onNodeWithTag("daily_report_card").getUnclippedBoundsInRoot()
-        assertTrue("report card (${reportBounds.top}) sits after trends card (${trendsBounds.bottom})", reportBounds.top >= trendsBounds.bottom)
-        compose.onNodeWithTag("daily_open_report").performScrollTo().performClick()
+        assertTrue("report quick entry sits after trends (${reportBounds.left} >= ${trendsBounds.right})", reportBounds.left >= trendsBounds.right)
+        compose.onNodeWithTag("daily_open_report").performClick()
         assertEquals(1, opened)
     }
 }

@@ -6,7 +6,7 @@
 
 颜色拆分为两套独立生成对象：
 
-1. **`RunNoteBrandScheme`**（M3 `ColorScheme`）：Android 11 及以下、关闭“使用系统取色”、或动态方案未通过运行时对比度校验时的完整界面色方案。
+1. **`RunNoteBrandScheme`**（M3 `ColorScheme`）：完整界面色方案。中性骨架（底色、卡片、文字、细线）始终取自本方案；开启“使用系统取色”且通过校验时，仅 13 个强调色角色替换为系统壁纸取色（见 [`material-you.md`](material-you.md)）。
 2. **`RunNoteFixedColors`**（通过 `RunNoteTheme.fixed` 提供）：跨方案不变的固定扩展角色，包含品牌识别、图表数据、记录安全画面、“记录中”胶囊、语义状态、地图/足迹/热力与健康指标色。全部引用 `design/tokens/themes/{light,dark}.json` 中的共享语义色，不新增脱离共享色板的原始色值。
 
 ### 1.1 品牌 M3 角色（`RunNoteBrandScheme`）
@@ -20,10 +20,10 @@
 | `tertiary` / `onTertiary` | `#e0ab00`（`graphicOnly`） / `#1e2c22` | `#f5c519` / `#1c1b19` | 非数据点缀；不承担峰值/今天/记录中高亮 |
 | `tertiaryContainer` / `onTertiaryContainer` | `#f5c519` / `#1e2c22` | `#3a3020` / `#f5d391` | 非数据点缀容器 |
 | `background` / `surface` | `#f6f7f4` | `#1c1b19` | 深色采用 OLED 更深基底 |
-| `surfaceContainerLowest` | `#ffffff` | `#161514` | 浅色明度最高，深色明度最低 |
+| `surfaceContainerLowest` | `#ffffff` | `#161514` | 浅色明度最高（浅色卡片净面），深色明度最低 |
 | `surfaceContainerLow` | `#fcfcf7` | `#201e1c` | — |
-| `surfaceContainer` | `#f2f4ec` | `#292725` | 导航栏与滚动后顶部栏着色 |
-| `surfaceContainerHigh` | `#eff2e9` | `#312f2c` | 骨架块与提升容器 |
+| `surfaceContainer` | `#f2f4ec` | `#292725` | 浅色内嵌凹槽/日期块；深色卡片净面、底栏与弹层 |
+| `surfaceContainerHigh` | `#eff2e9` | `#312f2c` | 骨架块；深色内嵌凹槽/日期块 |
 | `surfaceContainerHighest` | `#eaece4` | `#3a3735` | 浅色明度最低，深色明度最高 |
 | `onSurface` / `onSurfaceVariant` | `#202d23` / `#5c695e` | `#f2f0ee` / `#b1aca6` | 正文与辅助信息 |
 | `outline` / `outlineVariant` | `#7c8e82` / `#e0e6da` | `#827d77` / `#46433f` | 控件边框（≥ 3:1）与 1dp 分隔线 |
@@ -72,13 +72,14 @@
 ## 3. 间距、尺寸、形状与高度
 
 - **间距**：4dp 网格（`space1=4dp` 至 `space12=48dp`）；页面水平边距 Compact `16dp`、Medium/Expanded `24dp`；分区间距 Compact `24dp`、Expanded `32dp`。
-- **Android 布局与组件尺寸**：`contentMaxWidthSingle = 640dp`、`paneListWidth = 360dp`、`listItemHeight1/2/3 = 56/72/88dp`、`activityRowLeading = 48dp`、`chartHeightCompact = 160dp`、`mapHeroHeight = 240–420dp`（约 40% 屏高）、`topAppBarSmallHeight = 64dp`、`navigationBarHeight = 80dp`、`fabSize / fabExtendedHeight = 56dp`、`smallFabSize = 40dp`、`recordPrimaryPrepare = 96dp`、`recordPrimaryLive = 80dp`、`bottomSheetPeekHeight = 112dp`、`touchMin = 48dp`、`touchGapMin = 8dp`。
-- **形状**：`extraSmall = 4dp`、`small = 8dp`、`medium = 12dp`、`large = 16dp`、`extraLarge = 28dp`、`full = 50%`。
-- **高度与分隔**：内容区 `level0 = 0dp`；仅 FAB（`level3 = 6dp`）、地图浮动控件与菜单（`level2 = 3dp`）、模态 Sheet（`level1 = 1dp` + scrim）使用阴影。分隔使用 1dp `outlineVariant`（列表从文字起点缩进）；禁止卡片套卡片、禁止 2dp 墨色节线与打孔虚线。
+- **Android 布局与组件尺寸**：`contentMaxWidthSingle = 640dp`、`paneListWidth = 360dp`、`listItemHeight1/2/3 = 56/72/88dp`、`activityRowLeading = 48dp`、`chartHeightCompact = 160dp`、`mapHeroHeight = 240–420dp`（约 40% 屏高）、`topAppBarSmallHeight = 64dp`、`navigationBarHeight = 60dp`、`navIndicatorLength = 24dp`、`railIndicatorWidth = 3dp`、`topBarPillHeight = 36dp`、`fabSize / fabExtendedHeight = 56dp`、`smallFabSize = 40dp`、`recordPrimaryPrepare = 96dp`、`recordPrimaryLive = 80dp`、`bottomSheetPeekHeight = 112dp`、`touchMin = 48dp`、`touchGapMin = 8dp`。
+- **形状**：`extraSmall = 4dp`、`small = 8dp`、`medium = 12dp`、`large = 16dp`、`extraLarge = 28dp`、`full = 50%`；`bottomSheetTop` 为 `large` 顶部两角（`16dp`）。按钮、分段与输入框 `8–12dp`；仅顶栏「开跑」胶囊、记录中状态胶囊与状态圆点用 `full`。
+- **Editorial Bento 卡片**：`RunNoteCard` 默认净面（`RunNoteCardDefaults.containerColor()`：浅 `surfaceContainerLowest` `#ffffff` / 深 `surfaceContainer` `#292725`）+ 1dp `outlineVariant` 细边框 + `medium`（`12dp`）圆角 + 0 阴影；内嵌凹槽/日期块/徽章用 `RunNoteCardDefaults.wellColor()`（浅 `surfaceContainer` / 深 `surfaceContainerHigh`）+ `small`（`8dp`）。所有 `ModalBottomSheet` 使用 `RunNoteSheetDefaults`（卡片净面 + `bottomSheetTop`）。仅需展示 5 级色阶时才显式传 `level`。
+- **高度与分隔**：内容区 `level0 = 0dp`；仅记录中悬浮胶囊（`level3 = 6dp`）、地图浮动控件与菜单（`level2 = 3dp`）、模态 Sheet（`level1 = 1dp` + scrim）使用阴影。分隔使用 1dp `outlineVariant`（列表从文字起点缩进）；禁止卡片套卡片、禁止 2dp 墨色节线与打孔虚线。
 
 ## 4. 导航、组件与状态模式
 
-- **导航**：使用标准 M3 `TopAppBar`、`NavigationBar`（Compact）、`NavigationRail`（Medium/Expanded）、开跑 FAB（滚动收起；记录中变为固定黄色状态胶囊）与系统返回/预测性返回。
+- **导航**：顶栏与页面暖纸底融合，滚动后底部浮现 1dp `outlineVariant` 细线；Compact 为 `60dp` 净面底栏（顶部 1dp 细线，选中态 = 顶部 `24×2dp` `primary` 短线 + `primary` 图标 + 加粗标签，无椭圆胶囊）；Medium/Expanded 为净面侧栏（右侧 1dp 细线，选中态左侧 `3×24dp` `primary` 竖条）。「开跑」未录制时仅在「今天」出现：Compact 渲染在顶栏右侧 `▶ 开跑` 胶囊（高字号/窄屏收折为图标胶囊），Medium/Expanded 仅渲染在侧栏顶部，两处互斥。录制中全部顶级页与足迹显示固定黄色 `recording_return_strip`（Compact 悬浮于底部，侧栏布局置于侧栏顶部）。系统返回/预测性返回保持不变。
 - **核心组件**：优先复用 M3 `ListItem`、`FilterChip`、`SegmentedButton`、`BottomSheet`、`Snackbar`、`AlertDialog`。自定义数据可视化（`TrendChart`、`MapHero`）保持直角柱/无网格线、静态地图进入全屏交互以避免滚动陷阱、拖动读数 + 数据表兜底。
 - **状态**：加载用静态 `surfaceContainerHigh` 骨架（无 shimmer，> 300ms 显示）；空态与整页错误用图标 + 标题 + 一句说明 + 单一操作；错误 `liveRegion = Assertive`，警告/离线 `Polite`；有已有数据时刷新失败改用带“重试”的 Snackbar。
 

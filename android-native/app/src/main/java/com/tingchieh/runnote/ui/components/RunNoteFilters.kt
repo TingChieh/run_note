@@ -74,7 +74,7 @@ fun RunNoteFilterChip(
             null
         },
         colors = FilterChipDefaults.filterChipColors(
-            containerColor = scheme.surfaceContainerLow,
+            containerColor = RunNoteCardDefaults.containerColor(),
             labelColor = scheme.onSurfaceVariant,
             selectedContainerColor = scheme.secondaryContainer,
             selectedLabelColor = scheme.onSecondaryContainer,
@@ -158,6 +158,7 @@ fun <T> RunNoteSegmentedSelector(
         val disabledBorderColor = scheme.outlineVariant
         val disabledActiveContainer = scheme.surfaceContainerHigh
         val disabledInactiveContainer = scheme.surface
+        val cardFace = RunNoteCardDefaults.containerColor()
 
         if (singleLineFits) {
             SingleChoiceSegmentedButtonRow(
@@ -172,12 +173,13 @@ fun <T> RunNoteSegmentedSelector(
                         shape = SegmentedButtonDefaults.itemShape(
                             index = index,
                             count = options.size,
+                            baseShape = RunNoteTheme.androidShapes.small,
                         ),
                         colors = SegmentedButtonDefaults.colors(
                             activeContainerColor = scheme.secondaryContainer,
                             activeContentColor = scheme.onSecondaryContainer,
                             activeBorderColor = scheme.outline,
-                            inactiveContainerColor = scheme.surfaceContainerLow,
+                            inactiveContainerColor = cardFace,
                             inactiveContentColor = scheme.onSurface,
                             inactiveBorderColor = scheme.outline,
                             disabledActiveContainerColor = disabledActiveContainer,
@@ -222,7 +224,7 @@ fun <T> RunNoteSegmentedSelector(
                     val selected = option.value == selectedValue
                     val containerColor = when {
                         enabled && selected -> scheme.secondaryContainer
-                        enabled && !selected -> scheme.surfaceContainerLow
+                        enabled && !selected -> cardFace
                         selected -> disabledActiveContainer
                         else -> disabledInactiveContainer
                     }
@@ -236,7 +238,7 @@ fun <T> RunNoteSegmentedSelector(
                         selected = selected,
                         onClick = { onSelect(option.value) },
                         enabled = enabled,
-                        shape = RunNoteTheme.androidShapes.medium,
+                        shape = RunNoteTheme.androidShapes.small,
                         color = containerColor,
                         contentColor = contentColor,
                         tonalElevation = RunNoteTheme.androidElevation.level0,

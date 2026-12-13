@@ -211,7 +211,8 @@ class RunNoteThemeTest {
 
         useSystem = true
         composeRule.waitForIdle()
-        assertColorSchemeEquals(blueDark.copy(surfaceTint = Color.Transparent), capturedScheme!!)
+        assertColorSchemeEquals(expectedHybrid(RunNoteBrandScheme.Dark, blueDark), capturedScheme!!)
+        assertNeutralRolesAreBrand(RunNoteBrandScheme.Dark, capturedScheme!!, "blue dark hybrid")
 
         useSystem = false
         composeRule.waitForIdle()
@@ -258,10 +259,11 @@ class RunNoteThemeTest {
                 composeRule.waitForIdle()
 
                 assertColorSchemeEquals(
-                    fixtureScheme.copy(surfaceTint = Color.Transparent),
+                    expectedHybrid(brand, fixtureScheme),
                     capturedScheme!!,
                     context = "dynamic fixture $name (dark=$dark)",
                 )
+                assertNeutralRolesAreBrand(brand, capturedScheme!!, "fixture $name (dark=$dark)")
                 assertNotEquals(
                     "Fixture $name (dark=$dark) primary should differ from brand primary",
                     brand.primary,
@@ -337,6 +339,47 @@ class RunNoteThemeTest {
     }
 
     @Test
+    fun dynamicPrimaryLowContrastAgainstBrandCardSurfaceFallsBackToBrand() {
+        // A dark wallpaper scheme painted on pure black is coherent on its own surfaces, but its
+        // mid-grey-blue primary (#7A7AE0) drops under 4.5:1 on RunNote's #292725 card face.
+        val blueDark = buildSchemeFromFixture("blue", darkTheme = true)
+        val dimPrimary = Color(0xFF7A7AE0)
+        val dynamicDark = blueDark.copy(
+            primary = dimPrimary,
+            onPrimary = Color.Black,
+            background = Color.Black,
+            surface = Color.Black,
+            surfaceContainer = Color.Black,
+        )
+        assertTrue("raw dynamic scheme must be valid on its own", DynamicColorValidator.isValid(dynamicDark))
+        val cardFace = RunNoteBrandScheme.Dark.surfaceContainer
+        assertTrue(DynamicColorValidator.contrastRatio(dimPrimary, cardFace) < DynamicColorValidator.MIN_TEXT_CONTRAST)
+
+        // Light: the white card face is part of the gate as well (low-contrast primary rejected).
+        val brandLight = RunNoteBrandScheme.Light
+        assertFalse(
+            DynamicColorValidator.isValid(
+                brandLight.copy(primary = Color(0xFF7F8F86), surfaceContainerLowest = Color.White),
+                darkTheme = false,
+            ),
+        )
+
+        var capturedScheme: ColorScheme? = null
+        composeRule.setContent {
+            RunNoteTheme(
+                darkTheme = true,
+                useSystemColor = true,
+                sdkInt = Build.VERSION_CODES.S,
+                dynamicColorSchemeProvider = { dynamicDark },
+            ) {
+                capturedScheme = MaterialTheme.colorScheme
+            }
+        }
+        composeRule.waitForIdle()
+        assertColorSchemeEquals(RunNoteBrandScheme.Dark, capturedScheme!!)
+    }
+
+    @Test
     fun localReduceMotionReadsSystemAnimatorDurationScaleZero() {
         Settings.Global.putFloat(
             composeRule.activity.contentResolver,
@@ -377,6 +420,53 @@ class RunNoteThemeTest {
         overrideReduced = true
         composeRule.waitForIdle()
         assertEquals(true, capturedReduced)
+    }
+
+    /** Spec §2.3: brand base, 13 accent roles from the wallpaper, no surface tint. */
+    private fun expectedHybrid(brand: ColorScheme, dynamic: ColorScheme): ColorScheme =
+        brand.copy(
+            primary = dynamic.primary,
+            onPrimary = dynamic.onPrimary,
+            primaryContainer = dynamic.primaryContainer,
+            onPrimaryContainer = dynamic.onPrimaryContainer,
+            secondary = dynamic.secondary,
+            onSecondary = dynamic.onSecondary,
+            secondaryContainer = dynamic.secondaryContainer,
+            onSecondaryContainer = dynamic.onSecondaryContainer,
+            tertiary = dynamic.tertiary,
+            onTertiary = dynamic.onTertiary,
+            tertiaryContainer = dynamic.tertiaryContainer,
+            onTertiaryContainer = dynamic.onTertiaryContainer,
+            inversePrimary = dynamic.inversePrimary,
+            surfaceTint = Color.Transparent,
+        )
+
+    private fun assertNeutralRolesAreBrand(brand: ColorScheme, actual: ColorScheme, context: String) {
+        val neutral = listOf<Pair<String, (ColorScheme) -> Color>>(
+            "background" to { it.background },
+            "onBackground" to { it.onBackground },
+            "surface" to { it.surface },
+            "onSurface" to { it.onSurface },
+            "surfaceVariant" to { it.surfaceVariant },
+            "onSurfaceVariant" to { it.onSurfaceVariant },
+            "surfaceContainerLowest" to { it.surfaceContainerLowest },
+            "surfaceContainerLow" to { it.surfaceContainerLow },
+            "surfaceContainer" to { it.surfaceContainer },
+            "surfaceContainerHigh" to { it.surfaceContainerHigh },
+            "surfaceContainerHighest" to { it.surfaceContainerHighest },
+            "outline" to { it.outline },
+            "outlineVariant" to { it.outlineVariant },
+            "inverseSurface" to { it.inverseSurface },
+            "inverseOnSurface" to { it.inverseOnSurface },
+            "error" to { it.error },
+            "onError" to { it.onError },
+            "errorContainer" to { it.errorContainer },
+            "onErrorContainer" to { it.onErrorContainer },
+            "scrim" to { it.scrim },
+        )
+        neutral.forEach { (name, role) ->
+            assertEquals("$context.$name must stay on the brand scheme", role(brand), role(actual))
+        }
     }
 
     private fun assertColorSchemeEquals(

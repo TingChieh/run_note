@@ -35,7 +35,10 @@ object RunNoteDimens {
     val mapHeroHeightMin: Dp = 240.dp
     val mapHeroHeightMax: Dp = 420.dp
     val topAppBarSmallHeight: Dp = 64.dp
-    val navigationBarHeight: Dp = 80.dp
+    val navigationBarHeight: Dp = 60.dp
+    val navIndicatorLength: Dp = 24.dp
+    val railIndicatorWidth: Dp = 3.dp
+    val topBarPillHeight: Dp = 36.dp
     val navigationRailWidth: Dp = 80.dp
     val navigationIconSize: Dp = 24.dp
     val windowWidthMediumMin: Dp = 600.dp

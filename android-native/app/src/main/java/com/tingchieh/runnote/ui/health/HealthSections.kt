@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -21,6 +22,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -33,10 +35,13 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import com.tingchieh.runnote.R
 import com.tingchieh.runnote.data.CompanionFormatters
 import com.tingchieh.runnote.health.HealthMetric
@@ -45,12 +50,15 @@ import com.tingchieh.runnote.health.SleepStageMinutes
 import com.tingchieh.runnote.ui.components.RunNoteBannerTone
 import com.tingchieh.runnote.ui.components.RunNoteButton
 import com.tingchieh.runnote.ui.components.RunNoteButtonEmphasis
+import com.tingchieh.runnote.ui.components.RunNoteCard
 import com.tingchieh.runnote.ui.components.RunNoteDisclosure
+import com.tingchieh.runnote.ui.components.RunNoteDivider
 import com.tingchieh.runnote.ui.components.RunNoteEmptyState
 import com.tingchieh.runnote.ui.components.RunNoteErrorState
 import com.tingchieh.runnote.ui.components.RunNoteIconAction
 import com.tingchieh.runnote.ui.components.RunNoteInlineBanner
 import com.tingchieh.runnote.ui.components.RunNoteSectionHeader
+import com.tingchieh.runnote.ui.components.RunNoteSheetDefaults
 import com.tingchieh.runnote.ui.components.RunNoteSkeletonBlock
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 import java.time.ZoneId
@@ -250,7 +258,8 @@ fun HealthPrivacySheet(onDismiss: () -> Unit, wellbeingNote: String? = null) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RunNoteSheetDefaults.shape,
+        containerColor = RunNoteSheetDefaults.containerColor(),
     ) {
         Column(
             modifier = Modifier
@@ -473,7 +482,8 @@ private fun MetricTile(metric: HealthMetric, row: HealthRowState, zone: ZoneId, 
         if (reading is HealthReading.Sleep) {
             val stages = reading.summary.stages
             // Stage minutes are drawn as the bar below instead of as two more text lines.
-            text?.details.orEmpty().take(SLEEP_TIME_LINES).forEach { (label, value) -> DetailLine(label, value) }
+            val nonStageLines = if (reading.summary.nightWakeups != null) SLEEP_TIME_LINES + 1 else SLEEP_TIME_LINES
+            text?.details.orEmpty().take(nonStageLines).forEach { (label, value) -> DetailLine(label, value) }
             if (stages != null) SleepStageBar(stages) else DetailLine("分期", "来源未提供")
         } else {
             text?.details.orEmpty().forEach { (label, value) -> DetailLine(label, value) }
@@ -535,3 +545,325 @@ private fun SleepStageBar(stages: SleepStageMinutes) {
 
 private fun stageDuration(minutes: Long): String =
     if (minutes >= 60) "${minutes / 60} 小时 ${minutes % 60} 分" else "$minutes 分"
+
+/**
+ * Compact single-card Health Connect snapshot for the Daily Health page. Shows sleep + three
+ * key metrics cleanly without inline 12-item expansion; tapping "全部 12 项" opens a modal sheet.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun DailyHealthSummaryCard(
+    state: HealthUiState,
+    actions: HealthContentActions,
+    zone: ZoneId,
+    modifier: Modifier = Modifier,
+) {
+    val action = state.stateAction()
+    val onAction: () -> Unit = { action?.let(actions::run) }
+    var showAllSheet by rememberSaveable { mutableStateOf(false) }
+
+    if (state == HealthUiState.Unsupported) {
+        Box(modifier = modifier.fillMaxWidth().testTag("daily_hc_card")) {
+            RunNoteInlineBanner(
+                message = "此设备不支持 Health Connect，其余功能不受影响。",
+                tone = RunNoteBannerTone.Info,
+                actionLabel = action?.label,
+                onAction = onAction,
+                modifier = Modifier.fillMaxWidth().testTag("health_unsupported"),
+            )
+        }
+        return
+    }
+
+    RunNoteCard(
+        modifier = modifier.testTag("daily_hc_card"),
+    ) {
+        when (state) {
+            HealthUiState.Checking -> {
+                RunNoteSectionHeader(title = "睡眠与恢复")
+                RunNoteSkeletonBlock(lineCount = 3, modifier = Modifier.testTag("health_loading"))
+            }
+            HealthUiState.Unsupported -> Unit
+            HealthUiState.ProviderRequired -> RunNoteEmptyState(
+                title = "需要安装或更新 Health Connect",
+                description = "此系统版本通过独立应用提供 Health Connect。完成后返回本页即可。",
+                actionLabel = action?.label,
+                onAction = onAction,
+                modifier = Modifier.testTag("health_provider_required"),
+            )
+            is HealthUiState.Error -> RunNoteErrorState(
+                title = "健康数据读取失败",
+                description = state.message,
+                actionLabel = action?.label,
+                onAction = onAction,
+                modifier = Modifier.testTag("health_error"),
+            )
+            is HealthUiState.NeedsPermission -> {
+                RunNoteSectionHeader(title = "连接 Health Connect")
+                CompactPermissionPrompt(state.prompt, requireNotNull(action), onAction)
+            }
+            is HealthUiState.Ready -> {
+                val notices = state.notices()
+                val missingCount = state.rows.values.count { it == HealthRowState.NotAuthorized }
+                RunNoteSectionHeader(
+                    title = "睡眠与恢复",
+                    actionLabel = "全部 ${HealthMetric.entries.size} 项 ›",
+                    onAction = { showAllSheet = true },
+                    actionModifier = Modifier.testTag("daily_hc_show_all"),
+                )
+                // Only surface actionable errors/revocations/empty-day inline; partial permissions
+                // live quietly inside the "全部 12 项" sheet so normal daily use stays calm.
+                notices
+                    .filter { it != HealthNotice.NOT_AUTHORIZED }
+                    .forEach { notice -> CompactNoticeBanner(notice, state, actions) }
+
+                fun row(metric: HealthMetric) = state.rows[metric] ?: HealthRowState.NotAuthorized
+                DailySleepSnapshot(row(HealthMetric.SLEEP), zone)
+                RunNoteDivider()
+                DailyCompactMetricStrip(
+                    metrics = listOf(
+                        HealthMetric.STEPS,
+                        HealthMetric.RESTING_HEART_RATE,
+                        HealthMetric.HEART_RATE_VARIABILITY,
+                    ),
+                    row = ::row,
+                    zone = zone,
+                )
+                if (missingCount == HealthMetric.entries.size) {
+                    CompactNoticeBanner(HealthNotice.NOT_AUTHORIZED, state, actions)
+                }
+            }
+        }
+    }
+
+    if (showAllSheet && state is HealthUiState.Ready) {
+        AllHealthMetricsSheet(
+            state = state,
+            actions = actions,
+            zone = zone,
+            onDismiss = { showAllSheet = false },
+        )
+    }
+}
+
+@Composable
+private fun CompactPermissionPrompt(prompt: PermissionPrompt, action: HealthStateAction, onAction: () -> Unit) {
+    when (prompt) {
+        PermissionPrompt.FIRST_USE -> Unit
+        PermissionPrompt.DENIED -> RunNoteInlineBanner(
+            message = "尚未授权任何健康数据，请在 Health Connect 设置中开启。",
+            tone = RunNoteBannerTone.Warning,
+            modifier = Modifier.testTag("health_denied"),
+        )
+        PermissionPrompt.REVOKED -> RunNoteInlineBanner(
+            message = "健康数据授权已撤销，之前显示的内容已清除。",
+            tone = RunNoteBannerTone.Warning,
+            modifier = Modifier.testTag("health_revoked"),
+        )
+    }
+    Text(
+        text = "授权后可读取睡眠、步数与恢复指标，并一键填入睡眠记录。只读、仅本机。",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.testTag("health_permission_explainer"),
+    )
+    RunNoteButton(
+        text = action.label,
+        onClick = onAction,
+        emphasis = RunNoteButtonEmphasis.Tonal,
+        fullWidth = true,
+        modifier = Modifier.testTag(
+            if (action == HealthStateAction.REQUEST) "health_request_permission" else "health_manage_permission",
+        ),
+    )
+}
+
+@Composable
+private fun CompactNoticeBanner(notice: HealthNotice, state: HealthUiState.Ready, actions: HealthContentActions) {
+    fun count(match: HealthRowState) = state.rows.values.count { it == match }
+    val (message, tone) = when (notice) {
+        HealthNotice.REVOKED -> "部分健康数据授权已撤销，对应内容已清除。" to RunNoteBannerTone.Warning
+        HealthNotice.NOT_AUTHORIZED -> "${count(HealthRowState.NotAuthorized)} 项指标未授权。" to RunNoteBannerTone.Info
+        HealthNotice.READ_FAILED -> "${count(HealthRowState.Failed)} 项指标读取失败。" to RunNoteBannerTone.Error
+        HealthNotice.NO_DATA -> "这一天没有可显示的健康数据。" to RunNoteBannerTone.Info
+    }
+    val actionLabel = if (notice == HealthNotice.NO_DATA) "重新读取" else notice.action.label
+    RunNoteInlineBanner(
+        message = message,
+        tone = tone,
+        actionLabel = actionLabel,
+        onAction = { actions.run(notice.action) },
+        modifier = Modifier.testTag(notice.tag),
+    )
+}
+
+@Composable
+private fun DailySleepSnapshot(row: HealthRowState, zone: ZoneId) {
+    val scheme = MaterialTheme.colorScheme
+    val reading = (row as? HealthRowState.Value)?.reading as? HealthReading.Sleep
+    val formatted = reading?.let { formatReading(it, zone) }
+    val currentDensity = LocalDensity.current
+    val cappedMetricDensity = Density(
+        density = currentDensity.density,
+        fontScale = currentDensity.fontScale.coerceAtMost(RunNoteTheme.androidTypography.METRIC_MAX_FONT_SCALE),
+    )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("daily_hc_sleep")
+            .semantics(mergeDescendants = true) {},
+        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "睡眠",
+                style = MaterialTheme.typography.labelMedium,
+                color = scheme.onSurfaceVariant,
+            )
+            if (reading == null) {
+                healthMissingExplanation(row)?.let { reason ->
+                    Text(
+                        text = reason,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        CompositionLocalProvider(LocalDensity provides cappedMetricDensity) {
+            Text(
+                text = formatted?.value ?: CompanionFormatters.MISSING_VALUE,
+                style = RunNoteTheme.androidTypography.metricMedium,
+                color = scheme.onSurface,
+                modifier = if (formatted == null) Modifier.clearAndSetSemantics {} else Modifier,
+            )
+        }
+        if (reading != null) {
+            val summary = reading.summary
+            val nonStageLines = formatted?.details.orEmpty()
+                .take(if (summary.nightWakeups != null) SLEEP_TIME_LINES + 1 else SLEEP_TIME_LINES)
+                .joinToString(" · ") { (label, value) -> "$label $value" }
+            if (nonStageLines.isNotEmpty()) {
+                Text(
+                    text = nonStageLines,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
+            }
+            summary.stages?.let { SleepStageBar(it) }
+        }
+    }
+}
+
+@Composable
+private fun DailyCompactMetricStrip(
+    metrics: List<HealthMetric>,
+    row: (HealthMetric) -> HealthRowState,
+    zone: ZoneId,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val currentDensity = LocalDensity.current
+    val singleColumn = currentDensity.fontScale >= SINGLE_COLUMN_FONT_SCALE
+    val cappedMetricDensity = Density(
+        density = currentDensity.density,
+        fontScale = currentDensity.fontScale.coerceAtMost(RunNoteTheme.androidTypography.METRIC_MAX_FONT_SCALE),
+    )
+    val renderTile: @Composable (HealthMetric, Modifier) -> Unit = { metric, tileModifier ->
+        val state = row(metric)
+        val reading = (state as? HealthRowState.Value)?.reading
+        val text = reading?.let { formatReading(it, zone).value }
+        val shortLabel = when (metric) {
+            HealthMetric.HEART_RATE_VARIABILITY -> "HRV"
+            else -> metric.label
+        }
+        val missingReason = healthMissingExplanation(state)
+        Column(
+            modifier = tileModifier
+                .testTag("daily_hc_${metric.id}")
+                .semantics(mergeDescendants = true) {
+                    if (text == null && missingReason != null) {
+                        contentDescription = "$shortLabel，$missingReason"
+                    }
+                },
+            verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
+        ) {
+            Text(
+                text = shortLabel,
+                style = MaterialTheme.typography.labelMedium,
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            CompositionLocalProvider(LocalDensity provides cappedMetricDensity) {
+                Text(
+                    text = text ?: CompanionFormatters.MISSING_VALUE,
+                    style = RunNoteTheme.androidTypography.metricSmall,
+                    color = if (text != null) scheme.onSurface else scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+
+    if (singleColumn) {
+        Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3)) {
+            metrics.forEach { metric -> renderTile(metric, Modifier.fillMaxWidth()) }
+        }
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
+        ) {
+            metrics.forEach { metric -> renderTile(metric, Modifier.weight(1f)) }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AllHealthMetricsSheet(
+    state: HealthUiState.Ready,
+    actions: HealthContentActions,
+    zone: ZoneId,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = RunNoteSheetDefaults.shape,
+        containerColor = RunNoteSheetDefaults.containerColor(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(
+                    start = RunNoteTheme.androidSpacing.space5,
+                    top = RunNoteTheme.androidSpacing.space2,
+                    end = RunNoteTheme.androidSpacing.space5,
+                    bottom = RunNoteTheme.androidSpacing.space6,
+                )
+                .testTag("daily_hc_all_sheet"),
+            verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space4),
+        ) {
+            RunNoteSectionHeader(
+                title = "全部 ${HealthMetric.entries.size} 项健康数据",
+                actionLabel = "完成",
+                onAction = onDismiss,
+            )
+            state.notices().forEach { notice -> CompactNoticeBanner(notice, state, actions) }
+            fun row(metric: HealthMetric) = state.rows[metric] ?: HealthRowState.NotAuthorized
+            HEALTH_METRIC_GROUPS.forEach { (title, metrics) ->
+                Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2)) {
+                    RunNoteSectionHeader(title = title, compact = true)
+                    MetricGrid(metrics, ::row, zone, "health_metric")
+                }
+            }
+        }
+    }
+}

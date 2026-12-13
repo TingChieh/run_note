@@ -11,12 +11,16 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.unit.Density
 import com.tingchieh.runnote.ui.daily.DailyHealthActions
 import com.tingchieh.runnote.ui.daily.DailyHealthScreen
 import com.tingchieh.runnote.ui.daily.DailyUiState
 import com.tingchieh.runnote.ui.daily.WellbeingSectionState
+import com.tingchieh.runnote.ui.daily.WeekOverviewState
 import com.tingchieh.runnote.ui.daily.WellbeingStatus
+import com.tingchieh.runnote.ui.daily.fixtureTrends
 import com.tingchieh.runnote.ui.daily.dailyState
 import com.tingchieh.runnote.ui.daily.editedState
 import com.tingchieh.runnote.ui.daily.emptyWellbeing
@@ -52,7 +56,7 @@ class Slice5HealthScreenshotTest {
 
     private fun capture(
         name: String,
-        state: DailyUiState = dailyState().copy(doseCount = 2),
+        state: DailyUiState = dailyState().copy(doseCount = 2, overview = WeekOverviewState.Ready(fixtureTrends())),
         health: HealthUiState = fixtureHealth,
         dark: Boolean = false,
         fontScale: Float = 1f,
@@ -105,33 +109,50 @@ class Slice5HealthScreenshotTest {
     fun healthDoubleFont() = capture("health_320_200", fontScale = 2f)
 
     @Test
-    fun wellbeingFilled() = capture("wellbeing_filled", scrollTo = "wellbeing_functioning")
+    fun wellbeingSummaryFilled() = capture("wellbeing_summary_filled", scrollTo = "daily_wellbeing_card")
 
     @Test
-    fun wellbeingSleepAndSave() = capture("wellbeing_sleep_save", scrollTo = "wellbeing_save")
+    fun wellbeingSummaryDraftDark() =
+        capture("wellbeing_summary_draft_dark", state = editedState(), dark = true, scrollTo = "daily_wellbeing_card")
 
     @Test
-    @Config(qualifiers = "w320dp-h720dp-xhdpi")
-    fun wellbeingDoubleFont() = capture("wellbeing_320_200", fontScale = 2f, scrollTo = "wellbeing_sleep_hours_pick")
+    fun wellbeingSummaryEmpty() =
+        capture("wellbeing_summary_empty", state = dailyState(wellbeing = emptyWellbeing()), scrollTo = "daily_wellbeing_card")
 
     @Test
-    fun wellbeingEmpty() =
-        capture("wellbeing_empty", state = dailyState(wellbeing = emptyWellbeing()), scrollTo = "wellbeing_functioning")
+    fun wellbeingEditorFilled() = captureEditor("wellbeing_editor_filled", state = editedState())
 
     @Test
-    fun wellbeingConflict() {
+    fun wellbeingEditorDark() = captureEditor("wellbeing_editor_dark", state = editedState(), dark = true)
+
+    @Test
+    fun wellbeingEditorEmpty() =
+        captureEditor("wellbeing_editor_empty", state = dailyState(wellbeing = emptyWellbeing()))
+
+    @Test
+    fun wellbeingEditorSaveArea() = captureEditor("wellbeing_editor_save", state = editedState(), scrollTo = "wellbeing_save")
+
+    @Test
+    fun wellbeingEditorConflict() {
         val editing = editedState().wellbeing as WellbeingSectionState.Editing
         val conflict = editing.copy(status = WellbeingStatus.Conflict("这一天的记录已在其他页面或设备更新，为避免覆盖，没有保存", null))
-        capture("wellbeing_conflict", state = dailyState(wellbeing = conflict), scrollTo = "wellbeing_overwrite")
+        captureEditor("wellbeing_editor_conflict", state = dailyState(wellbeing = conflict), scrollTo = "wellbeing_overwrite")
     }
 
-    // The picker is a dialog window, which takes its font scale from the configuration, not from the
-    // LocalDensity override that capture(fontScale = ...) installs.
+    // The editor is a dialog window, which takes its font scale from the configuration, not from
+    // the LocalDensity override that capture(fontScale = ...) installs.
+    @Test
+    @Config(qualifiers = "w320dp-h720dp-xhdpi", fontScale = 2.0f)
+    fun wellbeingEditorDoubleFont() =
+        captureEditor("wellbeing_editor_320_200", state = editedState(), scrollTo = "wellbeing_rating_mood")
+
     @Test
     @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 2.0f)
     fun sleepPickerAtDoubleFontKeepsEveryButtonUsable() {
         compose.setContent { RunNoteTheme(reduceMotion = true) { Screen(dailyState(), fixtureHealth) } }
-        compose.onNodeWithTag("wellbeing_sleep_hours_pick").performScrollTo().performClick()
+        openEditor()
+        compose.onNodeWithTag("wellbeing_sleep_hours_pick").performScrollTo()
+            .performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
         listOf(
             "sleep_picker_hours_minus", "sleep_picker_hours_plus",
@@ -139,14 +160,39 @@ class Slice5HealthScreenshotTest {
         ).forEach { compose.onNodeWithTag(it).performScrollTo().assertIsDisplayed() }
         compose.onNodeWithTag("sleep_picker_confirm").assertIsDisplayed()
         compose.onNodeWithTag("sleep_picker_cancel").assertIsDisplayed()
+        compose.onNodeWithTag("sleep_picker_back").assertIsDisplayed()
+        saveDialog("sleep_picker_320_200")
+    }
+
+    private fun openEditor() {
+        compose.waitForIdle()
+        compose.onNodeWithTag("wellbeing_open_editor").performScrollTo().performClick()
+        compose.waitForIdle()
+    }
+
+    private fun captureEditor(
+        name: String,
+        state: DailyUiState,
+        dark: Boolean = false,
+        scrollTo: String? = null,
+    ) {
+        compose.setContent { RunNoteTheme(darkTheme = dark, reduceMotion = true) { Screen(state, fixtureHealth) } }
+        openEditor()
+        scrollTo?.let { compose.onNodeWithTag(it).performScrollTo() }
+        compose.waitForIdle()
+        saveDialog(name)
+    }
+
+    private fun saveDialog(name: String) {
         compose.runOnUiThread {
             val view = requireNotNull(ShadowDialog.getLatestDialog().window).decorView
             val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
             view.draw(Canvas(bitmap))
-            FileOutputStream(File(outDir, "sleep_picker_320_200.png")).use {
+            FileOutputStream(File(outDir, "$name.png")).use {
                 bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
             }
         }
+        assertTrue(File(outDir, "$name.png").length() > 0)
     }
 
     @Test

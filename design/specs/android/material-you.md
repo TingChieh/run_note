@@ -2,16 +2,16 @@
 
 本文件规范 `android-native/` 的系统动态取色行为，替代 `design/specs/cross-platform.md` §2 与 `design/tokens/README.md` 中“禁用动态取色”的旧规则。
 
-一句话原则：**界面骨架跟随系统，数据与安全保持固定。**
+一句话原则：**暖纸中性骨架保持澄净克制，强调色跟随系统壁纸，数据与安全保持固定。**（2026-12-13 Editorial Bento 混合取色，见 `docs/superpowers/specs/2026-12-13-android-editorial-bento-redesign.md`）
 
 ## 1. 启用条件与默认值
 
 | 条件 | 生效方案 |
 | --- | --- |
-| API ≥ 31（Android 12+）且“使用系统取色”= 开（**默认**） | `dynamicLightColorScheme` / `dynamicDarkColorScheme`，经运行时对比度校验通过后生效 |
+| API ≥ 31（Android 12+）且“使用系统取色”= 开（**默认**） | 混合方案：以 `RunNoteBrandScheme` 为基底，仅替换 §3.1 的 13 个强调色角色；系统方案与混合方案均通过 §4 双关校验后生效 |
 | API ≥ 31 且“使用系统取色”= 关 | `RunNoteBrandScheme`（品牌色方案） |
 | API ≤ 30（Android 11 及以下） | `RunNoteBrandScheme`（忽略已存开关值；外观页不显示开关，仅显示版本说明） |
-| 动态方案未通过 §3 运行时校验 | 整套回退到 `RunNoteBrandScheme`（绝不逐角色混用） |
+| 系统方案或混合方案未通过 §4 运行时校验 | 整套回退到 `RunNoteBrandScheme`（不会只保留部分强调色） |
 
 所有方案均强制 `surfaceTint = Color.Transparent`。
 
@@ -24,13 +24,19 @@
 
 ## 3. 角色边界：跟随系统 vs 固定
 
-### 3.1 跟随系统（M3 `MaterialTheme.colorScheme`）
+### 3.1 跟随系统：仅 13 个强调色角色
 
-- `primary*`：开跑 FAB、Filled 按钮、准备页开始按钮、开关、文字按钮、设置分组标题。
-- `primaryContainer*` / `secondaryContainer*`：头像底、列表前导图标底、导航指示器、选中筛选 Chip 与分段按钮、Tonal 按钮。
-- `surface`、`surfaceContainerLowest..Highest`、`onSurface`、`onSurfaceVariant`、`outline`、`outlineVariant`、`inverseSurface`、`inverseOnSurface`、`inversePrimary`。
+`mergeHybridDynamicColorScheme(brand, dynamic)`（`ui/theme/RunNoteTheme.kt`）只从系统方案取以下角色：
 
-### 3.2 必须固定（`RunNoteTheme.fixed` / 共享语义色）
+- `primary` / `onPrimary` / `primaryContainer` / `onPrimaryContainer`：「开跑」胶囊、Filled 按钮、底栏与侧栏激活短线/图标/标签、开关、0–10 点选选中格、设置分组标题。
+- `secondary` / `onSecondary` / `secondaryContainer` / `onSecondaryContainer`：选中筛选 Chip、分段按钮选中态、Tonal 按钮。
+- `tertiary` / `onTertiary` / `tertiaryContainer` / `onTertiaryContainer`、`inversePrimary`。
+
+### 3.2 锁定品牌中性骨架（不跟随系统）
+
+`background`、`surface`、`surfaceVariant`、`surfaceContainerLowest..Highest`、`onSurface`、`onSurfaceVariant`、`outline`、`outlineVariant`、`inverseSurface`、`inverseOnSurface`、`error*`、`scrim` 始终取 `RunNoteBrandScheme`，杜绝壁纸把页面与卡片染成灰紫雾面。卡片净面为浅色 `surfaceContainerLowest`（`#FFFFFF`）/ 深色 `surfaceContainer`（`#292725`），由 `RunNoteCardDefaults.containerColor()` 统一提供。
+
+### 3.3 必须固定（`RunNoteTheme.fixed` / 共享语义色）
 
 | 固定层 | 原因 |
 | --- | --- |
@@ -42,7 +48,7 @@
 
 ## 4. 运行时对比度校验
 
-每次解析动态 `ColorScheme` 时必须执行以下 WCAG 2.x 对比度校验，任一项不通过则整套回退 `RunNoteBrandScheme`：
+每次解析时执行两关 WCAG 2.x 校验（`DynamicColorValidator.isValid`）：先校验系统原始方案本身，再校验合并后的混合方案（此时背景为品牌暖纸与卡片净面）。任一关任一项不通过则整套回退 `RunNoteBrandScheme`：
 
 | 前景 / 背景 | 最低比值 |
 | --- | --- |
@@ -53,11 +59,12 @@
 | `onSurfaceVariant` / `surface` | ≥ 4.5 |
 | `onSurfaceVariant` / `surfaceContainerHighest` | ≥ 4.5 |
 | `primary` / `surface` | ≥ 4.5 |
+| `primary` / 卡片净面（浅 `surfaceContainerLowest`、深 `surfaceContainer`；深浅由 `darkTheme` 或 `surface` 明度判定） | ≥ 4.5 |
 | `inverseOnSurface` / `inverseSurface` | ≥ 4.5 |
 | `outline` / `surface` | ≥ 3.0 |
 
 退化配色要求：
-- **单色/低彩度壁纸**：选中态必须叠加勾选图标或字重变化；“记录中”胶囊因固定黄色与黑/白 FAB 明确区分。
+- **单色/低彩度壁纸**：选中态必须叠加非色相通道（底栏顶部短线 + 加粗标签、0–10 点选格实底反白、勾选图标或字重变化）；“记录中”胶囊因固定黄色与黑/白「开跑」胶囊明确区分。
 - **绿/橙/黄壁纸**：峰值柱与“今天”必须配有文字标签（且浅色峰值带 1dp `onSurface` 描边），不单靠色相区分。
 - **系统高对比度（Android 14+）**：直接使用系统生成的对比度方案；品牌回退高对比版本列为后续项。
 

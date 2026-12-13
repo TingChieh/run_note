@@ -41,6 +41,7 @@ import com.tingchieh.runnote.ui.components.RunNoteButton
 import com.tingchieh.runnote.ui.components.RunNoteButtonEmphasis
 import com.tingchieh.runnote.ui.components.RunNoteIconAction
 import com.tingchieh.runnote.ui.components.RunNoteInlineBanner
+import com.tingchieh.runnote.ui.components.RunNoteSheetDefaults
 import com.tingchieh.runnote.ui.components.RunNoteTextField
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 import kotlinx.coroutines.launch
@@ -80,8 +81,8 @@ fun ShoeEditSheet(
             requestDismiss()
         },
         sheetState = sheetState,
-        shape = RunNoteTheme.androidShapes.bottomSheetTop,
-        containerColor = scheme.surfaceContainerLow,
+        shape = RunNoteSheetDefaults.shape,
+        containerColor = RunNoteSheetDefaults.containerColor(),
         contentColor = scheme.onSurface,
         modifier = Modifier.testTag("shoe_edit_sheet"),
     ) {

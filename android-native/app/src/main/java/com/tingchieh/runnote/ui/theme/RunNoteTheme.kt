@@ -62,20 +62,46 @@ fun readSystemReduceMotion(context: Context): Boolean = runCatching {
     ) == 0f
 }.getOrDefault(false)
 
+/**
+ * Hybrid Material You: only the accent chrome follows the wallpaper. Neutral surfaces, text,
+ * outlines, inverse surfaces, error and scrim stay on the warm-paper brand scheme so wallpaper
+ * extraction can never tint pages or cards grey/purple.
+ */
+internal fun mergeHybridDynamicColorScheme(brand: ColorScheme, dynamic: ColorScheme): ColorScheme =
+    brand.copy(
+        primary = dynamic.primary,
+        onPrimary = dynamic.onPrimary,
+        primaryContainer = dynamic.primaryContainer,
+        onPrimaryContainer = dynamic.onPrimaryContainer,
+        secondary = dynamic.secondary,
+        onSecondary = dynamic.onSecondary,
+        secondaryContainer = dynamic.secondaryContainer,
+        onSecondaryContainer = dynamic.onSecondaryContainer,
+        tertiary = dynamic.tertiary,
+        onTertiary = dynamic.onTertiary,
+        tertiaryContainer = dynamic.tertiaryContainer,
+        onTertiaryContainer = dynamic.onTertiaryContainer,
+        inversePrimary = dynamic.inversePrimary,
+        surfaceTint = Color.Transparent,
+    )
+
 internal fun resolveMaterial3ColorScheme(
     darkTheme: Boolean,
     useSystemColor: Boolean,
     sdkInt: Int = Build.VERSION.SDK_INT,
     dynamicSchemeSupplier: () -> ColorScheme?,
 ): ColorScheme {
+    val brand = RunNoteBrandScheme.colorScheme(darkTheme = darkTheme)
     if (supportsDynamicColor(sdkInt) && useSystemColor) {
         val candidate = runCatching { dynamicSchemeSupplier() }.getOrNull()
-        val validated = candidate?.let(DynamicColorValidator::validatedOrNull)
-        if (validated != null) {
-            return validated.copy(surfaceTint = Color.Transparent)
+        // Two gates, all-or-nothing: the raw system scheme must be coherent on its own, and the
+        // merged accents must still read on RunNote's own page and card surfaces.
+        if (candidate != null && DynamicColorValidator.isValid(candidate)) {
+            val hybrid = mergeHybridDynamicColorScheme(brand, candidate)
+            if (DynamicColorValidator.isValid(hybrid, darkTheme)) return hybrid
         }
     }
-    return RunNoteBrandScheme.colorScheme(darkTheme = darkTheme)
+    return brand
 }
 
 object RunNoteTheme {

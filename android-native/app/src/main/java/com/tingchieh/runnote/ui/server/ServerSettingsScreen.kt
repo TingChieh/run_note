@@ -50,7 +50,6 @@ import com.tingchieh.runnote.ui.components.RunNoteIconAction
 import com.tingchieh.runnote.ui.components.RunNoteInlineBanner
 import com.tingchieh.runnote.ui.components.RunNoteListRow
 import com.tingchieh.runnote.ui.components.RunNoteSectionHeader
-import com.tingchieh.runnote.ui.components.RunNoteSurfaceLevel
 import com.tingchieh.runnote.ui.components.RunNoteTextField
 import com.tingchieh.runnote.ui.navigation.runNoteScrollBottomPadding
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
@@ -310,7 +309,6 @@ private fun ServerSettingsBody(
             Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2)) {
                 RunNoteSectionHeader(title = "当前服务器", compact = true)
                 RunNoteCard(
-                    level = RunNoteSurfaceLevel.Low,
                     contentPadding = PaddingValues(),
                 ) {
                     RunNoteListRow(
@@ -346,7 +344,7 @@ private fun ServerSettingsBody(
             // Section 2: Smart input + connectivity check + actions
             Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3)) {
                 RunNoteSectionHeader(title = "更改服务器", compact = true)
-                RunNoteCard(level = RunNoteSurfaceLevel.Low) {
+                RunNoteCard {
                     RunNoteTextField(
                         value = state.input,
                         onValueChange = onInputChange,

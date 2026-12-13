@@ -43,7 +43,6 @@ import com.tingchieh.runnote.ui.components.RunNoteDivider
 import com.tingchieh.runnote.ui.components.RunNoteInlineBanner
 import com.tingchieh.runnote.ui.components.RunNoteListRow
 import com.tingchieh.runnote.ui.components.RunNoteSectionHeader
-import com.tingchieh.runnote.ui.components.RunNoteSurfaceLevel
 import com.tingchieh.runnote.ui.navigation.runNoteScrollBottomPadding
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 
@@ -124,7 +123,6 @@ fun AccountScreen(
 
             // Profile header
             RunNoteCard(
-                level = RunNoteSurfaceLevel.Low,
                 modifier = Modifier.testTag("account_screen_card"),
             ) {
                 Row(
@@ -182,7 +180,6 @@ fun AccountScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2)) {
                     RunNoteSectionHeader(title = "账户", compact = true)
                     RunNoteCard(
-                        level = RunNoteSurfaceLevel.Low,
                         contentPadding = PaddingValues(),
                     ) {
                         if (onOpenProfile != null) {
@@ -223,7 +220,6 @@ fun AccountScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2)) {
                     RunNoteSectionHeader(title = "外观", compact = true)
                     RunNoteCard(
-                        level = RunNoteSurfaceLevel.Low,
                         contentPadding = PaddingValues(),
                     ) {
                         RunNoteListRow(
@@ -242,7 +238,6 @@ fun AccountScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2)) {
                     RunNoteSectionHeader(title = "跑步", compact = true)
                     RunNoteCard(
-                        level = RunNoteSurfaceLevel.Low,
                         contentPadding = PaddingValues(),
                     ) {
                         Column {
@@ -275,7 +270,6 @@ fun AccountScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2)) {
                     RunNoteSectionHeader(title = "健康", compact = true)
                     RunNoteCard(
-                        level = RunNoteSurfaceLevel.Low,
                         contentPadding = PaddingValues(),
                     ) {
                         RunNoteListRow(
@@ -293,7 +287,6 @@ fun AccountScreen(
             Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2)) {
                 RunNoteSectionHeader(title = "数据与同步", compact = true)
                 RunNoteCard(
-                    level = RunNoteSurfaceLevel.Low,
                     contentPadding = PaddingValues(),
                 ) {
                     val hasPending = pendingUploadCount != null && pendingUploadCount > 0
@@ -335,7 +328,6 @@ fun AccountScreen(
             Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2)) {
                 RunNoteSectionHeader(title = "关于", compact = true)
                 RunNoteCard(
-                    level = RunNoteSurfaceLevel.Low,
                     contentPadding = PaddingValues(),
                 ) {
                     RunNoteListRow(

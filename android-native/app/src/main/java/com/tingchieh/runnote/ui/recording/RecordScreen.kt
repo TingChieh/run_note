@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import com.tingchieh.runnote.R
+import com.tingchieh.runnote.data.CompanionFormatters
 import com.tingchieh.runnote.recording.FinishOutcome
 import com.tingchieh.runnote.recording.GpsSignal
 import com.tingchieh.runnote.recording.InterruptReason
@@ -534,7 +535,9 @@ private fun FinishedPage(
             InfoRow(label = "用时（本机）", value = formatElapsed(item.activeMs))
             InfoRow(label = "轨迹点", value = "${item.pointCount} 点 · ${item.segmentCount} 段")
             if (item.status == UploadStatus.UPLOADED) {
-                item.serverDistanceM?.let { InfoRow(label = "服务端距离", value = "${formatKm(it)} km") }
+                item.serverDistanceM?.let {
+                    InfoRow(label = "服务端距离", value = CompanionFormatters.formatDistanceKm(it))
+                }
                 item.serverElapsedS?.let { InfoRow(label = "服务端用时", value = formatElapsed((it * 1000).toLong())) }
             }
         }

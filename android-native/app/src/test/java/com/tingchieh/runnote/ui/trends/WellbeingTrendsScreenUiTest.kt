@@ -233,6 +233,22 @@ class WellbeingTrendsScreenUiTest {
         compose.onNodeWithTag("trends_error").assertIsDisplayed()
         compose.onNodeWithText("重试").performClick()
         assertEquals(1, retried)
+
+        // Refresh error while existing trends are displayed shows an inline banner and keeps charts visible
+        show(
+            state = WellbeingTrendsUiState(
+                loading = false,
+                trends = sampleTrends(),
+                errorMessage = "读取 14 天失败",
+                sideEffectDay = end,
+                sideEffectNames = emptyList(),
+            ),
+            actions = WellbeingTrendsActions(onRetry = { retried++ }),
+        )
+        compose.onNodeWithTag("trends_error").assertIsDisplayed()
+        compose.onNodeWithTag("trends_card_mood").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("重试").performScrollTo().performClick()
+        assertEquals(2, retried)
     }
 
     @Test

@@ -1,21 +1,24 @@
 package com.tingchieh.runnote.ui.daily
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -28,20 +31,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
-import com.tingchieh.runnote.R
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import com.tingchieh.runnote.health.HealthMetric
 import com.tingchieh.runnote.health.HealthReading
-import com.tingchieh.runnote.ui.components.RunNoteCard
-import com.tingchieh.runnote.ui.components.RunNoteListRow
-import com.tingchieh.runnote.ui.components.RunNoteSectionHeader
-import com.tingchieh.runnote.ui.components.RunNoteSurfaceLevel
-import com.tingchieh.runnote.ui.health.HEALTH_PRIVACY_LINE
-import com.tingchieh.runnote.ui.health.HealthContent
+import com.tingchieh.runnote.ui.components.RunNoteCardDefaults
+import com.tingchieh.runnote.ui.health.DailyHealthSummaryCard
 import com.tingchieh.runnote.ui.health.HealthContentActions
 import com.tingchieh.runnote.ui.health.HealthDateBar
-import com.tingchieh.runnote.ui.health.HealthPrivacyLine
 import com.tingchieh.runnote.ui.health.HealthPrivacySheet
 import com.tingchieh.runnote.ui.health.HealthRowState
 import com.tingchieh.runnote.ui.health.HealthUiState
@@ -68,6 +68,7 @@ data class DailyHealthActions(
     val onRating: (WellbeingRating, Int?) -> Unit = { _, _ -> },
     val onSleepHours: (String) -> Unit = {},
     val onSleepWakeups: (Int?) -> Unit = {},
+    val onApplyHealthSleep: (sleepHours: String?, sleepQuality: Int?, sleepWakeups: Int?) -> Unit = { _, _, _ -> },
     val onNote: (String) -> Unit = {},
     val onSave: () -> Unit = {},
     val onDiscard: () -> Unit = {},
@@ -135,7 +136,7 @@ fun DailyHealthScreen(
             RunNoteTheme.dimens.pageMarginCompact
         }
         val maxContent = if (expanded) RunNoteTheme.layout.contentMaxWidth else RunNoteTheme.dimens.contentMaxWidthSingle
-        val sectionSpacing = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space6)
+        val sectionSpacing = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space4)
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -150,6 +151,7 @@ fun DailyHealthScreen(
             verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
         ) {
             val column = Modifier.widthIn(max = maxContent).fillMaxWidth()
+            WeekOverviewCard(state = state.overview, onOpenTrends = actions.onOpenTrends, modifier = column)
             HealthDateBar(
                 label = dailyDateLabel(state.date, state.today),
                 canGoPrevious = state.canGoPrevious,
@@ -161,37 +163,36 @@ fun DailyHealthScreen(
                 tagPrefix = "daily",
                 modifier = column,
             )
-            HealthPrivacyLine(
-                text = "$HEALTH_PRIVACY_LINE；身心记录仅你可见",
-                onInfo = { showPrivacy = true },
-                tag = "daily_privacy",
-                modifier = column,
-            )
+            JournalQuickStrip(state = state, actions = actions, modifier = column)
             val sleepHint = (health as? HealthUiState.Ready)?.rows?.get(HealthMetric.SLEEP)
                 ?.let { (it as? HealthRowState.Value)?.reading as? HealthReading.Sleep }
+            val hcActions = HealthContentActions(
+                actions.onRequestHealthPermissions,
+                actions.onManageHealthPermissions,
+                actions.onInstallHealthProvider,
+                actions.onRetryHealth,
+            )
             if (expanded) {
                 Row(
                     modifier = column,
                     horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.layout.gridGutterMedium),
                 ) {
                     Column(modifier = Modifier.weight(1f), verticalArrangement = sectionSpacing) {
-                        HealthConnectSection(health, actions, zone)
-                        CloudHealthSection(state, health, actions)
+                        DailyHealthSummaryCard(health, hcActions, zone)
+                        CloudHealthSection(state, health, actions, onOpenPrivacy = { showPrivacy = true })
                     }
                     Column(modifier = Modifier.weight(1f), verticalArrangement = sectionSpacing) {
                         WellbeingSection(state, sleepHint, actions)
-                        JournalEntryRows(state, actions)
                     }
                 }
             } else {
-                // Without Health Connect on this device the section is only a notice; the check-in leads.
+                // Without Health Connect on this device the notice stays quiet below the check-in.
                 val healthLeads = health != HealthUiState.Unsupported
                 Column(modifier = column, verticalArrangement = sectionSpacing) {
-                    if (healthLeads) HealthConnectSection(health, actions, zone)
+                    if (healthLeads) DailyHealthSummaryCard(health, hcActions, zone)
                     WellbeingSection(state, sleepHint, actions)
-                    JournalEntryRows(state, actions)
-                    if (!healthLeads) HealthConnectSection(health, actions, zone)
-                    CloudHealthSection(state, health, actions)
+                    if (!healthLeads) DailyHealthSummaryCard(health, hcActions, zone)
+                    CloudHealthSection(state, health, actions, onOpenPrivacy = { showPrivacy = true })
                 }
             }
         }
@@ -201,65 +202,108 @@ fun DailyHealthScreen(
     }
 }
 
+/**
+ * Compact one-row quick entry strip for Medications, Trends, and Report directly below the date
+ * bar so high-frequency destinations never hide behind the daily form.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun HealthConnectSection(health: HealthUiState, actions: DailyHealthActions, zone: ZoneId) {
-    Column(
-        modifier = Modifier.fillMaxWidth().testTag("daily_hc_card"),
-        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
-    ) {
-        RunNoteSectionHeader(title = "本机 Health Connect")
-        HealthContent(
-            state = health,
-            actions = HealthContentActions(
-                actions.onRequestHealthPermissions,
-                actions.onManageHealthPermissions,
-                actions.onInstallHealthProvider,
-                actions.onRetryHealth,
-            ),
-            zone = zone,
-            keyTagPrefix = "daily_hc",
-        )
-    }
-}
-
-/** The medications, trends and report screens, each only where the shell offers it. */
-@Composable
-private fun JournalEntryRows(state: DailyUiState, actions: DailyHealthActions) {
+private fun JournalQuickStrip(
+    state: DailyUiState,
+    actions: DailyHealthActions,
+    modifier: Modifier = Modifier,
+) {
     val entries = listOfNotNull(
         actions.onOpenMedications?.let {
             JournalEntry(
                 key = "medications",
                 title = "用药",
-                status = state.doseCount?.let { count -> "这一天 $count 条服药记录" } ?: "服药记录 · 药物 · 库存",
+                status = state.doseCount?.let { count -> "这一天 $count 条服药记录" } ?: "服药记录",
+                shortStatus = state.doseCount?.let { count -> "$count 条" } ?: "服药",
                 onOpen = it,
             )
         },
-        actions.onOpenTrends?.let { JournalEntry("trends", "趋势", "近 7 / 14 / 30 天 · 身心与睡眠 · 副作用", it) },
-        actions.onOpenReport?.let { JournalEntry("report", "总结", "阶段总结 · 对比上一段 · 导出 CSV", it) },
+        actions.onOpenTrends?.let { JournalEntry("trends", "趋势", "近 7 / 14 / 30 天趋势", "7/14/30天", it) },
+        actions.onOpenReport?.let { JournalEntry("report", "总结", "阶段总结与 CSV 导出", "报告/CSV", it) },
     )
     if (entries.isEmpty()) return
-    RunNoteCard(level = RunNoteSurfaceLevel.Low, contentPadding = PaddingValues()) {
-        entries.forEachIndexed { index, entry ->
-            RunNoteListRow(
-                headline = entry.title,
-                supportingText = entry.status,
-                onClick = entry.onOpen,
-                trailingContent = {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_rn_chevron_right),
-                        contentDescription = null,
-                        modifier = Modifier.size(RunNoteTheme.iconSizes.control),
-                    )
-                },
-                showDivider = index < entries.lastIndex,
-                modifier = Modifier.testTag("daily_${entry.key}_card"),
-                itemModifier = Modifier.testTag("daily_open_${entry.key}"),
-            )
+
+    val fontScale = LocalDensity.current.fontScale
+    if (fontScale >= RunNoteTheme.androidTypography.METRIC_MAX_FONT_SCALE) {
+        FlowRow(
+            modifier = modifier,
+            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
+            verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
+        ) {
+            entries.forEach { entry ->
+                QuickEntryTile(entry = entry, modifier = Modifier.fillMaxWidth())
+            }
+        }
+    } else {
+        Row(
+            modifier = modifier,
+            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
+        ) {
+            entries.forEach { entry ->
+                QuickEntryTile(entry = entry, modifier = Modifier.weight(1f))
+            }
         }
     }
 }
 
-private class JournalEntry(val key: String, val title: String, val status: String, val onOpen: () -> Unit)
+@Composable
+private fun QuickEntryTile(entry: JournalEntry, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    Box(modifier = modifier.testTag("daily_${entry.key}_card")) {
+        Surface(
+            onClick = entry.onOpen,
+            shape = RunNoteCardDefaults.shape,
+            color = RunNoteCardDefaults.containerColor(),
+            contentColor = scheme.onSurface,
+            border = BorderStroke(RunNoteTheme.borders.hairline, scheme.outlineVariant),
+            tonalElevation = RunNoteTheme.androidElevation.level0,
+            shadowElevation = RunNoteTheme.androidElevation.level0,
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = RunNoteTheme.dimens.touchMin)
+                .testTag("daily_open_${entry.key}")
+                .semantics(mergeDescendants = true) {
+                    contentDescription = "${entry.title}，${entry.status}"
+                },
+        ) {
+            Column(
+                modifier = Modifier.padding(
+                    horizontal = RunNoteTheme.androidSpacing.space3,
+                    vertical = RunNoteTheme.androidSpacing.space2,
+                ),
+                verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
+            ) {
+                Text(
+                    text = entry.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = entry.shortStatus,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+private class JournalEntry(
+    val key: String,
+    val title: String,
+    val status: String,
+    val shortStatus: String,
+    val onOpen: () -> Unit,
+)
 
 /** [this] for [date]: a summary of any other day reads as still loading. */
 internal fun HealthUiState.forDay(date: LocalDate): HealthUiState =
@@ -282,26 +326,34 @@ internal fun DailyConfirmDialog(
     onDismiss: () -> Unit,
     tag: String,
 ) {
-    val colors = RunNoteTheme.colors
+    val scheme = MaterialTheme.colorScheme
+    val fixed = RunNoteTheme.fixed
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title, style = RunNoteTheme.typography.cardTitle) },
-        text = { Text(text, style = RunNoteTheme.typography.body, modifier = Modifier.testTag("${tag}_text")) },
+        title = { Text(title, style = MaterialTheme.typography.headlineSmall, color = scheme.onSurface) },
+        text = {
+            Text(
+                text,
+                style = MaterialTheme.typography.bodyMedium,
+                color = scheme.onSurfaceVariant,
+                modifier = Modifier.testTag("${tag}_text"),
+            )
+        },
         confirmButton = {
             TextButton(onClick = onConfirm, modifier = Modifier.testTag("${tag}_confirm")) {
                 Text(
                     confirmLabel,
-                    style = RunNoteTheme.typography.labelSemibold,
-                    color = if (danger) colors.statusError else colors.brandPrimary,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (danger) fixed.error else scheme.primary,
                 )
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss, modifier = Modifier.testTag("${tag}_cancel")) {
-                Text("取消", style = RunNoteTheme.typography.labelSemibold, color = colors.textDefault)
+                Text("取消", style = MaterialTheme.typography.labelLarge, color = scheme.onSurface)
             }
         },
-        containerColor = colors.surfacePaper,
+        containerColor = scheme.surfaceContainerHigh,
         modifier = Modifier.testTag(tag),
     )
 }

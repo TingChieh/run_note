@@ -1,7 +1,11 @@
 package com.tingchieh.runnote.ui.medications
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -23,12 +27,25 @@ fun MedicationsRoute(
     initialDate: LocalDate,
     accountTimezone: String?,
     clock: Clock? = null,
+    onEditorOpenChange: (Boolean) -> Unit = {},
+    closeEditorTrigger: Int = 0,
 ) {
     val viewModel: MedicationsViewModel = viewModel(
         key = "medications_$accountKey",
         factory = MedicationsViewModel.factory(accountKey, initialDate, accountTimezone, remote, isOnline, clock),
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val editorOpen = state.editor != null
+    LaunchedEffect(editorOpen) {
+        onEditorOpenChange(editorOpen)
+    }
+    var lastHandledClose by remember { mutableIntStateOf(closeEditorTrigger) }
+    LaunchedEffect(closeEditorTrigger) {
+        if (closeEditorTrigger > lastHandledClose) {
+            lastHandledClose = closeEditorTrigger
+            viewModel.closeEditor()
+        }
+    }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.reconcileToday() }
     MedicationsScreen(
         state = state,

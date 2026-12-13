@@ -198,7 +198,7 @@ class GoalsScreenUiTest {
             }
         }
         compose.waitForIdle()
-        compose.onNodeWithText("目标 30 km · 还差 18 km", substring = true, useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("目标 30 km · 还差 18.0 km", substring = true, useUnmergedTree = true).assertExists()
 
         compose.onNodeWithTag("nav_tab_account").performClick()
         compose.waitForIdle()
@@ -216,7 +216,7 @@ class GoalsScreenUiTest {
         compose.onNodeWithTag("nav_tab_dashboard").performClick()
         compose.waitForIdle()
 
-        compose.onNodeWithText("目标 50 km · 还差 38 km", substring = true, useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("目标 50 km · 还差 38.0 km", substring = true, useUnmergedTree = true).assertExists()
         compose.onNodeWithText("目标 30 km", substring = true, useUnmergedTree = true).assertDoesNotExist()
         assertTrue(repo.goalReads >= readsBeforeReturn)
     }

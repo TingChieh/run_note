@@ -21,6 +21,7 @@ import com.tingchieh.runnote.wellbeing.WellbeingDay
 import com.tingchieh.runnote.wellbeing.WellbeingDeleteOutcome
 import com.tingchieh.runnote.wellbeing.WellbeingEntry
 import com.tingchieh.runnote.wellbeing.WellbeingForm
+import com.tingchieh.runnote.wellbeing.WellbeingTrendRange
 import com.tingchieh.runnote.wellbeing.WellbeingRating
 import com.tingchieh.runnote.wellbeing.WellbeingRetryEvent
 import com.tingchieh.runnote.wellbeing.WellbeingSaveOutcome
@@ -67,8 +68,8 @@ class DailyHealthSupport(
  * is lost) and the optional cloud copy of that day's health summary.
  *
  * Health Connect values are not held here. The route passes the readings currently on screen into
- * [upload] when the owner asks, and they are not kept afterwards. Nothing in this class copies a
- * Health Connect value into a wellbeing field.
+ * [upload] when the owner asks, or plain sleep values into [applyHealthConnectSleep] when the owner
+ * explicitly taps to fill sleep fields; nothing is copied automatically or kept afterwards.
  */
 class DailyHealthViewModel(
     private val accountKey: String,
@@ -82,10 +83,12 @@ class DailyHealthViewModel(
     private var loadJob: Job? = null
     private var persistJob: Job? = null
     private var cloudDayJob: Job? = null
+    private var overviewJob: Job? = null
 
     init {
         loadWellbeing()
         loadSettings()
+        loadOverview()
         viewModelScope.launch {
             support.saver.retryEvents.collect { event ->
                 if (event.accountKey == accountKey && event.date == _uiState.value.date) onRetried(event)
@@ -95,13 +98,43 @@ class DailyHealthViewModel(
 
     private fun initialState(): DailyUiState {
         val today = LocalDate.now(clock)
-        return DailyUiState(date = today, today = today, earliest = today.minusDays(HealthPolicy.HISTORY_DAYS))
+        return DailyUiState(
+            date = today,
+            today = today,
+            earliest = today.minusDays(HealthPolicy.HISTORY_DAYS),
+            overview = WeekOverviewState.Loading,
+        )
+    }
+
+    /**
+     * Refreshes the last-7-days overview. A failed refresh keeps the last overview on screen, and
+     * with none yet the card simply stays hidden (the trends screen reports errors in full).
+     */
+    private fun loadOverview() {
+        overviewJob?.cancel()
+        overviewJob = viewModelScope.launch {
+            val trends = try {
+                support.wellbeing.getWellbeingTrends(accountKey, WellbeingTrendRange.SEVEN.days)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                null
+            }
+            _uiState.update { state ->
+                when {
+                    trends != null -> state.copy(overview = WeekOverviewState.Ready(trends))
+                    state.overview is WeekOverviewState.Ready -> state
+                    else -> state.copy(overview = WeekOverviewState.Hidden)
+                }
+            }
+        }
     }
 
     // region Day selection
 
     /** Back in front: the day may have rolled over, and a failed load deserves another try. */
     fun onVisible() {
+        loadOverview()
         val today = LocalDate.now(clock)
         val current = _uiState.value
         if (today != current.today) {
@@ -284,6 +317,21 @@ class DailyHealthViewModel(
 
     fun setSleepWakeups(value: Int?) = edit { it.copy(sleepWakeups = value) }
 
+    /**
+     * Applies owner-confirmed sleep fields derived from Health Connect in one edit. Still stays a
+     * local edit until the owner explicitly taps Save.
+     */
+    fun applyHealthConnectSleep(sleepHours: String?, sleepQuality: Int?, sleepWakeups: Int?) {
+        if (sleepHours == null && sleepQuality == null && sleepWakeups == null) return
+        edit { form ->
+            var next = form
+            if (sleepHours != null) next = next.copy(sleepHours = sleepHours)
+            if (sleepQuality != null) next = next.withRating(WellbeingRating.SLEEP_QUALITY, sleepQuality)
+            if (sleepWakeups != null) next = next.copy(sleepWakeups = sleepWakeups)
+            next
+        }
+    }
+
     fun setNote(text: String) = edit { it.copy(note = text) }
 
     private fun edit(change: (WellbeingForm) -> WellbeingForm) {
@@ -374,6 +422,7 @@ class DailyHealthViewModel(
                     is WellbeingSaveOutcome.Failed -> current.copy(status = WellbeingStatus.Error(outcome.message))
                 }
             }
+            if (outcome is WellbeingSaveOutcome.Saved) loadOverview()
         }
     }
 
@@ -465,6 +514,7 @@ class DailyHealthViewModel(
                     is WellbeingDeleteOutcome.Failed -> current.copy(status = WellbeingStatus.Error(outcome.message))
                 }
             }
+            if (outcome == WellbeingDeleteOutcome.Deleted) loadOverview()
         }
     }
 

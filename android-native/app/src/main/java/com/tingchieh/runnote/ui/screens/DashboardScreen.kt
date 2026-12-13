@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -75,12 +76,12 @@ import com.tingchieh.runnote.ui.components.RunNoteBannerTone
 import com.tingchieh.runnote.ui.components.RunNoteButton
 import com.tingchieh.runnote.ui.components.RunNoteButtonEmphasis
 import com.tingchieh.runnote.ui.components.RunNoteCard
+import com.tingchieh.runnote.ui.components.RunNoteCardDefaults
 import com.tingchieh.runnote.ui.components.RunNoteDivider
 import com.tingchieh.runnote.ui.components.RunNoteInlineBanner
 import com.tingchieh.runnote.ui.components.RunNoteListRow
 import com.tingchieh.runnote.ui.components.RunNoteSectionHeader
 import com.tingchieh.runnote.ui.components.RunNoteSkeleton
-import com.tingchieh.runnote.ui.components.RunNoteSurfaceLevel
 import com.tingchieh.runnote.ui.health.HealthRowState
 import com.tingchieh.runnote.ui.health.formatReading
 import com.tingchieh.runnote.ui.navigation.LocalRunNoteWindowWidthClass
@@ -197,20 +198,13 @@ fun DashboardScreen(
                                 modifier = Modifier.weight(1f),
                                 verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
                             ) {
-                                WeekSummaryCard(
-                                    weekSummary = state.weekSummary,
-                                    weeklyGoalKm = state.weeklyGoalKm,
-                                    streaks = state.streaks,
+                                WeekAndSevenDayHeroCard(
+                                    state = state,
                                     isNarrowHighFontScale = isNarrowHighFontScale,
                                     onRetryWeekSummary = onRetryWeekSummary,
                                     onRetryWeeklyGoal = onRetryWeeklyGoal,
                                     onRetryStreaks = onRetryStreaks,
                                     onStartRun = onStartRun,
-                                )
-                                SevenDayBarsCard(
-                                    sevenDayBars = state.sevenDayBars,
-                                    selectedBarIndex = state.selectedBarIndex,
-                                    isNarrowHighFontScale = isNarrowHighFontScale,
                                     onSelectDayBar = onSelectDayBar,
                                     onRetryCalendar = onRetryCalendar,
                                 )
@@ -253,28 +247,19 @@ fun DashboardScreen(
                             OfflineNoticeBanner(lastSyncLabel = lastSyncLabel)
                         }
 
-                        // 1. Week card (hero distance -> sub-metrics -> weekly goal -> streak)
-                        WeekSummaryCard(
-                            weekSummary = state.weekSummary,
-                            weeklyGoalKm = state.weeklyGoalKm,
-                            streaks = state.streaks,
+                        // 1. Hero Bento: this week (distance, sub-metrics, goal) over the last 7 days
+                        WeekAndSevenDayHeroCard(
+                            state = state,
                             isNarrowHighFontScale = isNarrowHighFontScale,
                             onRetryWeekSummary = onRetryWeekSummary,
                             onRetryWeeklyGoal = onRetryWeeklyGoal,
                             onRetryStreaks = onRetryStreaks,
                             onStartRun = onStartRun,
-                        )
-
-                        // 2. Last 7 days bar chart
-                        SevenDayBarsCard(
-                            sevenDayBars = state.sevenDayBars,
-                            selectedBarIndex = state.selectedBarIndex,
-                            isNarrowHighFontScale = isNarrowHighFontScale,
                             onSelectDayBar = onSelectDayBar,
                             onRetryCalendar = onRetryCalendar,
                         )
 
-                        // 3. Today health card (foreground-only, no permission popup)
+                        // 2. Two-up Health Connect Bento (foreground-only, no permission popup)
                         TodayHealthSection(
                             health = state.health,
                             isNarrowHighFontScale = isNarrowHighFontScale,
@@ -282,7 +267,7 @@ fun DashboardScreen(
                             onRetryHealth = onRetryHealth,
                         )
 
-                        // 4. Recent 3 runs
+                        // 3. Recent 3 runs
                         RecentRunsSection(
                             recentActivities = state.recentActivities,
                             isNarrowHighFontScale = isNarrowHighFontScale,
@@ -291,7 +276,7 @@ fun DashboardScreen(
                             onRetryRecentActivities = onRetryRecentActivities,
                         )
 
-                        // 5. Footprints summary card (hidden when no data; no MapView on Today)
+                        // 4. Footprints summary card (hidden when no data; no MapView on Today)
                         TodayFootprintsSection(
                             provinces = state.footprintProvinces,
                             latestRouteTitle = latestRouteTitle,
@@ -299,7 +284,7 @@ fun DashboardScreen(
                             onRetryFootprintProvinces = onRetryFootprintProvinces,
                         )
 
-                        // 6. Yearly cumulative one-liner (derived from calendar)
+                        // 5. Yearly cumulative one-liner (derived from calendar)
                         YearlyTotalLine(yearlyTotal = state.yearlyTotal)
                     }
                 }
@@ -327,8 +312,48 @@ private fun OfflineNoticeBanner(lastSyncLabel: String?) {
     )
 }
 
+/**
+ * Single Editorial Bento hero: this week on top, the last 7 days below, split by a hairline.
+ * Each half keeps its own test tag and semantics so it can be addressed independently.
+ */
 @Composable
-private fun WeekSummaryCard(
+private fun WeekAndSevenDayHeroCard(
+    state: DashboardUiState,
+    isNarrowHighFontScale: Boolean,
+    onRetryWeekSummary: () -> Unit,
+    onRetryWeeklyGoal: () -> Unit,
+    onRetryStreaks: () -> Unit,
+    onStartRun: (() -> Unit)?,
+    onSelectDayBar: (Int) -> Unit,
+    onRetryCalendar: () -> Unit,
+) {
+    RunNoteCard(
+        contentPadding = PaddingValues(),
+        modifier = Modifier.testTag("today_hero_card"),
+    ) {
+        WeekSummaryContent(
+            weekSummary = state.weekSummary,
+            weeklyGoalKm = state.weeklyGoalKm,
+            streaks = state.streaks,
+            isNarrowHighFontScale = isNarrowHighFontScale,
+            onRetryWeekSummary = onRetryWeekSummary,
+            onRetryWeeklyGoal = onRetryWeeklyGoal,
+            onRetryStreaks = onRetryStreaks,
+            onStartRun = onStartRun,
+        )
+        RunNoteDivider()
+        SevenDayBarsContent(
+            sevenDayBars = state.sevenDayBars,
+            selectedBarIndex = state.selectedBarIndex,
+            isNarrowHighFontScale = isNarrowHighFontScale,
+            onSelectDayBar = onSelectDayBar,
+            onRetryCalendar = onRetryCalendar,
+        )
+    }
+}
+
+@Composable
+private fun WeekSummaryContent(
     weekSummary: Loadable<SummaryData>,
     weeklyGoalKm: Loadable<Double?>,
     streaks: Loadable<StreaksData>,
@@ -346,13 +371,16 @@ private fun WeekSummaryCard(
         fontScale = density.fontScale.coerceAtMost(RunNoteTheme.androidTypography.METRIC_MAX_FONT_SCALE),
     )
 
-    RunNoteCard(
-        level = RunNoteSurfaceLevel.Low,
-        contentPadding = PaddingValues(
-            horizontal = RunNoteTheme.androidSpacing.space4,
-            vertical = RunNoteTheme.androidSpacing.space3,
-        ),
-        modifier = Modifier.testTag("today_week_card"),
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(
+                start = RunNoteTheme.androidSpacing.space4,
+                top = RunNoteTheme.androidSpacing.space4,
+                end = RunNoteTheme.androidSpacing.space4,
+            )
+            .testTag("today_week_card"),
+        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
     ) {
         // Card header: 本周 + streak label
         Row(
@@ -446,7 +474,7 @@ private fun WeekSummaryCard(
                         Text(
                             text = "km",
                             style = RunNoteTheme.androidTypography.unitHero,
-                            color = scheme.primary,
+                            color = scheme.onSurfaceVariant,
                             maxLines = 1,
                             softWrap = false,
                             modifier = Modifier.padding(bottom = RunNoteTheme.androidSpacing.space1),
@@ -696,17 +724,18 @@ private fun WeeklyGoalBlock(
                         .testTag("today_goal_unset"),
                 )
             } else {
-                val currentKm = (currentDistanceM / 1000.0).coerceAtLeast(0.0)
-                val progress = (currentKm / targetKm).toFloat().coerceIn(0f, 1f)
-                val remainingKm = (targetKm - currentKm).coerceAtLeast(0.0)
+                val currentM = currentDistanceM.coerceAtLeast(0.0)
+                val targetM = targetKm * 1000.0
+                val progress = (currentM / targetM).toFloat().coerceIn(0f, 1f)
+                val remainingM = (targetM - currentM).coerceAtLeast(0.0)
                 val targetStr = CompanionFormatters.formatKilometresValue(targetKm)
-                val remainingStr = CompanionFormatters.formatKilometresValue(remainingKm)
-                val goalLabel = if (remainingKm > 0.05) {
+                val remainingStr = CompanionFormatters.formatDistanceValue(remainingM)
+                val goalLabel = if (remainingM > 50.0) {
                     "目标 $targetStr km · 还差 $remainingStr km"
                 } else {
                     "目标 $targetStr km · 已达成"
                 }
-                val spoken = if (remainingKm > 0.05) {
+                val spoken = if (remainingM > 50.0) {
                     "周目标进度：目标 $targetStr 公里，还差 $remainingStr 公里"
                 } else {
                     "周目标进度：目标 $targetStr 公里，已达成"
@@ -725,7 +754,7 @@ private fun WeeklyGoalBlock(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(RunNoteTheme.androidSpacing.space2)
+                            .height(RunNoteTheme.androidSpacing.space1 + RunNoteTheme.borders.rule)
                             .clip(RunNoteTheme.androidShapes.full)
                             .background(scheme.surfaceContainerHighest)
                             .testTag("today_goal_progress"),
@@ -752,7 +781,7 @@ private fun WeeklyGoalBlock(
 }
 
 @Composable
-private fun SevenDayBarsCard(
+private fun SevenDayBarsContent(
     sevenDayBars: Loadable<List<SevenDayBar>>,
     selectedBarIndex: Int?,
     isNarrowHighFontScale: Boolean,
@@ -763,13 +792,16 @@ private fun SevenDayBarsCard(
     val fixed = RunNoteTheme.fixed
     val isDark = RunNoteTheme.isDark
 
-    RunNoteCard(
-        level = RunNoteSurfaceLevel.Low,
-        contentPadding = PaddingValues(
-            horizontal = RunNoteTheme.androidSpacing.space4,
-            vertical = RunNoteTheme.androidSpacing.space3,
-        ),
-        modifier = Modifier.testTag("today_7day_card"),
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(
+                start = RunNoteTheme.androidSpacing.space4,
+                end = RunNoteTheme.androidSpacing.space4,
+                bottom = RunNoteTheme.androidSpacing.space3,
+            )
+            .testTag("today_7day_card"),
+        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -984,7 +1016,6 @@ private fun TodayHealthSection(
         TodayHealthState.Hidden -> Unit
         TodayHealthState.Loading -> {
             RunNoteCard(
-                level = RunNoteSurfaceLevel.Low,
                 modifier = Modifier.testTag("today_health_card"),
             ) {
                 Text(
@@ -1003,7 +1034,6 @@ private fun TodayHealthSection(
         }
         TodayHealthState.NeedsConnect -> {
             RunNoteCard(
-                level = RunNoteSurfaceLevel.Low,
                 onClick = onOpenHealth,
                 contentPadding = PaddingValues(RunNoteTheme.androidSpacing.space1),
                 modifier = Modifier.testTag("dashboard_open_health"),
@@ -1024,7 +1054,6 @@ private fun TodayHealthSection(
         }
         is TodayHealthState.Error -> {
             RunNoteCard(
-                level = RunNoteSurfaceLevel.Low,
                 modifier = Modifier.testTag("today_health_card"),
             ) {
                 Text(
@@ -1043,98 +1072,48 @@ private fun TodayHealthSection(
             }
         }
         is TodayHealthState.Ready -> {
-            RunNoteCard(
-                level = RunNoteSurfaceLevel.Low,
-                onClick = onOpenHealth,
-                contentPadding = PaddingValues(
-                    horizontal = RunNoteTheme.androidSpacing.space4,
-                    vertical = RunNoteTheme.androidSpacing.space3,
-                ),
-                modifier = Modifier.testTag("dashboard_open_health"),
+            // One tap target for the whole two-up Bento: either card (or the footnote) opens Health.
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RunNoteCardDefaults.shape)
+                    .let { base ->
+                        if (onOpenHealth != null) {
+                            base.clickable(role = Role.Button, onClickLabel = "打开健康页", onClick = onOpenHealth)
+                        } else {
+                            base
+                        }
+                    }
+                    .semantics(mergeDescendants = true) {}
+                    .testTag("dashboard_open_health"),
+                verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = "今天健康",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = scheme.primary,
-                        modifier = Modifier.semantics { heading() },
-                    )
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_rn_chevron_right),
-                        contentDescription = "打开健康页",
-                        tint = scheme.onSurfaceVariant,
-                        modifier = Modifier.size(RunNoteTheme.iconSizes.control),
-                    )
-                }
-
-                val metrics = listOf(
-                    "睡眠" to health.rows[HealthMetric.SLEEP],
+                val sleepRow = health.rows[HealthMetric.SLEEP]
+                val recoveryRows = listOf(
                     "静息心率" to health.rows[HealthMetric.RESTING_HEART_RATE],
                     "HRV" to health.rows[HealthMetric.HEART_RATE_VARIABILITY],
                     "步数" to health.rows[HealthMetric.STEPS],
                 )
-
                 if (isNarrowHighFontScale) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("today_health_metrics"),
-                        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
+                        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
                     ) {
-                        metrics.forEach { (label, rowState) ->
-                            TodayHealthMetricCell(
-                                label = label,
-                                rowState = rowState,
-                                zone = health.zone,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
+                        TodaySleepBento(sleepRow, health.zone, Modifier.fillMaxWidth())
+                        TodayRecoveryBento(recoveryRows, health.zone, Modifier.fillMaxWidth())
                     }
                 } else {
-                    Column(
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .height(IntrinsicSize.Min)
                             .testTag("today_health_metrics"),
-                        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
+                        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
-                        ) {
-                            TodayHealthMetricCell(
-                                label = metrics[0].first,
-                                rowState = metrics[0].second,
-                                zone = health.zone,
-                                modifier = Modifier.weight(1f),
-                            )
-                            TodayHealthMetricCell(
-                                label = metrics[1].first,
-                                rowState = metrics[1].second,
-                                zone = health.zone,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
-                        ) {
-                            TodayHealthMetricCell(
-                                label = metrics[2].first,
-                                rowState = metrics[2].second,
-                                zone = health.zone,
-                                modifier = Modifier.weight(1f),
-                            )
-                            TodayHealthMetricCell(
-                                label = metrics[3].first,
-                                rowState = metrics[3].second,
-                                zone = health.zone,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
+                        TodaySleepBento(sleepRow, health.zone, Modifier.weight(1f).fillMaxHeight())
+                        TodayRecoveryBento(recoveryRows, health.zone, Modifier.weight(1f).fillMaxHeight())
                     }
                 }
 
@@ -1142,56 +1121,138 @@ private fun TodayHealthSection(
                     text = "Health Connect 只读 · 仅本机",
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("today_health_privacy"),
+                    modifier = Modifier
+                        .padding(horizontal = RunNoteTheme.androidSpacing.space1)
+                        .testTag("today_health_privacy"),
                 )
             }
         }
     }
 }
 
+private data class TodayHealthValue(val display: String, val spoken: String, val hasValue: Boolean)
+
+private fun todayHealthValue(rowState: HealthRowState?, zone: ZoneId): TodayHealthValue = when (rowState) {
+    is HealthRowState.Value -> formatReading(rowState.reading, zone).value.let { TodayHealthValue(it, it, true) }
+    HealthRowState.Loading -> TodayHealthValue("…", "正在读取", false)
+    HealthRowState.NotAuthorized -> TodayHealthValue("未授权", "未授权", false)
+    HealthRowState.Failed -> TodayHealthValue("读取失败", "读取失败", false)
+    HealthRowState.NoData, null -> TodayHealthValue(CompanionFormatters.MISSING_VALUE, "暂无数据", false)
+}
+
+/** Left Bento: last night's Health Connect sleep with an optional bedtime/wake-ups line. */
 @Composable
-private fun TodayHealthMetricCell(
-    label: String,
-    rowState: HealthRowState?,
+private fun TodaySleepBento(rowState: HealthRowState?, zone: ZoneId, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    val value = todayHealthValue(rowState, zone)
+    val detail = (rowState as? HealthRowState.Value)?.let { formatReading(it.reading, zone).details }
+        ?.filter { (label, _) -> label == "入睡–醒来" || label == "夜醒" }
+        ?.joinToString(" · ") { (label, text) -> if (label == "夜醒") "夜醒 $text" else text }
+        ?.takeIf { it.isNotBlank() }
+    val density = LocalDensity.current
+    val cappedMetricDensity = Density(
+        density = density.density,
+        fontScale = density.fontScale.coerceAtMost(RunNoteTheme.androidTypography.METRIC_MAX_FONT_SCALE),
+    )
+    RunNoteCard(
+        contentPadding = PaddingValues(
+            horizontal = RunNoteTheme.androidSpacing.space4,
+            vertical = RunNoteTheme.androidSpacing.space3,
+        ),
+        modifier = modifier
+            .testTag("today_health_sleep")
+            .clearAndSetSemantics {
+                contentDescription = buildString {
+                    append("睡眠：${value.spoken}")
+                    if (detail != null) append("，$detail")
+                }
+            },
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(RunNoteTheme.androidSpacing.space2)
+                    .background(RunNoteTheme.fixed.sleepDeep, RunNoteTheme.androidShapes.full),
+            )
+            Text(
+                text = "睡眠",
+                style = MaterialTheme.typography.labelMedium,
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
+        CompositionLocalProvider(LocalDensity provides cappedMetricDensity) {
+            Text(
+                text = value.display,
+                style = RunNoteTheme.androidTypography.metricMedium,
+                color = if (value.hasValue) scheme.onSurface else scheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (detail != null) {
+            Text(
+                text = detail,
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** Right Bento: resting heart rate, HRV and steps as label/value rows. */
+@Composable
+private fun TodayRecoveryBento(
+    rows: List<Pair<String, HealthRowState?>>,
     zone: ZoneId,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val displayText = when (rowState) {
-        is HealthRowState.Value -> formatReading(rowState.reading, zone).value
-        HealthRowState.Loading -> "…"
-        HealthRowState.NotAuthorized -> "未授权"
-        HealthRowState.Failed -> "读取失败"
-        HealthRowState.NoData, null -> CompanionFormatters.MISSING_VALUE
-    }
-    val spokenValue = when (rowState) {
-        is HealthRowState.Value -> displayText
-        HealthRowState.Loading -> "正在读取"
-        HealthRowState.NotAuthorized -> "未授权"
-        HealthRowState.Failed -> "读取失败"
-        HealthRowState.NoData, null -> "暂无数据"
-    }
-
-    Column(
-        modifier = modifier.clearAndSetSemantics {
-            contentDescription = "$label：$spokenValue"
-        },
-        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
+    RunNoteCard(
+        contentPadding = PaddingValues(
+            horizontal = RunNoteTheme.androidSpacing.space4,
+            vertical = RunNoteTheme.androidSpacing.space3,
+        ),
+        modifier = modifier.testTag("today_health_recovery"),
     ) {
         Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall,
+            text = "恢复与步数",
+            style = MaterialTheme.typography.labelMedium,
             color = scheme.onSurfaceVariant,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
-        Text(
-            text = displayText,
-            style = MaterialTheme.typography.titleMedium,
-            color = if (rowState is HealthRowState.Value) scheme.onSurface else scheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1)) {
+            rows.forEach { (label, rowState) ->
+                val value = todayHealthValue(rowState, zone)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clearAndSetSemantics { contentDescription = "$label：${value.spoken}" },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = value.display,
+                        style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                        color = if (value.hasValue) scheme.onSurface else scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        textAlign = TextAlign.End,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -1219,7 +1280,7 @@ private fun RecentRunsSection(
 
         when (recentActivities) {
             Loadable.Loading -> {
-                RunNoteCard(level = RunNoteSurfaceLevel.Low) {
+                RunNoteCard {
                     RunNoteSkeleton(
                         lineCount = 3,
                         delayMs = 0,
@@ -1241,7 +1302,6 @@ private fun RecentRunsSection(
                 val items = recentActivities.data
                 if (items.isEmpty()) {
                     RunNoteCard(
-                        level = RunNoteSurfaceLevel.Low,
                         modifier = Modifier.testTag("dashboard_recent_empty"),
                     ) {
                         Text(
@@ -1252,7 +1312,6 @@ private fun RecentRunsSection(
                     }
                 } else {
                     RunNoteCard(
-                        level = RunNoteSurfaceLevel.Low,
                         contentPadding = PaddingValues(),
                         modifier = Modifier.testTag("dashboard_recent_list"),
                     ) {
@@ -1350,7 +1409,7 @@ private fun TodayActivityRow(
                         Text(
                             text = "km",
                             style = RunNoteTheme.androidTypography.unit,
-                            color = scheme.primary,
+                            color = scheme.onSurfaceVariant,
                         )
                     }
                 }
@@ -1427,7 +1486,7 @@ private fun TodayActivityRow(
                         Text(
                             text = "km",
                             style = RunNoteTheme.androidTypography.unit,
-                            color = scheme.primary,
+                            color = scheme.onSurfaceVariant,
                             maxLines = 1,
                             softWrap = false,
                         )
@@ -1476,7 +1535,6 @@ private fun TodayFootprintsSection(
             }
             RunNoteCard(
                 onClick = onOpenFootprints,
-                level = RunNoteSurfaceLevel.Low,
                 contentPadding = PaddingValues(RunNoteTheme.androidSpacing.space1),
                 modifier = Modifier.testTag("today_footprint_card"),
             ) {

@@ -6,6 +6,7 @@ import com.tingchieh.runnote.wellbeing.WellbeingBase
 import com.tingchieh.runnote.wellbeing.WellbeingEntry
 import com.tingchieh.runnote.wellbeing.WellbeingField
 import com.tingchieh.runnote.wellbeing.WellbeingForm
+import com.tingchieh.runnote.wellbeing.WellbeingTrends
 import java.time.LocalDate
 
 /** Where the day's answers stand relative to the server. */
@@ -87,6 +88,13 @@ data class CloudSectionState(
     val enabled: Boolean get() = settings?.enabled == true
 }
 
+/** The last-7-days check-in overview at the top of the screen; quietly hidden when unreadable. */
+sealed interface WeekOverviewState {
+    data object Loading : WeekOverviewState
+    data object Hidden : WeekOverviewState
+    data class Ready(val trends: WellbeingTrends) : WeekOverviewState
+}
+
 data class DailyUiState(
     val date: LocalDate,
     val today: LocalDate,
@@ -95,6 +103,7 @@ data class DailyUiState(
     val cloud: CloudSectionState = CloudSectionState(),
     /** Doses the server holds for [date]; null until read or when it cannot be read. */
     val doseCount: Int? = null,
+    val overview: WeekOverviewState = WeekOverviewState.Hidden,
 ) {
     val canGoPrevious: Boolean get() = date.isAfter(earliest)
     val canGoNext: Boolean get() = date.isBefore(today)

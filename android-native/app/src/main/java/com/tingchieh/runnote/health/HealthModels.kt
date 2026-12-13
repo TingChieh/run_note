@@ -76,6 +76,17 @@ data class SleepDaySummary(
     val asleepMinutes: Long,
     /** Null when the provider recorded no stage detail. */
     val stages: SleepStageMinutes?,
+    /**
+     * Mid-sleep awakening episodes counted from awake/out-of-bed stage segments strictly bounded by
+     * asleep stages (excluding pre-sleep latency and final morning wake). Null when the provider
+     * recorded no stage timeline.
+     */
+    val nightWakeups: Int? = null,
+    /**
+     * Reference 0–10 sleep quality score estimated from asleep duration, sleep efficiency,
+     * deep/REM proportions (when available), and mid-sleep wakeups.
+     */
+    val estimatedQuality: Int? = null,
 )
 
 data class SleepStageMinutes(

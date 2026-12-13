@@ -249,6 +249,8 @@ fun CompanionShell(
     var detailEditTrigger by remember(sessionKey) { mutableIntStateOf(0) }
     var detailDeleteTrigger by remember(sessionKey) { mutableIntStateOf(0) }
     var detailBackRequestTrigger by remember(sessionKey) { mutableIntStateOf(0) }
+    var medicationsEditorOpen by remember(sessionKey) { mutableStateOf(false) }
+    var medicationsCloseEditorTrigger by remember(sessionKey) { mutableIntStateOf(0) }
     var healthMenuExpanded by remember(sessionKey) { mutableStateOf(false) }
     var showHealthExplanation by rememberSaveable(sessionKey) { mutableStateOf(false) }
     val context = LocalContext.current
@@ -259,6 +261,9 @@ fun CompanionShell(
             detailFullScreenMap = false
             detailHasUnsavedEdit = false
             detailMoreMenuExpanded = false
+        }
+        if (currentRoute != ROUTE_MEDICATIONS) {
+            medicationsEditorOpen = false
         }
     }
     val isFullScreenContent = isFullScreenRecord || (currentRoute == ROUTE_ACTIVITY_DETAIL && detailFullScreenMap)
@@ -470,10 +475,9 @@ fun CompanionShell(
         }
     }
 
-    // Spec §5.1: StartRun FAB is shown on Today/Records only; the live recording pill stays
-    // visible across all top-level tabs and the pushed Footprints page.
-    val supportsStartRunFab = currentRoute == CompanionTab.Dashboard.route ||
-        currentRoute == CompanionTab.Activities.route
+    // StartRun appears on Today only (top bar pill on Compact, rail header otherwise); the live
+    // recording pill stays visible across all top-level tabs and the pushed Footprints page.
+    val supportsStartRunFab = currentRoute == CompanionTab.Dashboard.route
     val primaryFab: RunNotePrimaryFabState = when {
         openRecord == null -> RunNotePrimaryFabState.Hidden
         activeRecording != null && (!isPushedRoute || currentRoute == ROUTE_FOOTPRINTS) -> {
@@ -595,8 +599,10 @@ fun CompanionShell(
             iconRes = R.drawable.ic_rn_filter,
             contentDescription = if (activitiesState.hasActiveFilter) "筛选（已启用筛选）" else "筛选",
             testTag = "records_filter_action",
-            tint = if (activitiesState.hasActiveFilter) MaterialTheme.colorScheme.primary else null,
+            showBadge = activitiesState.hasActiveFilter,
             onClick = { showActivitiesFilterSheet = true },
+            label = "筛选",
+            emphasized = activitiesState.hasActiveFilter,
         )
     } else {
         null
@@ -608,6 +614,7 @@ fun CompanionShell(
             contentDescription = "足迹地图",
             testTag = "records_footprints_action",
             onClick = openFootprints,
+            label = "足迹",
         )
     } else {
         null
@@ -702,7 +709,13 @@ fun CompanionShell(
         ROUTE_MEDICATIONS -> RunNoteTopBarConfig(
             title = "用药",
             navigationBackTag = "medications_back",
-            onNavigateBack = { navController.popBackStack() },
+            onNavigateBack = {
+                if (medicationsEditorOpen) {
+                    medicationsCloseEditorTrigger++
+                } else {
+                    navController.popBackStack()
+                }
+            },
         )
         ROUTE_TRENDS -> RunNoteTopBarConfig(
             title = "趋势",
@@ -759,7 +772,7 @@ fun CompanionShell(
             RunNoteTopBarConfig(
                 title = activeTab.label,
                 subtitle = if (activeTab == CompanionTab.Dashboard) dashboardState.todaySubtitle else null,
-                actions = listOfNotNull(filterTopBarAction, footprintsTopBarAction, syncAction, refreshAction),
+                actions = listOfNotNull(footprintsTopBarAction, filterTopBarAction, syncAction, refreshAction),
                 overflowMenu = if (activeTab == CompanionTab.Health) {
                     {
                         HealthOverflowMenu(
@@ -1154,6 +1167,8 @@ fun CompanionShell(
                                 initialDate = day,
                                 accountTimezone = authState.session.user.timezone,
                                 clock = dailyHealthSupport.clock,
+                                onEditorOpenChange = { medicationsEditorOpen = it },
+                                closeEditorTrigger = medicationsCloseEditorTrigger,
                             )
                         }
                     }

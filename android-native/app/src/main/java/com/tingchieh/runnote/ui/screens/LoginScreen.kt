@@ -47,7 +47,6 @@ import com.tingchieh.runnote.ui.components.RunNoteButton
 import com.tingchieh.runnote.ui.components.RunNoteButtonEmphasis
 import com.tingchieh.runnote.ui.components.RunNoteCard
 import com.tingchieh.runnote.ui.components.RunNoteInlineBanner
-import com.tingchieh.runnote.ui.components.RunNoteSurfaceLevel
 import com.tingchieh.runnote.ui.components.RunNoteTextField
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 
@@ -203,7 +202,7 @@ fun LoginScreen(
             }
 
             // Server row
-            RunNoteCard(level = RunNoteSurfaceLevel.Low) {
+            RunNoteCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,

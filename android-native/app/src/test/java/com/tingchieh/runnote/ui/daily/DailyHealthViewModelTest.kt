@@ -103,6 +103,43 @@ class DailyHealthViewModelTest {
     }
 
     @Test
+    fun theWeekOverviewLoadsAndRefreshesAfterASave() = runTest(dispatcher) {
+        wellbeing.store(today, payload("原文", mood = 5))
+        val vm = viewModel()
+
+        val first = (vm.uiState.value.overview as WeekOverviewState.Ready).trends
+        assertEquals(listOf(7), wellbeing.trendsReads)
+        assertEquals(1, first.recordedDays)
+        assertEquals(5, first.series.last().rating(WellbeingRating.MOOD))
+
+        vm.setRating(WellbeingRating.MOOD, 8)
+        vm.save()
+        advanceUntilIdle()
+
+        val refreshed = (vm.uiState.value.overview as WeekOverviewState.Ready).trends
+        assertEquals(listOf(7, 7), wellbeing.trendsReads)
+        assertEquals(8, refreshed.series.last().rating(WellbeingRating.MOOD))
+    }
+
+    @Test
+    fun anUnreadableOverviewStaysHiddenAndAFailedRefreshKeepsTheLastOne() = runTest(dispatcher) {
+        wellbeing.onGetTrends = { throw java.io.IOException("offline") }
+        val vm = viewModel()
+        assertEquals(WeekOverviewState.Hidden, vm.uiState.value.overview)
+
+        wellbeing.onGetTrends = null
+        vm.onVisible()
+        advanceUntilIdle()
+        val ready = vm.uiState.value.overview
+        assertTrue(ready is WeekOverviewState.Ready)
+
+        wellbeing.onGetTrends = { throw java.io.IOException("offline") }
+        vm.onVisible()
+        advanceUntilIdle()
+        assertEquals(ready, vm.uiState.value.overview)
+    }
+
+    @Test
     fun dateNavigationStaysInsideTheThirtyDayWindow() = runTest(dispatcher) {
         val vm = viewModel()
         vm.nextDay()
@@ -685,5 +722,30 @@ class DailyHealthViewModelTest {
         assertEquals(WellbeingStatus.Synced, vm.editing.status)
         assertEquals("7.5", vm.editing.form.sleepHours)
         assertNull(store.read(ACCOUNT_A, today))
+    }
+
+    @Test
+    fun applyHealthConnectSleepPopulatesProvidedFieldsAtomicallyWithoutAutoSaving() = runTest(dispatcher) {
+        val vm = viewModel()
+        vm.setSleepWakeups(3)
+        vm.applyHealthConnectSleep(sleepHours = "6.87", sleepQuality = 9, sleepWakeups = null)
+
+        assertEquals("6.87", vm.editing.form.sleepHours)
+        assertEquals(9, vm.editing.form.rating(WellbeingRating.SLEEP_QUALITY))
+        assertEquals(3, vm.editing.form.sleepWakeups)
+        assertEquals(WellbeingStatus.Unsaved, vm.editing.status)
+        assertTrue("applying sleep never auto-saves to server", wellbeing.saves.isEmpty())
+
+        vm.applyHealthConnectSleep(sleepHours = "7.5", sleepQuality = 8, sleepWakeups = 1)
+        assertEquals("7.5", vm.editing.form.sleepHours)
+        assertEquals(8, vm.editing.form.rating(WellbeingRating.SLEEP_QUALITY))
+        assertEquals(1, vm.editing.form.sleepWakeups)
+
+        vm.save()
+        advanceUntilIdle()
+        assertEquals(WellbeingStatus.JustSaved, vm.editing.status)
+        assertEquals(BigDecimal("7.5"), wellbeing.entries.getValue(today).sleepHours)
+        assertEquals(8, wellbeing.entries.getValue(today).ratings[WellbeingRating.SLEEP_QUALITY])
+        assertEquals(1, wellbeing.entries.getValue(today).sleepWakeups)
     }
 }

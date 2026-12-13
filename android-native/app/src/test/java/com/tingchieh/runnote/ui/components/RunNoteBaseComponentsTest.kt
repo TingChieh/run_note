@@ -419,6 +419,53 @@ class RunNoteBaseComponentsTest {
         assertEquals(2, innerDepthInSameWindow)
     }
 
+    @Test
+    fun defaultRunNoteCardUsesCrispSurfaceInLightAndDarkAndHairlineBorder() {
+        var dark by mutableStateOf(false)
+        composeRule.setContent {
+            RunNoteTheme(darkTheme = dark, useSystemColor = false) {
+                Column(
+                    modifier = Modifier
+                        .background(MaterialTheme.colorScheme.surface)
+                        .padding(RunNoteTheme.androidSpacing.space4),
+                ) {
+                    RunNoteCard(modifier = Modifier.testTag("default_card")) {
+                        Box(modifier = Modifier.padding(RunNoteTheme.androidSpacing.space12))
+                    }
+                }
+            }
+        }
+
+        fun samplePixel(xFraction: Float, yOffsetPx: Int?): Color {
+            val bmp = captureViewBitmap(captureRootView())
+            val rect = composeRule.onNodeWithTag("default_card").fetchSemanticsNode().boundsInRoot
+            val x = (rect.left + rect.width * xFraction).toInt()
+            val y = if (yOffsetPx == null) rect.center.y.toInt() else rect.top.toInt() + yOffsetPx
+            return Color(bmp.getPixel(x, y))
+        }
+
+        for (isDark in listOf(false, true)) {
+            dark = isDark
+            composeRule.waitForIdle()
+            val brand = RunNoteBrandScheme.colorScheme(darkTheme = isDark)
+            val expectedFace = if (isDark) brand.surfaceContainer else brand.surfaceContainerLowest
+            val face = samplePixel(0.5f, null)
+            assertTrue(
+                "default card face (dark=$isDark) expected $expectedFace but was $face",
+                colorsMatch(face, expectedFace, tolerance = 0.01f),
+            )
+            assertTrue(
+                "default card face must differ from the page surface (dark=$isDark)",
+                !colorsMatch(face, brand.surface, tolerance = 0.01f),
+            )
+            val edge = samplePixel(0.5f, 1)
+            assertTrue(
+                "default card hairline (dark=$isDark) expected ${brand.outlineVariant} but was $edge",
+                colorsMatch(edge, brand.outlineVariant, tolerance = 0.03f),
+            )
+        }
+    }
+
     @OptIn(ExperimentalMaterial3Api::class)
     @Test
     fun dialogBottomSheetAndMenuInsideRunNoteCardResetCardContext() {
@@ -1177,7 +1224,7 @@ class RunNoteBaseComponentsTest {
 
         assertTrue(colorsMatch(sampleInteriorFillColor(enabledSystem), RunNoteBrandScheme.Light.secondaryContainer, 0.02f))
         assertTrue(colorsMatch(sampleTopBorderColor(enabledSystem), RunNoteBrandScheme.Light.outline, 0.02f))
-        assertTrue(colorsMatch(sampleInteriorFillColor(enabledLight), RunNoteBrandScheme.Light.surfaceContainerLow, 0.02f))
+        assertTrue(colorsMatch(sampleInteriorFillColor(enabledLight), RunNoteBrandScheme.Light.surfaceContainerLowest, 0.02f))
         assertTrue(colorsMatch(sampleTopBorderColor(enabledLight), RunNoteBrandScheme.Light.outline, 0.02f))
 
         assertTrue(colorsMatch(sampleInteriorFillColor(disabledSystem), RunNoteBrandScheme.Light.surfaceContainerHigh, 0.02f))
@@ -1186,7 +1233,7 @@ class RunNoteBaseComponentsTest {
 
         assertTrue(colorsMatch(sampleInteriorFillColor(disabledLight), RunNoteBrandScheme.Light.surface, 0.02f))
         assertTrue(colorsMatch(sampleTopBorderColor(disabledLight), RunNoteBrandScheme.Light.outlineVariant, 0.02f))
-        assertRenderedColorAbsent(disabledLight, RunNoteBrandScheme.Light.surfaceContainerLow, "dis_seg_light_no_enabled_fill")
+        assertRenderedColorAbsent(disabledLight, RunNoteBrandScheme.Light.surfaceContainerLowest, "dis_seg_light_no_enabled_fill")
 
         val selectedDiff = pixelDifferenceFraction(enabledSystem, disabledSystem)
         val unselectedDiff = pixelDifferenceFraction(enabledLight, disabledLight)

@@ -37,8 +37,18 @@ object DynamicColorValidator {
         return (lighter + 0.05) / (darker + 0.05)
     }
 
-    fun isValid(scheme: ColorScheme): Boolean {
+    /**
+     * Card face RunNote actually paints content on: white `surfaceContainerLowest` in light mode,
+     * warm charcoal `surfaceContainer` in dark mode (the lowest dark role is darker than the page).
+     */
+    fun cardSurface(scheme: ColorScheme, darkTheme: Boolean? = null): Color {
+        val dark = darkTheme ?: (relativeLuminance(scheme.surface) < 0.5)
+        return if (dark) scheme.surfaceContainer else scheme.surfaceContainerLowest
+    }
+
+    fun isValid(scheme: ColorScheme, darkTheme: Boolean? = null): Boolean {
         val textPairs = listOf(
+            scheme.primary to cardSurface(scheme, darkTheme),
             scheme.onPrimary to scheme.primary,
             scheme.onPrimaryContainer to scheme.primaryContainer,
             scheme.onSecondaryContainer to scheme.secondaryContainer,
@@ -54,6 +64,6 @@ object DynamicColorValidator {
         return contrastRatio(scheme.outline, scheme.surface) >= MIN_OUTLINE_CONTRAST
     }
 
-    fun validatedOrNull(candidate: ColorScheme): ColorScheme? =
-        if (isValid(candidate)) candidate else null
+    fun validatedOrNull(candidate: ColorScheme, darkTheme: Boolean? = null): ColorScheme? =
+        if (isValid(candidate, darkTheme)) candidate else null
 }

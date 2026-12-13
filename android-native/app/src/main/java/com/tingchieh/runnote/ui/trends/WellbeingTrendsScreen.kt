@@ -26,14 +26,15 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import com.tingchieh.runnote.R
+import com.tingchieh.runnote.ui.components.RunNoteBannerTone
 import com.tingchieh.runnote.ui.components.RunNoteCard
 import com.tingchieh.runnote.ui.components.RunNoteEmptyState
 import com.tingchieh.runnote.ui.components.RunNoteErrorState
+import com.tingchieh.runnote.ui.components.RunNoteInlineBanner
 import com.tingchieh.runnote.ui.components.RunNoteListRow
 import com.tingchieh.runnote.ui.components.RunNoteSegmentOption
 import com.tingchieh.runnote.ui.components.RunNoteSegmentedSelector
 import com.tingchieh.runnote.ui.components.RunNoteSkeletonBlock
-import com.tingchieh.runnote.ui.components.RunNoteSurfaceLevel
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 import com.tingchieh.runnote.wellbeing.WellbeingTrendRange
 import java.time.LocalDate
@@ -143,14 +144,25 @@ fun WellbeingTrendsScreen(
                 }
 
                 if (state.errorMessage != null) {
-                    RunNoteErrorState(
-                        title = if (state.offline) "暂时无法连接服务器" else "读取趋势失败",
-                        description = state.errorMessage,
-                        actionLabel = "重试",
-                        onAction = actions.onRetry,
-                        modifier = column.testTag("trends_error"),
-                    )
-                    if (state.trends == null) return@Column
+                    val title = if (state.offline) "暂时无法连接服务器" else "读取趋势失败"
+                    if (state.trends == null) {
+                        RunNoteErrorState(
+                            title = title,
+                            description = state.errorMessage,
+                            actionLabel = "重试",
+                            onAction = actions.onRetry,
+                            modifier = column.testTag("trends_error"),
+                        )
+                        return@Column
+                    } else {
+                        RunNoteInlineBanner(
+                            message = "$title：${state.errorMessage}",
+                            tone = RunNoteBannerTone.Error,
+                            actionLabel = "重试",
+                            onAction = actions.onRetry,
+                            modifier = column.testTag("trends_error"),
+                        )
+                    }
                 }
 
                 val trends = state.trends ?: return@Column
@@ -264,7 +276,7 @@ fun WellbeingTrendsScreen(
 @Composable
 private fun TrendsFooter(onOpenReport: (() -> Unit)?, modifier: Modifier) {
     onOpenReport?.let { openReport ->
-        RunNoteCard(level = RunNoteSurfaceLevel.Low, contentPadding = PaddingValues(), modifier = modifier) {
+        RunNoteCard(contentPadding = PaddingValues(), modifier = modifier) {
             RunNoteListRow(
                 headline = "总结",
                 supportingText = "阶段总结 · 对比上一段 · 导出 CSV",

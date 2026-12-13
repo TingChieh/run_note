@@ -53,6 +53,7 @@ import com.tingchieh.runnote.ui.companion.FootprintsContentState
 import com.tingchieh.runnote.ui.companion.FootprintsUiState
 import com.tingchieh.runnote.ui.components.RunNoteBannerTone
 import com.tingchieh.runnote.ui.components.RunNoteInlineBanner
+import com.tingchieh.runnote.ui.components.RunNoteSheetDefaults
 import com.tingchieh.runnote.ui.footprints.FootprintsMapControls
 import com.tingchieh.runnote.ui.footprints.FootprintsMapNotice
 import com.tingchieh.runnote.ui.footprints.FootprintsProgressPill
@@ -150,8 +151,8 @@ fun FootprintsScreen(
         BottomSheetScaffold(
             scaffoldState = scaffoldState,
             sheetPeekHeight = peekHeight,
-            sheetContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            sheetShape = RunNoteTheme.androidShapes.bottomSheetTop,
+            sheetContainerColor = RunNoteSheetDefaults.containerColor(),
+            sheetShape = RunNoteSheetDefaults.shape,
             sheetShadowElevation = RunNoteTheme.androidElevation.level1,
             containerColor = RunNoteTheme.fixed.mapLocalBackground,
             sheetDragHandle = {

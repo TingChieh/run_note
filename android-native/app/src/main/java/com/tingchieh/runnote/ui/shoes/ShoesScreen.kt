@@ -34,7 +34,6 @@ import com.tingchieh.runnote.ui.components.RunNoteInlineBanner
 import com.tingchieh.runnote.ui.components.RunNoteListRow
 import com.tingchieh.runnote.ui.components.RunNoteSectionHeader
 import com.tingchieh.runnote.ui.components.RunNoteSkeleton
-import com.tingchieh.runnote.ui.components.RunNoteSurfaceLevel
 import com.tingchieh.runnote.ui.navigation.runNoteScrollBottomPadding
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 
@@ -146,7 +145,7 @@ private fun ShoeSection(
         verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
     ) {
         RunNoteSectionHeader(title = title, compact = true)
-        RunNoteCard(level = RunNoteSurfaceLevel.Low, contentPadding = PaddingValues()) {
+        RunNoteCard(contentPadding = PaddingValues()) {
             Column {
                 shoes.forEachIndexed { index, shoe ->
                     RunNoteListRow(

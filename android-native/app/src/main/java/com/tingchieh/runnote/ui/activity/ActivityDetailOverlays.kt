@@ -47,6 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import com.tingchieh.runnote.ui.components.RunNoteSheetDefaults
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -147,8 +148,8 @@ fun ActivityEditBottomSheet(
             latestOnRequestDismiss()
         },
         sheetState = sheetState,
-        shape = RunNoteTheme.androidShapes.bottomSheetTop,
-        containerColor = scheme.surfaceContainerLow,
+        shape = RunNoteSheetDefaults.shape,
+        containerColor = RunNoteSheetDefaults.containerColor(),
         contentColor = scheme.onSurface,
         modifier = Modifier.testTag("activity_edit_sheet"),
     ) {
@@ -610,8 +611,8 @@ fun ActivityShoePickerSheet(
             }
         },
         sheetState = sheetState,
-        shape = RunNoteTheme.androidShapes.bottomSheetTop,
-        containerColor = scheme.surfaceContainerLow,
+        shape = RunNoteSheetDefaults.shape,
+        containerColor = RunNoteSheetDefaults.containerColor(),
         contentColor = scheme.onSurface,
         modifier = Modifier.testTag("activity_shoe_picker_sheet"),
     ) {

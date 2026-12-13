@@ -24,6 +24,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -44,12 +45,10 @@ import com.tingchieh.runnote.ui.components.RunNoteCard
 import com.tingchieh.runnote.ui.components.RunNoteDisclosure
 import com.tingchieh.runnote.ui.components.RunNoteDivider
 import com.tingchieh.runnote.ui.components.RunNoteEmptyState
-import com.tingchieh.runnote.ui.components.RunNoteErrorState
 import com.tingchieh.runnote.ui.components.RunNoteIconAction
 import com.tingchieh.runnote.ui.components.RunNoteInlineBanner
 import com.tingchieh.runnote.ui.components.RunNoteSectionHeader
 import com.tingchieh.runnote.ui.components.RunNoteSkeletonBlock
-import com.tingchieh.runnote.ui.components.RunNoteSurfaceLevel
 import com.tingchieh.runnote.ui.daily.DailyConfirmDialog
 import com.tingchieh.runnote.ui.daily.dailyDateLabel
 import com.tingchieh.runnote.ui.health.HealthDateBar
@@ -228,9 +227,9 @@ private fun DosesSection(state: MedicationsUiState, actions: MedicationsActions)
         )
         when (val doses = state.doses) {
             DoseListState.Loading -> RunNoteSkeletonBlock(lineCount = 3, modifier = Modifier.testTag("medications_doses_loading"))
-            is DoseListState.Failed -> RunNoteErrorState(
-                title = if (doses.offline) "暂时无法连接服务器" else "读取这一天的服药记录失败",
-                description = doses.message,
+            is DoseListState.Failed -> RunNoteInlineBanner(
+                message = "${if (doses.offline) "暂时无法连接服务器" else "读取这一天的服药记录失败"}：${doses.message}",
+                tone = RunNoteBannerTone.Error,
                 actionLabel = "重试",
                 onAction = actions.onRetry,
                 modifier = Modifier.testTag("medications_doses_failed"),
@@ -253,7 +252,6 @@ private fun DosesSection(state: MedicationsUiState, actions: MedicationsActions)
                 }
                 if (doses.doses.isNotEmpty()) {
                     RunNoteCard(
-                        level = RunNoteSurfaceLevel.Low,
                         contentPadding = PaddingValues(),
                         modifier = Modifier.testTag("medications_dose_list"),
                     ) {
@@ -291,6 +289,7 @@ private fun DoseRow(state: MedicationsUiState, dose: Dose, effects: List<String>
             .padding(start = spacing.space4, top = spacing.space2, end = spacing.space1, bottom = spacing.space2)
             .testTag("medications_dose_${dose.id}"),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.space2),
     ) {
         Column(
             modifier = Modifier.weight(1f),
@@ -310,21 +309,26 @@ private fun DoseRow(state: MedicationsUiState, dose: Dose, effects: List<String>
             }
             DoseEffectTags(dose.id, effects, enabled = !state.busy)
         }
-        RunNoteIconAction(
-            iconRes = R.drawable.ic_rn_edit,
-            contentDescription = "编辑 ${dose.medicationName} $time 的服药记录",
-            onClick = { actions.onEditDose(dose.id) },
-            enabled = !state.busy,
-            modifier = Modifier.testTag("medications_dose_edit"),
-        )
-        RunNoteIconAction(
-            iconRes = R.drawable.ic_rn_delete,
-            contentDescription = "删除 ${dose.medicationName} $time 的服药记录",
-            onClick = { actions.onDeleteDose(dose.id) },
-            enabled = !state.busy,
-            tint = RunNoteTheme.fixed.error,
-            modifier = Modifier.testTag("medications_dose_delete"),
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.space2),
+        ) {
+            RunNoteIconAction(
+                iconRes = R.drawable.ic_rn_edit,
+                contentDescription = "编辑 ${dose.medicationName} $time 的服药记录",
+                onClick = { actions.onEditDose(dose.id) },
+                enabled = !state.busy,
+                modifier = Modifier.testTag("medications_dose_edit"),
+            )
+            RunNoteIconAction(
+                iconRes = R.drawable.ic_rn_delete,
+                contentDescription = "删除 ${dose.medicationName} $time 的服药记录",
+                onClick = { actions.onDeleteDose(dose.id) },
+                enabled = !state.busy,
+                tint = RunNoteTheme.fixed.error,
+                modifier = Modifier.testTag("medications_dose_delete"),
+            )
+        }
     }
 }
 
@@ -347,9 +351,9 @@ private fun MedicineListSection(state: MedicationsUiState, actions: MedicationsA
         )
         when (val list = state.medications) {
             MedicationListState.Loading -> RunNoteSkeletonBlock(lineCount = 5, modifier = Modifier.testTag("medications_loading"))
-            is MedicationListState.Failed -> RunNoteErrorState(
-                title = if (list.offline) "暂时无法连接服务器" else "读取药物失败",
-                description = list.message,
+            is MedicationListState.Failed -> RunNoteInlineBanner(
+                message = "${if (list.offline) "暂时无法连接服务器" else "读取药物失败"}：${list.message}",
+                tone = RunNoteBannerTone.Error,
                 actionLabel = "重试",
                 onAction = actions.onRetry,
                 modifier = Modifier.testTag("medications_failed"),
@@ -386,7 +390,6 @@ private fun MedicineItem(state: MedicationsUiState, med: Medication, actions: Me
     val usual = MedicationText.pills(med.defaultPills ?: BigDecimal.ONE, med.countUnit)
     val enabled = !state.busy
     RunNoteCard(
-        level = RunNoteSurfaceLevel.Low,
         contentPadding = PaddingValues(start = spacing.space4, top = spacing.space2, end = spacing.space1, bottom = spacing.space4),
         modifier = Modifier.testTag("medication_${med.id}"),
     ) {
@@ -471,6 +474,9 @@ private fun ItemButton(text: String, spoken: String, tag: String, enabled: Boole
 @Composable
 private fun MedicineMenu(med: Medication, enabled: Boolean, actions: MedicationsActions) {
     var open by rememberSaveable(med.id) { mutableStateOf(false) }
+    LaunchedEffect(enabled) {
+        if (!enabled) open = false
+    }
     Box {
         RunNoteIconAction(
             iconRes = R.drawable.ic_rn_more_vert,
