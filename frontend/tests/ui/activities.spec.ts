@@ -144,7 +144,7 @@ test('successful imports update the persistent sidebar distance while keeping a 
   await loginRunner(page);
   await page.goto('/settings');
   const goal = await openGoalPanel(page);
-  await expect(goal.locator('.goal-distance strong')).toHaveText('5 km');
+  await expect(goal.locator('.goal-distance strong')).toHaveText('5.0 km');
   await goal.getByRole('button', { name: '设置', exact: true }).click();
   await goal.getByLabel('目标距离（km）', { exact: true }).fill('42');
   await page.getByRole('navigation').getByRole('link', { name: '跑步记录', exact: true }).click();
@@ -155,7 +155,7 @@ test('successful imports update the persistent sidebar distance while keeping a 
   await page.getByRole('button', { name: '导入 GPX', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: '导入成功。' })).toBeVisible();
   await openGoalPanel(page);
-  await expect(goal.locator('.goal-distance strong')).toHaveText('8 km');
+  await expect(goal.locator('.goal-distance strong')).toHaveText('8.0 km');
   await expect(goal.getByLabel('目标距离（km）', { exact: true })).toHaveValue('42');
   expect(summaryReads).toBe(2);
 });
