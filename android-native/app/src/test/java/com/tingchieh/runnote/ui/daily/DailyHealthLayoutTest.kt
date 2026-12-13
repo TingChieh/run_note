@@ -133,8 +133,8 @@ class DailyHealthLayoutTest {
         // 40dp visible icon container, 48dp touch target via minimumInteractiveComponentSize.
         compose.onNodeWithTag("wellbeing_editor_close").assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
         val controls = listOf(
-            "wellbeing_sleep_apply", "wellbeing_sleep_hours_pick", "wellbeing_sleep_hours_clear",
-            "wellbeing_sleep_wakeups_minus", "wellbeing_sleep_wakeups_plus", "wellbeing_sleep_wakeups_clear",
+            "wellbeing_sleep_apply", "wellbeing_sleep_hours", "wellbeing_sleep_hours_clear",
+            "wellbeing_sleep_wakeups", "wellbeing_sleep_wakeups_clear",
             "wellbeing_note", "wellbeing_save",
         )
         controls.forEach { tag ->
@@ -142,15 +142,15 @@ class DailyHealthLayoutTest {
             val bounds = bounds(tag)
             assertTrue("$tag stays inside the width", bounds.left >= 0.dp && bounds.right <= sheetWidth)
         }
-        // Rating steppers wrap under their label at 200% and stay inside the sheet.
-        listOf("mood", "functioning").forEach { key ->
-            listOf("minus", "plus", "clear").filter { it != "clear" || key == "mood" }.forEach { part ->
-                val tag = "wellbeing_rating_${key}_$part"
-                compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
-                val b = bounds(tag)
-                assertTrue("$tag stays inside the width", b.left >= 0.dp && b.right <= sheetWidth)
-            }
+        // At 200% the tiles drop to one column; every dial and its × stay inside the sheet.
+        listOf("wellbeing_rating_mood", "wellbeing_rating_mood_clear", "wellbeing_rating_functioning").forEach { tag ->
+            compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
+            val b = bounds(tag)
+            assertTrue("$tag stays inside the width", b.left >= 0.dp && b.right <= sheetWidth)
         }
+        val mood = bounds("wellbeing_tile_mood")
+        val anxiety = bounds("wellbeing_tile_anxiety")
+        assertTrue("one tile per row at 200%: $mood / $anxiety", anxiety.top >= mood.bottom)
     }
 
     @Test

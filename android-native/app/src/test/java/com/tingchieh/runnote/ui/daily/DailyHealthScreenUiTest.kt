@@ -1,6 +1,12 @@
 package com.tingchieh.runnote.ui.daily
 
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import org.robolectric.shadows.ShadowDialog
@@ -114,6 +120,17 @@ class DailyHealthScreenUiTest {
         compose.waitForIdle()
     }
 
+    private fun assertDial(tag: String, state: String) {
+        compose.onNodeWithTag(tag).performScrollTo()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, state))
+    }
+
+    /** Turns a dial the way TalkBack's volume keys and swipes do. */
+    private fun setDial(tag: String, value: Float) {
+        compose.onNodeWithTag(tag).performScrollTo().performSemanticsAction(SemanticsActions.SetProgress) { it(value) }
+        compose.waitForIdle()
+    }
+
     private fun pressSystemBack() {
         compose.runOnUiThread {
             (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed()
@@ -163,8 +180,8 @@ class DailyHealthScreenUiTest {
             .assertShows("6 小时 52 分")
         compose.onNodeWithTag("wellbeing_sleep_hint").assertShows("参考质量 9/10")
         compose.onNodeWithTag("wellbeing_sleep_hint").assertShows("夜醒 1 次")
-        valueOf("wellbeing_sleep_hours").assertTextContains("未填写")
-        valueOf("wellbeing_sleep_wakeups").assertTextContains("未填写")
+        assertDial("wellbeing_sleep_hours", "未填写")
+        assertDial("wellbeing_sleep_wakeups", "未填写")
         tapInSheet("wellbeing_sleep_apply")
         assertEquals(listOf("apply_sleep:6.87/9/1"), calls)
 
@@ -207,20 +224,19 @@ class DailyHealthScreenUiTest {
     }
 
     @Test
-    fun ratingStepperAdjustsAndClears() {
+    fun ratingDialAdjustsAndClears() {
         show(dailyState())
         openEditor()
-        valueOf("wellbeing_rating_mood").assertTextContains("7")
-        valueOf("wellbeing_rating_energy").assertTextContains("未填写")
+        assertDial("wellbeing_rating_mood", "7/10")
+        assertDial("wellbeing_rating_energy", "未填写")
         compose.onNodeWithTag("wellbeing_rating_energy_clear").assertDoesNotExist()
-        tapInSheet("wellbeing_rating_mood_plus")
-        tapInSheet("wellbeing_rating_mood_minus")
+        setDial("wellbeing_rating_mood", 8f)
         tapInSheet("wellbeing_rating_mood_clear")
-        assertEquals(listOf("rating:mood=8", "rating:mood=6", "rating:mood=null"), calls)
+        assertEquals(listOf("rating:mood=8", "rating:mood=null"), calls)
     }
 
     @Test
-    fun aBlankRatingStartsAtTheMidpointAndTheEndsStop() {
+    fun aBlankDialStepsFromTheMidpointAndTheEndsStop() {
         val blank = emptyWellbeing()
         show(
             dailyState(
@@ -230,48 +246,116 @@ class DailyHealthScreenUiTest {
             ),
         )
         openEditor()
-        tapInSheet("wellbeing_rating_mood_plus")
-        tapInSheet("wellbeing_rating_sleep_quality_minus")
-        assertEquals(listOf("rating:mood=5", "rating:sleep_quality=5"), calls)
-        compose.onNodeWithTag("wellbeing_rating_anxiety_minus").performScrollTo().assertIsNotEnabled()
-        compose.onNodeWithTag("wellbeing_rating_anxiety_plus").assertIsEnabled()
-        compose.onNodeWithTag("wellbeing_rating_energy_plus").performScrollTo().assertIsNotEnabled()
-        compose.onNodeWithTag("wellbeing_rating_energy_minus").assertIsEnabled()
+        compose.onNodeWithTag("wellbeing_rating_mood").performScrollTo().assert(
+            SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo(5f, 0f..10f, 9)),
+        )
+        setDial("wellbeing_rating_anxiety", -1f)
+        setDial("wellbeing_rating_energy", 11f)
+        setDial("wellbeing_rating_sleep_quality", 6f)
+        assertEquals(listOf("rating:sleep_quality=6"), calls)
+    }
+
+    // Rendered outside the sheet: Robolectric does not route touches into the dialog window.
+    @Test
+    fun theRingTurnsUnderAFingerAndTheCentreIsLeftAlone() {
+        val value = mutableStateOf<Int?>(null)
+        compose.setContent {
+            RunNoteTheme {
+                WellbeingRatingDial(
+                    label = "开心程度",
+                    value = value.value,
+                    min = 0,
+                    max = 10,
+                    middle = 5,
+                    unit = "/10",
+                    tone = RunNoteTheme.fixed.wellbeingMood,
+                    enabled = true,
+                    onValue = { calls += "mood=$it"; value.value = it },
+                    modifier = Modifier.testTag("dial"),
+                )
+            }
+        }
+        compose.onNodeWithTag("dial").performTouchInput {
+            // Top of the ring is halfway round; the right-hand side is five-sixths round.
+            down(Offset(width / 2f, height * 0.12f))
+            moveTo(Offset(width * 0.88f, height / 2f))
+            up()
+        }
+        compose.waitForIdle()
+        assertEquals(listOf("mood=5", "mood=8"), calls)
+        calls.clear()
+        compose.onNodeWithTag("dial").performTouchInput { click(center) }
+        compose.waitForIdle()
+        assertEquals(emptyList<String>(), calls)
     }
 
     @Test
-    fun eachRatingIsOneCompactRowWithTouchSizedSteppers() {
+    fun theSleepRingsTurnHoursOutsideMinutesInsideAndTheTimeOpensThePicker() {
+        val minutes = mutableStateOf<Int?>(null)
+        compose.setContent {
+            RunNoteTheme {
+                WellbeingSleepDial(
+                    minutes = minutes.value,
+                    tone = RunNoteTheme.fixed.wellbeingSleep,
+                    enabled = true,
+                    onMinutes = { calls += "sleep=$it"; minutes.value = it },
+                    onPick = { calls += "pick" },
+                    modifier = Modifier.testTag("sleep"),
+                )
+            }
+        }
+        // Top of the outer ring: half of 14 hours. Top of the inner ring: half an hour.
+        compose.onNodeWithTag("sleep").performTouchInput { click(Offset(width / 2f, height * 0.1f)) }
+        compose.waitForIdle()
+        compose.onNodeWithTag("sleep").performTouchInput { click(Offset(width / 2f, height * 0.27f)) }
+        compose.waitForIdle()
+        compose.onNodeWithTag("sleep").performTouchInput { click(center) }
+        compose.waitForIdle()
+        assertEquals(listOf("sleep=420", "sleep=450", "pick"), calls)
+        compose.onNodeWithTag("sleep")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "7 小时 30 分"))
+    }
+
+    @Test
+    fun eachMeasureIsATileTwoToARowWithATouchSizedClear() {
         show(dailyState())
         openEditor()
-        WellbeingRating.entries.forEach { rating ->
-            val tag = "wellbeing_rating_${rating.wire}"
-            compose.onNodeWithTag(tag).performScrollTo()
-            val row = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot()
-            assertTrue("$tag stays one compact row (${row.bottom - row.top})", row.bottom - row.top <= 72.dp)
-            compose.onNodeWithTag("${tag}_minus").assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
-            compose.onNodeWithTag("${tag}_plus").assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
-        }
+        val mood = compose.onNodeWithTag("wellbeing_tile_mood").performScrollTo().getUnclippedBoundsInRoot()
+        val anxiety = compose.onNodeWithTag("wellbeing_tile_anxiety").getUnclippedBoundsInRoot()
+        assertEquals(mood.top, anxiety.top)
+        assertTrue(anxiety.left >= mood.right)
+        compose.onNodeWithTag("wellbeing_rating_mood_clear").assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
+        listOf("wellbeing_tile_sleep_hours", "wellbeing_tile_sleep_quality", "wellbeing_tile_sleep_wakeups")
+            .forEach { compose.onNodeWithTag(it).performScrollTo().assertIsDisplayed() }
     }
 
     @Test
-    fun wakeUpStepperDistinguishesNoneFromUnanswered() {
+    fun wakeUpDialDistinguishesNoneFromUnanswered() {
         show(dailyState(wellbeing = emptyWellbeing()))
         openEditor()
         compose.onNodeWithTag("wellbeing_sleep_wakeups_clear").assertDoesNotExist()
-        tapInSheet("wellbeing_sleep_wakeups_minus")
-        tapInSheet("wellbeing_sleep_wakeups_plus")
-        assertEquals(listOf("wakeups:0", "wakeups:1"), calls)
+        setDial("wellbeing_sleep_wakeups", 0f)
+        assertEquals(listOf("wakeups:0"), calls)
+    }
+
+    @Test
+    fun noWakeUpsIsAnAnswerThatCanBeCleared() {
+        val blank = emptyWellbeing()
+        show(dailyState(wellbeing = blank.copy(form = blank.form.copy(sleepWakeups = 0))))
+        openEditor()
+        assertDial("wellbeing_sleep_wakeups", "0次")
+        compose.onNodeWithTag("wellbeing_sleep_wakeups_clear").assertExists()
     }
 
     @Test
     fun sleepDurationIsPickedInPlaceInsideTheSameSheet() {
         show(dailyState(wellbeing = emptyWellbeing()))
         openEditor()
-        tapInSheet("wellbeing_sleep_hours_pick")
+        tapInSheet("wellbeing_sleep_hours")
         // The wheel replaces the form inside the one sheet: no second sheet is stacked.
         compose.onAllNodesWithTag("wellbeing_editor_sheet").assertCountEquals(1)
         compose.onNodeWithTag("sleep_picker").assertExists()
-        compose.onNodeWithTag("wellbeing_sleep_hours_pick").assertDoesNotExist()
+        compose.onNodeWithTag("wellbeing_sleep_hours").assertDoesNotExist()
         valueOf("sleep_picker_hours").assertTextContains("7 小时")
         compose.onNodeWithTag("sleep_preset_450").performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
@@ -280,21 +364,21 @@ class DailyHealthScreenUiTest {
         compose.waitForIdle()
         assertEquals(listOf("sleep:7.5"), calls)
         compose.onNodeWithTag("sleep_picker").assertDoesNotExist()
-        compose.onNodeWithTag("wellbeing_sleep_hours_pick").assertExists()
+        compose.onNodeWithTag("wellbeing_sleep_hours").assertExists()
     }
 
     @Test
     fun systemBackOnTheSleepStepReturnsToTheFormAndKeepsTheSheetOpen() {
         show(dailyState(wellbeing = emptyWellbeing()))
         openEditor()
-        tapInSheet("wellbeing_sleep_hours_pick")
+        tapInSheet("wellbeing_sleep_hours")
         compose.onNodeWithTag("sleep_picker").assertExists()
         pressSystemBack()
         compose.onNodeWithTag("sleep_picker").assertDoesNotExist()
         compose.onNodeWithTag("wellbeing_editor_sheet").assertExists()
-        compose.onNodeWithTag("wellbeing_sleep_hours_pick").assertExists()
+        compose.onNodeWithTag("wellbeing_sleep_hours").assertExists()
         // The on-screen back arrow does the same.
-        tapInSheet("wellbeing_sleep_hours_pick")
+        tapInSheet("wellbeing_sleep_hours")
         tapInSheet("sleep_picker_back", scroll = false)
         compose.onNodeWithTag("wellbeing_editor_sheet").assertExists()
         compose.onNodeWithTag("sleep_picker").assertDoesNotExist()
@@ -305,13 +389,17 @@ class DailyHealthScreenUiTest {
     fun savedSleepDurationReadsInHoursAndRepickingItChangesNothing() {
         show(dailyState())
         openEditor()
-        valueOf("wellbeing_sleep_hours").assertTextContains("7 小时 30 分")
-        tapInSheet("wellbeing_sleep_hours_pick")
+        assertDial("wellbeing_sleep_hours", "7 小时 30 分")
+        tapInSheet("wellbeing_sleep_hours")
         compose.onNodeWithTag("sleep_picker_confirm").performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
         assertEquals(emptyList<String>(), calls)
         tapInSheet("wellbeing_sleep_hours_clear")
         assertEquals(listOf("sleep:"), calls)
+        calls.clear()
+        // Assistive steps move the whole duration in minutes.
+        setDial("wellbeing_sleep_hours", 455f)
+        assertEquals(listOf("sleep:7.58"), calls)
     }
 
     @Test
@@ -319,7 +407,7 @@ class DailyHealthScreenUiTest {
         val editing = emptyWellbeing()
         show(dailyState(wellbeing = editing.copy(form = editing.form.copy(sleepHours = "23.5"))))
         openEditor()
-        tapInSheet("wellbeing_sleep_hours_pick")
+        tapInSheet("wellbeing_sleep_hours")
         compose.onNodeWithTag("sleep_picker_hours_plus").performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
         valueOf("sleep_picker_hours").assertTextContains("24 小时")
@@ -423,7 +511,7 @@ class DailyHealthScreenUiTest {
             }
         }
         openEditor()
-        tapInSheet("wellbeing_rating_energy_plus")
+        setDial("wellbeing_rating_energy", 5f)
         tapInSheet("wellbeing_editor_close", scroll = false)
         compose.onNodeWithTag("wellbeing_editor_sheet").assertDoesNotExist()
         compose.onNodeWithTag("wellbeing_status").assertTextContains("有草稿")
@@ -432,8 +520,7 @@ class DailyHealthScreenUiTest {
         compose.onNodeWithTag("wellbeing_open_editor").assertTextContains("继续编辑草稿")
         // Reopening resumes the same draft.
         openEditor()
-        compose.onNodeWithTag("wellbeing_rating_energy").performScrollTo()
-        valueOf("wellbeing_rating_energy").assertTextContains("5")
+        assertDial("wellbeing_rating_energy", "5/10")
     }
 
     @Test
@@ -511,7 +598,7 @@ class DailyHealthScreenUiTest {
         compose.onNodeWithTag("wellbeing_status").assertTextContains("保存失败")
         compose.onNodeWithTag("wellbeing_alert").performScrollTo().assertShows("0 到 24 小时")
         openEditor()
-        compose.onNodeWithTag("wellbeing_sleep_hours").performScrollTo()
+        compose.onNodeWithTag("wellbeing_tile_sleep_hours").performScrollTo()
             .assertShows("睡眠时长需在 0 到 24 小时之间")
     }
 
@@ -694,16 +781,16 @@ class DailyHealthScreenUiTest {
         show(dailyState())
         openEditor()
         compose.onNodeWithTag("wellbeing_rating_mood").performScrollTo()
-        compose.onNodeWithTag("wellbeing_rating_mood_plus")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("增加开心程度")))
-        compose.onNodeWithTag("wellbeing_rating_mood_minus")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("减少开心程度")))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("开心程度")))
         compose.onNodeWithTag("wellbeing_rating_mood_clear")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("清除开心程度")))
-        compose.onNodeWithText("0 很不开心 · 10 非常开心").assertExists()
-        valueOf("wellbeing_rating_energy").assertTextContains("未填写")
-        compose.onNodeWithTag("wellbeing_sleep_wakeups_plus").performScrollTo()
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("增加夜间醒来")))
+        compose.onNodeWithText("很不开心").assertExists()
+        compose.onNodeWithText("非常开心").assertExists()
+        assertDial("wellbeing_rating_energy", "未填写")
+        compose.onNodeWithTag("wellbeing_sleep_wakeups").performScrollTo()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("夜间醒来次数")))
+        compose.onNodeWithTag("wellbeing_sleep_hours").performScrollTo()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("睡眠时长")))
         compose.onNodeWithTag("wellbeing_sleep_hours_clear").performScrollTo()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("清除睡眠时长")))
         compose.onNodeWithTag("wellbeing_editor_close")

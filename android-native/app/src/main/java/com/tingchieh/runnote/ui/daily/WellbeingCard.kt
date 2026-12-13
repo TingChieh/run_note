@@ -7,13 +7,15 @@ import androidx.compose.foundation.gestures.snapping.SnapPosition
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
@@ -29,7 +31,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
@@ -54,9 +55,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -72,13 +71,11 @@ import com.tingchieh.runnote.ui.components.RunNoteButton
 import com.tingchieh.runnote.ui.components.RunNoteButtonEmphasis
 import com.tingchieh.runnote.ui.components.RunNoteCard
 import com.tingchieh.runnote.ui.components.RunNoteCardDefaults
-import com.tingchieh.runnote.ui.components.RunNoteDivider
 import com.tingchieh.runnote.ui.components.RunNoteEmptyState
 import com.tingchieh.runnote.ui.components.RunNoteErrorState
 import com.tingchieh.runnote.ui.components.RunNoteFilterChip
 import com.tingchieh.runnote.ui.components.RunNoteIconAction
 import com.tingchieh.runnote.ui.components.RunNoteInlineBanner
-import com.tingchieh.runnote.ui.components.RunNoteSectionHeader
 import com.tingchieh.runnote.ui.components.RunNoteSheetDefaults
 import com.tingchieh.runnote.ui.components.RunNoteSkeletonBlock
 import com.tingchieh.runnote.ui.components.RunNoteTextField
@@ -94,7 +91,6 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 
-private const val NOT_ANSWERED = "未填写"
 
 internal data class HealthSleepSuggestion(
     val sleepHoursText: String?,
@@ -631,48 +627,16 @@ private fun WellbeingFormFields(
         }
     }
 
-    // Group 1: Sleep (duration, night wakeups, quality).
-    RunNoteSectionHeader(title = "睡眠", compact = true)
-    SleepDurationRow(
-        text = state.form.sleepHours,
-        error = state.fieldErrors[WellbeingField.SLEEP_HOURS],
-        enabled = enabled,
-        onPick = onPickSleep,
-        onChange = actions.onSleepHours,
-    )
-    RunNoteDivider()
-    WakeupsRow(
-        value = state.form.sleepWakeups,
-        error = state.fieldErrors[WellbeingField.SLEEP_WAKEUPS],
-        enabled = enabled,
-        onChange = actions.onSleepWakeups,
-    )
-    RunNoteDivider()
-    RatingStepperRow(
-        rating = WellbeingRating.SLEEP_QUALITY,
-        value = state.form.rating(WellbeingRating.SLEEP_QUALITY),
-        enabled = enabled,
-        onChange = { actions.onRating(WellbeingRating.SLEEP_QUALITY, it) },
-    )
-
-    // Group 2: Subjective daily mood & energy ratings.
-    RunNoteSectionHeader(title = "身心状态", compact = true)
+    // One tile per measure, in the Web journal's order: the five day ratings, then sleep.
     state.fieldErrors[WellbeingField.RATINGS]?.let { FieldError(it) }
-    val moodRatings = WellbeingRating.entries.filter { it != WellbeingRating.SLEEP_QUALITY }
-    moodRatings.forEachIndexed { index, rating ->
-        RatingStepperRow(
-            rating = rating,
-            value = state.form.rating(rating),
-            enabled = enabled,
-            onChange = { actions.onRating(rating, it) },
-        )
-        if (index < moodRatings.lastIndex) {
-            RunNoteDivider()
-        }
-    }
+    WellbeingTileGrid(
+        state = state,
+        enabled = enabled,
+        actions = actions,
+        onPickSleep = onPickSleep,
+    )
 
-    // Group 3: Note.
-    RunNoteSectionHeader(title = "当日备注", compact = true)
+    // Note.
     val noteLength = WellbeingValidation.noteLength(state.form.note.trim())
     RunNoteTextField(
         value = state.form.note,
@@ -752,6 +716,142 @@ private fun WellbeingFormFields(
                 )
             }
         }
+    }
+}
+
+/**
+ * The day's measures as a grid of journal tiles (two to a row on a phone, three on a wide sheet,
+ * one at large font scales), each row as tall as its tallest tile.
+ */
+@Composable
+private fun WellbeingTileGrid(
+    state: WellbeingSectionState.Editing,
+    enabled: Boolean,
+    actions: DailyHealthActions,
+    onPickSleep: () -> Unit,
+) {
+    val fixed = RunNoteTheme.fixed
+    val form = state.form
+    val tiles = buildList<@Composable (Modifier) -> Unit> {
+        WellbeingRating.entries.filter { it != WellbeingRating.SLEEP_QUALITY }.forEach { rating ->
+            add { modifier -> RatingTile(rating, form.rating(rating), enabled, modifier) { actions.onRating(rating, it) } }
+        }
+        add { modifier ->
+            val minutes = WellbeingValidation.sleepMinutes(form.sleepHours)
+            WellbeingTile(
+                tone = fixed.wellbeingSleep,
+                iconRes = R.drawable.ic_rn_well_sleep,
+                title = "睡眠时长",
+                clearLabel = if (form.sleepHours.isNotBlank()) "清除睡眠时长" else null,
+                clearTag = "wellbeing_sleep_hours_clear",
+                enabled = enabled,
+                onClear = { actions.onSleepHours("") },
+                modifier = modifier.testTag("wellbeing_tile_sleep_hours"),
+            ) {
+                WellbeingSleepDial(
+                    minutes = minutes,
+                    tone = fixed.wellbeingSleep,
+                    enabled = enabled,
+                    onMinutes = { actions.onSleepHours(WellbeingValidation.sleepHoursText(it)) },
+                    onPick = onPickSleep,
+                    modifier = Modifier.testTag("wellbeing_sleep_hours"),
+                )
+                state.fieldErrors[WellbeingField.SLEEP_HOURS]?.let { FieldError(it) }
+            }
+        }
+        add { modifier ->
+            RatingTile(WellbeingRating.SLEEP_QUALITY, form.rating(WellbeingRating.SLEEP_QUALITY), enabled, modifier) {
+                actions.onRating(WellbeingRating.SLEEP_QUALITY, it)
+            }
+        }
+        add { modifier ->
+            WellbeingTile(
+                tone = fixed.wellbeingWakeups,
+                iconRes = R.drawable.ic_rn_well_wakeups,
+                title = "夜间醒来",
+                clearLabel = if (form.sleepWakeups != null) "清除夜间醒来次数" else null,
+                clearTag = "wellbeing_sleep_wakeups_clear",
+                enabled = enabled,
+                onClear = { actions.onSleepWakeups(null) },
+                modifier = modifier.testTag("wellbeing_tile_sleep_wakeups"),
+            ) {
+                WellbeingRatingDial(
+                    label = "夜间醒来次数",
+                    value = form.sleepWakeups,
+                    min = WellbeingLimits.WAKEUPS_MIN,
+                    max = WellbeingLimits.WAKEUPS_MAX,
+                    middle = WAKEUPS_MIDDLE,
+                    unit = "次",
+                    tone = fixed.wellbeingWakeups,
+                    enabled = enabled,
+                    onValue = { actions.onSleepWakeups(it) },
+                    modifier = Modifier.testTag("wellbeing_sleep_wakeups"),
+                )
+                DialEnds(low = "整晚没醒", high = "醒来很多次")
+                state.fieldErrors[WellbeingField.SLEEP_WAKEUPS]?.let { FieldError(it) }
+            }
+        }
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val largeFont = LocalDensity.current.fontScale >= RunNoteTheme.androidTypography.METRIC_MAX_FONT_SCALE
+        val columns = when {
+            largeFont -> 1
+            maxWidth >= RunNoteTheme.dimens.windowWidthMediumMin -> 3
+            else -> 2
+        }
+        val gap = RunNoteTheme.androidSpacing.space3
+        Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+            tiles.chunked(columns).forEach { row ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(gap),
+                ) {
+                    row.forEach { tile -> tile(Modifier.weight(1f).fillMaxHeight()) }
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+    }
+}
+
+private const val WAKEUPS_MIDDLE = 2
+
+/** One 0–10 rating tile: the measure's ring and glyph, its dial and what the two ends mean. */
+@Composable
+private fun RatingTile(
+    rating: WellbeingRating,
+    value: Int?,
+    enabled: Boolean,
+    modifier: Modifier,
+    onChange: (Int?) -> Unit,
+) {
+    val tone = ratingColor(rating)
+    WellbeingTile(
+        tone = tone,
+        iconRes = rating.iconRes(),
+        title = rating.label,
+        clearLabel = if (value != null) "清除${rating.label}" else null,
+        clearTag = "wellbeing_rating_${rating.wire}_clear",
+        enabled = enabled,
+        onClear = { onChange(null) },
+        modifier = modifier.testTag("wellbeing_tile_${rating.wire}"),
+    ) {
+        WellbeingRatingDial(
+            label = rating.label,
+            value = value,
+            min = WellbeingLimits.RATING_MIN,
+            max = WellbeingLimits.RATING_MAX,
+            middle = (WellbeingLimits.RATING_MIN + WellbeingLimits.RATING_MAX) / 2,
+            unit = "/${WellbeingLimits.RATING_MAX}",
+            tone = tone,
+            enabled = enabled,
+            onValue = { onChange(it) },
+            modifier = Modifier.testTag("wellbeing_rating_${rating.wire}"),
+        )
+        DialEnds(low = rating.low, high = rating.high)
     }
 }
 
@@ -853,261 +953,6 @@ private fun FieldError(message: String) {
         color = RunNoteTheme.fixed.error,
         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
     )
-}
-
-/** A blank rating starts at the scale midpoint, so any score is at most five taps away. */
-private const val RATING_START = (WellbeingLimits.RATING_MIN + WellbeingLimits.RATING_MAX) / 2
-
-/** 0–10 rating as a `− 7 +` stepper with its scale anchors as a caption. */
-@Composable
-private fun RatingStepperRow(
-    rating: WellbeingRating,
-    value: Int?,
-    enabled: Boolean,
-    onChange: (Int?) -> Unit,
-) {
-    StepperRow(
-        tag = "wellbeing_rating_${rating.wire}",
-        label = rating.label,
-        caption = "${WellbeingLimits.RATING_MIN} ${rating.low} · ${WellbeingLimits.RATING_MAX} ${rating.high}",
-        dotColor = ratingColor(rating),
-        valueText = value?.toString() ?: NOT_ANSWERED,
-        hasValue = value != null,
-        canDecrease = enabled && value != WellbeingLimits.RATING_MIN,
-        canIncrease = enabled && value != WellbeingLimits.RATING_MAX,
-        enabled = enabled,
-        onDecrease = { onChange(value?.minus(1) ?: RATING_START) },
-        onIncrease = { onChange(value?.plus(1) ?: RATING_START) },
-        onClear = { onChange(null) },
-        error = null,
-    )
-}
-
-/** Night wake-ups: blank, then 0 ("none") or more. */
-@Composable
-private fun WakeupsRow(
-    value: Int?,
-    error: String?,
-    enabled: Boolean,
-    onChange: (Int?) -> Unit,
-) {
-    StepperRow(
-        tag = "wellbeing_sleep_wakeups",
-        label = "夜间醒来",
-        caption = null,
-        dotColor = null,
-        valueText = value?.let { "$it 次" } ?: NOT_ANSWERED,
-        hasValue = value != null,
-        canDecrease = enabled && value != WellbeingLimits.WAKEUPS_MIN,
-        canIncrease = enabled && value != WellbeingLimits.WAKEUPS_MAX,
-        enabled = enabled,
-        onDecrease = { onChange(value?.minus(1) ?: WellbeingLimits.WAKEUPS_MIN) },
-        onIncrease = { onChange(value?.plus(1) ?: 1) },
-        onClear = { onChange(null) },
-        error = error,
-    )
-}
-
-/**
- * One check-in row: optional dot, label and scale caption on the left, then a × clear (once
- * answered) and the `− value +` pill pinned to the right edge so pills line up across rows.
- * At large font scales the controls wrap under the label.
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun StepperRow(
-    tag: String,
-    label: String,
-    caption: String?,
-    dotColor: Color?,
-    valueText: String,
-    hasValue: Boolean,
-    canDecrease: Boolean,
-    canIncrease: Boolean,
-    enabled: Boolean,
-    onDecrease: () -> Unit,
-    onIncrease: () -> Unit,
-    onClear: () -> Unit,
-    error: String?,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val stacked = LocalDensity.current.fontScale >= RunNoteTheme.androidTypography.METRIC_MAX_FONT_SCALE
-    // Caption lines up with the label text, past the 8dp dot and its 8dp gap.
-    val captionModifier = if (dotColor != null) Modifier.padding(start = RunNoteTheme.androidSpacing.space4) else Modifier
-
-    val labelBlock: @Composable (Modifier) -> Unit = { blockModifier ->
-        Column(modifier = blockModifier, verticalArrangement = Arrangement.spacedBy(RunNoteTheme.borders.rule)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
-            ) {
-                if (dotColor != null) {
-                    Box(
-                        modifier = Modifier
-                            .size(RunNoteTheme.androidSpacing.space2)
-                            .background(dotColor, RunNoteTheme.androidShapes.full),
-                    )
-                }
-                Text(text = label, style = MaterialTheme.typography.titleSmall, color = scheme.onSurface)
-            }
-            caption?.let { CaptionText(it, captionModifier) }
-        }
-    }
-    val clearButton: @Composable () -> Unit = {
-        if (hasValue) ClearAction(label = label, enabled = enabled, onClear = onClear, tag = "${tag}_clear")
-    }
-    val pill: @Composable () -> Unit = {
-        Surface(
-            shape = RunNoteTheme.androidShapes.full,
-            color = RunNoteCardDefaults.wellColor(),
-            contentColor = scheme.onSurface,
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                RunNoteIconAction(
-                    iconRes = R.drawable.ic_rn_minus,
-                    contentDescription = "减少$label",
-                    onClick = onDecrease,
-                    enabled = canDecrease,
-                    tint = scheme.onSurface,
-                    modifier = Modifier.testTag("${tag}_minus"),
-                )
-                Text(
-                    text = valueText,
-                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                    color = if (hasValue) scheme.primary else scheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .defaultMinSize(minWidth = RunNoteTheme.androidSpacing.space10)
-                        .testTag("${tag}_value"),
-                )
-                RunNoteIconAction(
-                    iconRes = R.drawable.ic_rn_plus,
-                    contentDescription = "增加$label",
-                    onClick = onIncrease,
-                    enabled = canIncrease,
-                    tint = scheme.onSurface,
-                    modifier = Modifier.testTag("${tag}_plus"),
-                )
-            }
-        }
-    }
-
-    Column(
-        modifier = Modifier.fillMaxWidth().testTag(tag),
-        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
-    ) {
-        if (stacked) {
-            labelBlock(Modifier.fillMaxWidth())
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
-                itemVerticalAlignment = Alignment.CenterVertically,
-            ) {
-                pill()
-                clearButton()
-            }
-        } else {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = RunNoteTheme.dimens.touchMin),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
-            ) {
-                labelBlock(Modifier.weight(1f))
-                clearButton()
-                pill()
-            }
-        }
-        error?.let { FieldError(it) }
-    }
-}
-
-/** Compact × clear action shared by every check-in row (48dp touch, 40dp visible). */
-@Composable
-private fun ClearAction(label: String, enabled: Boolean, onClear: () -> Unit, tag: String) {
-    RunNoteIconAction(
-        iconRes = R.drawable.ic_rn_close,
-        contentDescription = "清除$label",
-        onClick = onClear,
-        enabled = enabled,
-        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.testTag(tag),
-    )
-}
-
-@Composable
-private fun CaptionText(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier,
-    )
-}
-
-/** Single tappable row for sleep duration; [onPick] switches the editor to its sleep step. */
-@Composable
-private fun SleepDurationRow(
-    text: String,
-    error: String?,
-    enabled: Boolean,
-    onPick: () -> Unit,
-    onChange: (String) -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val tag = "wellbeing_sleep_hours"
-    val label = "睡眠时长"
-    val minutes = WellbeingValidation.sleepMinutes(text)
-    val shown = when {
-        minutes != null -> durationLabel(minutes)
-        text.isBlank() -> NOT_ANSWERED
-        else -> "请重新选择"
-    }
-
-    Column(
-        modifier = Modifier.fillMaxWidth().testTag(tag),
-        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
-        ) {
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RunNoteTheme.androidShapes.small)
-                    .clickable(enabled = enabled, role = Role.Button, onClick = onPick)
-                    .defaultMinSize(minHeight = RunNoteTheme.dimens.touchMin)
-                    .padding(vertical = RunNoteTheme.androidSpacing.space2)
-                    .testTag("${tag}_pick")
-                    .semantics(mergeDescendants = true) {},
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = scheme.onSurface,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    text = shown,
-                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                    color = if (minutes != null) scheme.primary else scheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("${tag}_value"),
-                )
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_rn_chevron_right),
-                    contentDescription = null,
-                    tint = scheme.onSurfaceVariant,
-                    modifier = Modifier.size(RunNoteTheme.iconSizes.control),
-                )
-            }
-            if (text.isNotBlank()) ClearAction(label = label, enabled = enabled, onClear = { onChange("") }, tag = "${tag}_clear")
-        }
-        error?.let { FieldError(it) }
-    }
 }
 
 private const val MINUTE_STEP = 5
