@@ -904,6 +904,7 @@ fun CompanionShell(
                         lastSyncLabel = syncState?.let { formatSyncTime(it.lastSuccessAtMs) },
                         showFilterSheet = showActivitiesFilterSheet,
                         onDismissFilterSheet = { showActivitiesFilterSheet = false },
+                        onOpenFilters = { showActivitiesFilterSheet = true },
                         onDismissRefreshError = activitiesVm::dismissRefreshError,
                         externalSnackbarManaged = true,
                         scrollToTopTrigger = activitiesScrollToTopTrigger,

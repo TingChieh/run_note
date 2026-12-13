@@ -700,54 +700,34 @@ fun ActivityListRow(
                         }
                     }
 
-                    // Row 2: time + category + status icons (route, quality warning, non-private visibility)
-                    if (metaParts.isNotEmpty() || activity.hasRoute || hasQualityWarning || visibilityIconRes != null) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
-                        ) {
-                            if (metaParts.isNotEmpty()) {
-                                Text(
-                                    text = metaParts.joinToString(" · "),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = scheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
-                                )
-                            } else {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
-                            ActivityStatusIcons(
-                                activityId = activity.id,
-                                hasRoute = activity.hasRoute,
-                                hasQualityWarning = hasQualityWarning,
-                                visibilityIconRes = visibilityIconRes,
-                            )
-                        }
-                    }
-
-                    // Row 3: secondary metrics (duration + pace)
-                    CompositionLocalProvider(LocalDensity provides cappedMetricDensity) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
+                    // Row 2: duration · pace first (they must not be the part an ellipsis cuts), then
+                    // start time · category, and the status icons (route, quality, non-private visibility).
+                    val detailLine = buildList {
+                        add(durationVal)
+                        add(paceDisplay)
+                        addAll(metaParts)
+                    }.joinToString(" · ")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
+                    ) {
+                        CompositionLocalProvider(LocalDensity provides cappedMetricDensity) {
                             Text(
-                                text = durationVal,
-                                style = MaterialTheme.typography.bodyMedium,
+                                text = detailLine,
+                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                                 color = scheme.onSurfaceVariant,
                                 maxLines = 1,
-                            )
-                            Text(
-                                text = paceDisplay,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = scheme.onSurfaceVariant,
-                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
                             )
                         }
+                        ActivityStatusIcons(
+                            activityId = activity.id,
+                            hasRoute = activity.hasRoute,
+                            hasQualityWarning = hasQualityWarning,
+                            visibilityIconRes = visibilityIconRes,
+                        )
                     }
                 }
             }

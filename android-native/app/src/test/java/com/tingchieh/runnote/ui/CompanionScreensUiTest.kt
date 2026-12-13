@@ -1210,6 +1210,7 @@ class CompanionScreensUiTest {
     fun recordsFilterChipsMonthPickerIconsTalkBackAndNoDeadControls() {
         var selectedCategory: String? = null
         var selectedMonth: ActivitiesMonthFilter = ActivitiesMonthFilter.All
+        var sheetOpen by mutableStateOf(false)
         val publicWarningRun = sampleActivity1().copy(
             visibility = ActivityVisibility.PUBLIC,
             temporalQuality = TemporalQuality.INCOMPLETE,
@@ -1243,12 +1244,15 @@ class CompanionScreensUiTest {
                     onSelectMonth = { selectedMonth = it },
                     onLoadMore = {},
                     onActivityClick = {},
+                    showFilterSheet = sheetOpen,
+                    onDismissFilterSheet = { sheetOpen = false },
                 )
             }
         }
 
-        // Result count reflects API total (25), not just 2 loaded rows
-        composeRule.onNodeWithTag("activities_result_count").assertTextEquals("共 25 次")
+        // Without a filter there is no count line: the month headers and the list end carry it
+        composeRule.onNodeWithTag("activities_filter_section").assertDoesNotExist()
+        composeRule.onNodeWithTag("activities_result_count").assertDoesNotExist()
 
         // Sticky month header uses statistics/calendar total when available
         composeRule.onNodeWithTag("month_header_2026-10").assertIsDisplayed()
@@ -1276,14 +1280,15 @@ class CompanionScreensUiTest {
         assertTrue("TalkBack must include pace: $desc", desc.contains("5:53 每公里"))
         assertTrue("TalkBack must include quality warning: $desc", desc.contains("数据质量提示"))
 
-        // Filter chip clicks
-        composeRule.onNodeWithTag("category_chip_长距离").performClick()
+        // Filters are chosen in the sheet behind the top-bar action
+        composeRule.runOnIdle { sheetOpen = true }
+        composeRule.onNodeWithTag("filter_sheet_category_长距离").performSemanticsAction(SemanticsActions.OnClick)
         assertEquals("长距离", selectedCategory)
-        composeRule.onNodeWithTag("month_chip_last").performClick()
+        composeRule.onNodeWithTag("filter_sheet_month_last").performSemanticsAction(SemanticsActions.OnClick)
         assertEquals(ActivitiesMonthFilter.LastMonth, selectedMonth)
 
-        // Month picker opens, changes year, picks a month
-        composeRule.onNodeWithTag("month_chip_pick").performClick()
+        // Month picker opens from the sheet, changes year, picks a month
+        composeRule.onNodeWithTag("filter_sheet_month_pick").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.onNodeWithTag("month_picker_sheet").assertIsDisplayed()
         composeRule.onNodeWithTag("month_picker_prev_year")
             .assertHeightIsAtLeast(48.dp)
@@ -1375,8 +1380,10 @@ class CompanionScreensUiTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("records_filter_action").assertIsDisplayed()
 
-        // Select category "有氧" -> loads page 1 (20 of 25)
-        composeRule.onNodeWithTag("category_chip_有氧").performClick()
+        // Select category "有氧" in the filter sheet -> loads page 1 (20 of 25)
+        composeRule.onNodeWithTag("records_filter_action").performClick()
+        composeRule.onNodeWithTag("filter_sheet_category_有氧").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.onNodeWithTag("filter_sheet_done").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("category_chip_有氧").assertIsSelected()
 
@@ -1406,7 +1413,7 @@ class CompanionScreensUiTest {
             fetchesBeforeDetail,
             activitiesFetches,
         )
-        // Scrolling back to top confirms the category filter chip is still selected
+        // Scrolling back to top confirms the active category chip is still shown
         composeRule.onNode(hasScrollToNodeAction())
             .performScrollToNode(hasTestTag("activities_filter_section"))
         composeRule.onNodeWithTag("category_chip_有氧").assertIsSelected()
@@ -1495,6 +1502,7 @@ class CompanionScreensUiTest {
     @Config(sdk = [35], qualifiers = "w360dp-h540dp-xxhdpi")
     fun recordsMonthPickerScrollsOnShortScreenAt200PercentFont() {
         var pickedMonth: ActivitiesMonthFilter = ActivitiesMonthFilter.All
+        var sheetOpen by mutableStateOf(true)
         composeRule.setContent {
             val baseDensity = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(baseDensity.density, fontScale = 2.0f)) {
@@ -1513,12 +1521,14 @@ class CompanionScreensUiTest {
                         onSelectMonth = { pickedMonth = it },
                         onLoadMore = {},
                         onActivityClick = {},
+                        showFilterSheet = sheetOpen,
+                        onDismissFilterSheet = { sheetOpen = false },
                     )
                 }
             }
         }
 
-        composeRule.onNodeWithTag("month_chip_pick").performScrollTo().performClick()
+        composeRule.onNodeWithTag("filter_sheet_month_pick").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("month_picker_sheet").assertIsDisplayed()
         composeRule.onNodeWithTag("month_picker_scroll_body").assertExists()

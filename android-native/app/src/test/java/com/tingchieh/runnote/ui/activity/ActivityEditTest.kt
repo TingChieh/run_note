@@ -1325,9 +1325,11 @@ class ActivityEditTest {
         composeRule.onNodeWithTag("activities_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("activity_row_$actId1").assertDoesNotExist()
         composeRule.onNodeWithTag("activity_row_$actId2").assertIsDisplayed()
-        // P3-5: deleting the last activity in category "节奏" removes its stale filter chip
-        composeRule.onNodeWithTag("category_chip_节奏").assertDoesNotExist()
-        composeRule.onNodeWithTag("category_chip_有氧").assertExists()
+        // P3-5: deleting the last activity in category "节奏" removes its stale filter choice
+        composeRule.onNodeWithTag("records_filter_action").performClick()
+        composeRule.onNodeWithTag("filter_sheet_category_节奏").assertDoesNotExist()
+        composeRule.onNodeWithTag("filter_sheet_category_有氧").assertExists()
+        composeRule.onNodeWithTag("filter_sheet_done").performSemanticsAction(SemanticsActions.OnClick)
         assertTrue("Today summary should refresh after delete", repo.summaryCalls.get() > summaryBeforeDelete)
     }
 
