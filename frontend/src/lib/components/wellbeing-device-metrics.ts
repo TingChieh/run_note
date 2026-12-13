@@ -1,3 +1,4 @@
+import { dashboardDistance } from '#lib/api/dashboard-format.ts';
 import type { HealthDailySummaryRow } from '#lib/api/health-sync.ts';
 import { hoursText } from '#lib/api/wellbeing.ts';
 
@@ -15,7 +16,7 @@ const bpm = (value: number) => `${whole(value)} bpm`;
 /** Every metric the opt-in upload can carry, in reading order. */
 const METRICS: [keyof HealthDailySummaryRow, string, (value: number) => string][] = [
   ['steps', '步数', (v) => `${whole(v)} 步`],
-  ['distance_m', '距离', (v) => `${decimal(v / 1000)} km`],
+  ['distance_m', '距离', (v) => dashboardDistance(v)],
   ['active_calories_kcal', '活动热量', (v) => `${whole(v)} kcal`],
   ['avg_heart_rate_bpm', '平均心率', bpm],
   ['min_heart_rate_bpm', '最低心率', bpm],

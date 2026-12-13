@@ -133,7 +133,7 @@ export function buildWeekPunch(
         blocks = 0;
         showActiveDot = true;
         kind = 'active-nodist';
-        statusText = distanceM === 0 ? '有活动（0 公里）' : '有活动';
+        statusText = distanceM === 0 ? '有活动（0.0 公里）' : '有活动';
       }
     } else if (isToday) {
       kind = 'today-rest';

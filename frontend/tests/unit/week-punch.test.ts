@@ -85,6 +85,7 @@ describe('week-punch', () => {
       blocks: 0,
       showActiveDot: true,
       distanceM: 0,
+      ariaLabel: '2026-01-01 今天（周四）：有活动（0.0 公里）',
       isToday: true,
     });
   });

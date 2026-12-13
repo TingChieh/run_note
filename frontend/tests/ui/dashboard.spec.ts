@@ -517,7 +517,7 @@ test('punch chart distinguishes zero-distance activities, missing metrics, and e
   const janDist = distGroup.getByRole('button', { name: '1月，距离 0.0 km，1 次活动，里程 0.0 km', exact: true });
   await janDist.focus();
   await expect(janDist).toBeFocused();
-  await expect(readout).toContainText('0 km');
+  await expect(readout).toContainText('0.0 km');
   await expect(readout).not.toContainText('无记录');
   const febDist = distGroup.getByRole('button', { name: '2月，距离 无记录，0 次活动，里程 0.0 km', exact: true });
   await febDist.focus();

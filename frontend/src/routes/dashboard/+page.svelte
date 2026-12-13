@@ -319,8 +319,7 @@
     if (marathons >= 0.1) {
       parts.push(`等效 ${marathons >= 100 ? Math.round(marathons).toLocaleString('zh-CN') : marathons.toFixed(1)} 场全马`);
     }
-    const avgKm = distM / annual.activity_count / 1000;
-    parts.push(`单次均距 ${avgKm.toLocaleString('zh-CN', { maximumFractionDigits: 1 })} km`);
+    parts.push(`单次均距 ${dashboardDistance(distM / annual.activity_count)}`);
     return parts.join(' · ');
   });
 

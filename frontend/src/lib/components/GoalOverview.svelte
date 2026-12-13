@@ -94,6 +94,8 @@
   const comparisons = { year: '去年同期', month: '上月同期', week: '上周同期' };
   const periodCodes: Record<GoalPeriod, string> = { year: 'YTD', month: 'MTD', week: 'WTD' };
   const number = (value: number) => value.toLocaleString('zh-CN', { maximumFractionDigits: 1 });
+  const distanceNumber = (value: number) =>
+    value.toLocaleString('zh-CN', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
   function failed(cause: unknown) {
     if (cause instanceof ActivityError && cause.status === 401) {
@@ -337,7 +339,7 @@
         {/snippet}
         {#if card.editing || (!card.loading && card.current && totals)}
           <p class="goal-value">
-            <strong data-testid={`${card.period}-km`}>{totals ? number(totals.km) : '—'}</strong>{@render targetValue()}{#if !card.editing && pct !== null}<span class="goal-stamp-wrap"><Stamp variant="badge" tone={pct >= 100 ? 'mark' : 'primary'} value={pct >= 100 ? 'DONE' : `${Math.round(pct)}%`} /></span>{/if}
+            <strong data-testid={`${card.period}-km`}>{totals ? distanceNumber(totals.km) : '—'}</strong>{@render targetValue()}{#if !card.editing && pct !== null}<span class="goal-stamp-wrap"><Stamp variant="badge" tone={pct >= 100 ? 'mark' : 'primary'} value={pct >= 100 ? 'DONE' : `${Math.round(pct)}%`} /></span>{/if}
           </p>
         {/if}
         {#if card.loading}
@@ -358,7 +360,7 @@
             </span>
             {#if delta !== null}
               <span class="goal-comparison" class:down={delta < 0}>
-                {delta < 0 ? '−' : delta > 0 ? '+' : '±'}{number(Math.abs(delta))} km <span>比{comparisons[card.period]}</span>
+                {delta < 0 ? '−' : delta > 0 ? '+' : '±'}{distanceNumber(Math.abs(delta))} km <span>比{comparisons[card.period]}</span>
               </span>
             {/if}
           </div>

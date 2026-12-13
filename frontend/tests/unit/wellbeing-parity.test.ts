@@ -57,9 +57,12 @@ describe('uploaded daily health summaries', () => {
     const row = { ...empty, steps: 0, distance_m: '5230.00', sleep_minutes: 445, weight_kg: '61.50' };
     expect(deviceMetrics(row).map((m) => [m.label, m.value])).toEqual([
       ['步数', '0 步'],
-      ['距离', '5.23 km'],
+      ['距离', '5.2 km'],
       ['睡眠时长', '7 小时 25 分'],
       ['体重', '61.5 kg'],
+    ]);
+    expect(deviceMetrics({ ...empty, distance_m: 5000 }).map((m) => [m.label, m.value])).toEqual([
+      ['距离', '5.0 km'],
     ]);
     expect(deviceHeadline(row)).toBe('步数 0 步 · 睡眠时长 7 小时 25 分');
   });
