@@ -87,30 +87,7 @@ fun LoginScreen(
         ) {
             // Brand mark + page heading
             Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(RunNoteTheme.dimens.avatarVisualSize)
-                            .clip(RunNoteTheme.androidShapes.medium)
-                            .background(fixed.brand),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_runnote_glyph),
-                            contentDescription = null,
-                            tint = fixed.onBrand,
-                            modifier = Modifier.size(RunNoteTheme.dimens.navigationIconSize),
-                        )
-                    }
-                    Text(
-                        text = "RunNote",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = scheme.onSurface,
-                    )
-                }
+                RunNoteBrandRow()
 
                 Text(
                     text = "登录",
@@ -279,5 +256,36 @@ fun LoginScreen(
                 color = scheme.onSurfaceVariant,
             )
         }
+    }
+}
+
+/** The brand square and wordmark that open the signed-out screens. */
+@Composable
+internal fun RunNoteBrandRow(modifier: Modifier = Modifier) {
+    val fixed = RunNoteTheme.fixed
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(RunNoteTheme.dimens.avatarVisualSize)
+                .clip(RunNoteTheme.androidShapes.medium)
+                .background(fixed.brand),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(id = R.drawable.ic_runnote_glyph),
+                contentDescription = null,
+                tint = fixed.onBrand,
+                modifier = Modifier.size(RunNoteTheme.dimens.navigationIconSize),
+            )
+        }
+        Text(
+            text = "RunNote",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
     }
 }

@@ -69,8 +69,8 @@ fun WellbeingTrendChartCard(
     series: List<TrendDay>,
     modifier: Modifier = Modifier,
 ) {
-    val colors = RunNoteTheme.colors
     val fixed = RunNoteTheme.fixed
+    val scheme = MaterialTheme.colorScheme
     val spec = remember(kind) { WellbeingChartSpec.meta(kind) }
     val recordedCount = remember(kind, series) { WellbeingChartSpec.recordedDays(kind, series) }
     val empty = recordedCount == 0
@@ -80,34 +80,33 @@ fun WellbeingTrendChartCard(
 
     RunNoteCard(
         level = RunNoteSurfaceLevel.Low,
-        bordered = true,
         modifier = modifier.testTag("trends_card_${kind.wire}"),
     ) {
         Text(
             text = spec.title,
             style = MaterialTheme.typography.titleMedium,
-            color = colors.textDefault,
+            color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.semantics { heading() },
         )
         Text(
             text = spec.direction,
             style = MaterialTheme.typography.bodySmall,
-            color = colors.textMuted,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.testTag("trends_direction_${kind.wire}"),
         )
 
         if (kind == WellbeingTrendChartKind.ENERGY_FOCUS && !empty) {
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space4),
-                verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space1),
+                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space4),
+                verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
             ) {
                 LegendLineItem(label = "精力", color = fixed.wellbeingEnergy, dashed = false)
                 LegendLineItem(label = "注意力", color = fixed.wellbeingFocus, dashed = true)
             }
         } else if (kind == WellbeingTrendChartKind.SLEEP && !empty) {
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space4),
-                verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space1),
+                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space4),
+                verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
             ) {
                 LegendBarItem(label = "睡眠时长", color = fixed.wellbeingSleep.copy(alpha = 0.55f))
                 LegendLineItem(label = "睡眠质量", color = fixed.wellbeingSleepQuality, dashed = true)
@@ -116,46 +115,38 @@ fun WellbeingTrendChartCard(
         }
 
         if (empty) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RunNoteTheme.shapes.controlEditorial)
-                    .border(RunNoteTheme.borders.hairline, colors.borderDefault, RunNoteTheme.shapes.controlEditorial)
-                    .padding(RunNoteTheme.spacing.space4)
-                    .testTag("trends_chart_${kind.wire}_empty"),
-            ) {
-                Text(
-                    text = "${spec.emptyMessage}。记录后会显示在这里，缺少记录的日子保持空白。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.textMuted,
-                )
-            }
+            Text(
+                text = "${spec.emptyMessage}。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("trends_chart_${kind.wire}_empty"),
+            )
         } else {
             val selectedDay = series.getOrNull(selectedIndex)
             if (selectedDay != null) {
                 Text(
                     text = WellbeingChartSpec.dayReadout(kind, selectedDay),
-                    style = RunNoteTheme.typography.metaMono,
-                    color = colors.textDefault,
+                    style = tabularBody,
+                    color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.testTag("trends_chart_${kind.wire}_readout"),
                 )
             }
 
             val chartHeight = if (kind == WellbeingTrendChartKind.SLEEP) {
-                RunNoteTheme.dimens.chartHeightCompact + RunNoteTheme.spacing.space12
+                RunNoteTheme.dimens.chartHeightCompact + RunNoteTheme.androidSpacing.space12
             } else {
                 RunNoteTheme.dimens.chartHeightCompact
             }
             val textMeasurer = rememberTextMeasurer()
-            val axisStyle = MaterialTheme.typography.bodySmall.copy(color = colors.textMuted)
+            val axisStyle = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
             val wakeLabelStyle = MaterialTheme.typography.labelSmall.copy(color = fixed.wellbeingWakeups)
 
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RunNoteTheme.shapes.well)
-                    .background(colors.surfaceWell)
-                    .padding(RunNoteTheme.spacing.space3)
+                    .clip(RunNoteTheme.androidShapes.medium)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .padding(RunNoteTheme.androidSpacing.space3)
                     .semantics(mergeDescendants = true) { contentDescription = summary }
                     .testTag("trends_chart_${kind.wire}"),
             ) {
@@ -167,11 +158,11 @@ fun WellbeingTrendChartCard(
                         .pointerInput(series) {
                             detectTapGestures { offset ->
                                 if (series.isEmpty()) return@detectTapGestures
-                                val leftPad = RunNoteTheme.spacing.space6.toPx() + RunNoteTheme.spacing.space1.toPx()
+                                val leftPad = RunNoteTheme.androidSpacing.space6.toPx() + RunNoteTheme.androidSpacing.space1.toPx()
                                 val rightPad = if (kind == WellbeingTrendChartKind.SLEEP) {
-                                    RunNoteTheme.spacing.space6.toPx() + RunNoteTheme.spacing.space1.toPx()
+                                    RunNoteTheme.androidSpacing.space6.toPx() + RunNoteTheme.androidSpacing.space1.toPx()
                                 } else {
-                                    RunNoteTheme.spacing.space2.toPx()
+                                    RunNoteTheme.androidSpacing.space2.toPx()
                                 }
                                 val plotWidth = (size.width - leftPad - rightPad).coerceAtLeast(1f)
                                 val idx = if (kind == WellbeingTrendChartKind.SLEEP) {
@@ -198,10 +189,10 @@ fun WellbeingTrendChartCard(
                             hoursBorderColor = fixed.wellbeingSleep,
                             qualityColor = fixed.wellbeingSleepQuality,
                             wakeupsColor = fixed.wellbeingWakeups,
-                            gridColor = colors.borderDefault.copy(alpha = 0.6f),
-                            baselineColor = colors.textMuted.copy(alpha = 0.7f),
-                            guideColor = colors.borderControl,
-                            haloColor = colors.surfaceWell,
+                            gridColor = scheme.outlineVariant.copy(alpha = 0.6f),
+                            baselineColor = scheme.onSurfaceVariant.copy(alpha = 0.7f),
+                            guideColor = scheme.outline,
+                            haloColor = scheme.surfaceContainerHigh,
                         )
                     } else {
                         drawRatingChart(
@@ -218,9 +209,9 @@ fun WellbeingTrendChartCard(
                                 WellbeingTrendChartKind.SLEEP -> fixed.wellbeingSleep
                             },
                             secondaryColor = fixed.wellbeingFocus,
-                            gridColor = colors.borderDefault.copy(alpha = 0.6f),
-                            guideColor = colors.borderControl,
-                            haloColor = colors.surfaceWell,
+                            gridColor = scheme.outlineVariant.copy(alpha = 0.6f),
+                            guideColor = scheme.outline,
+                            haloColor = scheme.surfaceContainerHigh,
                         )
                     }
                 }
@@ -249,12 +240,12 @@ private fun LegendLineItem(label: String, color: Color, dashed: Boolean) {
     val strokePx = RunNoteTheme.borders.rule
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space1),
+        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
     ) {
         Canvas(
             modifier = Modifier
-                .width(RunNoteTheme.spacing.space4)
-                .height(RunNoteTheme.spacing.space2)
+                .width(RunNoteTheme.androidSpacing.space4)
+                .height(RunNoteTheme.androidSpacing.space2)
                 .clearAndSetSemantics {},
         ) {
             val y = size.height / 2f
@@ -266,7 +257,7 @@ private fun LegendLineItem(label: String, color: Color, dashed: Boolean) {
                 cap = StrokeCap.Round,
                 pathEffect = if (dashed) {
                     PathEffect.dashPathEffect(
-                        floatArrayOf(RunNoteTheme.spacing.space1.toPx(), RunNoteTheme.borders.rule.toPx()),
+                        floatArrayOf(RunNoteTheme.androidSpacing.space1.toPx(), RunNoteTheme.borders.rule.toPx()),
                         0f,
                     )
                 } else {
@@ -277,7 +268,7 @@ private fun LegendLineItem(label: String, color: Color, dashed: Boolean) {
         Text(
             text = label,
             style = MaterialTheme.typography.bodySmall,
-            color = RunNoteTheme.colors.textMuted,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
@@ -286,18 +277,18 @@ private fun LegendLineItem(label: String, color: Color, dashed: Boolean) {
 private fun LegendBarItem(label: String, color: Color) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space1),
+        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
     ) {
         Box(
             modifier = Modifier
-                .size(width = RunNoteTheme.spacing.space3, height = RunNoteTheme.spacing.space2)
+                .size(width = RunNoteTheme.androidSpacing.space3, height = RunNoteTheme.androidSpacing.space2)
                 .clip(RunNoteTheme.androidShapes.extraSmall)
                 .background(color),
         )
         Text(
             text = label,
             style = MaterialTheme.typography.bodySmall,
-            color = RunNoteTheme.colors.textMuted,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
@@ -308,35 +299,34 @@ private fun TrendDataTable(
     series: List<TrendDay>,
     modifier: Modifier = Modifier,
 ) {
-    val colors = RunNoteTheme.colors
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space1),
+        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = RunNoteTheme.spacing.space1),
-            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2),
+                .padding(vertical = RunNoteTheme.androidSpacing.space1),
+            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
         ) {
             Text(
                 text = "日期",
                 style = MaterialTheme.typography.labelMedium,
-                color = colors.textMuted,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1.3f),
             )
             spec.columns.forEach { col ->
                 Text(
                     text = col.label,
                     style = MaterialTheme.typography.labelMedium,
-                    color = colors.textMuted,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.End,
                     modifier = Modifier.weight(1f),
                 )
             }
         }
         series.forEach { day ->
-            HorizontalDivider(thickness = RunNoteTheme.borders.hairline, color = colors.borderDefault)
+            HorizontalDivider(thickness = RunNoteTheme.borders.hairline, color = MaterialTheme.colorScheme.outlineVariant)
             val rowValues = spec.columns.map { col -> col.label to col.format(day) }
             val spokenRow = buildString {
                 append(WellbeingChartSpec.fullDateLabel(day.date))
@@ -350,22 +340,22 @@ private fun TrendDataTable(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = RunNoteTheme.spacing.space1)
+                    .padding(vertical = RunNoteTheme.androidSpacing.space1)
                     .semantics(mergeDescendants = true) { contentDescription = spokenRow },
-                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2),
+                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = WellbeingChartSpec.shortDate(day.date),
-                    style = RunNoteTheme.typography.metaMono,
-                    color = colors.textDefault,
+                    style = tabularBody,
+                    color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1.3f),
                 )
                 rowValues.forEach { (_, value) ->
                     Text(
                         text = value,
-                        style = RunNoteTheme.typography.metaMono,
-                        color = if (value == CompanionFormatters.MISSING_VALUE) colors.textMuted else colors.textDefault,
+                        style = tabularBody,
+                        color = if (value == CompanionFormatters.MISSING_VALUE) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                         textAlign = TextAlign.End,
                         modifier = Modifier.weight(1f),
                     )
@@ -387,10 +377,10 @@ private fun DrawScope.drawRatingChart(
     guideColor: Color,
     haloColor: Color,
 ) {
-    val labelPadLeft = RunNoteTheme.spacing.space6.toPx() + RunNoteTheme.spacing.space1.toPx()
-    val padRight = RunNoteTheme.spacing.space2.toPx()
-    val padTop = RunNoteTheme.spacing.space2.toPx()
-    val xAxisReserve = RunNoteTheme.spacing.space6.toPx()
+    val labelPadLeft = RunNoteTheme.androidSpacing.space6.toPx() + RunNoteTheme.androidSpacing.space1.toPx()
+    val padRight = RunNoteTheme.androidSpacing.space2.toPx()
+    val padTop = RunNoteTheme.androidSpacing.space2.toPx()
+    val xAxisReserve = RunNoteTheme.androidSpacing.space6.toPx()
     val plotLeft = labelPadLeft
     val plotRight = (size.width - padRight).coerceAtLeast(plotLeft + 1f)
     val plotTop = padTop
@@ -414,7 +404,7 @@ private fun DrawScope.drawRatingChart(
         drawText(
             textLayoutResult = measured,
             topLeft = Offset(
-                x = (plotLeft - RunNoteTheme.spacing.space2.toPx() - measured.size.width).coerceAtLeast(0f),
+                x = (plotLeft - RunNoteTheme.androidSpacing.space2.toPx() - measured.size.width).coerceAtLeast(0f),
                 y = (y - measured.size.height / 2f).coerceIn(0f, plotBottom - measured.size.height / 2f),
             ),
         )
@@ -438,13 +428,13 @@ private fun DrawScope.drawRatingChart(
         xForIndex = ::xFor,
         plotLeft = plotLeft,
         plotRight = plotRight,
-        topY = plotBottom + RunNoteTheme.spacing.space1.toPx(),
+        topY = plotBottom + RunNoteTheme.androidSpacing.space1.toPx(),
         textMeasurer = textMeasurer,
         axisStyle = axisStyle,
     )
 
     val lineStrokePx = RunNoteTheme.borders.rule.toPx() * 1.5f
-    val pointRadiusPx = RunNoteTheme.spacing.space1.toPx() * 1.25f
+    val pointRadiusPx = RunNoteTheme.androidSpacing.space1.toPx() * 1.25f
     val haloRadiusPx = pointRadiusPx + RunNoteTheme.borders.rule.toPx()
 
     if (kind == WellbeingTrendChartKind.ENERGY_FOCUS) {
@@ -509,10 +499,10 @@ private fun DrawScope.drawSleepChart(
     guideColor: Color,
     haloColor: Color,
 ) {
-    val labelPadLeft = RunNoteTheme.spacing.space6.toPx() + RunNoteTheme.spacing.space1.toPx()
-    val labelPadRight = RunNoteTheme.spacing.space6.toPx() + RunNoteTheme.spacing.space1.toPx()
-    val padTop = RunNoteTheme.spacing.space2.toPx()
-    val xAxisReserve = RunNoteTheme.spacing.space6.toPx()
+    val labelPadLeft = RunNoteTheme.androidSpacing.space6.toPx() + RunNoteTheme.androidSpacing.space1.toPx()
+    val labelPadRight = RunNoteTheme.androidSpacing.space6.toPx() + RunNoteTheme.androidSpacing.space1.toPx()
+    val padTop = RunNoteTheme.androidSpacing.space2.toPx()
+    val xAxisReserve = RunNoteTheme.androidSpacing.space6.toPx()
     val plotLeft = labelPadLeft
     val plotRight = (size.width - labelPadRight).coerceAtLeast(plotLeft + 1f)
     val plotTop = padTop
@@ -543,7 +533,7 @@ private fun DrawScope.drawSleepChart(
         drawText(
             textLayoutResult = measured,
             topLeft = Offset(
-                x = (plotLeft - RunNoteTheme.spacing.space2.toPx() - measured.size.width).coerceAtLeast(0f),
+                x = (plotLeft - RunNoteTheme.androidSpacing.space2.toPx() - measured.size.width).coerceAtLeast(0f),
                 y = (y - measured.size.height / 2f).coerceIn(0f, plotBottom - measured.size.height / 2f),
             ),
         )
@@ -556,7 +546,7 @@ private fun DrawScope.drawSleepChart(
         drawText(
             textLayoutResult = measured,
             topLeft = Offset(
-                x = (plotRight + RunNoteTheme.spacing.space2.toPx()).coerceAtMost(size.width - measured.size.width),
+                x = (plotRight + RunNoteTheme.androidSpacing.space2.toPx()).coerceAtMost(size.width - measured.size.width),
                 y = (y - measured.size.height / 2f).coerceIn(0f, plotBottom - measured.size.height / 2f),
             ),
         )
@@ -574,15 +564,15 @@ private fun DrawScope.drawSleepChart(
     drawText(
         textLayoutResult = ref4Label,
         topLeft = Offset(
-            x = (plotLeft - RunNoteTheme.spacing.space2.toPx() - ref4Label.size.width).coerceAtLeast(0f),
+            x = (plotLeft - RunNoteTheme.androidSpacing.space2.toPx() - ref4Label.size.width).coerceAtLeast(0f),
             y = (ref4Y - ref4Label.size.height / 2f).coerceIn(baselineY, plotBottom - ref4Label.size.height),
         ),
     )
 
     val count = series.size.coerceAtLeast(1)
     val slotWidth = plotWidth / count
-    val barWidth = (slotWidth * 0.56f).coerceAtMost(RunNoteTheme.spacing.space4.toPx() + RunNoteTheme.borders.rule.toPx())
-    val cornerRadius = CornerRadius(RunNoteTheme.spacing.space1.toPx(), RunNoteTheme.spacing.space1.toPx())
+    val barWidth = (slotWidth * 0.56f).coerceAtMost(RunNoteTheme.androidSpacing.space4.toPx() + RunNoteTheme.borders.rule.toPx())
+    val cornerRadius = CornerRadius(RunNoteTheme.androidSpacing.space1.toPx(), RunNoteTheme.androidSpacing.space1.toPx())
 
     fun xCenter(index: Int): Float = plotLeft + (index + 0.5f) * slotWidth
 
@@ -601,7 +591,7 @@ private fun DrawScope.drawSleepChart(
         xForIndex = ::xCenter,
         plotLeft = plotLeft,
         plotRight = plotRight,
-        topY = plotBottom + RunNoteTheme.spacing.space1.toPx(),
+        topY = plotBottom + RunNoteTheme.androidSpacing.space1.toPx(),
         textMeasurer = textMeasurer,
         axisStyle = axisStyle,
     )
@@ -663,8 +653,8 @@ private fun DrawScope.drawSleepChart(
         color = qualityColor,
         haloColor = haloColor,
         strokePx = RunNoteTheme.borders.rule.toPx() * 1.25f,
-        pointRadiusPx = RunNoteTheme.spacing.space1.toPx() * 0.9f,
-        haloRadiusPx = RunNoteTheme.spacing.space1.toPx() * 1.3f,
+        pointRadiusPx = RunNoteTheme.androidSpacing.space1.toPx() * 0.9f,
+        haloRadiusPx = RunNoteTheme.androidSpacing.space1.toPx() * 1.3f,
         dashed = true,
         diamond = false,
     )
@@ -688,7 +678,7 @@ private fun DrawScope.drawSeriesLine(
 ) {
     val dashEffect = if (dashed) {
         PathEffect.dashPathEffect(
-            floatArrayOf(RunNoteTheme.spacing.space2.toPx(), RunNoteTheme.spacing.space1.toPx()),
+            floatArrayOf(RunNoteTheme.androidSpacing.space2.toPx(), RunNoteTheme.androidSpacing.space1.toPx()),
             0f,
         )
     } else {
@@ -739,7 +729,7 @@ private fun DrawScope.drawXAxisDateLabels(
     axisStyle: TextStyle,
 ) {
     if (series.isEmpty()) return
-    val minGap = RunNoteTheme.spacing.space1.toPx()
+    val minGap = RunNoteTheme.androidSpacing.space1.toPx()
     val measured = series.map { day ->
         textMeasurer.measure(
             WellbeingChartSpec.shortDate(day.date),
@@ -778,3 +768,7 @@ private fun DrawScope.drawXAxisDateLabels(
     }
     drawText(textLayoutResult = lastLayout, topLeft = Offset(lastLeft, topY))
 }
+
+/** Dates and values in readouts and tables: body size with tabular figures, not monospace. */
+private val tabularBody: TextStyle
+    @Composable get() = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum")

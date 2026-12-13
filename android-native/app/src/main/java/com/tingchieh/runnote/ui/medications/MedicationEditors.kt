@@ -2,10 +2,13 @@ package com.tingchieh.runnote.ui.medications
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -13,19 +16,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import com.tingchieh.runnote.ui.components.ReceiptSheetSurface
+import com.tingchieh.runnote.ui.components.RunNoteBannerTone
+import com.tingchieh.runnote.ui.components.RunNoteButton
+import com.tingchieh.runnote.ui.components.RunNoteButtonEmphasis
 import com.tingchieh.runnote.ui.components.RunNoteFilterChip
-import com.tingchieh.runnote.ui.components.RunNotePrimaryButton
-import com.tingchieh.runnote.ui.components.RunNoteSecondaryButton
+import com.tingchieh.runnote.ui.components.RunNoteInlineBanner
 import com.tingchieh.runnote.ui.components.RunNoteSegmentOption
 import com.tingchieh.runnote.ui.components.RunNoteSegmentedSelector
-import com.tingchieh.runnote.ui.components.RunNoteStatusStrip
 import com.tingchieh.runnote.ui.components.RunNoteTextField
-import com.tingchieh.runnote.ui.components.StatusStripTone
 import com.tingchieh.runnote.ui.daily.dailyDateLabel
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 import com.tingchieh.runnote.wellbeing.BatchField
@@ -61,20 +64,46 @@ private fun EditorFooter(
     onCancel: () -> Unit,
 ) {
     error?.let {
-        RunNoteStatusStrip(message = it, tone = StatusStripTone.Error, modifier = Modifier.testTag("medication_editor_error"))
+        RunNoteInlineBanner(message = it, tone = RunNoteBannerTone.Error, modifier = Modifier.testTag("medication_editor_error"))
     }
-    RunNotePrimaryButton(
+    RunNoteButton(
         text = saveLabel,
         onClick = onSave,
         loading = busy,
-        modifier = Modifier.fillMaxWidth().testTag("medication_editor_save"),
+        fullWidth = true,
+        modifier = Modifier.defaultMinSize(minHeight = RunNoteTheme.dimens.touchMin).testTag("medication_editor_save"),
     )
-    RunNoteSecondaryButton(
+    RunNoteButton(
         text = "取消",
         onClick = onCancel,
+        emphasis = RunNoteButtonEmphasis.Text,
         enabled = !busy,
-        modifier = Modifier.fillMaxWidth().testTag("medication_editor_cancel"),
+        fullWidth = true,
+        modifier = Modifier.defaultMinSize(minHeight = RunNoteTheme.dimens.touchMin).testTag("medication_editor_cancel"),
     )
+}
+
+/** A full-page editor: its title, then the form at the app's form rhythm. */
+@Composable
+private fun EditorSheet(
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space4),
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.semantics { heading() },
+        )
+        subtitle?.let { Caption(it) }
+        content()
+    }
 }
 
 @Composable
@@ -82,20 +111,20 @@ private fun FieldError(message: String?, tag: String) {
     if (message == null) return
     Text(
         text = message,
-        style = RunNoteTheme.typography.caption,
-        color = RunNoteTheme.colors.statusError,
+        style = MaterialTheme.typography.bodySmall,
+        color = RunNoteTheme.fixed.error,
         modifier = Modifier.testTag(tag).semantics { liveRegion = LiveRegionMode.Polite },
     )
 }
 
 @Composable
 private fun Caption(text: String, modifier: Modifier = Modifier) {
-    Text(text = text, style = RunNoteTheme.typography.caption, color = RunNoteTheme.colors.textMuted, modifier = modifier)
+    Text(text = text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier)
 }
 
 @Composable
 private fun Label(text: String) {
-    Text(text = text, style = RunNoteTheme.typography.labelSemibold, color = RunNoteTheme.colors.textDefault)
+    Text(text = text, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
 }
 
 /** Quick choices under a free-text field (units); the field stays the source of truth. */
@@ -111,7 +140,7 @@ private fun ChoiceChips(
 ) {
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space1),
+        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
     ) {
         choices.forEach { choice ->
             val chosen = choice == selected
@@ -149,9 +178,8 @@ private fun MedicineEditor(state: MedicationsUiState, editor: MedicationEditor.E
     val enabled = !state.busy
     val unit = form.unit
     val errors = editor.errors
-    ReceiptSheetSurface(
+    EditorSheet(
         title = if (editor.original == null) "添加药物" else "编辑药物",
-        meta = "仅自己可见",
         modifier = Modifier.testTag("medication_form"),
     ) {
         RunNoteTextField(
@@ -168,7 +196,7 @@ private fun MedicineEditor(state: MedicationsUiState, editor: MedicationEditor.E
             actions.onMedicationForm(form.copy(countUnit = it))
         }
         FieldError(errors[MedicationField.COUNT_UNIT], "medication_form_unit_error")
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space3)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3)) {
             RunNoteTextField(
                 value = form.pillsPerBox,
                 onValueChange = { actions.onMedicationForm(form.copy(pillsPerBox = it)) },
@@ -190,7 +218,7 @@ private fun MedicineEditor(state: MedicationsUiState, editor: MedicationEditor.E
                 modifier = Modifier.weight(1f).testTag("medication_form_usual"),
             )
         }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space3)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3)) {
             RunNoteTextField(
                 value = form.strength,
                 onValueChange = { actions.onMedicationForm(form.copy(strength = it)) },
@@ -215,7 +243,7 @@ private fun MedicineEditor(state: MedicationsUiState, editor: MedicationEditor.E
         RegimenSelector(form.regimen, enabled, { actions.onMedicationForm(form.copy(regimen = it)) }, "medication_form_regimen")
         if (editor.original == null) {
             Label("现有库存（可选）")
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space3)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3)) {
                 RunNoteTextField(
                     value = form.initialBoxes,
                     onValueChange = { actions.onMedicationForm(form.copy(initialBoxes = it)) },
@@ -242,7 +270,7 @@ private fun MedicineEditor(state: MedicationsUiState, editor: MedicationEditor.E
         if (form.sideEffects.isNotEmpty()) {
             FlowRow(
                 modifier = Modifier.fillMaxWidth().testTag("medication_form_effects"),
-                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space1),
+                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
             ) {
                 form.sideEffects.forEach { effect ->
                     RunNoteFilterChip(
@@ -258,7 +286,7 @@ private fun MedicineEditor(state: MedicationsUiState, editor: MedicationEditor.E
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2),
+            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
         ) {
             RunNoteTextField(
                 value = form.sideEffectText,
@@ -268,7 +296,8 @@ private fun MedicineEditor(state: MedicationsUiState, editor: MedicationEditor.E
                 onDone = { actions.onAddSideEffect(null) },
                 modifier = Modifier.weight(1f).testTag("medication_form_effect_input"),
             )
-            RunNoteSecondaryButton(
+            RunNoteButton(
+                emphasis = RunNoteButtonEmphasis.Outlined,
                 text = "添加",
                 onClick = { actions.onAddSideEffect(null) },
                 enabled = enabled && form.sideEffectText.isNotBlank(),
@@ -279,7 +308,7 @@ private fun MedicineEditor(state: MedicationsUiState, editor: MedicationEditor.E
         if (suggestions.isNotEmpty()) {
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space1),
+                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
             ) {
                 suggestions.forEach { name ->
                     RunNoteFilterChip(
@@ -314,16 +343,16 @@ private fun DoseEditor(state: MedicationsUiState, editor: MedicationEditor.EditD
     val enabled = !state.busy
     val med = state.items.firstOrNull { !form.custom && it.id == form.medicationId }
     val unit = med?.countUnit ?: MedicationLimits.DEFAULT_COUNT_UNIT
-    ReceiptSheetSurface(
+    EditorSheet(
         title = if (editor.original == null) "记录服药" else "编辑服药记录",
-        meta = "${dailyDateLabel(state.date, state.today)} · ${state.zone.id}",
+        subtitle = "${dailyDateLabel(state.date, state.today)} · 按账号时区 ${state.zone.id}",
         modifier = Modifier.testTag("dose_form"),
     ) {
         if (state.items.isNotEmpty()) {
             Label("选择药物")
             FlowRow(
                 modifier = Modifier.fillMaxWidth().testTag("dose_form_medications"),
-                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space1),
+                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
             ) {
                 state.items.forEach { item ->
                     val chosen = !form.custom && form.medicationId == item.id
@@ -350,8 +379,8 @@ private fun DoseEditor(state: MedicationsUiState, editor: MedicationEditor.EditD
             // Linked to a medicine the list does not show (not loaded, or removed meanwhile): keep the link as is.
             Text(
                 text = "药物：${form.name}",
-                style = RunNoteTheme.typography.label,
-                color = RunNoteTheme.colors.textDefault,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.testTag("dose_form_linked_name"),
             )
             Caption("药物清单暂未加载，保存时保持原来关联的药物")
@@ -402,7 +431,7 @@ private fun DoseEditor(state: MedicationsUiState, editor: MedicationEditor.EditD
                 )
             }
             QuantityMode.AMOUNT -> {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space3)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3)) {
                     RunNoteTextField(
                         value = form.amount,
                         onValueChange = { actions.onDoseForm(form.copy(amount = it)) },
@@ -478,7 +507,7 @@ private fun DoseEffectsSection(state: MedicationsUiState, editor: MedicationEdit
     Label("副作用（可选，点选）")
     FlowRow(
         modifier = Modifier.fillMaxWidth().testTag("dose_form_effects"),
-        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space1),
+        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
     ) {
         choices.forEach { name ->
             val chosen = form.effects.any { SideEffects.same(it, name) }
@@ -515,19 +544,18 @@ private fun StockEditor(state: MedicationsUiState, editor: MedicationEditor.Stoc
     val med = state.items.firstOrNull { it.id == editor.medication.id } ?: editor.medication
     val restock = editor.action == StockAction.RESTOCK
     val enabled = !state.busy
-    ReceiptSheetSurface(
+    EditorSheet(
         title = "${med.name} · ${if (restock) "补货" else "盘点"}",
-        meta = "库存以服务器记录为准",
         modifier = Modifier.testTag("stock_form"),
     ) {
         Text(
             text = "现有 ${MedicationText.stock(med)}",
-            style = RunNoteTheme.typography.label,
-            color = RunNoteTheme.colors.textDefault,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.testTag("stock_form_current"),
         )
         Caption(if (restock) "这次新买了多少：" else "现在实际还有多少（按这个数校正库存）：")
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space3)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3)) {
             RunNoteTextField(
                 value = editor.form.boxes,
                 onValueChange = { actions.onStockForm(editor.form.copy(boxes = it)) },
@@ -569,13 +597,13 @@ private fun BatchEditor(state: MedicationsUiState, editor: MedicationEditor.Batc
     val med = editor.medication
     val form = editor.form
     val enabled = !state.busy
-    ReceiptSheetSurface(
+    EditorSheet(
         title = "${med.name} · 补录多天",
-        meta = "按账号时区 · ${state.zone.id}",
+        subtitle = "按账号时区 ${state.zone.id}",
         modifier = Modifier.testTag("batch_form"),
     ) {
         Caption("日期范围内每天按所填时间点各记一条；同一时刻已有的不会重复，还没到的时间会跳过。")
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space3)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3)) {
             RunNoteTextField(
                 value = form.start,
                 onValueChange = { actions.onBatchForm(form.copy(start = it)) },
@@ -599,7 +627,7 @@ private fun BatchEditor(state: MedicationsUiState, editor: MedicationEditor.Batc
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2),
+                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
             ) {
                 RunNoteTextField(
                     value = time,
@@ -611,7 +639,8 @@ private fun BatchEditor(state: MedicationsUiState, editor: MedicationEditor.Batc
                     modifier = Modifier.weight(1f).testTag("batch_form_time_$index"),
                 )
                 if (form.times.size > 1) {
-                    RunNoteSecondaryButton(
+                    RunNoteButton(
+                        emphasis = RunNoteButtonEmphasis.Outlined,
                         text = "删除",
                         onClick = { actions.onBatchForm(form.copy(times = form.times.filterIndexed { i, _ -> i != index })) },
                         enabled = enabled,
@@ -624,7 +653,8 @@ private fun BatchEditor(state: MedicationsUiState, editor: MedicationEditor.Batc
             }
         }
         if (form.times.size < MedicationLimits.BATCH_TIMES_MAX) {
-            RunNoteSecondaryButton(
+            RunNoteButton(
+                emphasis = RunNoteButtonEmphasis.Outlined,
                 text = "加时间点",
                 onClick = { actions.onBatchForm(form.copy(times = form.times + "12:00")) },
                 enabled = enabled,

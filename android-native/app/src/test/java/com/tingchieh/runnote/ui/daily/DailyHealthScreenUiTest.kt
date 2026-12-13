@@ -243,7 +243,7 @@ class DailyHealthScreenUiTest {
         show(dailyState())
         compose.onNodeWithTag("wellbeing_save").performScrollTo().assertIsNotEnabled()
         compose.onNodeWithTag("wellbeing_status").assertTextContains("已保存到云端")
-        compose.onNodeWithTag("wellbeing_discard").assertIsNotEnabled()
+        compose.onNodeWithTag("wellbeing_discard").assertDoesNotExist()
     }
 
     @Test
@@ -344,8 +344,12 @@ class DailyHealthScreenUiTest {
     @Test
     fun unsupportedHealthConnectKeepsTheRestUsable() {
         show(dailyState(), health = HealthUiState.Unsupported)
-        compose.onNodeWithTag("health_unsupported").assertIsDisplayed()
+        compose.onNodeWithTag("health_unsupported").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("wellbeing_mood").performScrollTo().assertIsDisplayed()
+        // Only a notice is left of Health Connect, so the check-in comes first.
+        val checkIn = compose.onNodeWithTag("daily_wellbeing_card").getUnclippedBoundsInRoot()
+        val notice = compose.onNodeWithTag("daily_hc_card").getUnclippedBoundsInRoot()
+        assertTrue("check-in leads", checkIn.bottom <= notice.top)
         expandCloud()
         compose.onNodeWithTag("cloud_toggle").performScrollTo().assertIsDisplayed()
     }

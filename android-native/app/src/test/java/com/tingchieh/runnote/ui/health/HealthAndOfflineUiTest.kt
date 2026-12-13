@@ -213,9 +213,9 @@ class HealthAndOfflineUiTest {
     }
 
     @Test
-    fun todayIsDisabledOnToday() {
+    fun todayJumpIsOnlyOfferedAwayFromToday() {
         showHealth(readyHealthState())
-        compose.onNodeWithTag("health_today").assertIsNotEnabled()
+        compose.onNodeWithTag("health_today").assertDoesNotExist()
         compose.onNodeWithTag("health_date").assertTextContains("今天", substring = true)
     }
 

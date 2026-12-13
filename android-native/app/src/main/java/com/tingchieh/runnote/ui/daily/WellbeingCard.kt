@@ -94,7 +94,6 @@ private fun WellbeingFormFields(
     sleepHint: HealthReading.Sleep?,
     actions: DailyHealthActions,
 ) {
-    val scheme = MaterialTheme.colorScheme
     val enabled = !state.busy
     state.notYet?.let { message ->
         RunNoteInlineBanner(
@@ -140,7 +139,7 @@ private fun WellbeingFormFields(
         onValueChange = actions.onNote,
         label = "当日备注",
         placeholder = "写点什么……",
-        supportingText = "$noteLength / ${WellbeingLimits.NOTE_MAX} · 仅自己可见",
+        supportingText = "$noteLength / ${WellbeingLimits.NOTE_MAX}",
         errorText = state.fieldErrors[WellbeingField.NOTE],
         singleLine = false,
         maxLines = 8,
@@ -184,33 +183,33 @@ private fun WellbeingFormFields(
             modifier = Modifier.testTag("wellbeing_save"),
         )
     }
-    FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
-    ) {
-        RunNoteButton(
-            text = "撤销修改",
-            onClick = actions.onDiscard,
-            emphasis = RunNoteButtonEmphasis.Text,
-            enabled = enabled && state.dirty,
-            modifier = Modifier.testTag("wellbeing_discard"),
-        )
-        if (state.saved != null) {
-            RunNoteButton(
-                text = "删除当天记录",
-                onClick = actions.onRequestDelete,
-                emphasis = RunNoteButtonEmphasis.Text,
-                enabled = enabled,
-                danger = true,
-                modifier = Modifier.testTag("wellbeing_delete"),
-            )
+    // Shown only when there is something to undo or delete, never as a row of disabled actions.
+    if (state.dirty || state.saved != null) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
+        ) {
+            if (state.dirty) {
+                RunNoteButton(
+                    text = "撤销修改",
+                    onClick = actions.onDiscard,
+                    emphasis = RunNoteButtonEmphasis.Text,
+                    enabled = enabled,
+                    modifier = Modifier.testTag("wellbeing_discard"),
+                )
+            }
+            if (state.saved != null) {
+                RunNoteButton(
+                    text = "删除当天记录",
+                    onClick = actions.onRequestDelete,
+                    emphasis = RunNoteButtonEmphasis.Text,
+                    enabled = enabled,
+                    danger = true,
+                    modifier = Modifier.testTag("wellbeing_delete"),
+                )
+            }
         }
     }
-    Text(
-        text = "仅自己可见 · 保存到你的 RunNote 账号",
-        style = MaterialTheme.typography.bodySmall,
-        color = scheme.onSurfaceVariant,
-    )
     if (state.confirmingDelete) {
         DailyConfirmDialog(
             title = "删除这一天的身心记录？",

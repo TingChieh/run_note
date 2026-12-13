@@ -42,20 +42,20 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import com.tingchieh.runnote.data.CompanionFormatters
-import com.tingchieh.runnote.ui.components.FeedbackTone
+import com.tingchieh.runnote.ui.components.RunNoteBannerTone
 import com.tingchieh.runnote.ui.components.RunNoteButton
 import com.tingchieh.runnote.ui.components.RunNoteButtonEmphasis
 import com.tingchieh.runnote.ui.components.RunNoteCard
 import com.tingchieh.runnote.ui.components.RunNoteDisclosure
 import com.tingchieh.runnote.ui.components.RunNoteDivider
-import com.tingchieh.runnote.ui.components.RunNoteFeedbackState
-import com.tingchieh.runnote.ui.components.RunNoteStatusStrip
+import com.tingchieh.runnote.ui.components.RunNoteErrorState
+import com.tingchieh.runnote.ui.components.RunNoteInlineBanner
 import com.tingchieh.runnote.ui.components.RunNoteSurfaceLevel
-import com.tingchieh.runnote.ui.components.StatusStripTone
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 import com.tingchieh.runnote.ui.trends.WellbeingChartSpec
 import com.tingchieh.runnote.wellbeing.Dose
@@ -178,7 +178,7 @@ internal fun ReportOverviewSection(
     } else {
         Column(
             modifier = modifier.fillMaxWidth().testTag("report_overview"),
-            verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space3),
+            verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
         ) {
             daysCard(Modifier.fillMaxWidth())
             dosesCard(Modifier.fillMaxWidth())
@@ -199,44 +199,42 @@ private fun OverviewTileCard(
     subtext: String,
     modifier: Modifier = Modifier,
 ) {
-    val colors = RunNoteTheme.colors
     RunNoteCard(
         level = RunNoteSurfaceLevel.Low,
-        bordered = true,
         modifier = modifier,
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2),
+            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
         ) {
             Box(
                 modifier = Modifier
-                    .size(RunNoteTheme.spacing.space3)
-                    .clip(RunNoteTheme.shapes.pill)
+                    .size(RunNoteTheme.androidSpacing.space3)
+                    .clip(RunNoteTheme.androidShapes.full)
                     .background(accentColor),
             )
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
-                color = colors.textDefault,
+                color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.semantics { heading() },
             )
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2),
+            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
         ) {
             Text(
                 text = figure,
                 style = RunNoteTheme.androidTypography.metricLarge,
-                color = colors.textDefault,
+                color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.alignByBaseline(),
             )
             Text(
                 text = unit,
                 style = MaterialTheme.typography.bodyMedium,
-                color = colors.textMuted,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f).alignByBaseline(),
             )
             if (deltaText.isNotEmpty()) {
@@ -246,7 +244,7 @@ private fun OverviewTileCard(
         if (progressFraction != null) {
             TrackBar(
                 fillColor = accentColor,
-                trackColor = colors.surfaceMuted,
+                trackColor = MaterialTheme.colorScheme.surfaceContainer,
                 startFraction = 0f,
                 widthFraction = progressFraction,
             )
@@ -254,7 +252,7 @@ private fun OverviewTileCard(
         Text(
             text = subtext,
             style = MaterialTheme.typography.bodySmall,
-            color = colors.textMuted,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
@@ -335,7 +333,7 @@ internal fun ReportMeasuresSection(
     } else {
         Column(
             modifier = modifier.fillMaxWidth().testTag("report_measures"),
-            verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space3),
+            verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
         ) {
             ratingMeasures.forEach { rating ->
                 RatingMeasureCard(
@@ -363,7 +361,6 @@ private fun RatingMeasureCard(
     series: List<TrendDay>,
     modifier: Modifier = Modifier,
 ) {
-    val colors = RunNoteTheme.colors
     val fixed = RunNoteTheme.fixed
     val tone = when (rating) {
         WellbeingRating.MOOD -> fixed.wellbeingMood
@@ -380,7 +377,6 @@ private fun RatingMeasureCard(
 
     RunNoteCard(
         level = RunNoteSurfaceLevel.Low,
-        bordered = true,
         modifier = modifier.testTag("report_measure_${rating.wire}"),
     ) {
         Row(
@@ -390,25 +386,25 @@ private fun RatingMeasureCard(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2),
+                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
             ) {
                 Box(
                     modifier = Modifier
-                        .size(RunNoteTheme.spacing.space3)
-                        .clip(RunNoteTheme.shapes.pill)
+                        .size(RunNoteTheme.androidSpacing.space3)
+                        .clip(RunNoteTheme.androidShapes.full)
                         .background(tone),
                 )
                 Text(
                     text = rating.label,
                     style = MaterialTheme.typography.titleMedium,
-                    color = colors.textDefault,
+                    color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.semantics { heading() },
                 )
             }
             Text(
                 text = direction,
                 style = MaterialTheme.typography.labelMedium,
-                color = colors.textMuted,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("report_measure_${rating.wire}_direction"),
             )
         }
@@ -417,18 +413,18 @@ private fun RatingMeasureCard(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2),
+                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
             ) {
                 Text(
                     text = WellbeingReportMath.formatDecimal(stat.mean),
                     style = RunNoteTheme.androidTypography.metricLarge,
-                    color = colors.textDefault,
+                    color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.alignByBaseline(),
                 )
                 Text(
                     text = "/ 10 平均",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = colors.textMuted,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f).alignByBaseline(),
                 )
                 if (deltaText.isNotEmpty()) {
@@ -440,7 +436,7 @@ private fun RatingMeasureCard(
                 values = series.map { it.rating(rating)?.toFloat() },
                 maxValue = 10f,
                 lineColor = tone,
-                haloColor = colors.surfacePaper,
+                haloColor = MaterialTheme.colorScheme.surfaceContainerLow,
                 spokenSummary = "${rating.label}折线图，共 ${stat.answeredDays} 天有记录，平均 ${WellbeingReportMath.formatDecimal(stat.mean)} 分，$direction",
                 modifier = Modifier.testTag("report_spark_${rating.wire}"),
             )
@@ -450,25 +446,25 @@ private fun RatingMeasureCard(
                 maxFraction = (stat.max ?: 0) / 10f,
                 meanFraction = (stat.mean.toFloat() / 10f).coerceIn(0f, 1f),
                 toneColor = tone,
-                trackColor = colors.surfaceMuted,
+                trackColor = MaterialTheme.colorScheme.surfaceContainer,
             )
 
             Text(
                 text = "${stat.answeredDays} 天有记录 · 最低 ${stat.min} · 最高 ${stat.max} · 首次 ${stat.first} · 最近 ${stat.last}",
                 style = MaterialTheme.typography.bodySmall,
-                color = colors.textMuted,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
             Text(
                 text = MISSING,
                 style = RunNoteTheme.androidTypography.metricLarge,
-                color = colors.textMuted,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.semantics { contentDescription = "${rating.label}：没有记录" },
             )
             Text(
                 text = "这段时间没有${rating.label}记录。",
                 style = MaterialTheme.typography.bodySmall,
-                color = colors.textMuted,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
@@ -480,7 +476,6 @@ private fun SleepSummaryCard(
     previous: WellbeingReport?,
     modifier: Modifier = Modifier,
 ) {
-    val colors = RunNoteTheme.colors
     val fixed = RunNoteTheme.fixed
     val sleep = report.sleep
     val qualityStat = report.ratingStat(WellbeingRating.SLEEP_QUALITY)
@@ -497,7 +492,6 @@ private fun SleepSummaryCard(
 
     RunNoteCard(
         level = RunNoteSurfaceLevel.Low,
-        bordered = true,
         modifier = modifier.testTag("report_measure_sleep"),
     ) {
         Row(
@@ -507,25 +501,25 @@ private fun SleepSummaryCard(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2),
+                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
             ) {
                 Box(
                     modifier = Modifier
-                        .size(RunNoteTheme.spacing.space3)
-                        .clip(RunNoteTheme.shapes.pill)
+                        .size(RunNoteTheme.androidSpacing.space3)
+                        .clip(RunNoteTheme.androidShapes.full)
                         .background(fixed.wellbeingSleep),
                 )
                 Text(
                     text = "睡眠",
                     style = MaterialTheme.typography.titleMedium,
-                    color = colors.textDefault,
+                    color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.semantics { heading() },
                 )
             }
             Text(
                 text = "时长 / 质量 / 夜间醒来",
                 style = MaterialTheme.typography.labelMedium,
-                color = colors.textMuted,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
 
@@ -533,29 +527,29 @@ private fun SleepSummaryCard(
             Text(
                 text = MISSING,
                 style = RunNoteTheme.androidTypography.metricLarge,
-                color = colors.textMuted,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.semantics { contentDescription = "睡眠：没有记录" },
             )
             Text(
                 text = "这段时间没有睡眠记录。",
                 style = MaterialTheme.typography.bodySmall,
-                color = colors.textMuted,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
             // 1. Sleep duration
             Column(
                 modifier = Modifier.fillMaxWidth().testTag("report_sleep_hours"),
-                verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space1),
+                verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2),
+                    horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
                 ) {
                     Text(
                         text = "平均睡眠时长",
                         style = MaterialTheme.typography.labelMedium,
-                        color = colors.textMuted,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
                     )
                     if (hoursDelta != null) {
@@ -569,23 +563,23 @@ private fun SleepSummaryCard(
                     Text(
                         text = WellbeingChartSpec.formatSleepHours(BigDecimal.valueOf(sleep.meanHours)),
                         style = RunNoteTheme.androidTypography.metricMedium,
-                        color = colors.textDefault,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                     RangeBar(
                         minFraction = ((sleep.minHours ?: 0.0) / 14.0).toFloat().coerceIn(0f, 1f),
                         maxFraction = ((sleep.maxHours ?: 0.0) / 14.0).toFloat().coerceIn(0f, 1f),
                         meanFraction = (sleep.meanHours / 14.0).toFloat().coerceIn(0f, 1f),
                         toneColor = fixed.wellbeingSleep,
-                        trackColor = colors.surfaceMuted,
+                        trackColor = MaterialTheme.colorScheme.surfaceContainer,
                     )
                     Text(
                         text = "${sleep.answeredDays} 晚有记录 · 最短 ${WellbeingReportMath.formatDecimal(sleep.minHours ?: 0.0)} · 最长 ${WellbeingReportMath.formatDecimal(sleep.maxHours ?: 0.0)} 小时",
                         style = MaterialTheme.typography.bodySmall,
-                        color = colors.textMuted,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
-                    Text(text = MISSING, style = RunNoteTheme.androidTypography.metricMedium, color = colors.textMuted)
-                    Text(text = "没有睡眠时长记录", style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
+                    Text(text = MISSING, style = RunNoteTheme.androidTypography.metricMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(text = "没有睡眠时长记录", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
 
@@ -594,17 +588,17 @@ private fun SleepSummaryCard(
             // 2. Sleep quality (shown with sleep)
             Column(
                 modifier = Modifier.fillMaxWidth().testTag("report_sleep_quality"),
-                verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space1),
+                verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2),
+                    horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
                 ) {
                     Text(
                         text = "睡眠质量（越高越好）",
                         style = MaterialTheme.typography.labelMedium,
-                        color = colors.textMuted,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
                     )
                     if (qualityDelta != null) {
@@ -617,18 +611,18 @@ private fun SleepSummaryCard(
                 if (sleep.meanQuality != null && sleep.qualityAnsweredDays > 0 && qualityStat != null) {
                     Row(
                         verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space1),
+                        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
                     ) {
                         Text(
                             text = WellbeingReportMath.formatDecimal(sleep.meanQuality),
                             style = RunNoteTheme.androidTypography.metricMedium,
-                            color = colors.textDefault,
+                            color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.alignByBaseline(),
                         )
                         Text(
                             text = "/ 10 平均",
                             style = MaterialTheme.typography.bodySmall,
-                            color = colors.textMuted,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.alignByBaseline(),
                         )
                     }
@@ -637,16 +631,16 @@ private fun SleepSummaryCard(
                         maxFraction = (qualityStat.max ?: 0) / 10f,
                         meanFraction = (sleep.meanQuality.toFloat() / 10f).coerceIn(0f, 1f),
                         toneColor = fixed.wellbeingSleepQuality,
-                        trackColor = colors.surfaceMuted,
+                        trackColor = MaterialTheme.colorScheme.surfaceContainer,
                     )
                     Text(
                         text = "${sleep.qualityAnsweredDays} 晚有记录 · 最低 ${qualityStat.min} · 最高 ${qualityStat.max} · 首次 ${qualityStat.first} · 最近 ${qualityStat.last}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = colors.textMuted,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
-                    Text(text = MISSING, style = RunNoteTheme.androidTypography.metricMedium, color = colors.textMuted)
-                    Text(text = "没有睡眠质量记录", style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
+                    Text(text = MISSING, style = RunNoteTheme.androidTypography.metricMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(text = "没有睡眠质量记录", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
 
@@ -655,17 +649,17 @@ private fun SleepSummaryCard(
             // 3. Night wakeups
             Column(
                 modifier = Modifier.fillMaxWidth().testTag("report_sleep_wakeups"),
-                verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space1),
+                verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2),
+                    horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
                 ) {
                     Text(
                         text = "平均每晚醒来（越少越连续）",
                         style = MaterialTheme.typography.labelMedium,
-                        color = colors.textMuted,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
                     )
                     if (wakeDelta != null) {
@@ -678,29 +672,29 @@ private fun SleepSummaryCard(
                 if (sleep.meanWakeups != null && sleep.wakeupsAnsweredDays > 0) {
                     Row(
                         verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space1),
+                        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
                     ) {
                         Text(
                             text = WellbeingReportMath.formatDecimal(sleep.meanWakeups),
                             style = RunNoteTheme.androidTypography.metricMedium,
-                            color = colors.textDefault,
+                            color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.alignByBaseline(),
                         )
                         Text(
                             text = "次",
                             style = MaterialTheme.typography.bodySmall,
-                            color = colors.textMuted,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.alignByBaseline(),
                         )
                     }
                     Text(
                         text = "${sleep.wakeupsAnsweredDays} 晚有记录 · 最多一晚 $maxWakeups 次 · $clearNights 晚整晚没醒",
                         style = MaterialTheme.typography.bodySmall,
-                        color = colors.textMuted,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
-                    Text(text = MISSING, style = RunNoteTheme.androidTypography.metricMedium, color = colors.textMuted)
-                    Text(text = "没有夜间醒来记录", style = MaterialTheme.typography.bodySmall, color = colors.textMuted)
+                    Text(text = MISSING, style = RunNoteTheme.androidTypography.metricMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(text = "没有夜间醒来记录", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -712,12 +706,10 @@ internal fun ReportDailyDataTableCard(
     series: List<TrendDay>,
     modifier: Modifier = Modifier,
 ) {
-    val colors = RunNoteTheme.colors
     var expanded by remember(series) { mutableStateOf(false) }
 
     RunNoteCard(
         level = RunNoteSurfaceLevel.Low,
-        bordered = true,
         modifier = modifier.testTag("report_daily_table_card"),
     ) {
         RunNoteDisclosure(
@@ -728,21 +720,21 @@ internal fun ReportDailyDataTableCard(
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth().testTag("report_daily_table"),
-                verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space1),
+                verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = RunNoteTheme.spacing.space1),
-                    horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = RunNoteTheme.androidSpacing.space1),
+                    horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
                 ) {
-                    Text("日期", style = MaterialTheme.typography.labelSmall, color = colors.textMuted, modifier = Modifier.weight(1.2f))
-                    Text("开心", style = MaterialTheme.typography.labelSmall, color = colors.textMuted, textAlign = TextAlign.End, modifier = Modifier.weight(0.8f))
-                    Text("焦虑", style = MaterialTheme.typography.labelSmall, color = colors.textMuted, textAlign = TextAlign.End, modifier = Modifier.weight(0.8f))
-                    Text("睡眠", style = MaterialTheme.typography.labelSmall, color = colors.textMuted, textAlign = TextAlign.End, modifier = Modifier.weight(1.1f))
-                    Text("服药", style = MaterialTheme.typography.labelSmall, color = colors.textMuted, textAlign = TextAlign.End, modifier = Modifier.weight(0.8f))
-                    Text("症状", style = MaterialTheme.typography.labelSmall, color = colors.textMuted, textAlign = TextAlign.End, modifier = Modifier.weight(0.8f))
+                    Text("日期", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1.2f))
+                    Text("开心", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(0.8f))
+                    Text("焦虑", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(0.8f))
+                    Text("睡眠", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(1.1f))
+                    Text("服药", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(0.8f))
+                    Text("症状", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(0.8f))
                 }
                 series.forEach { day ->
-                    HorizontalDivider(thickness = RunNoteTheme.borders.hairline, color = colors.borderDefault)
+                    HorizontalDivider(thickness = RunNoteTheme.borders.hairline, color = MaterialTheme.colorScheme.outlineVariant)
                     val mood = day.rating(WellbeingRating.MOOD)?.toString() ?: MISSING
                     val anxiety = day.rating(WellbeingRating.ANXIETY)?.toString() ?: MISSING
                     val sleep = day.sleepHours?.let { WellbeingChartSpec.formatSleepHoursShort(it) } ?: MISSING
@@ -764,17 +756,17 @@ internal fun ReportDailyDataTableCard(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = RunNoteTheme.spacing.space1)
+                            .padding(vertical = RunNoteTheme.androidSpacing.space1)
                             .semantics(mergeDescendants = true) { contentDescription = spoken },
-                        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2),
+                        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(WellbeingChartSpec.shortDate(day.date), style = RunNoteTheme.typography.metaMono, color = colors.textDefault, modifier = Modifier.weight(1.2f))
-                        Text(mood, style = RunNoteTheme.typography.metaMono, color = if (mood == MISSING) colors.textMuted else colors.textDefault, textAlign = TextAlign.End, modifier = Modifier.weight(0.8f))
-                        Text(anxiety, style = RunNoteTheme.typography.metaMono, color = if (anxiety == MISSING) colors.textMuted else colors.textDefault, textAlign = TextAlign.End, modifier = Modifier.weight(0.8f))
-                        Text(sleep, style = RunNoteTheme.typography.metaMono, color = if (sleep == MISSING) colors.textMuted else colors.textDefault, textAlign = TextAlign.End, modifier = Modifier.weight(1.1f))
-                        Text(doses, style = RunNoteTheme.typography.metaMono, color = if (doses == MISSING) colors.textMuted else colors.textDefault, textAlign = TextAlign.End, modifier = Modifier.weight(0.8f))
-                        Text(symptoms, style = RunNoteTheme.typography.metaMono, color = if (symptoms == MISSING) colors.textMuted else colors.textDefault, textAlign = TextAlign.End, modifier = Modifier.weight(0.8f))
+                        Text(WellbeingChartSpec.shortDate(day.date), style = tabularBody, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1.2f))
+                        Text(mood, style = tabularBody, color = if (mood == MISSING) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.End, modifier = Modifier.weight(0.8f))
+                        Text(anxiety, style = tabularBody, color = if (anxiety == MISSING) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.End, modifier = Modifier.weight(0.8f))
+                        Text(sleep, style = tabularBody, color = if (sleep == MISSING) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.End, modifier = Modifier.weight(1.1f))
+                        Text(doses, style = tabularBody, color = if (doses == MISSING) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.End, modifier = Modifier.weight(0.8f))
+                        Text(symptoms, style = tabularBody, color = if (symptoms == MISSING) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.End, modifier = Modifier.weight(0.8f))
                     }
                 }
             }
@@ -789,7 +781,6 @@ internal fun ReportMedicationsCard(
     previous: WellbeingReport?,
     modifier: Modifier = Modifier,
 ) {
-    val colors = RunNoteTheme.colors
     val fixed = RunNoteTheme.fixed
     val zone = remember(report.timezone) {
         runCatching { ZoneId.of(report.timezone) }.getOrElse { ZoneId.systemDefault() }
@@ -802,20 +793,19 @@ internal fun ReportMedicationsCard(
 
     RunNoteCard(
         level = RunNoteSurfaceLevel.Low,
-        bordered = true,
         modifier = modifier.testTag("report_medications_card"),
     ) {
         Text(
             text = "服药",
             style = MaterialTheme.typography.titleMedium,
-            color = colors.textDefault,
+            color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.semantics { heading() },
         )
         if (report.medications.isEmpty()) {
             Text(
                 text = "这段时间没有服药记录。",
                 style = MaterialTheme.typography.bodyMedium,
-                color = colors.textMuted,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
             report.medications.forEach { med ->
@@ -831,28 +821,28 @@ internal fun ReportMedicationsCard(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RunNoteTheme.shapes.well)
-                        .background(colors.surfaceWell)
-                        .border(RunNoteTheme.borders.hairline, colors.borderDefault, RunNoteTheme.shapes.well)
-                        .padding(RunNoteTheme.spacing.space3)
+                        .clip(RunNoteTheme.androidShapes.medium)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .border(RunNoteTheme.borders.hairline, MaterialTheme.colorScheme.outlineVariant, RunNoteTheme.androidShapes.medium)
+                        .padding(RunNoteTheme.androidSpacing.space3)
                         .testTag("report_medication_${med.name}"),
-                    verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2),
+                    verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2),
+                        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(RunNoteTheme.spacing.space3)
-                                .clip(RunNoteTheme.shapes.pill)
+                                .size(RunNoteTheme.androidSpacing.space3)
+                                .clip(RunNoteTheme.androidShapes.full)
                                 .background(fixed.wellbeingDose),
                         )
                         Text(
                             text = med.name,
                             style = MaterialTheme.typography.titleSmall,
-                            color = colors.textDefault,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
@@ -867,12 +857,12 @@ internal fun ReportMedicationsCard(
 
                     Row(
                         verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2),
+                        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
                     ) {
                         Text(
                             text = "${med.doseCount}",
                             style = RunNoteTheme.androidTypography.metricMedium,
-                            color = colors.textDefault,
+                            color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.alignByBaseline(),
                         )
                         Text(
@@ -883,23 +873,23 @@ internal fun ReportMedicationsCard(
                                 }
                             },
                             style = MaterialTheme.typography.bodySmall,
-                            color = colors.textMuted,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.alignByBaseline(),
                         )
                     }
 
                     FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2),
-                        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space1),
+                        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
+                        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
                     ) {
-                        SmallPillTag("常规 ${med.scheduledCount}", colors.surfacePaper, colors.borderDefault, colors.textMuted)
-                        SmallPillTag("按需 ${med.asNeededCount}", colors.surfacePaper, colors.borderDefault, colors.textMuted)
+                        SmallPillTag("常规 ${med.scheduledCount}", MaterialTheme.colorScheme.surfaceContainerLow, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.colorScheme.onSurfaceVariant)
+                        SmallPillTag("按需 ${med.asNeededCount}", MaterialTheme.colorScheme.surfaceContainerLow, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.colorScheme.onSurfaceVariant)
                     }
 
                     Text(
                         text = "首次 ${formatReportDateTime(med.firstTakenAt, zone)} · 最近 ${formatReportDateTime(med.lastTakenAt, zone)}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = colors.textMuted,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
 
                     MedicationActivityStrip(
@@ -907,8 +897,8 @@ internal fun ReportMedicationsCard(
                         takenPerDay = perDay,
                         changedDates = changedDates,
                         accentColor = fixed.wellbeingDose,
-                        mutedColor = colors.borderDefault,
-                        surfaceColor = colors.surfaceWell,
+                        mutedColor = MaterialTheme.colorScheme.outlineVariant,
+                        surfaceColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                         spokenSummary = "${med.name}：${perDay.size} 天有服药，共 ${med.doseCount} 次",
                     )
 
@@ -917,11 +907,11 @@ internal fun ReportMedicationsCard(
             }
 
             FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space4),
-                verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space1),
+                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space4),
+                verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
             ) {
                 LegendDotItem("这天服药了", fixed.wellbeingDose, ring = false)
-                LegendDotItem("这天没服药", colors.borderDefault, ring = false)
+                LegendDotItem("这天没服药", MaterialTheme.colorScheme.outlineVariant, ring = false)
                 LegendDotItem("剂量与上一次不同", fixed.wellbeingDose, ring = true)
             }
         }
@@ -930,7 +920,6 @@ internal fun ReportMedicationsCard(
 
 @Composable
 private fun MedicationTimelineList(med: ReportMedicationStat, zone: ZoneId) {
-    val colors = RunNoteTheme.colors
     val fixed = RunNoteTheme.fixed
     val changes = remember(med.timeline) {
         med.timeline.mapIndexed { idx, item ->
@@ -941,7 +930,7 @@ private fun MedicationTimelineList(med: ReportMedicationStat, zone: ZoneId) {
     }
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space1),
+        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
     ) {
         RunNoteDivider()
         if (changes.size <= 1) {
@@ -949,13 +938,13 @@ private fun MedicationTimelineList(med: ReportMedicationStat, zone: ZoneId) {
             Text(
                 text = if (firstText != null) "剂量没有变化：每次 $firstText" else "剂量没有变化",
                 style = MaterialTheme.typography.bodySmall,
-                color = colors.textMuted,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
             Text(
                 text = "剂量变化记录",
                 style = MaterialTheme.typography.labelMedium,
-                color = colors.textMuted,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             changes.forEach { (item, prevDesc, currentDesc) ->
                 val whenText = formatReportDateTime(item.takenAt, zone)
@@ -967,7 +956,7 @@ private fun MedicationTimelineList(med: ReportMedicationStat, zone: ZoneId) {
                 Text(
                     text = lineText,
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (item.kind == DoseChangeKind.CHANGED) fixed.wellbeingDose else colors.textDefault,
+                    color = if (item.kind == DoseChangeKind.CHANGED) fixed.wellbeingDose else MaterialTheme.colorScheme.onSurface,
                 )
             }
         }
@@ -980,7 +969,6 @@ internal fun ReportSymptomsCard(
     report: WellbeingReport,
     modifier: Modifier = Modifier,
 ) {
-    val colors = RunNoteTheme.colors
     val fixed = RunNoteTheme.fixed
     val ranked = remember(report.symptoms) {
         report.symptoms.sortedWith(
@@ -999,13 +987,12 @@ internal fun ReportSymptomsCard(
 
     RunNoteCard(
         level = RunNoteSurfaceLevel.Low,
-        bordered = true,
         modifier = modifier.testTag("report_symptoms_card"),
     ) {
         Text(
             text = "副作用",
             style = MaterialTheme.typography.titleMedium,
-            color = colors.textDefault,
+            color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.semantics { heading() },
         )
 
@@ -1013,7 +1000,7 @@ internal fun ReportSymptomsCard(
             Text(
                 text = "这段时间没有记录副作用。没有记录不等于没有症状。",
                 style = MaterialTheme.typography.bodyMedium,
-                color = colors.textMuted,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
             ranked.forEach { stat ->
@@ -1026,12 +1013,12 @@ internal fun ReportSymptomsCard(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RunNoteTheme.shapes.well)
-                        .background(colors.surfaceWell)
-                        .border(RunNoteTheme.borders.hairline, fixed.wellbeingEffect.copy(alpha = 0.35f), RunNoteTheme.shapes.well)
-                        .padding(RunNoteTheme.spacing.space3)
+                        .clip(RunNoteTheme.androidShapes.medium)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .border(RunNoteTheme.borders.hairline, fixed.wellbeingEffect.copy(alpha = 0.35f), RunNoteTheme.androidShapes.medium)
+                        .padding(RunNoteTheme.androidSpacing.space3)
                         .testTag("report_symptom_${stat.symptom}"),
-                    verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2),
+                    verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1041,21 +1028,21 @@ internal fun ReportSymptomsCard(
                         Text(
                             text = stat.symptom,
                             style = MaterialTheme.typography.titleSmall,
-                            color = colors.textDefault,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
                         Text(
                             text = "${stat.days} 天 · ${stat.count} 次",
-                            style = RunNoteTheme.typography.metaMono,
-                            color = colors.textDefault,
+                            style = tabularBody,
+                            color = MaterialTheme.colorScheme.onSurface,
                         )
                     }
 
                     TrackBar(
                         fillColor = fixed.wellbeingEffect,
-                        trackColor = colors.surfaceMuted,
+                        trackColor = MaterialTheme.colorScheme.surfaceContainer,
                         startFraction = 0f,
                         widthFraction = (stat.days.toFloat() / widest.toFloat()).coerceIn(0.05f, 1f),
                     )
@@ -1065,21 +1052,21 @@ internal fun ReportSymptomsCard(
                     Text(
                         text = "平均严重度 $avgText · 最高 $maxText · 影响正常生活 ${stat.affectsDailyLifeCount} 次",
                         style = MaterialTheme.typography.bodySmall,
-                        color = colors.textMuted,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
 
                     if (medicineCounts.isNotEmpty()) {
                         FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2),
-                            verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space1),
+                            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
+                            verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
                         ) {
                             medicineCounts.forEach { (medName, count) ->
-                                val chipTone = if (medName == UNLINKED_LABEL) colors.textMuted else fixed.wellbeingDose
+                                val chipTone = if (medName == UNLINKED_LABEL) MaterialTheme.colorScheme.onSurfaceVariant else fixed.wellbeingDose
                                 SmallPillTag(
                                     text = "$medName ×$count",
                                     backgroundColor = chipTone.copy(alpha = 0.12f),
                                     borderColor = chipTone.copy(alpha = 0.45f),
-                                    textColor = colors.textDefault,
+                                    textColor = MaterialTheme.colorScheme.onSurface,
                                 )
                             }
                         }
@@ -1089,7 +1076,7 @@ internal fun ReportSymptomsCard(
                         Text(
                             text = "${WellbeingChartSpec.shortDate(event.symptom.entryDate)} · 此前最近服药：${preceding.medicationName}（${formatGapMinutes(preceding.minutesBefore)}）",
                             style = MaterialTheme.typography.bodySmall,
-                            color = colors.textDefault,
+                            color = MaterialTheme.colorScheme.onSurface,
                         )
                     }
                 }
@@ -1098,7 +1085,7 @@ internal fun ReportSymptomsCard(
             Text(
                 text = "药名与此前最近服药仅表示记录的时间先后（24 小时内），不代表该药物导致了该症状；没有记录不等于没有症状。",
                 style = MaterialTheme.typography.bodySmall,
-                color = colors.textMuted,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("report_symptom_caveat"),
             )
         }
@@ -1110,7 +1097,6 @@ internal fun ReportNotesCard(
     notes: List<ReportNote>,
     modifier: Modifier = Modifier,
 ) {
-    val colors = RunNoteTheme.colors
     val sorted = remember(notes) { notes.sortedByDescending { it.date } }
     var showAll by remember(notes) { mutableStateOf(false) }
     val expandedDates = remember(notes) { mutableStateMapOf<LocalDate, Boolean>() }
@@ -1119,20 +1105,19 @@ internal fun ReportNotesCard(
 
     RunNoteCard(
         level = RunNoteSurfaceLevel.Low,
-        bordered = true,
         modifier = modifier.testTag("report_notes_card"),
     ) {
         Text(
             text = "备注",
             style = MaterialTheme.typography.titleMedium,
-            color = colors.textDefault,
+            color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.semantics { heading() },
         )
         if (sorted.isEmpty()) {
             Text(
                 text = "这段时间没有备注。",
                 style = MaterialTheme.typography.bodyMedium,
-                color = colors.textMuted,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
             visible.forEachIndexed { idx, item ->
@@ -1141,17 +1126,17 @@ internal fun ReportNotesCard(
                 val canExpand = overflowingDates[item.date] == true || isExpanded
                 Column(
                     modifier = Modifier.fillMaxWidth().testTag("report_note_${item.date}"),
-                    verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space1),
+                    verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
                 ) {
                     Text(
                         text = WellbeingChartSpec.fullDateLabel(item.date),
                         style = MaterialTheme.typography.titleSmall,
-                        color = colors.textDefault,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
                         text = item.note,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = colors.textDefault,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = if (isExpanded) Int.MAX_VALUE else 2,
                         overflow = TextOverflow.Ellipsis,
                         onTextLayout = { layoutResult ->
@@ -1201,12 +1186,10 @@ internal fun ReportExportCard(
     onRetryExport: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = RunNoteTheme.colors
     val kinds = WellbeingCsvKind.entries
 
     RunNoteCard(
         level = RunNoteSurfaceLevel.Low,
-        bordered = true,
         modifier = modifier.testTag("report_export_card"),
     ) {
         Row(
@@ -1217,20 +1200,20 @@ internal fun ReportExportCard(
             Text(
                 text = "导出 CSV",
                 style = MaterialTheme.typography.titleMedium,
-                color = colors.textDefault,
+                color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.semantics { heading() },
             )
             Text(
                 text = "${report.start} 至 ${report.end}",
                 style = MaterialTheme.typography.bodySmall,
-                color = colors.textMuted,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
 
         if (expanded) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space3),
+                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
             ) {
                 kinds.forEach { kind ->
                     ExportActionSlot(
@@ -1244,7 +1227,7 @@ internal fun ReportExportCard(
         } else {
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space3),
+                verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
             ) {
                 kinds.forEach { kind ->
                     ExportActionSlot(
@@ -1260,22 +1243,21 @@ internal fun ReportExportCard(
         Text(
             text = "导出的文件包含你的个人健康记录，请只保存到可信位置，分享前确认接收对象。以“=”“+”“-”“@”开头的文本会加前置单引号，防止表格软件将其当作公式执行。",
             style = MaterialTheme.typography.bodySmall,
-            color = colors.textMuted,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
         exportStatusMessage?.let { status ->
-            RunNoteStatusStrip(
+            RunNoteInlineBanner(
                 message = status,
-                tone = StatusStripTone.Success,
+                tone = RunNoteBannerTone.Success,
                 modifier = Modifier.testTag("report_export_status"),
             )
         }
 
         exportError?.let { err ->
-            RunNoteFeedbackState(
+            RunNoteErrorState(
                 title = "导出失败",
-                detail = err,
-                tone = FeedbackTone.Error,
+                description = err,
                 actionLabel = failedExportKind?.let { "重试导出${it.label}" },
                 onAction = failedExportKind?.let { { onRetryExport() } },
                 modifier = Modifier.testTag("report_export_error"),
@@ -1291,12 +1273,11 @@ private fun ExportActionSlot(
     onExport: (WellbeingCsvKind) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = RunNoteTheme.colors
     val isThisExporting = exportingKind == kind
     val anyExporting = exportingKind != null
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space1),
+        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
     ) {
         RunNoteButton(
             text = if (isThisExporting) "导出中…" else kind.buttonLabel,
@@ -1314,7 +1295,7 @@ private fun ExportActionSlot(
         Text(
             text = kind.description,
             style = MaterialTheme.typography.bodySmall,
-            color = colors.textMuted,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
@@ -1323,16 +1304,15 @@ private fun ExportActionSlot(
 
 @Composable
 private fun DeltaPill(text: String, spoken: String) {
-    val colors = RunNoteTheme.colors
     Text(
         text = text,
         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-        color = colors.textDefault,
+        color = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier
-            .clip(RunNoteTheme.shapes.pill)
-            .background(colors.surfacePaper)
-            .border(RunNoteTheme.borders.hairline, colors.borderDefault, RunNoteTheme.shapes.pill)
-            .padding(horizontal = RunNoteTheme.spacing.space2, vertical = RunNoteTheme.spacing.space1)
+            .clip(RunNoteTheme.androidShapes.full)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(RunNoteTheme.borders.hairline, MaterialTheme.colorScheme.outlineVariant, RunNoteTheme.androidShapes.full)
+            .padding(horizontal = RunNoteTheme.androidSpacing.space2, vertical = RunNoteTheme.androidSpacing.space1)
             .semantics {
                 if (spoken.isNotEmpty()) contentDescription = spoken
             },
@@ -1351,10 +1331,10 @@ private fun SmallPillTag(
         style = MaterialTheme.typography.labelMedium,
         color = textColor,
         modifier = Modifier
-            .clip(RunNoteTheme.shapes.pill)
+            .clip(RunNoteTheme.androidShapes.full)
             .background(backgroundColor)
-            .border(RunNoteTheme.borders.hairline, borderColor, RunNoteTheme.shapes.pill)
-            .padding(horizontal = RunNoteTheme.spacing.space2, vertical = RunNoteTheme.spacing.space1),
+            .border(RunNoteTheme.borders.hairline, borderColor, RunNoteTheme.androidShapes.full)
+            .padding(horizontal = RunNoteTheme.androidSpacing.space2, vertical = RunNoteTheme.androidSpacing.space1),
     )
 }
 
@@ -1370,7 +1350,7 @@ private fun TrackBar(
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
-            .height(RunNoteTheme.spacing.space2)
+            .height(RunNoteTheme.androidSpacing.space2)
             .clearAndSetSemantics {},
     ) {
         val radius = CornerRadius(size.height / 2f, size.height / 2f)
@@ -1401,7 +1381,7 @@ private fun RangeBar(
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
-            .height(RunNoteTheme.spacing.space3)
+            .height(RunNoteTheme.androidSpacing.space3)
             .clearAndSetSemantics {},
     ) {
         val barHeight = size.height * 0.55f
@@ -1442,12 +1422,12 @@ private fun SparklineStrip(
     modifier: Modifier = Modifier,
 ) {
     val strokePx = RunNoteTheme.borders.rule
-    val dotRadius = RunNoteTheme.spacing.space1
-    val pad = RunNoteTheme.spacing.space1
+    val dotRadius = RunNoteTheme.androidSpacing.space1
+    val pad = RunNoteTheme.androidSpacing.space1
     Canvas(
         modifier = modifier
             .fillMaxWidth()
-            .height(RunNoteTheme.spacing.space8)
+            .height(RunNoteTheme.androidSpacing.space8)
             .semantics { contentDescription = spokenSummary },
     ) {
         val padPx = pad.toPx()
@@ -1494,7 +1474,7 @@ private fun MedicationActivityStrip(
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
-            .height(RunNoteTheme.spacing.space4)
+            .height(RunNoteTheme.androidSpacing.space4)
             .semantics { contentDescription = spokenSummary },
     ) {
         if (series.isEmpty()) return@Canvas
@@ -1543,11 +1523,11 @@ private fun LegendDotItem(label: String, color: Color, ring: Boolean) {
     val strokePx = RunNoteTheme.borders.hairline
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space1),
+        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
     ) {
         Canvas(
             modifier = Modifier
-                .size(RunNoteTheme.spacing.space3)
+                .size(RunNoteTheme.androidSpacing.space3)
                 .clearAndSetSemantics {},
         ) {
             val center = Offset(size.width / 2f, size.height / 2f)
@@ -1566,7 +1546,7 @@ private fun LegendDotItem(label: String, color: Color, ring: Boolean) {
         Text(
             text = label,
             style = MaterialTheme.typography.bodySmall,
-            color = RunNoteTheme.colors.textMuted,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
@@ -1618,3 +1598,7 @@ private fun linkedMedicationCounts(
 }
 
 // endregion
+
+/** Dates and values in readouts and tables: body size with tabular figures, not monospace. */
+private val tabularBody: TextStyle
+    @Composable get() = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum")
