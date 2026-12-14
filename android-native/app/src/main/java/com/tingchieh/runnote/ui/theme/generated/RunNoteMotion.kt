@@ -12,4 +12,8 @@ object RunNoteMotion {
     const val skeletonDelayMs: Int = 300
     const val fabExpressiveDampingRatio: Float = 0.8f
     const val fabExpressiveStiffness: Float = 380f
+    const val glassLensDampingRatio: Float = 0.8f
+    const val glassLensStiffness: Float = 420f
+    const val glassKnobDampingRatio: Float = 0.72f
+    const val glassKnobStiffness: Float = 600f
 }

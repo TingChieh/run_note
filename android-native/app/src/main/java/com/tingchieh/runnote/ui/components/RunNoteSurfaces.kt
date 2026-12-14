@@ -2,6 +2,7 @@ package com.tingchieh.runnote.ui.components
 
 import android.view.View
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -18,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -142,11 +144,14 @@ fun RunNoteCard(
     }
 
     if (onClick != null) {
+        val interactionSource = remember { MutableInteractionSource() }
         Surface(
             onClick = onClick,
+            interactionSource = interactionSource,
             modifier = modifier
                 .fillMaxWidth()
-                .defaultMinSize(minHeight = RunNoteTheme.dimens.touchMin),
+                .defaultMinSize(minHeight = RunNoteTheme.dimens.touchMin)
+                .runNotePressScale(interactionSource = interactionSource, pressedScale = 0.985f),
             shape = shape,
             color = containerColor,
             contentColor = contentColor,

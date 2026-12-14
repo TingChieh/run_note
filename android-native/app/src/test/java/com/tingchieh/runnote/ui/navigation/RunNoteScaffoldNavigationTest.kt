@@ -53,7 +53,9 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets as AndroidXInsets
@@ -675,11 +677,20 @@ class RunNoteScaffoldNavigationTest {
         val contentBounds = composeRule.onNodeWithTag("dashboard_screen").getBoundsInRoot()
         val bottomNavBounds = composeRule.onNodeWithTag("companion_bottom_nav").getBoundsInRoot()
 
-        // TopAppBar absorbs the 24dp status bar inset (total height ~ 24 + 64 = 88dp) and content starts right below TopAppBar
+        val shellBounds = composeRule.onNodeWithTag("companion_shell").getBoundsInRoot()
+        // TopAppBar absorbs the 24dp status bar inset (total height ~ 24 + 64 = 88dp) and content starts right below TopAppBar.
+        // At the bottom, content extends behind the floating glass dock while the dock itself hovers above the 48dp navigation bar inset.
         assertEquals(0.dp.value, topBarBounds.top.value, 1f)
         assertTrue("TopAppBar should include status bar height", topBarBounds.bottom >= 80.dp)
         assertEquals(topBarBounds.bottom.value, contentBounds.top.value, 1f)
-        assertEquals(bottomNavBounds.top.value, contentBounds.bottom.value, 1f)
+        assertTrue(
+            "Content should extend behind floating dock (${contentBounds.bottom} >= ${bottomNavBounds.bottom})",
+            contentBounds.bottom >= bottomNavBounds.bottom,
+        )
+        assertTrue(
+            "Floating dock should clear 48dp navigation bar inset (${bottomNavBounds.bottom} <= ${shellBounds.bottom - 48.dp})",
+            bottomNavBounds.bottom <= shellBounds.bottom - 48.dp,
+        )
 
         // Open ActivityDetail under shell and verify it does NOT add a second 24dp status-bar inset below TopAppBar
         composeRule.onNodeWithTag("nav_tab_activities").performClick()
@@ -1324,5 +1335,34 @@ class RunNoteScaffoldNavigationTest {
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("wellbeing_trends_screen").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w390dp-h844dp-xxhdpi")
+    fun floatingDockPressAndDragSwitchesTabOnRelease() {
+        composeRule.setContent {
+            CompositionLocalProvider(LocalMapRendererMode provides MapRendererMode.LocalCanvasFallback) {
+                RunNoteTheme(darkTheme = false) {
+                    CompanionShell(
+                        authState = AuthUiState.Authenticated(session("11111111-1111-4111-8111-111111111111")),
+                        repository = fakeRepository(),
+                        onRefreshSession = {},
+                        onLogout = {},
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("shell_top_bar_title").assertTextEquals("今天")
+
+        composeRule.onNodeWithTag("companion_bottom_nav").performTouchInput {
+            swipe(
+                start = Offset(width * 0.15f, height * 0.5f),
+                end = Offset(width * 0.85f, height * 0.5f),
+                durationMillis = 320L,
+            )
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("shell_top_bar_title").assertTextEquals("我的")
     }
 }

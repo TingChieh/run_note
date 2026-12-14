@@ -14,6 +14,9 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import com.tingchieh.runnote.ui.glass.GlassTier
+import com.tingchieh.runnote.ui.glass.rememberSystemPowerSaveMode
+import com.tingchieh.runnote.ui.glass.resolveGlassTier
 import com.tingchieh.runnote.ui.theme.generated.RunNoteAndroidElevation
 import com.tingchieh.runnote.ui.theme.generated.RunNoteAndroidShapes
 import com.tingchieh.runnote.ui.theme.generated.RunNoteAndroidSpacing
@@ -26,6 +29,7 @@ import com.tingchieh.runnote.ui.theme.generated.RunNoteDimens
 import com.tingchieh.runnote.ui.theme.generated.RunNoteElevation
 import com.tingchieh.runnote.ui.theme.generated.RunNoteFixedColorSchemes
 import com.tingchieh.runnote.ui.theme.generated.RunNoteFixedColors
+import com.tingchieh.runnote.ui.theme.generated.RunNoteGlassTokens
 import com.tingchieh.runnote.ui.theme.generated.RunNoteIconSizes
 import com.tingchieh.runnote.ui.theme.generated.RunNoteLayout
 import com.tingchieh.runnote.ui.theme.generated.RunNoteMotion
@@ -50,6 +54,10 @@ val LocalRunNoteIsDark = staticCompositionLocalOf { false }
  * timestamp-based and unaffected by animator scale.
  */
 val LocalReduceMotion = staticCompositionLocalOf { false }
+
+val LocalRunNoteUseLiquidGlass = staticCompositionLocalOf { true }
+
+val LocalRunNoteGlassTier = staticCompositionLocalOf { GlassTier.SpecularFallback }
 
 fun supportsDynamicColor(sdkInt: Int = Build.VERSION.SDK_INT): Boolean =
     sdkInt >= Build.VERSION_CODES.S
@@ -96,7 +104,7 @@ internal fun resolveMaterial3ColorScheme(
         val candidate = runCatching { dynamicSchemeSupplier() }.getOrNull()
         // Two gates, all-or-nothing: the raw system scheme must be coherent on its own, and the
         // merged accents must still read on RunNote's own page and card surfaces.
-        if (candidate != null && DynamicColorValidator.isValid(candidate)) {
+        if (candidate != null && DynamicColorValidator.isValid(candidate, darkTheme)) {
             val hybrid = mergeHybridDynamicColorScheme(brand, candidate)
             if (DynamicColorValidator.isValid(hybrid, darkTheme)) return hybrid
         }
@@ -126,12 +134,23 @@ object RunNoteTheme {
         @ReadOnlyComposable
         get() = LocalReduceMotion.current
 
+    val useLiquidGlass: Boolean
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalRunNoteUseLiquidGlass.current
+
+    val glassTier: GlassTier
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalRunNoteGlassTier.current
+
     val dimens: RunNoteDimens = RunNoteDimens
     val androidSpacing: RunNoteAndroidSpacing = RunNoteAndroidSpacing
     val androidTypography: RunNoteAndroidTypography = RunNoteAndroidTypography
     val androidShapes: RunNoteAndroidShapes = RunNoteAndroidShapes
     val androidElevation: RunNoteAndroidElevation = RunNoteAndroidElevation
     val motion: RunNoteMotion = RunNoteMotion
+    val glass: RunNoteGlassTokens = RunNoteGlassTokens
 
     val typography: RunNoteTypography = RunNoteTypography
     val shapes: RunNoteShapes = RunNoteShapes
@@ -149,7 +168,9 @@ object RunNoteTheme {
 fun RunNoteTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     useSystemColor: Boolean = true,
+    useLiquidGlass: Boolean = true,
     reduceMotion: Boolean? = null,
+    glassTierOverride: GlassTier? = null,
     sdkInt: Int = Build.VERSION.SDK_INT,
     dynamicColorSchemeProvider: ((darkTheme: Boolean) -> ColorScheme?)? = null,
     content: @Composable () -> Unit,
@@ -158,6 +179,16 @@ fun RunNoteTheme(
     val legacyColors = if (darkTheme) RunNoteColors.Dark else RunNoteColors.Light
     val fixedColors = RunNoteFixedColorSchemes.forTheme(darkTheme = darkTheme)
     val resolvedReduceMotion = reduceMotion ?: readSystemReduceMotion(context)
+    val powerSaveMode = if (glassTierOverride == null) {
+        rememberSystemPowerSaveMode().value
+    } else {
+        false
+    }
+    val resolvedGlassTier = glassTierOverride ?: resolveGlassTier(
+        sdkInt = sdkInt,
+        useLiquidGlass = useLiquidGlass,
+        powerSaveMode = powerSaveMode,
+    )
 
     val material3Colors = resolveMaterial3ColorScheme(
         darkTheme = darkTheme,
@@ -179,6 +210,8 @@ fun RunNoteTheme(
         LocalRunNoteFixedColors provides fixedColors,
         LocalRunNoteIsDark provides darkTheme,
         LocalReduceMotion provides resolvedReduceMotion,
+        LocalRunNoteUseLiquidGlass provides useLiquidGlass,
+        LocalRunNoteGlassTier provides resolvedGlassTier,
     ) {
         MaterialTheme(
             colorScheme = material3Colors,

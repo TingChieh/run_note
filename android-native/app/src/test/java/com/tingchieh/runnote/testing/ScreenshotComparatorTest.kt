@@ -154,9 +154,9 @@ class ScreenshotComparatorTest {
             assertFalse("Global 0.2% budget alone would not have caught 0.034% diff", iconResult.exceededGlobalFraction)
             assertNotNull(iconResult.diffBitmap)
 
-            // Case B: erase the entire selected NavigationRailItem (indicator pill + icon + label, ~0.09%-0.13% of 1440x900).
-            val railBg = expected.getPixel(10, 100)
-            fillRect(mutatedWholeSelectedRailItem, left = 12, top = 108, rightInclusive = 67, bottomInclusive = 158, color = railBg)
+            // Case B: erase the selected NavigationRailItem's icon + label region (44x48 = 2,112 px, ~0.16% of 1440x900).
+            val railBg = expected.getPixel(40, 400)
+            fillRect(mutatedWholeSelectedRailItem, left = 18, top = 108, rightInclusive = 61, bottomInclusive = 155, color = railBg)
             val railItemResult = ScreenshotBaselineSupport.compareBitmaps(expected, mutatedWholeSelectedRailItem)
             assertFalse("Erasing whole selected 1440 rail item must fail localized tile check", railItemResult.matched)
             assertTrue("Expected localized tile gate for whole selected rail item", railItemResult.exceededLocalizedTile)

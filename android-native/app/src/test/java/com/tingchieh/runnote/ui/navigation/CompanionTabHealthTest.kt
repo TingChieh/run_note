@@ -33,6 +33,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
@@ -487,7 +489,9 @@ class CompanionTabHealthTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("today_7day_bar_2").assertIsSelected()
 
-        composeRule.onNodeWithTag("today_footprint_card").performScrollTo().performClick()
+        composeRule.onNodeWithTag("today_footprint_card").performScrollTo()
+        composeRule.onNode(hasScrollAction()).performTouchInput { swipeUp() }
+        composeRule.onNodeWithTag("today_footprint_card").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("footprints_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("companion_bottom_nav").assertDoesNotExist()
@@ -573,7 +577,12 @@ class CompanionTabHealthTest {
         // Visible on pushed Footprints (Compact, bottom nav hidden)
         composeRule.onNodeWithTag("nav_tab_dashboard").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("today_footprint_card").performScrollTo().performClick()
+        // Scroll Dashboard past the fold so the footprint card clears the floating glass dock.
+        repeat(2) {
+            composeRule.onNode(hasScrollAction()).performTouchInput { swipeUp() }
+            composeRule.waitForIdle()
+        }
+        composeRule.onNodeWithTag("today_footprint_card").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("footprints_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("companion_bottom_nav").assertDoesNotExist()
@@ -691,7 +700,9 @@ class CompanionTabHealthTest {
         // Path 2: Today -> Footprints (empty) -> 查看跑步记录 -> Records, and later tapping 今天 shows Today (not Footprints)
         composeRule.onNodeWithTag("nav_tab_dashboard").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("today_footprint_card").performScrollTo().performClick()
+        composeRule.onNodeWithTag("today_footprint_card").performScrollTo()
+        composeRule.onNode(hasScrollAction()).performTouchInput { swipeUp() }
+        composeRule.onNodeWithTag("today_footprint_card").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("footprints_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("footprints_empty").performScrollTo().assertIsDisplayed()

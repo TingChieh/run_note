@@ -23,6 +23,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -32,6 +33,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -754,8 +757,10 @@ class CompanionScreensUiTest {
         composeRule.onNodeWithTag("dashboard_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_tab_dashboard").assertHeightIsAtLeast(48.dp)
 
-        // Open pushed Footprints from Today footprint card and return to Dashboard
-        composeRule.onNodeWithTag("today_footprint_card").performScrollTo().performClick()
+        // Open pushed Footprints from Today footprint card (scroll clear of floating glass dock) and return
+        composeRule.onNodeWithTag("today_footprint_card").performScrollTo()
+        composeRule.onNode(hasScrollAction()).performTouchInput { swipeUp() }
+        composeRule.onNodeWithTag("today_footprint_card").performClick()
         composeRule.onNodeWithTag("footprints_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("companion_bottom_nav").assertDoesNotExist()
         composeRule.onNodeWithTag("footprints_back").performClick()
@@ -790,10 +795,14 @@ class CompanionScreensUiTest {
         composeRule.onNodeWithTag("health_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("companion_bottom_nav").assertIsDisplayed()
 
-        // Switch to Account tab and click logout (with confirmation dialog)
+        // Switch to Account tab, scroll clear of the floating glass dock, and click logout
         composeRule.onNodeWithTag("nav_tab_account").performClick()
         composeRule.onNodeWithTag("account_screen_card").assertIsDisplayed()
-        composeRule.onNodeWithTag("logout_button").performScrollTo().performClick()
+        repeat(2) {
+            composeRule.onNode(hasScrollAction()).performTouchInput { swipeUp() }
+            composeRule.waitForIdle()
+        }
+        composeRule.onNodeWithTag("logout_button").assertIsDisplayed().performClick()
         composeRule.onNodeWithTag("logout_confirm_button").assertIsDisplayed().performClick()
         assertTrue(loggedOut)
     }

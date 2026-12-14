@@ -1,5 +1,7 @@
 package com.tingchieh.runnote.ui.health
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,15 +53,20 @@ import com.tingchieh.runnote.ui.components.RunNoteBannerTone
 import com.tingchieh.runnote.ui.components.RunNoteButton
 import com.tingchieh.runnote.ui.components.RunNoteButtonEmphasis
 import com.tingchieh.runnote.ui.components.RunNoteCard
+import com.tingchieh.runnote.ui.components.RunNoteCardDefaults
 import com.tingchieh.runnote.ui.components.RunNoteDisclosure
 import com.tingchieh.runnote.ui.components.RunNoteDivider
 import com.tingchieh.runnote.ui.components.RunNoteEmptyState
 import com.tingchieh.runnote.ui.components.RunNoteErrorState
 import com.tingchieh.runnote.ui.components.RunNoteIconAction
+import com.tingchieh.runnote.ui.components.RunNoteMotionSpecs
+import com.tingchieh.runnote.ui.components.RunNoteMotionSpecs.readoutCrossfade
 import com.tingchieh.runnote.ui.components.RunNoteInlineBanner
 import com.tingchieh.runnote.ui.components.RunNoteSectionHeader
 import com.tingchieh.runnote.ui.components.RunNoteSheetDefaults
 import com.tingchieh.runnote.ui.components.RunNoteSkeletonBlock
+import com.tingchieh.runnote.ui.glass.GlassRecipe
+import com.tingchieh.runnote.ui.glass.RunNoteGlassSurface
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 import java.time.ZoneId
 
@@ -184,45 +191,71 @@ fun HealthDateBar(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
-    Column(modifier = modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(
+    val reduceMotion = RunNoteTheme.reduceMotion
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
+    ) {
+        RunNoteGlassSurface(
+            recipe = GlassRecipe.Chrome,
+            shape = RunNoteTheme.androidShapes.full,
+            baseColor = RunNoteCardDefaults.containerColor(),
+            shadowElevation = RunNoteTheme.androidElevation.level1,
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
         ) {
-            RunNoteIconAction(
-                iconRes = R.drawable.ic_rn_chevron_left,
-                contentDescription = "前一天",
-                onClick = onPrevious,
-                enabled = canGoPrevious,
-                modifier = Modifier.testTag("${tagPrefix}_previous_day"),
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.titleMedium,
-                color = scheme.onSurface,
-                textAlign = TextAlign.Center,
+            Row(
                 modifier = Modifier
-                    .weight(1f)
-                    .testTag("${tagPrefix}_date")
-                    .semantics {
-                        heading()
-                        liveRegion = LiveRegionMode.Polite
-                    },
-            )
-            RunNoteIconAction(
-                iconRes = R.drawable.ic_rn_chevron_right,
-                contentDescription = "后一天",
-                onClick = onNext,
-                enabled = canGoNext,
-                modifier = Modifier.testTag("${tagPrefix}_next_day"),
-            )
+                    .fillMaxWidth()
+                    .padding(horizontal = RunNoteTheme.androidSpacing.space1),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
+            ) {
+                RunNoteIconAction(
+                    iconRes = R.drawable.ic_rn_chevron_left,
+                    contentDescription = "前一天",
+                    onClick = onPrevious,
+                    enabled = canGoPrevious,
+                    modifier = Modifier.testTag("${tagPrefix}_previous_day"),
+                )
+                AnimatedContent(
+                    targetState = label,
+                    transitionSpec = { readoutCrossfade(reduceMotion = reduceMotion) },
+                    modifier = Modifier.weight(1f),
+                    label = "${tagPrefix}_date_label",
+                ) { currentLabel ->
+                    Text(
+                        text = currentLabel,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = scheme.onSurface,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("${tagPrefix}_date")
+                            .semantics {
+                                heading()
+                                liveRegion = LiveRegionMode.Polite
+                            },
+                    )
+                }
+                RunNoteIconAction(
+                    iconRes = R.drawable.ic_rn_chevron_right,
+                    contentDescription = "后一天",
+                    onClick = onNext,
+                    enabled = canGoNext,
+                    modifier = Modifier.testTag("${tagPrefix}_next_day"),
+                )
+            }
         }
-        if (!isToday) {
+        AnimatedVisibility(
+            visible = !isToday,
+            enter = RunNoteMotionSpecs.expandVerticalEnter(reduceMotion),
+            exit = RunNoteMotionSpecs.shrinkVerticalExit(reduceMotion),
+        ) {
             RunNoteButton(
                 text = "回到今天",
                 onClick = onToday,
-                emphasis = RunNoteButtonEmphasis.Text,
+                emphasis = RunNoteButtonEmphasis.Tonal,
                 modifier = Modifier.testTag("${tagPrefix}_today"),
             )
         }

@@ -369,7 +369,25 @@
     "emptyStateIconSize": { "$type": "dimension", "$value": "48dp" },
     "mapStatusScrimHeight": { "$type": "dimension", "$value": "24dp" },
     "touchMin": { "$type": "dimension", "$value": "48dp" },
-    "touchGapMin": { "$type": "dimension", "$value": "8dp" }
+    "touchGapMin": { "$type": "dimension", "$value": "8dp" },
+    "glassDockHeight": { "$type": "dimension", "$value": "62dp" },
+    "glassDockHorizontalInset": { "$type": "dimension", "$value": "16dp" },
+    "glassDockHorizontalInsetCompact": { "$type": "dimension", "$value": "8dp" },
+    "glassDockBottomOffset": { "$type": "dimension", "$value": "8dp" },
+    "glassLensHeight": { "$type": "dimension", "$value": "50dp" },
+    "glassLensIndicatorWidth": { "$type": "dimension", "$value": "20dp" },
+    "glassSliderLensWidth": { "$type": "dimension", "$value": "32dp" },
+    "glassSliderLensHeight": { "$type": "dimension", "$value": "22dp" },
+    "glassSliderMaxStretch": { "$type": "dimension", "$value": "6dp" },
+    "glassBlurDock": { "$type": "dimension", "$value": "4.5dp" },
+    "glassBlurChrome": { "$type": "dimension", "$value": "8dp" },
+    "glassBlurMap": { "$type": "dimension", "$value": "3.5dp" },
+    "glassBezelDock": { "$type": "dimension", "$value": "16dp" },
+    "glassBezelMap": { "$type": "dimension", "$value": "16dp" },
+    "glassBezelLens": { "$type": "dimension", "$value": "14dp" },
+    "glassRefractionDock": { "$type": "dimension", "$value": "20dp" },
+    "glassRefractionMap": { "$type": "dimension", "$value": "22dp" },
+    "glassRefractionLens": { "$type": "dimension", "$value": "14dp" }
   },
   "motion": {
     "durationMs": {
@@ -380,7 +398,37 @@
       "skeletonDelay": { "$type": "duration", "$value": "300ms" }
     },
     "spring": {
-      "fabExpressive": { "dampingRatio": 0.8, "stiffness": 380.0 }
+      "fabExpressive": { "dampingRatio": 0.8, "stiffness": 380.0 },
+      "glassLens": { "dampingRatio": 0.8, "stiffness": 420.0 },
+      "glassKnob": { "dampingRatio": 0.72, "stiffness": 600.0 }
     }
+  },
+  "glass": {
+    "dockTintAlphaLight": { "$type": "number", "$value": 0.30 },
+    "dockTintAlphaDark": { "$type": "number", "$value": 0.34 },
+    "chromeTintAlphaLight": { "$type": "number", "$value": 0.64 },
+    "chromeTintAlphaDark": { "$type": "number", "$value": 0.66 },
+    "mapTintAlphaLight": { "$type": "number", "$value": 0.28 },
+    "mapTintAlphaDark": { "$type": "number", "$value": 0.32 },
+    "fallbackTintAlphaLight": { "$type": "number", "$value": 0.88 },
+    "fallbackTintAlphaDark": { "$type": "number", "$value": 0.86 },
+    "lensAccentAlphaLight": { "$type": "number", "$value": 0.16 },
+    "lensAccentAlphaDark": { "$type": "number", "$value": 0.22 },
+    "lensSurfaceAlphaLight": { "$type": "number", "$value": 0.28 },
+    "lensSurfaceAlphaDark": { "$type": "number", "$value": 0.26 },
+    "rimTopAlphaLight": { "$type": "number", "$value": 0.94 },
+    "rimTopAlphaDark": { "$type": "number", "$value": 0.48 },
+    "rimMidAlphaLight": { "$type": "number", "$value": 0.30 },
+    "rimMidAlphaDark": { "$type": "number", "$value": 0.14 },
+    "rimBottomAlphaLight": { "$type": "number", "$value": 0.24 },
+    "rimBottomAlphaDark": { "$type": "number", "$value": 0.45 },
+    "specularPeakAlphaLight": { "$type": "number", "$value": 0.22 },
+    "specularPeakAlphaDark": { "$type": "number", "$value": 0.14 },
+    "chromaMap": { "$type": "number", "$value": 0.18 },
+    "chromaLens": { "$type": "number", "$value": 0.10 },
+    "saturationDock": { "$type": "number", "$value": 1.28 },
+    "saturationChrome": { "$type": "number", "$value": 1.18 },
+    "saturationMap": { "$type": "number", "$value": 1.34 },
+    "saturationLens": { "$type": "number", "$value": 1.24 }
   }
 }

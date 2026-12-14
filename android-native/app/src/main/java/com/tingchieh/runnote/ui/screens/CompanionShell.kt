@@ -6,6 +6,8 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Box
@@ -72,6 +74,7 @@ import com.tingchieh.runnote.ui.companion.Loadable
 import com.tingchieh.runnote.ui.companion.OfflineSupport
 import com.tingchieh.runnote.ui.companion.SyncViewModel
 import com.tingchieh.runnote.ui.components.AvatarBitmapMemoryCache
+import com.tingchieh.runnote.ui.components.RunNoteMotionSpecs
 import com.tingchieh.runnote.ui.components.formatSyncTime
 import com.tingchieh.runnote.ui.daily.DAILY_PRIVACY_SUMMARY
 import com.tingchieh.runnote.ui.daily.DailyHealthRoute
@@ -143,6 +146,10 @@ private const val ARG_SHOE_ID = "shoeId"
 private const val ROUTE_SHOE_DETAIL = "shoes/{$ARG_SHOE_ID}"
 
 private val TOP_LEVEL_ROUTES: Set<String> = CompanionTab.entries.mapTo(mutableSetOf()) { it.route }
+private val CONTAINER_TRANSFORM_ROUTES: Set<String> = setOf(ROUTE_FOOTPRINTS, ROUTE_RECORD)
+
+private fun topLevelTabIndex(route: String?): Int =
+    CompanionTab.entries.indexOfFirst { it.route == route }
 
 @Composable
 fun CompanionShell(
@@ -798,6 +805,10 @@ fun CompanionShell(
     val reduceMotion = RunNoteTheme.reduceMotion
     val tabFadeMs = if (reduceMotion) 0 else RunNoteTheme.motion.destinationFadeMs
     val pushMs = if (reduceMotion) 0 else RunNoteTheme.motion.sharedAxisMs
+    val containerMs = if (reduceMotion) 0 else RunNoteTheme.motion.containerTransformMs
+    val decel = RunNoteMotionSpecs.emphasizedDecelerate
+    val accel = RunNoteMotionSpecs.emphasizedAccelerate
+    val std = RunNoteMotionSpecs.standardEasing
 
     RunNoteScaffold(
         destinations = destinations,
@@ -826,43 +837,78 @@ fun CompanionShell(
                 startDestination = CompanionTab.Dashboard.route,
                 modifier = Modifier.fillMaxSize(),
                 enterTransition = {
-                    val fromTop = initialState.destination.route in TOP_LEVEL_ROUTES
-                    val toTop = targetState.destination.route in TOP_LEVEL_ROUTES
+                    val fromRoute = initialState.destination.route
+                    val toRoute = targetState.destination.route
+                    val fromTop = fromRoute in TOP_LEVEL_ROUTES
+                    val toTop = toRoute in TOP_LEVEL_ROUTES
                     when {
                         reduceMotion -> EnterTransition.None
-                        fromTop && toTop -> fadeIn(animationSpec = tween(tabFadeMs))
-                        else -> slideInHorizontally(animationSpec = tween(pushMs)) { it / 6 } +
-                            fadeIn(animationSpec = tween(pushMs))
+                        fromTop && toTop -> {
+                            val dir = if (topLevelTabIndex(toRoute) >= topLevelTabIndex(fromRoute)) 1 else -1
+                            slideInHorizontally(tween(tabFadeMs, easing = decel)) { (it / 20) * dir } +
+                                scaleIn(tween(tabFadeMs, easing = decel), initialScale = 0.985f) +
+                                fadeIn(tween(tabFadeMs, easing = std))
+                        }
+                        toRoute in CONTAINER_TRANSFORM_ROUTES ->
+                            scaleIn(tween(containerMs, easing = decel), initialScale = 0.94f) +
+                                fadeIn(tween((containerMs * 0.7f).toInt(), easing = std))
+                        else -> slideInHorizontally(tween(pushMs, easing = decel)) { it / 5 } +
+                            fadeIn(tween((pushMs * 0.8f).toInt(), easing = std))
                     }
                 },
                 exitTransition = {
-                    val fromTop = initialState.destination.route in TOP_LEVEL_ROUTES
-                    val toTop = targetState.destination.route in TOP_LEVEL_ROUTES
+                    val fromRoute = initialState.destination.route
+                    val toRoute = targetState.destination.route
+                    val fromTop = fromRoute in TOP_LEVEL_ROUTES
+                    val toTop = toRoute in TOP_LEVEL_ROUTES
                     when {
                         reduceMotion -> ExitTransition.None
-                        fromTop && toTop -> fadeOut(animationSpec = tween(tabFadeMs))
-                        else -> slideOutHorizontally(animationSpec = tween(pushMs)) { -it / 6 } +
-                            fadeOut(animationSpec = tween(pushMs))
+                        fromTop && toTop -> {
+                            val dir = if (topLevelTabIndex(toRoute) >= topLevelTabIndex(fromRoute)) -1 else 1
+                            slideOutHorizontally(tween((tabFadeMs * 0.8f).toInt(), easing = accel)) { (it / 28) * dir } +
+                                fadeOut(tween((tabFadeMs * 0.8f).toInt(), easing = std))
+                        }
+                        toRoute in CONTAINER_TRANSFORM_ROUTES ->
+                            scaleOut(tween((containerMs * 0.7f).toInt(), easing = accel), targetScale = 0.97f) +
+                                fadeOut(tween((containerMs * 0.6f).toInt(), easing = std))
+                        else -> slideOutHorizontally(tween(pushMs, easing = decel)) { -it / 10 } +
+                            scaleOut(tween(pushMs, easing = decel), targetScale = 0.97f) +
+                            fadeOut(tween((pushMs * 0.7f).toInt(), easing = std))
                     }
                 },
                 popEnterTransition = {
-                    val fromTop = initialState.destination.route in TOP_LEVEL_ROUTES
-                    val toTop = targetState.destination.route in TOP_LEVEL_ROUTES
+                    val fromRoute = initialState.destination.route
+                    val toRoute = targetState.destination.route
+                    val fromTop = fromRoute in TOP_LEVEL_ROUTES
+                    val toTop = toRoute in TOP_LEVEL_ROUTES
                     when {
                         reduceMotion -> EnterTransition.None
-                        fromTop && toTop -> fadeIn(animationSpec = tween(tabFadeMs))
-                        else -> slideInHorizontally(animationSpec = tween(pushMs)) { -it / 6 } +
-                            fadeIn(animationSpec = tween(pushMs))
+                        fromTop && toTop -> {
+                            val dir = if (topLevelTabIndex(toRoute) >= topLevelTabIndex(fromRoute)) 1 else -1
+                            slideInHorizontally(tween(tabFadeMs, easing = decel)) { (it / 20) * dir } +
+                                fadeIn(tween(tabFadeMs, easing = std))
+                        }
+                        fromRoute in CONTAINER_TRANSFORM_ROUTES ->
+                            scaleIn(tween(containerMs, easing = decel), initialScale = 0.97f) +
+                                fadeIn(tween((containerMs * 0.7f).toInt(), easing = std))
+                        else -> slideInHorizontally(tween(pushMs, easing = decel)) { -it / 10 } +
+                            scaleIn(tween(pushMs, easing = decel), initialScale = 0.97f) +
+                            fadeIn(tween((pushMs * 0.8f).toInt(), easing = std))
                     }
                 },
                 popExitTransition = {
-                    val fromTop = initialState.destination.route in TOP_LEVEL_ROUTES
-                    val toTop = targetState.destination.route in TOP_LEVEL_ROUTES
+                    val fromRoute = initialState.destination.route
+                    val toRoute = targetState.destination.route
+                    val fromTop = fromRoute in TOP_LEVEL_ROUTES
+                    val toTop = toRoute in TOP_LEVEL_ROUTES
                     when {
                         reduceMotion -> ExitTransition.None
-                        fromTop && toTop -> fadeOut(animationSpec = tween(tabFadeMs))
-                        else -> slideOutHorizontally(animationSpec = tween(pushMs)) { it / 6 } +
-                            fadeOut(animationSpec = tween(pushMs))
+                        fromTop && toTop -> fadeOut(tween((tabFadeMs * 0.8f).toInt(), easing = std))
+                        fromRoute in CONTAINER_TRANSFORM_ROUTES ->
+                            scaleOut(tween((containerMs * 0.8f).toInt(), easing = accel), targetScale = 0.94f) +
+                                fadeOut(tween((containerMs * 0.7f).toInt(), easing = std))
+                        else -> slideOutHorizontally(tween(pushMs, easing = accel)) { it / 5 } +
+                            fadeOut(tween((pushMs * 0.75f).toInt(), easing = std))
                     }
                 },
             ) {

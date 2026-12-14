@@ -15,6 +15,51 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [App 2.8.3] - 2026-12-14
+
+### Added
+- **Last-7-days overview on Health**: a card at the top of the Health tab shows how many of the last 7 days have a check-in, plus average sleep, mood, anxiety and energy, each with seven mini bars (a short tick marks a day with no entry). Tapping it opens Trends. It reads the existing `GET /api/v1/me/wellbeing/trends?days=7` and refreshes when the tab is shown and after a save or delete. If the data can't be read, the card is hidden; a failed refresh keeps the last result.
+- **Liquid Glass floating chrome & map overlays** (opt-out toggle under 我的 › 外观 › 液态玻璃浮层, default on):
+  - **Floating Glass Bottom Dock**: phones now use a floating 62dp Liquid Glass dock above the system navigation inset so scrolling cards softly frost and refract along its curved bezel with live scroll invalidation; the active tab glides inside a spring-animated translucent lens capsule with a 20×2dp primary bar and SemiBold label so monochrome wallpapers remain distinguishable. Pressing and holding or sliding horizontally across the dock lifts a crystal-clear optical magnifying Loupe over the tabs that tracks the finger with velocity stretch, haptic boundary ticks, and live Snell's-law refraction over icons and labels, then settles cleanly back on release. Tablets keep the navigation rail with a subtle lens highlight behind the selected item.
+  - **Live TextureView map overlays**: Footprints floating controls, track/heatmap and all/year segmented pills (also supporting press-and-drag Loupe scrubbing), basemap fallback/notice surfaces, fullscreen route map bar and start/end legend, and the activity detail map fullscreen button now float on live Liquid Glass over the TextureView map. The Footprints sheet and the basemap menu stay solid so map labels never show through their text.
+  - **Tactile check-in slider droplet**: dragging a wellbeing slider morphs the knob into an elongated crystal-clear glass lens with internal track magnification, a diagonal specular rim, and subtle horizontal velocity stretch (skipped when Reduced Motion or Solid mode is active). The value stays in the row header, so no extra readout covers the header or its ×.
+  - **Adaptive 4-tier rendering & safety boundaries**: API 33+ uses real-time light optical RenderEffect blur + AGSL Snell's-law squircle-bezel refraction, RGB chromatic dispersion, and −120° double-rim specular lighting (matching Web's liquid-glass physics); API 31–32 uses native blur + specular Fresnel rim; API 29–30 uses a zero-capture high-opacity specular fallback; and disabling the toggle or enabling system Power Save mode drops cleanly to opaque Editorial Bento surfaces. Data cards, modal editor sheets, the outdoor Record screen, and the fixed-yellow live recording pill always stay solid.
+- **Cohesive Editorial Bento motion across all screens** (all token-driven and skipped under system Reduced Motion):
+  - **Navigation & shell**: top-level tabs glide horizontally by tab order with subtle depth (`200ms`); sub-screens use Material 3 shared-axis X transitions (`300ms`, emphasized easing + subtle background parallax); Footprints and Record open with `400ms` container-transform scale + fade; the floating dock, top-bar `开跑` pill, scrolled top-bar hairline/specular rim, and top-bar title animate cleanly in and out.
+  - **Tactile & data-driven motion**: clickable cards, buttons, filter chips, and Health quick tiles respond with subtle spring press scale (`0.96–0.985`, zero visual change at rest) and smooth icon/spinner/selection transitions; Today's weekly goal bar and 7-day bars grow smoothly with bottom-anchored selection pop and animated readout crossfade; Records rows animate reordering and filter bar expand/collapse; Activity detail fullscreen map uses a `400ms` container-transform toggle; Footprints year stepper (`全部 ↔ 按年`), notices, and summary figures transition smoothly; Health/Medications date bars, 7-day overview mini bars, check-in form ↔ sleep-picker sheet steps, Trends chart reveal + sliding scrubber guide line, Report custom range inputs, Goals banners, Shoe detail status, Account banners, and offline banners all animate cleanly without shimmer on skeletons.
+
+### Changed
+- **Editorial Bento redesign with hybrid Material You**:
+  - Every card uses one face (white on warm paper in light mode, warm charcoal in dark mode), 12dp corners and a hairline border; bottom sheets use 16dp corners on the same face.
+  - Material You now takes only the accent colours from the wallpaper. Neutral surfaces stay on the brand palette, and the combined scheme must pass the same contrast checks against the card face, otherwise the brand scheme is used. The checks also cover text on the secondary and tertiary colours and containers.
+  - Navigation:
+    - Compact phones use a floating 62dp Liquid Glass dock with a sliding lens capsule and 20×2dp top primary bar; wider screens use a navigation rail with a 3×24dp leading bar and subtle lens highlight.
+    - `开跑` appears only on Today: as a top-bar pill on phones, at the head of the rail on wider screens.
+    - Only the live recording pill floats above the dock/content in fixed yellow; snackbars use frosted glass chrome.
+    - The top bar keeps the warm paper surface and adds a subtle specular bevel and 1dp hairline once the page scrolls.
+  - Today merges the week and the 7-day bars into one card with recessed Bento sub-metric wells, a `28dp` liquid-fill weekly goal pill with semantic progress badges, horizontal scrub-enabled 7-day liquid gradient bars with a floating Liquid Glass readout capsule, a route sparkline badge on Footprints, and sleep/recovery as two small cards.
+  - Health, Trends, Records, Activity Detail, Shoes, Goals, and Footprints adopt the same tactile Editorial Bento × Liquid Glass language: Health date bars float in a Liquid Glass capsule; quick-entry tiles (`用药` / `趋势` / `总结`) carry tinted vector emblems; the 7-day overview and check-in summary show live vector glyphs and Chinese state pills; Trends adds a press-and-drag Liquid Glass range selector (`7 天 / 14 天 / 30 天`) and 120fps horizontal chart scrubbing with a soft area gradient, glowing cursor bead, and floating Liquid Glass readout chip; Records uses frosted Liquid Glass sticky month pills; Activity Detail and Footprints summary stats use recessed Bento wells; Shoes add liquid mileage wear bars with status pills (`状态良好` / `临近更换` / `建议更换`); and Goals add one-tap km preset chips.
+- **Daily check-in editor**:
+  - The Health tab shows a summary of the day's check-in using human Chinese state words instead of raw `x/10` digits; editing opens a bottom sheet grouped into 睡眠 and 身心状态.
+  - Each 0–10 rating uses a thick `40dp` rounded liquid-pill track in the measure's colour with a live-morphing minimal vector glyph (moon glow, smile arc, anxiety wave, energy bars, focus rings, balance beam) and a tinted Chinese state pill (e.g. 踏实, 愉快, 轻微) instead of raw numbers. Unanswered tracks show a dashed recessed well with subtle anchor dots and a prompt; dragging lifts a crystal-clear Liquid Glass Loupe over the fill edge with optical magnification and light haptic ticks while vertical swipes still scroll the sheet.
+  - Night wake-ups use fast one-tap quick chips (`整晚没醒`, `1 次`, `2 次`, `3 次`, `4+`), with an expandable `4–10` fine stepper when `4+` is selected, preserving full 0–10 backend precision and TalkBack range semantics.
+  - Sleep duration stays a tappable row that opens the hour/minute picker; a value it can't read shows 请重新选择.
+  - All check-in controls stay accessible with TalkBack, which reads each row's name and state once, then its ×.
+  - At 200% font size the sleep-duration row puts the value under the label, night wake-up chips wrap cleanly, and the 7-day overview moves the mini bars underneath so nothing wraps awkwardly or gets cut off.
+- **Health, medications, trends and report on the native design** (#246): receipt-style elements are replaced with Material 3 surfaces, banners and buttons. Medicine cards keep 吃了/补货/盘点 and move the rarer actions into an overflow menu; report periods are filter chips.
+- **Records list** (#248): filters are chosen only in the top-bar sheet. While any filter is active, one row shows the selected chips, the count and 清除. Each run takes two lines.
+- **Distances always show one decimal** (#247), e.g. `8.0 km` and `0.0 km`, rounded half-up to match the Web. Goal targets keep what was typed, and the live recording readout keeps two decimals.
+
+### Fixed
+- The 7-day overview now refreshes when a queued check-in for any day is saved on retry; previously only a manual save, delete, or returning to the Health tab refreshed it.
+- The full-screen route map no longer leaves a black strip at the bottom. Maps now render through a TextureView, which follows the size change when the top and bottom bars go away.
+
+### Upgrade notes
+- No database migration or server-side change is required when upgrading from `2.8.2`. The 7-day overview uses the existing trends endpoint; if a server lacks it, the card stays hidden and the rest of the page works.
+- Native Android APK installs upgrade in place with the same `com.tingchieh.runnote` application id and release keystore (`versionCode 20803999`).
+- Visual QA: Robolectric screenshots across light, dark, dynamic palettes, 320dp at 200% font, shell baselines, map overlays, and the check-in editor, plus live API 36 hardware-GPU emulator verification covering scrolled Today & Records docks, Appearance live refraction preview, live TextureView Footprints map panning, and dark mode. No physical device was checked.
+- The Web stream is unchanged by this release (Web remains at `2.8.22`).
+
 ## [Web 2.8.22] - 2026-12-12
 
 ### Added

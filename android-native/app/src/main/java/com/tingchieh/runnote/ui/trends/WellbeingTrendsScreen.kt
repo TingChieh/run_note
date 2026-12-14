@@ -1,5 +1,6 @@
 package com.tingchieh.runnote.ui.trends
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -30,10 +31,11 @@ import com.tingchieh.runnote.ui.components.RunNoteBannerTone
 import com.tingchieh.runnote.ui.components.RunNoteCard
 import com.tingchieh.runnote.ui.components.RunNoteEmptyState
 import com.tingchieh.runnote.ui.components.RunNoteErrorState
+import com.tingchieh.runnote.ui.components.RunNoteGlassSegmentBar
 import com.tingchieh.runnote.ui.components.RunNoteInlineBanner
 import com.tingchieh.runnote.ui.components.RunNoteListRow
+import com.tingchieh.runnote.ui.components.RunNoteMotionSpecs
 import com.tingchieh.runnote.ui.components.RunNoteSegmentOption
-import com.tingchieh.runnote.ui.components.RunNoteSegmentedSelector
 import com.tingchieh.runnote.ui.components.RunNoteSkeletonBlock
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 import com.tingchieh.runnote.wellbeing.WellbeingTrendRange
@@ -100,7 +102,7 @@ fun WellbeingTrendsScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space4),
             ) {
-                RunNoteSegmentedSelector(
+                RunNoteGlassSegmentBar(
                     options = rangeOptions,
                     selectedValue = state.selectedRange,
                     onSelect = actions.onSelectRange,
@@ -167,7 +169,12 @@ fun WellbeingTrendsScreen(
 
                 val trends = state.trends ?: return@Column
 
-                if (state.loading) {
+                val reduceMotion = RunNoteTheme.reduceMotion
+                AnimatedVisibility(
+                    visible = state.loading,
+                    enter = RunNoteMotionSpecs.expandVerticalEnter(reduceMotion),
+                    exit = RunNoteMotionSpecs.shrinkVerticalExit(reduceMotion),
+                ) {
                     Row(
                         modifier = column
                             .semantics { liveRegion = LiveRegionMode.Polite }

@@ -12,10 +12,13 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.Density
 import com.tingchieh.runnote.auth.AuthUiState
 import com.tingchieh.runnote.data.ActivityItem
@@ -360,9 +363,11 @@ class ShellScreenshotTest {
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("record_back").performClick()
             composeRule.waitForIdle()
-            composeRule.onNodeWithTag("today_yearly_total").performScrollTo()
-            composeRule.waitForIdle()
-            composeRule.onNodeWithTag("today_footprint_card").performScrollTo().performClick()
+            repeat(3) {
+                composeRule.onNode(hasScrollAction()).performTouchInput { swipeUp() }
+                composeRule.waitForIdle()
+            }
+            composeRule.onNodeWithTag("today_footprint_card").performClick()
         },
     )
 

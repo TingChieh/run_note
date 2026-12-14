@@ -1,8 +1,14 @@
 package com.tingchieh.runnote.ui.shoes
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,8 +40,11 @@ import com.tingchieh.runnote.ui.components.RunNoteCard
 import com.tingchieh.runnote.ui.components.RunNoteErrorState
 import com.tingchieh.runnote.ui.components.RunNoteInlineBanner
 import com.tingchieh.runnote.ui.components.RunNoteKeyValueRow
+import com.tingchieh.runnote.ui.components.RunNoteLiquidProgressBar
+import com.tingchieh.runnote.ui.components.RunNoteMotionSpecs
 import com.tingchieh.runnote.ui.components.RunNoteSectionHeader
 import com.tingchieh.runnote.ui.components.RunNoteSkeleton
+import com.tingchieh.runnote.ui.components.RunNoteTintedStatusPill
 import com.tingchieh.runnote.ui.navigation.runNoteScrollBottomPadding
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 
@@ -86,14 +95,21 @@ fun ShoeDetailScreen(
                     modifier = Modifier.testTag("shoe_detail_error"),
                 )
                 is Loadable.Content -> {
-                    if (state.refreshError != null) {
-                        RunNoteInlineBanner(
-                            message = "刷新失败：${state.refreshError}",
-                            tone = RunNoteBannerTone.Error,
-                            actionLabel = "重试",
-                            onAction = onRetry,
-                            modifier = Modifier.testTag("shoe_detail_refresh_error"),
-                        )
+                    val reduceMotion = RunNoteTheme.reduceMotion
+                    AnimatedVisibility(
+                        visible = state.refreshError != null,
+                        enter = RunNoteMotionSpecs.expandVerticalEnter(reduceMotion),
+                        exit = RunNoteMotionSpecs.shrinkVerticalExit(reduceMotion),
+                    ) {
+                        state.refreshError?.let { refreshError ->
+                            RunNoteInlineBanner(
+                                message = "刷新失败：$refreshError",
+                                tone = RunNoteBannerTone.Error,
+                                actionLabel = "重试",
+                                onAction = onRetry,
+                                modifier = Modifier.testTag("shoe_detail_refresh_error"),
+                            )
+                        }
                     }
                     ShoeDetailContent(
                         shoe = loadable.data,
@@ -132,7 +148,21 @@ private fun ShoeDetailContent(
     onRequestDelete: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    RunNoteCard(modifier = Modifier.testTag("shoe_detail_card")) {
+    val reduceMotion = RunNoteTheme.reduceMotion
+    RunNoteCard(
+        modifier = Modifier
+            .animateContentSize(
+                animationSpec = if (reduceMotion) {
+                    snap()
+                } else {
+                    tween(
+                        durationMillis = RunNoteTheme.motion.destinationFadeMs,
+                        easing = RunNoteMotionSpecs.emphasizedDecelerate,
+                    )
+                },
+            )
+            .testTag("shoe_detail_card"),
+    ) {
         Text(
             text = shoe.name,
             style = MaterialTheme.typography.titleLarge,
@@ -146,12 +176,53 @@ private fun ShoeDetailContent(
                 color = scheme.onSurfaceVariant,
             )
         }
-        Text(
-            text = if (shoe.isRetired) "已退役（${shoe.retiredOn}）" else "使用中",
-            style = MaterialTheme.typography.labelLarge,
-            color = scheme.onSurfaceVariant,
-            modifier = Modifier.testTag("shoe_detail_status"),
-        )
+        val statusText = if (shoe.isRetired) "已退役（${shoe.retiredOn}）" else "使用中"
+        val (wearLabel, wearTone) = shoeWearMeta(shoe)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
+        ) {
+            AnimatedContent(
+                targetState = statusText,
+                transitionSpec = {
+                    with(RunNoteMotionSpecs) { readoutCrossfade(reduceMotion) }
+                },
+                label = "shoe_detail_status_transition",
+            ) { displayStatus ->
+                RunNoteTintedStatusPill(
+                    text = displayStatus,
+                    tone = if (shoe.isRetired) scheme.onSurfaceVariant else scheme.primary,
+                    modifier = Modifier.testTag("shoe_detail_status"),
+                )
+            }
+            if (!shoe.isRetired && shoe.replacementDistanceM != null && shoe.replacementDistanceM > 0.0) {
+                RunNoteTintedStatusPill(text = wearLabel, tone = wearTone)
+            }
+        }
+        shoe.replacementDistanceM?.takeIf { it > 0.0 }?.let { replaceM ->
+            val progress = (shoe.totalDistanceM / replaceM).toFloat().coerceIn(0f, 1f)
+            val remainM = (replaceM - shoe.totalDistanceM).coerceAtLeast(0.0)
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
+            ) {
+                Text(
+                    text = if (remainM > 50.0) {
+                        "已跑 ${CompanionFormatters.formatDistanceKm(shoe.totalDistanceM)} / ${CompanionFormatters.formatDistanceKm(replaceM)} · 剩余 ${CompanionFormatters.formatDistanceKm(remainM)}"
+                    } else {
+                        "已跑 ${CompanionFormatters.formatDistanceKm(shoe.totalDistanceM)} / ${CompanionFormatters.formatDistanceKm(replaceM)} · 已达更换里程"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
+                RunNoteLiquidProgressBar(
+                    progress = progress,
+                    tone = wearTone,
+                    height = RunNoteTheme.androidSpacing.space6 + RunNoteTheme.androidSpacing.space1,
+                )
+            }
+        }
         RunNoteKeyValueRow(label = "累计里程", value = CompanionFormatters.formatDistanceKm(shoe.totalDistanceM))
         RunNoteKeyValueRow(label = "活动里程", value = CompanionFormatters.formatDistanceKm(shoe.activityDistanceM))
         RunNoteKeyValueRow(label = "初始里程", value = CompanionFormatters.formatDistanceKm(shoe.initialDistanceM))
@@ -178,12 +249,18 @@ private fun ShoeDetailContent(
         }
     }
 
-    state.actionError?.let { message ->
-        RunNoteInlineBanner(
-            message = message,
-            tone = RunNoteBannerTone.Error,
-            modifier = Modifier.testTag("shoe_detail_action_error"),
-        )
+    AnimatedVisibility(
+        visible = state.actionError != null,
+        enter = RunNoteMotionSpecs.expandVerticalEnter(reduceMotion),
+        exit = RunNoteMotionSpecs.shrinkVerticalExit(reduceMotion),
+    ) {
+        state.actionError?.let { message ->
+            RunNoteInlineBanner(
+                message = message,
+                tone = RunNoteBannerTone.Error,
+                modifier = Modifier.testTag("shoe_detail_action_error"),
+            )
+        }
     }
 
     val buttonModifier = Modifier.defaultMinSize(minHeight = RunNoteTheme.dimens.touchMin)

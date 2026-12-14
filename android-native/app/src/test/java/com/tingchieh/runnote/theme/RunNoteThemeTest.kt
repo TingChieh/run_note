@@ -323,6 +323,15 @@ class RunNoteThemeTest {
         val badInverse = blueLight.copy(inverseOnSurface = blueLight.inverseSurface)
         assertFalse(DynamicColorValidator.isValid(badInverse))
 
+        val badSecondary = blueLight.copy(onSecondary = blueLight.secondary)
+        assertFalse(DynamicColorValidator.isValid(badSecondary))
+
+        val badTertiary = blueLight.copy(onTertiary = blueLight.tertiary)
+        assertFalse(DynamicColorValidator.isValid(badTertiary))
+
+        val badTertiaryContainer = blueLight.copy(onTertiaryContainer = blueLight.tertiaryContainer)
+        assertFalse(DynamicColorValidator.isValid(badTertiaryContainer))
+
         var capturedScheme: ColorScheme? = null
         composeRule.setContent {
             RunNoteTheme(

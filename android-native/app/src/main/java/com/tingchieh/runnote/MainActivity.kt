@@ -132,6 +132,7 @@ class MainActivity : ComponentActivity() {
             RunNoteTheme(
                 darkTheme = darkTheme,
                 useSystemColor = appearance.useSystemColor,
+                useLiquidGlass = appearance.useLiquidGlass,
             ) {
                 RunNoteApp(
                     viewModel = authViewModel,

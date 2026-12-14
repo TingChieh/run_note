@@ -47,6 +47,7 @@ class AppearancePreferenceTest {
         val pref = store.preference.value
         assertEquals(ThemeMode.SYSTEM, pref.themeMode)
         assertTrue(pref.useSystemColor)
+        assertTrue(pref.useLiquidGlass)
 
         assertFalse(pref.resolveDarkTheme(systemDarkTheme = false))
         assertTrue(pref.resolveDarkTheme(systemDarkTheme = true))
@@ -61,17 +62,28 @@ class AppearancePreferenceTest {
         val first = SharedPreferencesAppearanceStore(context(), prefsName = prefsName)
         first.setThemeMode(ThemeMode.DARK)
         first.setUseSystemColor(false)
+        first.setUseLiquidGlass(false)
 
-        assertEquals(AppearancePreference(ThemeMode.DARK, useSystemColor = false), first.preference.value)
+        assertEquals(
+            AppearancePreference(ThemeMode.DARK, useSystemColor = false, useLiquidGlass = false),
+            first.preference.value,
+        )
 
         val reloaded = SharedPreferencesAppearanceStore(context(), prefsName = prefsName)
-        assertEquals(AppearancePreference(ThemeMode.DARK, useSystemColor = false), reloaded.preference.value)
+        assertEquals(
+            AppearancePreference(ThemeMode.DARK, useSystemColor = false, useLiquidGlass = false),
+            reloaded.preference.value,
+        )
 
         reloaded.setThemeMode(ThemeMode.LIGHT)
         reloaded.setUseSystemColor(true)
+        reloaded.setUseLiquidGlass(true)
 
         val reloadedAgain = SharedPreferencesAppearanceStore(context(), prefsName = prefsName)
-        assertEquals(AppearancePreference(ThemeMode.LIGHT, useSystemColor = true), reloadedAgain.preference.value)
+        assertEquals(
+            AppearancePreference(ThemeMode.LIGHT, useSystemColor = true, useLiquidGlass = true),
+            reloadedAgain.preference.value,
+        )
     }
 
     @Test
@@ -81,6 +93,7 @@ class AppearancePreferenceTest {
         val appearanceStore = SharedPreferencesAppearanceStore(ctx, prefsName = prefsName)
         appearanceStore.setThemeMode(ThemeMode.DARK)
         appearanceStore.setUseSystemColor(false)
+        appearanceStore.setUseLiquidGlass(false)
 
         // Simulate authenticated account + logout purging account cache and token store.
         val (cacheStore, db) = inMemoryCache()
@@ -95,7 +108,7 @@ class AppearancePreferenceTest {
 
             val afterLogout = SharedPreferencesAppearanceStore(ctx, prefsName = prefsName)
             assertEquals(
-                AppearancePreference(themeMode = ThemeMode.DARK, useSystemColor = false),
+                AppearancePreference(themeMode = ThemeMode.DARK, useSystemColor = false, useLiquidGlass = false),
                 afterLogout.preference.value,
             )
 
@@ -104,6 +117,7 @@ class AppearancePreferenceTest {
             val rawPrefs = ctx.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
             assertEquals("dark", rawPrefs.getString(SharedPreferencesAppearanceStore.KEY_THEME_MODE, null))
             assertFalse(rawPrefs.getBoolean(SharedPreferencesAppearanceStore.KEY_USE_SYSTEM_COLOR, true))
+            assertFalse(rawPrefs.getBoolean(SharedPreferencesAppearanceStore.KEY_USE_LIQUID_GLASS, true))
         } finally {
             db.close()
         }

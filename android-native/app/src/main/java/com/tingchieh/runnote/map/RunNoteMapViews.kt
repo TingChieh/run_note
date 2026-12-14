@@ -74,6 +74,9 @@ import com.tingchieh.runnote.data.ActivityRouteData
 import com.tingchieh.runnote.data.FootprintCollectionData
 import com.tingchieh.runnote.data.FootprintMode
 import com.tingchieh.runnote.data.RoutePoint
+import com.tingchieh.runnote.ui.glass.GlassRecipe
+import com.tingchieh.runnote.ui.glass.RunNoteGlassBackdropHost
+import com.tingchieh.runnote.ui.glass.RunNoteGlassSurface
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 import com.tingchieh.runnote.ui.theme.generated.RunNoteFixedColors
 import org.maplibre.android.MapLibre
@@ -81,6 +84,7 @@ import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import kotlin.math.PI
@@ -231,120 +235,138 @@ fun RunNoteRouteMap(
             .testTag("route_map_container")
     }
 
+    val mapContent: @Composable () -> Unit = {
+        if (rendererMode == MapRendererMode.MapLibreNative && !nativeInitFailed) {
+            NativeMapLibreSurface(
+                localStyleJson = localStyleJson,
+                externalMergedStyleJson = mergedExternalStyle,
+                bounds = bounds,
+                colors = fixed,
+                includeEndpointPins = true,
+                interactive = interactive,
+                onExternalReady = { basemapStatus = BasemapStatus.Ready },
+                onExternalFailed = {
+                    mergedExternalStyle = null
+                    basemapStatus = BasemapStatus.Failed
+                },
+                onNativeUnavailable = {
+                    nativeInitFailed = true
+                    basemapStatus = BasemapStatus.Failed
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            LocalRouteCanvas(
+                route = route,
+                bounds = bounds,
+                colors = fixed,
+                showBottomBadges = !fullScreen,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("route_map_canvas_fallback"),
+            )
+        }
+    }
+
     val mapSurface: @Composable () -> Unit = {
-        Box(modifier = mapBoxModifier) {
-            if (rendererMode == MapRendererMode.MapLibreNative && !nativeInitFailed) {
-                NativeMapLibreSurface(
-                    localStyleJson = localStyleJson,
-                    externalMergedStyleJson = mergedExternalStyle,
-                    bounds = bounds,
-                    colors = fixed,
-                    includeEndpointPins = true,
-                    interactive = interactive,
-                    onExternalReady = { basemapStatus = BasemapStatus.Ready },
-                    onExternalFailed = {
-                        mergedExternalStyle = null
-                        basemapStatus = BasemapStatus.Failed
-                    },
-                    onNativeUnavailable = {
-                        nativeInitFailed = true
-                        basemapStatus = BasemapStatus.Failed
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                LocalRouteCanvas(
-                    route = route,
-                    bounds = bounds,
-                    colors = fixed,
-                    showBottomBadges = !fullScreen,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag("route_map_canvas_fallback"),
-                )
+        if (fullScreen) {
+            Box(modifier = mapBoxModifier) {
+                mapContent()
+                if (basemapStatus == BasemapStatus.Failed) {
+                    RunNoteGlassSurface(
+                        recipe = GlassRecipe.MapOverlay,
+                        shape = RunNoteTheme.androidShapes.medium,
+                        baseColor = colors.surfacePaper,
+                        contentColor = colors.textDefault,
+                        borderColor = colors.borderDefault,
+                        shadowElevation = RunNoteTheme.androidElevation.level2,
+                        cornerRadiusHint = RunNoteTheme.androidSpacing.space3,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .windowInsetsPadding(
+                                WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
+                            )
+                            .padding(
+                                start = RunNoteTheme.androidSpacing.space4,
+                                end = RunNoteTheme.androidSpacing.space4,
+                                bottom = RunNoteTheme.androidSpacing.space12 + RunNoteTheme.androidSpacing.space6,
+                            ),
+                    ) {
+                        BasemapFallbackNotice(
+                            onRetry = onRetryBasemap,
+                            modifier = Modifier.padding(horizontal = RunNoteTheme.androidSpacing.space3),
+                        )
+                    }
+                }
             }
-
-            if (!interactive && onOpenFullScreen != null) {
-                // Static hero overlay: captures taps to enter fullscreen without consuming vertical page scrolls.
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .clickable(
-                            role = Role.Button,
-                            onClickLabel = "全屏查看轨迹地图",
-                            onClick = onOpenFullScreen,
+        } else {
+            RunNoteGlassBackdropHost(
+                modifier = mapBoxModifier,
+                backdropContent = { mapContent() },
+                overlayContent = {
+                    if (!interactive && onOpenFullScreen != null) {
+                        // Static hero overlay: captures taps to enter fullscreen without consuming vertical page scrolls.
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .clickable(
+                                    role = Role.Button,
+                                    onClickLabel = "全屏查看轨迹地图",
+                                    onClick = onOpenFullScreen,
+                                )
+                                .testTag("route_map_static_overlay"),
                         )
-                        .testTag("route_map_static_overlay"),
-                )
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(RunNoteTheme.androidSpacing.space2)
-                        .defaultMinSize(
-                            minWidth = RunNoteTheme.dimens.touchMin,
-                            minHeight = RunNoteTheme.dimens.touchMin,
-                        )
-                        .clip(RunNoteTheme.androidShapes.full)
-                        .background(colors.surfacePaper)
-                        .border(
-                            width = RunNoteTheme.borders.hairline,
-                            color = colors.borderDefault,
+                        RunNoteGlassSurface(
+                            recipe = GlassRecipe.MapOverlay,
                             shape = RunNoteTheme.androidShapes.full,
-                        )
-                        .clickable(
-                            role = Role.Button,
-                            onClick = onOpenFullScreen,
-                        )
-                        .padding(
-                            horizontal = RunNoteTheme.androidSpacing.space3,
-                            vertical = RunNoteTheme.androidSpacing.space2,
-                        )
-                        .semantics(mergeDescendants = true) {
-                            contentDescription = "全屏查看轨迹地图"
+                            baseColor = colors.surfacePaper,
+                            contentColor = colors.textDefault,
+                            borderColor = colors.borderDefault,
+                            shadowElevation = RunNoteTheme.androidElevation.level2,
+                            cornerRadiusHint = RunNoteTheme.dimens.touchMin,
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(RunNoteTheme.androidSpacing.space2),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .defaultMinSize(
+                                        minWidth = RunNoteTheme.dimens.touchMin,
+                                        minHeight = RunNoteTheme.dimens.touchMin,
+                                    )
+                                    .clickable(
+                                        role = Role.Button,
+                                        onClick = onOpenFullScreen,
+                                    )
+                                    .padding(
+                                        horizontal = RunNoteTheme.androidSpacing.space3,
+                                        vertical = RunNoteTheme.androidSpacing.space2,
+                                    )
+                                    .semantics(mergeDescendants = true) {
+                                        contentDescription = "全屏查看轨迹地图"
+                                    }
+                                    .testTag("activity_detail_map_fullscreen_button"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_rn_fullscreen),
+                                    contentDescription = null,
+                                    tint = colors.textDefault,
+                                    modifier = Modifier.size(RunNoteTheme.iconSizes.stepper),
+                                )
+                                Text(
+                                    text = "全屏",
+                                    style = RunNoteTheme.typography.labelSemibold,
+                                    color = colors.textDefault,
+                                )
+                            }
                         }
-                        .testTag("activity_detail_map_fullscreen_button"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
-                ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_rn_fullscreen),
-                        contentDescription = null,
-                        tint = colors.textDefault,
-                        modifier = Modifier.size(RunNoteTheme.iconSizes.stepper),
-                    )
-                    Text(
-                        text = "全屏",
-                        style = RunNoteTheme.typography.labelSemibold,
-                        color = colors.textDefault,
-                    )
-                }
-            }
-
-            if (fullScreen && basemapStatus == BasemapStatus.Failed) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .windowInsetsPadding(
-                            WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
-                        )
-                        .padding(
-                            start = RunNoteTheme.androidSpacing.space4,
-                            end = RunNoteTheme.androidSpacing.space4,
-                            bottom = RunNoteTheme.androidSpacing.space12 + RunNoteTheme.androidSpacing.space6,
-                        )
-                        .clip(RunNoteTheme.androidShapes.medium)
-                        .background(colors.surfacePaper)
-                        .border(
-                            width = RunNoteTheme.borders.hairline,
-                            color = colors.borderDefault,
-                            shape = RunNoteTheme.androidShapes.medium,
-                        )
-                        .padding(horizontal = RunNoteTheme.androidSpacing.space3),
-                ) {
-                    BasemapFallbackNotice(onRetry = onRetryBasemap)
-                }
-            }
+                    }
+                },
+            )
         }
     }
 
@@ -553,7 +575,10 @@ private fun NativeMapLibreSurface(
     val mapView = remember(context) {
         runCatching {
             MapLibre.getInstance(context)
-            MapView(context).apply {
+            // TextureView rendering: a SurfaceView-backed map keeps drawing at its first size when
+            // Compose later grows it (the full-screen route map opens inside the bars, then the
+            // bars go away), leaving the newly exposed strip black.
+            MapView(context, MapLibreMapOptions.createFromAttributes(context).textureMode(true)).apply {
                 onCreate(null)
             }
         }.getOrNull()

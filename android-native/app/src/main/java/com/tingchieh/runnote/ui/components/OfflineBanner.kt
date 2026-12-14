@@ -1,5 +1,6 @@
 package com.tingchieh.runnote.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -32,32 +33,39 @@ fun OfflineSyncBanner(
 ) {
     val offline = state.isOffline || servingCache
     val error = state.errorMessage
-    if (!offline && error == null) return
+    val reduceMotion = RunNoteTheme.reduceMotion
     val lastSync = formatSyncTime(state.lastSuccessAtMs)
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(RunNoteTheme.colors.surfaceBackground)
-            .padding(
-                horizontal = RunNoteTheme.layout.appPageMarginPhone,
-                vertical = RunNoteTheme.spacing.space2,
-            )
-            .testTag("sync_banner"),
-        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2),
+    AnimatedVisibility(
+        visible = offline || error != null,
+        enter = RunNoteMotionSpecs.expandVerticalEnter(reduceMotion),
+        exit = RunNoteMotionSpecs.shrinkVerticalExit(reduceMotion),
+        modifier = modifier,
     ) {
-        RunNoteStatusStrip(
-            message = if (offline) {
-                "离线模式 · 显示本机缓存（上次同步：$lastSync）"
-            } else {
-                "同步失败：$error（上次同步：$lastSync）"
-            },
-            tone = if (offline) StatusStripTone.Warning else StatusStripTone.Error,
-        )
-        RunNoteSecondaryButton(
-            text = if (state.isSyncing) "正在同步…" else "重新同步",
-            onClick = onRetry,
-            enabled = !state.isSyncing,
-            modifier = Modifier.testTag("sync_retry"),
-        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(RunNoteTheme.colors.surfaceBackground)
+                .padding(
+                    horizontal = RunNoteTheme.layout.appPageMarginPhone,
+                    vertical = RunNoteTheme.spacing.space2,
+                )
+                .testTag("sync_banner"),
+            verticalArrangement = Arrangement.spacedBy(RunNoteTheme.spacing.space2),
+        ) {
+            RunNoteStatusStrip(
+                message = if (offline) {
+                    "离线模式 · 显示本机缓存（上次同步：$lastSync）"
+                } else {
+                    "同步失败：$error（上次同步：$lastSync）"
+                },
+                tone = if (offline) StatusStripTone.Warning else StatusStripTone.Error,
+            )
+            RunNoteSecondaryButton(
+                text = if (state.isSyncing) "正在同步…" else "重新同步",
+                onClick = onRetry,
+                enabled = !state.isSyncing,
+                modifier = Modifier.testTag("sync_retry"),
+            )
+        }
     }
 }

@@ -1,5 +1,6 @@
 package com.tingchieh.runnote.ui.report
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -33,6 +34,7 @@ import com.tingchieh.runnote.ui.components.RunNoteEmptyState
 import com.tingchieh.runnote.ui.components.RunNoteErrorState
 import com.tingchieh.runnote.ui.components.RunNoteFilterChip
 import com.tingchieh.runnote.ui.components.RunNoteInlineBanner
+import com.tingchieh.runnote.ui.components.RunNoteMotionSpecs
 import com.tingchieh.runnote.ui.components.RunNoteSkeletonBlock
 import com.tingchieh.runnote.ui.components.RunNoteTextField
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
@@ -110,12 +112,42 @@ fun WellbeingReportScreen(
                     }
                 }
 
-                if (state.selectedMode == WellbeingReportRangeMode.CUSTOM) {
-                    if (expanded) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
-                        ) {
+                val reduceMotion = RunNoteTheme.reduceMotion
+                AnimatedVisibility(
+                    visible = state.selectedMode == WellbeingReportRangeMode.CUSTOM,
+                    enter = RunNoteMotionSpecs.expandVerticalEnter(reduceMotion),
+                    exit = RunNoteMotionSpecs.shrinkVerticalExit(reduceMotion),
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
+                    ) {
+                        if (expanded) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
+                            ) {
+                                CustomDateInput(
+                                    value = state.customStartText,
+                                    label = "开始日期",
+                                    errorText = state.customStartError,
+                                    enabled = !state.loading,
+                                    onValueChange = actions.onCustomStartChange,
+                                    imeAction = ImeAction.Next,
+                                    modifier = Modifier.weight(1f).testTag("report_custom_start"),
+                                )
+                                CustomDateInput(
+                                    value = state.customEndText,
+                                    label = "结束日期",
+                                    errorText = state.customEndError,
+                                    enabled = !state.loading,
+                                    onValueChange = actions.onCustomEndChange,
+                                    imeAction = ImeAction.Done,
+                                    onDone = actions.onApplyCustomRange,
+                                    modifier = Modifier.weight(1f).testTag("report_custom_end"),
+                                )
+                            }
+                        } else {
                             CustomDateInput(
                                 value = state.customStartText,
                                 label = "开始日期",
@@ -123,7 +155,7 @@ fun WellbeingReportScreen(
                                 enabled = !state.loading,
                                 onValueChange = actions.onCustomStartChange,
                                 imeAction = ImeAction.Next,
-                                modifier = Modifier.weight(1f).testTag("report_custom_start"),
+                                modifier = Modifier.fillMaxWidth().testTag("report_custom_start"),
                             )
                             CustomDateInput(
                                 value = state.customEndText,
@@ -133,51 +165,31 @@ fun WellbeingReportScreen(
                                 onValueChange = actions.onCustomEndChange,
                                 imeAction = ImeAction.Done,
                                 onDone = actions.onApplyCustomRange,
-                                modifier = Modifier.weight(1f).testTag("report_custom_end"),
+                                modifier = Modifier.fillMaxWidth().testTag("report_custom_end"),
                             )
                         }
-                    } else {
-                        CustomDateInput(
-                            value = state.customStartText,
-                            label = "开始日期",
-                            errorText = state.customStartError,
+
+                        state.customRangeError?.let { err ->
+                            Text(
+                                text = err,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = RunNoteTheme.fixed.error,
+                                modifier = Modifier
+                                    .semantics { liveRegion = LiveRegionMode.Polite }
+                                    .testTag("report_custom_range_error"),
+                            )
+                        }
+
+                        RunNoteButton(
+                            text = if (state.loading) "生成中…" else "查看",
+                            onClick = actions.onApplyCustomRange,
+                            emphasis = RunNoteButtonEmphasis.Filled,
                             enabled = !state.loading,
-                            onValueChange = actions.onCustomStartChange,
-                            imeAction = ImeAction.Next,
-                            modifier = Modifier.fillMaxWidth().testTag("report_custom_start"),
-                        )
-                        CustomDateInput(
-                            value = state.customEndText,
-                            label = "结束日期",
-                            errorText = state.customEndError,
-                            enabled = !state.loading,
-                            onValueChange = actions.onCustomEndChange,
-                            imeAction = ImeAction.Done,
-                            onDone = actions.onApplyCustomRange,
-                            modifier = Modifier.fillMaxWidth().testTag("report_custom_end"),
+                            loading = state.loading,
+                            fullWidth = true,
+                            modifier = Modifier.testTag("report_custom_apply"),
                         )
                     }
-
-                    state.customRangeError?.let { err ->
-                        Text(
-                            text = err,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = RunNoteTheme.fixed.error,
-                            modifier = Modifier
-                                .semantics { liveRegion = LiveRegionMode.Polite }
-                                .testTag("report_custom_range_error"),
-                        )
-                    }
-
-                    RunNoteButton(
-                        text = if (state.loading) "生成中…" else "查看",
-                        onClick = actions.onApplyCustomRange,
-                        emphasis = RunNoteButtonEmphasis.Filled,
-                        enabled = !state.loading,
-                        loading = state.loading,
-                        fullWidth = true,
-                        modifier = Modifier.testTag("report_custom_apply"),
-                    )
                 }
 
             }

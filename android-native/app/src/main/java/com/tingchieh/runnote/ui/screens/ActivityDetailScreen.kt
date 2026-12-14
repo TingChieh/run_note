@@ -1,6 +1,15 @@
 package com.tingchieh.runnote.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -90,8 +99,10 @@ import com.tingchieh.runnote.ui.components.RunNoteErrorState
 import com.tingchieh.runnote.ui.components.RunNoteInlineBanner
 import com.tingchieh.runnote.ui.components.RunNoteKeyValueRow
 import com.tingchieh.runnote.ui.components.RunNoteListRow
+import com.tingchieh.runnote.ui.components.RunNoteMotionSpecs
 import com.tingchieh.runnote.ui.components.RunNoteSectionHeader
 import com.tingchieh.runnote.ui.components.RunNoteSkeleton
+import com.tingchieh.runnote.ui.components.RunNoteTintedStatusPill
 import com.tingchieh.runnote.ui.navigation.LocalRunNoteWindowWidthClass
 import com.tingchieh.runnote.ui.navigation.RunNoteWindowWidthClass
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
@@ -267,23 +278,47 @@ fun ActivityDetailScreen(
         }
     }
 
-    if (showFullScreenMap && loadedActivity != null && loadedRoute != null) {
-        ActivityFullScreenMapOverlay(
-            activityTitle = loadedActivity.title,
-            route = loadedRoute,
-            initialBasemapStatus = initialMapBasemapStatus,
-            onClose = { showFullScreenMap = false },
-            modifier = modifier,
-        )
-        return
-    }
+    val reduceMotion = RunNoteTheme.reduceMotion
+    val fullScreenActive = showFullScreenMap && loadedActivity != null && loadedRoute != null
 
-    BackHandler(enabled = showEdit) {
+    BackHandler(enabled = showEdit && !fullScreenActive) {
         requestCloseEdit()
     }
 
+    AnimatedContent(
+        targetState = fullScreenActive,
+        transitionSpec = {
+            if (reduceMotion) {
+                EnterTransition.None togetherWith ExitTransition.None
+            } else {
+                val ms = RunNoteTheme.motion.containerTransformMs
+                if (targetState) {
+                    (scaleIn(tween(ms, easing = RunNoteMotionSpecs.emphasizedDecelerate), initialScale = 0.94f) +
+                        fadeIn(tween((ms * 0.7f).toInt(), easing = RunNoteMotionSpecs.standardEasing))) togetherWith
+                        (scaleOut(tween((ms * 0.7f).toInt(), easing = RunNoteMotionSpecs.emphasizedAccelerate), targetScale = 0.97f) +
+                            fadeOut(tween((ms * 0.6f).toInt(), easing = RunNoteMotionSpecs.standardEasing)))
+                } else {
+                    (scaleIn(tween(ms, easing = RunNoteMotionSpecs.emphasizedDecelerate), initialScale = 0.97f) +
+                        fadeIn(tween((ms * 0.75f).toInt(), easing = RunNoteMotionSpecs.standardEasing))) togetherWith
+                        (scaleOut(tween((ms * 0.75f).toInt(), easing = RunNoteMotionSpecs.emphasizedAccelerate), targetScale = 0.94f) +
+                            fadeOut(tween((ms * 0.65f).toInt(), easing = RunNoteMotionSpecs.standardEasing)))
+                }
+            }
+        },
+        modifier = modifier.fillMaxSize(),
+        label = "activity_detail_fullscreen_map",
+    ) { isFullScreen ->
+        if (isFullScreen && loadedActivity != null && loadedRoute != null) {
+            ActivityFullScreenMapOverlay(
+                activityTitle = loadedActivity.title,
+                route = loadedRoute,
+                initialBasemapStatus = initialMapBasemapStatus,
+                onClose = { showFullScreenMap = false },
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
     Column(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxSize()
             .background(scheme.surface)
             .let { base -> if (showTopBar) base.windowInsetsPadding(WindowInsets.safeDrawing) else base }
@@ -518,6 +553,8 @@ fun ActivityDetailScreen(
                     )
                 }
             }
+        }
+    }
         }
     }
 
@@ -776,10 +813,9 @@ private fun ActivityDetailBody(
                 modifier = Modifier.testTag("activity_detail_meta_row"),
             ) {
                 if (activity.category.isNotBlank()) {
-                    Text(
+                    RunNoteTintedStatusPill(
                         text = activity.category,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = scheme.primary,
+                        tone = scheme.primary,
                     )
                 }
                 Row(
@@ -1150,43 +1186,53 @@ private fun DetailMetricCell(
     val scheme = MaterialTheme.colorScheme
     val spoken = CompanionFormatters.talkBackMetric(metric.label, metric.value, metric.unit)
 
-    Column(
-        modifier = modifier
-            .clearAndSetSemantics { contentDescription = spoken },
-        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
+    Surface(
+        shape = RunNoteTheme.androidShapes.small,
+        color = RunNoteCardDefaults.wellColor(),
+        modifier = modifier.clearAndSetSemantics { contentDescription = spoken },
     ) {
-        Text(
-            text = metric.label,
-            style = MaterialTheme.typography.labelMedium,
-            color = scheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        CompositionLocalProvider(LocalDensity provides cappedMetricDensity) {
-            Row(
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
-            ) {
-                Text(
-                    text = metric.value,
-                    style = if (prominent) {
-                        RunNoteTheme.androidTypography.metricMedium
-                    } else {
-                        RunNoteTheme.androidTypography.metricSmall
-                    },
-                    color = scheme.onSurface,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (metric.unit.isNotBlank() && metric.value != CompanionFormatters.MISSING_VALUE) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    horizontal = RunNoteTheme.androidSpacing.space3,
+                    vertical = RunNoteTheme.androidSpacing.space2 + RunNoteTheme.borders.rule,
+                ),
+            verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
+        ) {
+            Text(
+                text = metric.label,
+                style = MaterialTheme.typography.labelMedium,
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            CompositionLocalProvider(LocalDensity provides cappedMetricDensity) {
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
+                ) {
                     Text(
-                        text = metric.unit,
-                        style = RunNoteTheme.androidTypography.unit,
-                        color = scheme.onSurfaceVariant,
+                        text = metric.value,
+                        style = if (prominent) {
+                            RunNoteTheme.androidTypography.metricMedium
+                        } else {
+                            RunNoteTheme.androidTypography.metricSmall
+                        },
+                        color = scheme.onSurface,
                         maxLines = 1,
                         softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                     )
+                    if (metric.unit.isNotBlank() && metric.value != CompanionFormatters.MISSING_VALUE) {
+                        Text(
+                            text = metric.unit,
+                            style = RunNoteTheme.androidTypography.unit,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
                 }
             }
         }
