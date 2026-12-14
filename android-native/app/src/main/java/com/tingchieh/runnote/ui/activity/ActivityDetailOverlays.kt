@@ -85,6 +85,9 @@ import com.tingchieh.runnote.ui.components.RunNoteSegmentOption
 import com.tingchieh.runnote.ui.components.RunNoteSegmentedSelector
 import com.tingchieh.runnote.ui.components.RunNoteSkeleton
 import com.tingchieh.runnote.ui.components.RunNoteTextField
+import com.tingchieh.runnote.ui.glass.GlassRecipe
+import com.tingchieh.runnote.ui.glass.RunNoteGlassBackdropHost
+import com.tingchieh.runnote.ui.glass.RunNoteGlassSurface
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -826,127 +829,127 @@ fun ActivityFullScreenMapOverlay(
 
     BackHandler(enabled = true, onBack = onClose)
 
-    Box(
+    RunNoteGlassBackdropHost(
         modifier = modifier
             .fillMaxSize()
             .background(fixed.mapLocalBackground)
             .testTag("activity_fullscreen_map"),
-    ) {
-        RunNoteRouteMap(
-            route = route,
-            interactive = true,
-            fullScreen = true,
-            initialBasemapStatus = initialBasemapStatus,
-            modifier = Modifier.fillMaxSize(),
-        )
-
-        // Top floating overlay bar: back/close button + activity title
-        Row(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .fillMaxWidth()
-                .windowInsetsPadding(
-                    WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
-                )
-                .padding(
-                    horizontal = RunNoteTheme.androidSpacing.space3,
-                    vertical = RunNoteTheme.androidSpacing.space2,
-                ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
-        ) {
-            Surface(
-                shape = RunNoteTheme.androidShapes.full,
-                color = scheme.surfaceContainerHigh,
-                contentColor = scheme.onSurface,
-                shadowElevation = RunNoteTheme.androidElevation.level2,
-                border = BorderStroke(RunNoteTheme.borders.hairline, scheme.outlineVariant),
-            ) {
-                IconButton(
-                    onClick = onClose,
-                    modifier = Modifier
-                        .defaultMinSize(
-                            minWidth = RunNoteTheme.dimens.touchMin,
-                            minHeight = RunNoteTheme.dimens.touchMin,
-                        )
-                        .testTag("fullscreen_map_close_button"),
-                ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_rn_chevron_left),
-                        contentDescription = "关闭全屏地图",
-                        modifier = Modifier.size(RunNoteTheme.dimens.navigationIconSize),
-                    )
-                }
-            }
-
-            Surface(
-                shape = RunNoteTheme.androidShapes.full,
-                color = scheme.surfaceContainerHigh,
-                contentColor = scheme.onSurface,
-                shadowElevation = RunNoteTheme.androidElevation.level2,
-                border = BorderStroke(RunNoteTheme.borders.hairline, scheme.outlineVariant),
-                modifier = Modifier.weight(1f, fill = false),
-            ) {
-                Text(
-                    text = activityTitle,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = scheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(
-                        horizontal = RunNoteTheme.androidSpacing.space4,
-                        vertical = RunNoteTheme.androidSpacing.space3,
-                    ),
-                )
-            }
-        }
-
-        // Bottom endpoint legend using fixed map colors
-        if (route.start != null || route.end != null) {
-            Surface(
-                shape = RunNoteTheme.androidShapes.full,
-                color = scheme.surfaceContainerHigh,
-                contentColor = scheme.onSurface,
-                shadowElevation = RunNoteTheme.androidElevation.level2,
-                border = BorderStroke(RunNoteTheme.borders.hairline, scheme.outlineVariant),
+        backdropContent = {
+            RunNoteRouteMap(
+                route = route,
+                interactive = true,
+                fullScreen = true,
+                initialBasemapStatus = initialBasemapStatus,
+                modifier = Modifier.fillMaxSize(),
+            )
+        },
+        overlayContent = {
+            // Top floating Liquid Glass overlay bar: back/close button + activity title
+            Row(
                 modifier = Modifier
-                    .align(Alignment.BottomStart)
+                    .align(Alignment.TopStart)
+                    .fillMaxWidth()
                     .windowInsetsPadding(
-                        WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
+                        WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
                     )
-                    .padding(RunNoteTheme.androidSpacing.space4)
-                    .testTag("fullscreen_map_legend"),
-            ) {
-                Row(
-                    modifier = Modifier.padding(
+                    .padding(
                         horizontal = RunNoteTheme.androidSpacing.space3,
                         vertical = RunNoteTheme.androidSpacing.space2,
                     ),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
+            ) {
+                RunNoteGlassSurface(
+                    recipe = GlassRecipe.MapOverlay,
+                    shape = RunNoteTheme.androidShapes.full,
+                    shadowElevation = RunNoteTheme.androidElevation.level2,
+                    cornerRadiusHint = RunNoteTheme.dimens.touchMin,
+                    contentAlignment = Alignment.Center,
                 ) {
-                    if (route.start != null) {
-                        LegendEndpointItem(
-                            badge = "起",
-                            label = "起点",
-                            bg = fixed.mapRoute,
-                            fg = fixed.onBrand,
-                            border = fixed.mapMarkerBorder,
-                        )
-                    }
-                    if (route.end != null) {
-                        LegendEndpointItem(
-                            badge = "终",
-                            label = "终点",
-                            bg = fixed.mapEndpointEnd,
-                            fg = fixed.mapMarkerBorder,
-                            border = fixed.mapMarkerBorder,
+                    IconButton(
+                        onClick = onClose,
+                        modifier = Modifier
+                            .defaultMinSize(
+                                minWidth = RunNoteTheme.dimens.touchMin,
+                                minHeight = RunNoteTheme.dimens.touchMin,
+                            )
+                            .testTag("fullscreen_map_close_button"),
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_rn_chevron_left),
+                            contentDescription = "关闭全屏地图",
+                            modifier = Modifier.size(RunNoteTheme.dimens.navigationIconSize),
                         )
                     }
                 }
+
+                RunNoteGlassSurface(
+                    recipe = GlassRecipe.MapOverlay,
+                    shape = RunNoteTheme.androidShapes.full,
+                    shadowElevation = RunNoteTheme.androidElevation.level2,
+                    cornerRadiusHint = RunNoteTheme.dimens.touchMin,
+                    modifier = Modifier.weight(1f, fill = false),
+                ) {
+                    Text(
+                        text = activityTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(
+                            horizontal = RunNoteTheme.androidSpacing.space4,
+                            vertical = RunNoteTheme.androidSpacing.space3,
+                        ),
+                    )
+                }
             }
-        }
-    }
+
+            // Bottom endpoint legend using fixed map colors inside floating glass capsule
+            if (route.start != null || route.end != null) {
+                RunNoteGlassSurface(
+                    recipe = GlassRecipe.MapOverlay,
+                    shape = RunNoteTheme.androidShapes.full,
+                    shadowElevation = RunNoteTheme.androidElevation.level2,
+                    cornerRadiusHint = RunNoteTheme.dimens.touchMin,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .windowInsetsPadding(
+                            WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
+                        )
+                        .padding(RunNoteTheme.androidSpacing.space4)
+                        .testTag("fullscreen_map_legend"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(
+                            horizontal = RunNoteTheme.androidSpacing.space3,
+                            vertical = RunNoteTheme.androidSpacing.space2,
+                        ),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
+                    ) {
+                        if (route.start != null) {
+                            LegendEndpointItem(
+                                badge = "起",
+                                label = "起点",
+                                bg = fixed.mapRoute,
+                                fg = fixed.onBrand,
+                                border = fixed.mapMarkerBorder,
+                            )
+                        }
+                        if (route.end != null) {
+                            LegendEndpointItem(
+                                badge = "终",
+                                label = "终点",
+                                bg = fixed.mapEndpointEnd,
+                                fg = fixed.mapMarkerBorder,
+                                border = fixed.mapMarkerBorder,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+    )
 }
 
 @Composable

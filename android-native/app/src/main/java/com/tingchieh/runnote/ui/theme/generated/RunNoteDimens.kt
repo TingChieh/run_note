@@ -55,6 +55,24 @@ object RunNoteDimens {
     val mapStatusScrimHeight: Dp = 24.dp
     val touchMin: Dp = 48.dp
     val touchGapMin: Dp = 8.dp
+    val glassDockHeight: Dp = 62.dp
+    val glassDockHorizontalInset: Dp = 16.dp
+    val glassDockHorizontalInsetCompact: Dp = 8.dp
+    val glassDockBottomOffset: Dp = 8.dp
+    val glassLensHeight: Dp = 50.dp
+    val glassLensIndicatorWidth: Dp = 20.dp
+    val glassSliderLensWidth: Dp = 32.dp
+    val glassSliderLensHeight: Dp = 22.dp
+    val glassSliderMaxStretch: Dp = 6.dp
+    val glassBlurDock: Dp = 4.5.dp
+    val glassBlurChrome: Dp = 8.dp
+    val glassBlurMap: Dp = 3.5.dp
+    val glassBezelDock: Dp = 16.dp
+    val glassBezelMap: Dp = 16.dp
+    val glassBezelLens: Dp = 14.dp
+    val glassRefractionDock: Dp = 20.dp
+    val glassRefractionMap: Dp = 22.dp
+    val glassRefractionLens: Dp = 14.dp
 }
 
 object RunNoteAndroidElevation {

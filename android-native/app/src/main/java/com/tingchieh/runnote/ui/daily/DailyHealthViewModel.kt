@@ -91,7 +91,9 @@ class DailyHealthViewModel(
         loadOverview()
         viewModelScope.launch {
             support.saver.retryEvents.collect { event ->
-                if (event.accountKey == accountKey && event.date == _uiState.value.date) onRetried(event)
+                if (event.accountKey != accountKey) return@collect
+                if (event.date == _uiState.value.date) onRetried(event)
+                if (event.outcome is WellbeingSaveOutcome.Saved) loadOverview()
             }
         }
     }

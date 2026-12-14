@@ -1,5 +1,6 @@
 package com.tingchieh.runnote.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -199,6 +200,7 @@ fun YearStepper(
     onReceiptCap: Boolean = true,
 ) {
     val colors = RunNoteTheme.colors
+    val reduceMotion = RunNoteTheme.reduceMotion
     val contentColor = if (onReceiptCap) colors.receiptCapInk else colors.textDefault
     val borderColor = if (onReceiptCap) colors.receiptCapBorder else colors.borderControl
 
@@ -226,14 +228,27 @@ fun YearStepper(
                 modifier = Modifier.size(RunNoteTheme.iconSizes.stepper),
             )
         }
-        Text(
-            text = year.toString(),
-            style = RunNoteTheme.typography.metaMono,
-            color = contentColor,
-            modifier = Modifier
-                .padding(horizontal = RunNoteTheme.spacing.space2)
-                .testTag("year_stepper_value"),
-        )
+        AnimatedContent(
+            targetState = year,
+            transitionSpec = {
+                with(RunNoteMotionSpecs) {
+                    directionalSlideFade(
+                        forward = targetState > initialState,
+                        reduceMotion = reduceMotion,
+                    )
+                }
+            },
+            label = "year_stepper_value_transition",
+        ) { displayYear ->
+            Text(
+                text = displayYear.toString(),
+                style = RunNoteTheme.typography.metaMono,
+                color = contentColor,
+                modifier = Modifier
+                    .padding(horizontal = RunNoteTheme.spacing.space2)
+                    .testTag("year_stepper_value"),
+            )
+        }
         IconButton(
             onClick = onIncrement,
             enabled = canIncrement,

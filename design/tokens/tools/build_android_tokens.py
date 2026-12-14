@@ -765,6 +765,22 @@ def generate_android_motion(android: dict) -> str:
     return "\n".join(lines)
 
 
+def generate_android_glass(android: dict) -> str:
+    glass = android["glass"]
+    lines = [
+        HEADER_ANDROID,
+        f"package {PACKAGE}",
+        "",
+        "/** Optical constants for RunNote Android Liquid Glass surfaces and lenses. */",
+        "object RunNoteGlassTokens {",
+    ]
+    for key, tok in glass.items():
+        lines.append(f"    const val {key}: Float = {format_f(tok['$value'])}")
+    lines.append("}")
+    lines.append("")
+    return "\n".join(lines)
+
+
 def generate_colors(tokens: dict, light: dict, dark: dict) -> str:
     """Generate shared semantic color table (preserved for Phase B transition compatibility)."""
     version = tokens["$extensions"]["runnote"]["version"]
@@ -1167,6 +1183,7 @@ def build() -> dict[Path, str]:
         OUT_DIR / "RunNoteAndroidShapes.kt": generate_android_shapes(android),
         OUT_DIR / "RunNoteDimens.kt": generate_android_dimens(android),
         OUT_DIR / "RunNoteMotion.kt": generate_android_motion(android),
+        OUT_DIR / "RunNoteGlassTokens.kt": generate_android_glass(android),
         OUT_DIR / "RunNoteColors.kt": generate_colors(tokens, light, dark),
         OUT_DIR / "RunNoteTypography.kt": generate_typography(tokens),
         OUT_DIR / "RunNoteShapes.kt": generate_shapes(tokens),

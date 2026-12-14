@@ -1,5 +1,15 @@
 package com.tingchieh.runnote.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -21,9 +31,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.BottomSheetScaffold
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SheetValue
-import androidx.compose.material3.Surface
 import androidx.compose.material3.rememberBottomSheetScaffoldState
 import androidx.compose.material3.rememberStandardBottomSheetState
 import androidx.compose.runtime.Composable
@@ -53,6 +61,7 @@ import com.tingchieh.runnote.ui.companion.FootprintsContentState
 import com.tingchieh.runnote.ui.companion.FootprintsUiState
 import com.tingchieh.runnote.ui.components.RunNoteBannerTone
 import com.tingchieh.runnote.ui.components.RunNoteInlineBanner
+import com.tingchieh.runnote.ui.components.RunNoteMotionSpecs
 import com.tingchieh.runnote.ui.components.RunNoteSheetDefaults
 import com.tingchieh.runnote.ui.footprints.FootprintsMapControls
 import com.tingchieh.runnote.ui.footprints.FootprintsMapNotice
@@ -61,6 +70,9 @@ import com.tingchieh.runnote.ui.footprints.FootprintsSheetDetails
 import com.tingchieh.runnote.ui.footprints.FootprintsSheetSummary
 import com.tingchieh.runnote.ui.footprints.FootprintsTopControls
 import com.tingchieh.runnote.ui.footprints.FootprintsViewState
+import com.tingchieh.runnote.ui.glass.GlassRecipe
+import com.tingchieh.runnote.ui.glass.RunNoteGlassBackdropHost
+import com.tingchieh.runnote.ui.glass.RunNoteGlassSurface
 import com.tingchieh.runnote.ui.navigation.LocalRunNoteCompactFabVisible
 import com.tingchieh.runnote.ui.navigation.RunNoteTopBarAction
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
@@ -207,80 +219,94 @@ fun FootprintsScreen(
                 }
             },
         ) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                RunNoteFootprintMap(
-                    collection = content?.collection,
-                    camera = viewState.camera,
-                    contentPadding = mapPadding,
-                    basemap = viewState.basemap,
-                    basemapRetryToken = basemapRetry,
-                    initialBasemapStatus = initialMapBasemapStatus,
-                    onBasemapStatusChange = { basemapStatus = it },
-                )
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(bottom = sheetCovers)
-                        .windowInsetsPadding(
-                            WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
-                        )
-                        .padding(RunNoteTheme.androidSpacing.space3),
-                    verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
-                ) {
-                    FootprintsTopControls(
-                        state = state,
-                        actions = topBarActions,
+            RunNoteGlassBackdropHost(
+                modifier = Modifier.fillMaxSize(),
+                backdropContent = {
+                    RunNoteFootprintMap(
+                        collection = content?.collection,
+                        camera = viewState.camera,
+                        contentPadding = mapPadding,
                         basemap = viewState.basemap,
-                        onBack = onBack,
-                        onSelectBasemap = { viewState.basemap = it },
-                        onSelectMode = onSelectMode,
-                        onSelectAllYears = onSelectAllYears,
-                        onSelectYear = onSelectYear,
-                        onPreviousYear = onPreviousYear,
-                        onNextYear = onNextYear,
-                        modifier = Modifier.onSizeChanged { topControlsHeightPx = it.height },
+                        basemapRetryToken = basemapRetry,
+                        initialBasemapStatus = initialMapBasemapStatus,
+                        onBasemapStatusChange = { basemapStatus = it },
                     )
-
-                    if (basemapStatus == BasemapStatus.Failed) {
-                        Surface(
-                            shape = RunNoteTheme.androidShapes.medium,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            shadowElevation = RunNoteTheme.androidElevation.level2,
-                        ) {
-                            BasemapFallbackNotice(
-                                onRetry = { basemapRetry++ },
-                                message = if (mapped != null) "底图暂不可用，轨迹仍可查看。" else "底图暂不可用。",
-                                modifier = Modifier.padding(horizontal = RunNoteTheme.androidSpacing.space3),
+                },
+                overlayContent = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(bottom = sheetCovers)
+                            .windowInsetsPadding(
+                                WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
                             )
-                        }
-                    }
-                    val skipped = mapped?.unsupportedSegmentCount ?: 0
-                    if (skipped > 0) {
-                        RunNoteInlineBanner(
-                            message = "有 $skipped 段轨迹位于极区范围外，已跳过投影显示。",
-                            tone = RunNoteBannerTone.Warning,
-                            modifier = Modifier.testTag("footprints_polar_notice"),
-                        )
-                    }
-
-                    BoxWithConstraints(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                        FootprintsStateOverlay(
+                            .padding(RunNoteTheme.androidSpacing.space3),
+                        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
+                    ) {
+                        FootprintsTopControls(
                             state = state,
-                            onRetryFootprints = onRetryFootprints,
-                            onOpenActivitiesTab = onOpenActivitiesTab,
+                            actions = topBarActions,
+                            basemap = viewState.basemap,
+                            onBack = onBack,
+                            onSelectBasemap = { viewState.basemap = it },
+                            onSelectMode = onSelectMode,
+                            onSelectAllYears = onSelectAllYears,
+                            onSelectYear = onSelectYear,
+                            onPreviousYear = onPreviousYear,
+                            onNextYear = onNextYear,
+                            modifier = Modifier.onSizeChanged { topControlsHeightPx = it.height },
                         )
-                        if (mapped != null) {
-                            val column = RunNoteTheme.dimens.touchMin * 3 + RunNoteTheme.dimens.touchGapMin * 2
-                            FootprintsMapControls(
-                                horizontal = maxHeight < column,
-                                onAction = viewState.camera::request,
-                                modifier = Modifier.align(Alignment.TopEnd),
+
+                        val reduceMotion = RunNoteTheme.reduceMotion
+                        AnimatedVisibility(
+                            visible = basemapStatus == BasemapStatus.Failed,
+                            enter = RunNoteMotionSpecs.expandVerticalEnter(reduceMotion),
+                            exit = RunNoteMotionSpecs.shrinkVerticalExit(reduceMotion),
+                        ) {
+                            RunNoteGlassSurface(
+                                recipe = GlassRecipe.MapOverlay,
+                                shape = RunNoteTheme.androidShapes.medium,
+                                shadowElevation = RunNoteTheme.androidElevation.level2,
+                                cornerRadiusHint = RunNoteTheme.androidSpacing.space3,
+                            ) {
+                                BasemapFallbackNotice(
+                                    onRetry = { basemapRetry++ },
+                                    message = if (mapped != null) "底图暂不可用，轨迹仍可查看。" else "底图暂不可用。",
+                                    modifier = Modifier.padding(horizontal = RunNoteTheme.androidSpacing.space3),
+                                )
+                            }
+                        }
+                        val skipped = mapped?.unsupportedSegmentCount ?: 0
+                        AnimatedVisibility(
+                            visible = skipped > 0,
+                            enter = RunNoteMotionSpecs.expandVerticalEnter(reduceMotion),
+                            exit = RunNoteMotionSpecs.shrinkVerticalExit(reduceMotion),
+                        ) {
+                            RunNoteInlineBanner(
+                                message = "有 $skipped 段轨迹位于极区范围外，已跳过投影显示。",
+                                tone = RunNoteBannerTone.Warning,
+                                modifier = Modifier.testTag("footprints_polar_notice"),
                             )
                         }
+
+                        BoxWithConstraints(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                            FootprintsStateOverlay(
+                                state = state,
+                                onRetryFootprints = onRetryFootprints,
+                                onOpenActivitiesTab = onOpenActivitiesTab,
+                            )
+                            if (mapped != null) {
+                                val column = RunNoteTheme.dimens.touchMin * 3 + RunNoteTheme.dimens.touchGapMin * 2
+                                FootprintsMapControls(
+                                    horizontal = maxHeight < column,
+                                    onAction = viewState.camera::request,
+                                    modifier = Modifier.align(Alignment.TopEnd),
+                                )
+                            }
+                        }
                     }
-                }
-            }
+                },
+            )
         }
     }
 }
@@ -291,55 +317,81 @@ private fun BoxScope.FootprintsStateOverlay(
     onRetryFootprints: () -> Unit,
     onOpenActivitiesTab: () -> Unit,
 ) {
+    val reduceMotion = RunNoteTheme.reduceMotion
     val center = Modifier.align(Alignment.Center)
-    when (val content = state.content) {
-        FootprintsContentState.Loading -> FootprintsProgressPill(
-            text = "正在加载足迹",
-            modifier = center.testTag("footprints_loading"),
-        )
-        is FootprintsContentState.PendingSnapshot -> FootprintsMapNotice(
-            tag = "footprints_pending",
-            title = "正在构建足迹快照",
-            detail = content.message,
-            actionLabel = "刷新查看",
-            onAction = onRetryFootprints,
-            modifier = center,
-        )
-        is FootprintsContentState.Error -> FootprintsMapNotice(
-            tag = "footprints_error",
-            title = "足迹加载失败",
-            detail = content.message,
-            actionLabel = "重试",
-            onAction = onRetryFootprints,
-            isError = true,
-            modifier = center,
-        )
-        is FootprintsContentState.Content -> {
-            val collection: FootprintCollectionData = content.collection
-            when {
-                collection.isEmpty -> FootprintsMapNotice(
-                    tag = "footprints_empty",
-                    title = if (collection.mode == FootprintMode.HEATMAP) {
-                        "还没有可显示的热力"
-                    } else {
-                        "还没有可显示的足迹"
-                    },
-                    detail = "导入带路线的运动记录后，足迹会自动生成。",
-                    actionLabel = "查看跑步记录",
-                    onAction = onOpenActivitiesTab,
-                    modifier = center,
-                )
-                collection.geometryOmitted -> FootprintsMapNotice(
-                    tag = "footprints_metadata_only",
-                    title = "离线缓存只保存足迹统计",
-                    detail = "轨迹与热力网格不写入本机缓存，联网后刷新即可查看地图。",
-                    modifier = center,
-                )
-                state.isRefreshing -> FootprintsProgressPill(
-                    text = "正在刷新",
-                    modifier = Modifier.align(Alignment.TopStart).testTag("footprints_refreshing"),
-                )
+    val content = state.content
+    val contentData = (content as? FootprintsContentState.Content)?.collection
+    val centerStateKey = when {
+        content is FootprintsContentState.Loading -> "loading"
+        content is FootprintsContentState.PendingSnapshot -> "pending"
+        content is FootprintsContentState.Error -> "error"
+        contentData != null && contentData.isEmpty -> "empty_${contentData.mode}"
+        contentData != null && contentData.geometryOmitted -> "omitted"
+        else -> "none"
+    }
+    AnimatedContent(
+        targetState = centerStateKey,
+        transitionSpec = {
+            if (reduceMotion) {
+                EnterTransition.None togetherWith ExitTransition.None
+            } else {
+                val ms = RunNoteTheme.motion.destinationFadeMs
+                (fadeIn(tween(ms, easing = RunNoteMotionSpecs.standardEasing)) +
+                    scaleIn(tween(ms, easing = RunNoteMotionSpecs.emphasizedDecelerate), initialScale = 0.96f)) togetherWith
+                    (fadeOut(tween((ms * 0.75f).toInt(), easing = RunNoteMotionSpecs.standardEasing)) +
+                        scaleOut(tween((ms * 0.75f).toInt(), easing = RunNoteMotionSpecs.emphasizedAccelerate), targetScale = 0.96f))
             }
+        },
+        modifier = center,
+        label = "footprints_state_overlay",
+    ) { key ->
+        when {
+            key == "loading" -> FootprintsProgressPill(
+                text = "正在加载足迹",
+                modifier = Modifier.testTag("footprints_loading"),
+            )
+            key == "pending" && content is FootprintsContentState.PendingSnapshot -> FootprintsMapNotice(
+                tag = "footprints_pending",
+                title = "正在构建足迹快照",
+                detail = content.message,
+                actionLabel = "刷新查看",
+                onAction = onRetryFootprints,
+            )
+            key == "error" && content is FootprintsContentState.Error -> FootprintsMapNotice(
+                tag = "footprints_error",
+                title = "足迹加载失败",
+                detail = content.message,
+                actionLabel = "重试",
+                onAction = onRetryFootprints,
+                isError = true,
+            )
+            key.startsWith("empty_") && contentData != null -> FootprintsMapNotice(
+                tag = "footprints_empty",
+                title = if (contentData.mode == FootprintMode.HEATMAP) {
+                    "还没有可显示的热力"
+                } else {
+                    "还没有可显示的足迹"
+                },
+                detail = "导入带路线的运动记录后，足迹会自动生成。",
+                actionLabel = "查看跑步记录",
+                onAction = onOpenActivitiesTab,
+            )
+            key == "omitted" -> FootprintsMapNotice(
+                tag = "footprints_metadata_only",
+                title = "离线缓存只保存足迹统计",
+                detail = "轨迹与热力网格不写入本机缓存，联网后刷新即可查看地图。",
+            )
         }
+    }
+    AnimatedVisibility(
+        visible = contentData != null && !contentData.isEmpty && !contentData.geometryOmitted && state.isRefreshing,
+        enter = if (reduceMotion) EnterTransition.None else fadeIn(tween(RunNoteTheme.motion.chartSelectionMs)),
+        exit = if (reduceMotion) ExitTransition.None else fadeOut(tween(RunNoteTheme.motion.chartSelectionMs)),
+        modifier = Modifier.align(Alignment.TopStart),
+    ) {
+        FootprintsProgressPill(
+            text = "正在刷新",
+            modifier = Modifier.testTag("footprints_refreshing"),
+        )
     }
 }

@@ -1,6 +1,10 @@
 package com.tingchieh.runnote.ui.medications
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,6 +51,7 @@ import com.tingchieh.runnote.ui.components.RunNoteDivider
 import com.tingchieh.runnote.ui.components.RunNoteEmptyState
 import com.tingchieh.runnote.ui.components.RunNoteIconAction
 import com.tingchieh.runnote.ui.components.RunNoteInlineBanner
+import com.tingchieh.runnote.ui.components.RunNoteMotionSpecs
 import com.tingchieh.runnote.ui.components.RunNoteSectionHeader
 import com.tingchieh.runnote.ui.components.RunNoteSkeletonBlock
 import com.tingchieh.runnote.ui.daily.DailyConfirmDialog
@@ -184,22 +189,44 @@ fun MedicationsScreen(
 
 @Composable
 private fun Messages(state: MedicationsUiState, actions: MedicationsActions, modifier: Modifier) {
-    state.notice?.let {
-        RunNoteInlineBanner(message = it, tone = RunNoteBannerTone.Success, modifier = modifier.testTag("medications_notice"))
+    val reduceMotion = RunNoteTheme.reduceMotion
+    AnimatedVisibility(
+        visible = state.notice != null,
+        enter = RunNoteMotionSpecs.expandVerticalEnter(reduceMotion),
+        exit = RunNoteMotionSpecs.shrinkVerticalExit(reduceMotion),
+        modifier = modifier,
+    ) {
+        state.notice?.let {
+            RunNoteInlineBanner(message = it, tone = RunNoteBannerTone.Success, modifier = Modifier.fillMaxWidth().testTag("medications_notice"))
+        }
     }
-    state.error?.let {
-        RunNoteInlineBanner(message = it, tone = RunNoteBannerTone.Error, modifier = modifier.testTag("medications_error"))
+    AnimatedVisibility(
+        visible = state.error != null,
+        enter = RunNoteMotionSpecs.expandVerticalEnter(reduceMotion),
+        exit = RunNoteMotionSpecs.shrinkVerticalExit(reduceMotion),
+        modifier = modifier,
+    ) {
+        state.error?.let {
+            RunNoteInlineBanner(message = it, tone = RunNoteBannerTone.Error, modifier = Modifier.fillMaxWidth().testTag("medications_error"))
+        }
     }
-    state.undo?.let { undo ->
-        RunNoteInlineBanner(
-            message = undo.text,
-            tone = RunNoteBannerTone.Success,
-            actionLabel = "撤销这条记录",
-            onAction = actions.onUndo,
-            actionEnabled = !state.busy,
-            actionModifier = Modifier.testTag("medications_undo_button"),
-            modifier = modifier.testTag("medications_undo"),
-        )
+    AnimatedVisibility(
+        visible = state.undo != null,
+        enter = RunNoteMotionSpecs.expandVerticalEnter(reduceMotion),
+        exit = RunNoteMotionSpecs.shrinkVerticalExit(reduceMotion),
+        modifier = modifier,
+    ) {
+        state.undo?.let { undo ->
+            RunNoteInlineBanner(
+                message = undo.text,
+                tone = RunNoteBannerTone.Success,
+                actionLabel = "撤销这条记录",
+                onAction = actions.onUndo,
+                actionEnabled = !state.busy,
+                actionModifier = Modifier.testTag("medications_undo_button"),
+                modifier = Modifier.fillMaxWidth().testTag("medications_undo"),
+            )
+        }
     }
 }
 
@@ -211,8 +238,21 @@ private val LAST_TAKEN = DateTimeFormatter.ofPattern("M/d HH:mm", Locale.ROOT)
 @Composable
 private fun DosesSection(state: MedicationsUiState, actions: MedicationsActions) {
     val scheme = MaterialTheme.colorScheme
+    val reduceMotion = RunNoteTheme.reduceMotion
     Column(
-        modifier = Modifier.fillMaxWidth().testTag("medications_doses_card"),
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(
+                animationSpec = if (reduceMotion) {
+                    snap()
+                } else {
+                    tween(
+                        durationMillis = RunNoteTheme.motion.destinationFadeMs,
+                        easing = RunNoteMotionSpecs.emphasizedDecelerate,
+                    )
+                },
+            )
+            .testTag("medications_doses_card"),
         verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
     ) {
         HealthDateBar(

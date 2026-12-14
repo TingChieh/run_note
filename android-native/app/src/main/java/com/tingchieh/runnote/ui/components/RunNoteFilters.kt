@@ -1,6 +1,11 @@
 package com.tingchieh.runnote.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -22,6 +27,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -51,10 +58,29 @@ fun RunNoteFilterChip(
     enabled: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val reduceMotion = RunNoteTheme.reduceMotion
+    val interactionSource = remember { MutableInteractionSource() }
+    val chipAnimSpec = if (reduceMotion) snap() else tween<Color>(RunNoteTheme.motion.chartSelectionMs)
+    val animatedContainer by animateColorAsState(
+        targetValue = if (selected) scheme.secondaryContainer else RunNoteCardDefaults.containerColor(),
+        animationSpec = chipAnimSpec,
+        label = "filter_chip_bg",
+    )
+    val animatedLabel by animateColorAsState(
+        targetValue = if (selected) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+        animationSpec = chipAnimSpec,
+        label = "filter_chip_fg",
+    )
+    val animatedBorder by animateColorAsState(
+        targetValue = if (selected) Color.Transparent else scheme.outline,
+        animationSpec = chipAnimSpec,
+        label = "filter_chip_border",
+    )
     FilterChip(
         selected = selected,
         onClick = onClick,
         enabled = enabled,
+        interactionSource = interactionSource,
         shape = RunNoteTheme.androidShapes.small,
         label = {
             Text(
@@ -74,19 +100,23 @@ fun RunNoteFilterChip(
             null
         },
         colors = FilterChipDefaults.filterChipColors(
-            containerColor = RunNoteCardDefaults.containerColor(),
-            labelColor = scheme.onSurfaceVariant,
-            selectedContainerColor = scheme.secondaryContainer,
-            selectedLabelColor = scheme.onSecondaryContainer,
-            selectedLeadingIconColor = scheme.onSecondaryContainer,
+            containerColor = animatedContainer,
+            labelColor = animatedLabel,
+            selectedContainerColor = animatedContainer,
+            selectedLabelColor = animatedLabel,
+            selectedLeadingIconColor = animatedLabel,
         ),
         border = FilterChipDefaults.filterChipBorder(
             enabled = enabled,
             selected = selected,
-            borderColor = scheme.outline,
-            selectedBorderColor = Color.Transparent,
+            borderColor = animatedBorder,
+            selectedBorderColor = animatedBorder,
         ),
-        modifier = modifier,
+        modifier = modifier
+            .animateContentSize(
+                animationSpec = if (reduceMotion) snap() else tween(RunNoteTheme.motion.chartSelectionMs),
+            )
+            .runNotePressScale(interactionSource = interactionSource, enabled = enabled, pressedScale = 0.96f),
     )
 }
 

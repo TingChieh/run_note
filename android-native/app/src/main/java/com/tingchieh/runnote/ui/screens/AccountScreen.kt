@@ -1,5 +1,6 @@
 package com.tingchieh.runnote.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -42,6 +43,7 @@ import com.tingchieh.runnote.ui.components.RunNoteDisclosure
 import com.tingchieh.runnote.ui.components.RunNoteDivider
 import com.tingchieh.runnote.ui.components.RunNoteInlineBanner
 import com.tingchieh.runnote.ui.components.RunNoteListRow
+import com.tingchieh.runnote.ui.components.RunNoteMotionSpecs
 import com.tingchieh.runnote.ui.components.RunNoteSectionHeader
 import com.tingchieh.runnote.ui.navigation.runNoteScrollBottomPadding
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
@@ -107,18 +109,31 @@ fun AccountScreen(
                 .widthIn(max = RunNoteTheme.dimens.contentMaxWidthSingle),
             verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space5),
         ) {
-            if (!state.errorMessage.isNullOrBlank()) {
-                RunNoteInlineBanner(
-                    message = state.errorMessage,
-                    tone = RunNoteBannerTone.Error,
-                    modifier = Modifier.testTag("account_error_banner"),
-                )
-            } else if (!state.statusMessage.isNullOrBlank()) {
-                RunNoteInlineBanner(
-                    message = state.statusMessage,
-                    tone = RunNoteBannerTone.Success,
-                    modifier = Modifier.testTag("account_status_banner"),
-                )
+            AnimatedVisibility(
+                visible = !state.errorMessage.isNullOrBlank(),
+                enter = RunNoteMotionSpecs.expandVerticalEnter(reduceMotion),
+                exit = RunNoteMotionSpecs.shrinkVerticalExit(reduceMotion),
+            ) {
+                state.errorMessage?.takeIf { it.isNotBlank() }?.let { message ->
+                    RunNoteInlineBanner(
+                        message = message,
+                        tone = RunNoteBannerTone.Error,
+                        modifier = Modifier.testTag("account_error_banner"),
+                    )
+                }
+            }
+            AnimatedVisibility(
+                visible = state.errorMessage.isNullOrBlank() && !state.statusMessage.isNullOrBlank(),
+                enter = RunNoteMotionSpecs.expandVerticalEnter(reduceMotion),
+                exit = RunNoteMotionSpecs.shrinkVerticalExit(reduceMotion),
+            ) {
+                state.statusMessage?.takeIf { it.isNotBlank() }?.let { message ->
+                    RunNoteInlineBanner(
+                        message = message,
+                        tone = RunNoteBannerTone.Success,
+                        modifier = Modifier.testTag("account_status_banner"),
+                    )
+                }
             }
 
             // Profile header

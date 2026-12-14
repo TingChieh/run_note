@@ -1,9 +1,18 @@
 package com.tingchieh.runnote.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -22,6 +31,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -38,12 +48,23 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -78,9 +99,17 @@ import com.tingchieh.runnote.ui.components.RunNoteButtonEmphasis
 import com.tingchieh.runnote.ui.components.RunNoteCard
 import com.tingchieh.runnote.ui.components.RunNoteCardDefaults
 import com.tingchieh.runnote.ui.components.RunNoteDivider
+import com.tingchieh.runnote.ui.components.RunNoteGlassReadoutChip
+import com.tingchieh.runnote.ui.components.RunNoteLiquidProgressBar
+import com.tingchieh.runnote.ui.components.RunNoteRouteSparkBadge
+import com.tingchieh.runnote.ui.components.RunNoteTintedStatusPill
+import com.tingchieh.runnote.ui.theme.generated.RunNoteAndroidRadius
+import kotlin.math.abs
 import com.tingchieh.runnote.ui.components.RunNoteInlineBanner
 import com.tingchieh.runnote.ui.components.RunNoteListRow
 import com.tingchieh.runnote.ui.components.RunNoteSectionHeader
+import com.tingchieh.runnote.ui.components.RunNoteMotionSpecs
+import com.tingchieh.runnote.ui.components.RunNoteMotionSpecs.readoutCrossfade
 import com.tingchieh.runnote.ui.components.RunNoteSkeleton
 import com.tingchieh.runnote.ui.health.HealthRowState
 import com.tingchieh.runnote.ui.health.formatReading
@@ -327,9 +356,14 @@ private fun WeekAndSevenDayHeroCard(
     onSelectDayBar: (Int) -> Unit,
     onRetryCalendar: () -> Unit,
 ) {
+    val reduceMotion = RunNoteTheme.reduceMotion
     RunNoteCard(
         contentPadding = PaddingValues(),
-        modifier = Modifier.testTag("today_hero_card"),
+        modifier = Modifier
+            .animateContentSize(
+                animationSpec = if (reduceMotion) snap() else tween(RunNoteTheme.motion.destinationFadeMs, easing = RunNoteMotionSpecs.emphasizedDecelerate),
+            )
+            .testTag("today_hero_card"),
     ) {
         WeekSummaryContent(
             weekSummary = state.weekSummary,
@@ -402,21 +436,12 @@ private fun WeekSummaryContent(
                         else -> null
                     }
                     if (streakText != null) {
-                        Surface(
-                            shape = RunNoteTheme.androidShapes.small,
-                            color = scheme.secondaryContainer,
-                            contentColor = scheme.onSecondaryContainer,
+                        RunNoteTintedStatusPill(
+                            text = streakText,
+                            tone = scheme.primary,
+                            showDot = true,
                             modifier = Modifier.testTag("today_streak_badge"),
-                        ) {
-                            Text(
-                                text = streakText,
-                                style = MaterialTheme.typography.labelMedium,
-                                modifier = Modifier.padding(
-                                    horizontal = RunNoteTheme.androidSpacing.space2,
-                                    vertical = RunNoteTheme.androidSpacing.space1,
-                                ),
-                            )
-                        }
+                        )
                     }
                 }
                 Loadable.Loading, is Loadable.Error -> Unit
@@ -604,38 +629,49 @@ private fun WeekMetricColumn(
 ) {
     val scheme = MaterialTheme.colorScheme
     val spoken = CompanionFormatters.talkBackMetric(label, value, unit)
-    Column(
+    Surface(
+        shape = RunNoteTheme.androidShapes.small,
+        color = RunNoteCardDefaults.wellColor(),
         modifier = modifier.clearAndSetSemantics { contentDescription = spoken },
-        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = scheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Row(
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    horizontal = RunNoteTheme.androidSpacing.space3,
+                    vertical = RunNoteTheme.androidSpacing.space1 + RunNoteTheme.borders.rule,
+                ),
+            verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
         ) {
-            CompositionLocalProvider(LocalDensity provides cappedMetricDensity) {
-                Text(
-                    text = value,
-                    style = RunNoteTheme.androidTypography.metricSmall,
-                    color = scheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (unit.isNotBlank()) {
-                Text(
-                    text = unit,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false,
-                )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
+            ) {
+                CompositionLocalProvider(LocalDensity provides cappedMetricDensity) {
+                    Text(
+                        text = value,
+                        style = RunNoteTheme.androidTypography.metricSmall,
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (unit.isNotBlank()) {
+                    Text(
+                        text = unit,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
             }
         }
     }
@@ -735,6 +771,12 @@ private fun WeeklyGoalBlock(
                 } else {
                     "目标 $targetStr km · 已达成"
                 }
+                val goalStatusWord = when {
+                    remainingM <= 50.0 -> "已达成"
+                    progress >= 0.75f -> "接近达成"
+                    progress > 0.01f -> "进行中"
+                    else -> "待起跑"
+                }
                 val spoken = if (remainingM > 50.0) {
                     "周目标进度：目标 $targetStr 公里，还差 $remainingStr 公里"
                 } else {
@@ -751,28 +793,27 @@ private fun WeeklyGoalBlock(
                         .testTag("today_week_goal"),
                     verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(RunNoteTheme.androidSpacing.space1 + RunNoteTheme.borders.rule)
-                            .clip(RunNoteTheme.androidShapes.full)
-                            .background(scheme.surfaceContainerHighest)
-                            .testTag("today_goal_progress"),
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        if (progress > 0f) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(progress)
-                                    .fillMaxHeight()
-                                    .clip(RunNoteTheme.androidShapes.full)
-                                    .background(fixedDataPrimary),
-                            )
-                        }
+                        Text(
+                            text = goalLabel,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        RunNoteTintedStatusPill(
+                            text = goalStatusWord,
+                            tone = if (remainingM <= 50.0) RunNoteTheme.fixed.success else fixedDataPrimary,
+                        )
                     }
-                    Text(
-                        text = goalLabel,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
+                    RunNoteLiquidProgressBar(
+                        progress = progress,
+                        tone = fixedDataPrimary,
+                        height = RunNoteTheme.androidSpacing.space6,
+                        modifier = Modifier.testTag("today_goal_progress"),
                     )
                 }
             }
@@ -882,22 +923,114 @@ private fun SevenDayBarsContent(
                     "最近 7 天暂无跑步记录"
                 }
 
-                Text(
-                    text = readoutText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .semantics {
-                            liveRegion = LiveRegionMode.Polite
-                            contentDescription = summarySpoken
+                val reduceMotion = RunNoteTheme.reduceMotion
+                val haptic = LocalHapticFeedback.current
+                val viewConfig = LocalViewConfiguration.current
+                val latestSelectedIndex by rememberUpdatedState(selectedBarIndex)
+                val latestOnSelectBar by rememberUpdatedState(onSelectDayBar)
+                var barsRevealed by remember { mutableStateOf(reduceMotion) }
+                LaunchedEffect(Unit) { barsRevealed = true }
+
+                AnimatedContent(
+                    targetState = Triple(readoutText, summarySpoken, selectedBar != null),
+                    transitionSpec = { readoutCrossfade(reduceMotion = reduceMotion) },
+                    label = "today_7day_readout",
+                ) { (display, spoken, isBarSelected) ->
+                    if (isBarSelected) {
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            RunNoteGlassReadoutChip(
+                                modifier = Modifier
+                                    .semantics(mergeDescendants = true) {
+                                        liveRegion = LiveRegionMode.Polite
+                                        contentDescription = spoken
+                                    }
+                                    .testTag("today_7day_summary"),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(RunNoteTheme.androidSpacing.space2)
+                                        .background(
+                                            if (selectedBar?.isToday == true) fixed.dataHighlight else fixed.chartSeries,
+                                            RunNoteTheme.androidShapes.full,
+                                        ),
+                                )
+                                Text(
+                                    text = display,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = scheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
-                        .testTag("today_7day_summary"),
+                    } else {
+                        Text(
+                            text = display,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .semantics {
+                                    liveRegion = LiveRegionMode.Polite
+                                    contentDescription = spoken
+                                }
+                                .testTag("today_7day_summary"),
+                        )
+                    }
+                }
+
+                val barTopShape = RoundedCornerShape(
+                    topStart = RunNoteAndroidRadius.small,
+                    topEnd = RunNoteAndroidRadius.small,
+                    bottomStart = RunNoteAndroidRadius.extraSmall,
+                    bottomEnd = RunNoteAndroidRadius.extraSmall,
                 )
 
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .pointerInput(bars.size) {
+                            if (bars.isEmpty()) return@pointerInput
+                            val slop = viewConfig.touchSlop * 0.55f
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                val downX = down.position.x
+                                val downY = down.position.y
+                                var scrubbing = false
+                                var lastScrubIdx = -1
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Main)
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (change.changedToUpIgnoreConsumed()) {
+                                        if (scrubbing) change.consume()
+                                        break
+                                    }
+                                    val dx = change.position.x - downX
+                                    val dy = change.position.y - downY
+                                    if (!scrubbing) {
+                                        if (abs(dy) > viewConfig.touchSlop && abs(dy) > abs(dx) * 1.15f) break
+                                        if (abs(dx) > slop && abs(dx) >= abs(dy)) {
+                                            scrubbing = true
+                                        }
+                                    }
+                                    if (scrubbing) {
+                                        change.consume()
+                                        val slotW = (size.width.toFloat() / bars.size).coerceAtLeast(1f)
+                                        val idx = (change.position.x / slotW).toInt().coerceIn(0, bars.lastIndex)
+                                        if (idx != lastScrubIdx) {
+                                            lastScrubIdx = idx
+                                            if (latestSelectedIndex != idx) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                latestOnSelectBar(idx)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         .testTag("today_7day_bars_row"),
                     horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
                     verticalAlignment = Alignment.Bottom,
@@ -912,10 +1045,25 @@ private fun SevenDayBarsContent(
                             else -> fixed.chartCalendar0
                         }
                         val barFraction = if (hasRun && maxDistanceM > 0.0) {
-                            (bar.distanceM / maxDistanceM).toFloat().coerceIn(0.14f, 1f)
+                            (bar.distanceM / maxDistanceM).toFloat().coerceIn(0.18f, 1f)
                         } else {
                             0f
                         }
+                        val animatedFraction by animateFloatAsState(
+                            targetValue = if (barsRevealed) barFraction else 0f,
+                            animationSpec = if (reduceMotion) snap() else RunNoteMotionSpecs.dataBarSpring(),
+                            label = "today_bar_height_$idx",
+                        )
+                        val selectedScale by animateFloatAsState(
+                            targetValue = if (isSelected && !reduceMotion) 1.07f else 1f,
+                            animationSpec = if (reduceMotion) snap() else spring(dampingRatio = 0.62f, stiffness = 480f),
+                            label = "today_bar_scale_$idx",
+                        )
+                        val labelColor by animateColorAsState(
+                            targetValue = if (bar.isToday || isSelected) scheme.primary else scheme.onSurfaceVariant,
+                            animationSpec = if (reduceMotion) snap() else tween(RunNoteTheme.motion.chartSelectionMs),
+                            label = "today_bar_label_$idx",
+                        )
                         val dayLabel = if (bar.isToday) {
                             if (isNarrowHighFontScale) "今" else "今天"
                         } else {
@@ -937,7 +1085,10 @@ private fun SevenDayBarsContent(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RunNoteTheme.androidShapes.small)
-                                .clickable(role = Role.Button) { onSelectDayBar(idx) }
+                                .clickable(role = Role.Button) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSelectDayBar(idx)
+                                }
                                 .defaultMinSize(minHeight = RunNoteTheme.dimens.touchMin)
                                 .padding(vertical = RunNoteTheme.androidSpacing.space1)
                                 .semantics(mergeDescendants = true) {
@@ -955,25 +1106,40 @@ private fun SevenDayBarsContent(
                                 contentAlignment = Alignment.BottomCenter,
                             ) {
                                 val barModifier = Modifier
-                                    .fillMaxWidth(0.68f)
+                                    .fillMaxWidth(0.72f)
                                     .let { base ->
                                         if (hasRun) {
-                                            base.fillMaxHeight(barFraction)
+                                            base.fillMaxHeight(animatedFraction.coerceIn(0.04f, 1f))
                                         } else {
-                                            base.height(RunNoteTheme.androidSpacing.space1)
+                                            base.height(RunNoteTheme.androidSpacing.space1 + RunNoteTheme.borders.rule)
                                         }
                                     }
-                                    .clip(RunNoteTheme.androidShapes.extraSmall)
-                                    .background(barColor)
+                                    .graphicsLayer {
+                                        scaleX = selectedScale
+                                        scaleY = selectedScale
+                                        transformOrigin = TransformOrigin(0.5f, 1f)
+                                    }
+                                    .clip(barTopShape)
+                                    .let { base ->
+                                        if (hasRun && !bar.isToday) {
+                                            base.background(
+                                                Brush.verticalGradient(
+                                                    colors = listOf(barColor, barColor.copy(alpha = 0.56f)),
+                                                ),
+                                            )
+                                        } else {
+                                            base.background(barColor)
+                                        }
+                                    }
                                     .let { base ->
                                         when {
                                             isSelected -> base.border(
                                                 BorderStroke(RunNoteTheme.borders.rule, scheme.onSurface),
-                                                RunNoteTheme.androidShapes.extraSmall,
+                                                barTopShape,
                                             )
                                             bar.isToday && !isDark -> base.border(
                                                 BorderStroke(RunNoteTheme.borders.hairline, fixed.onDataHighlightContainer),
-                                                RunNoteTheme.androidShapes.extraSmall,
+                                                barTopShape,
                                             )
                                             else -> base
                                         }
@@ -987,11 +1153,7 @@ private fun SevenDayBarsContent(
                                 } else {
                                     MaterialTheme.typography.bodySmall
                                 },
-                                color = if (bar.isToday || isSelected) {
-                                    scheme.onSurface
-                                } else {
-                                    scheme.onSurfaceVariant
-                                },
+                                color = labelColor,
                                 textAlign = TextAlign.Center,
                                 maxLines = 1,
                                 softWrap = false,
@@ -1543,11 +1705,17 @@ private fun TodayFootprintsSection(
                     supportingText = summaryText,
                     leadingIconRes = R.drawable.ic_rn_map,
                     trailingContent = {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_rn_chevron_right),
-                            contentDescription = null,
-                            modifier = Modifier.size(RunNoteTheme.iconSizes.control),
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
+                        ) {
+                            RunNoteRouteSparkBadge()
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_rn_chevron_right),
+                                contentDescription = null,
+                                modifier = Modifier.size(RunNoteTheme.iconSizes.control),
+                            )
+                        }
                     },
                 )
             }

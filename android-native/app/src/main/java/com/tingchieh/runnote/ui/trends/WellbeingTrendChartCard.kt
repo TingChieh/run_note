@@ -1,9 +1,17 @@
 package com.tingchieh.runnote.ui.trends
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +27,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -30,6 +39,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -37,7 +47,12 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -50,10 +65,17 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import com.tingchieh.runnote.data.CompanionFormatters
 import com.tingchieh.runnote.ui.components.RunNoteCard
+import com.tingchieh.runnote.ui.components.RunNoteCardDefaults
 import com.tingchieh.runnote.ui.components.RunNoteDisclosure
+import com.tingchieh.runnote.ui.components.RunNoteGlassReadoutChip
+import com.tingchieh.runnote.ui.components.RunNoteMotionSpecs
+import com.tingchieh.runnote.ui.components.RunNoteMotionSpecs.readoutCrossfade
+import com.tingchieh.runnote.ui.components.RunNoteTintedStatusPill
+import com.tingchieh.runnote.ui.daily.feelingLabel
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 import com.tingchieh.runnote.wellbeing.TrendDay
 import com.tingchieh.runnote.wellbeing.WellbeingRating
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -70,15 +92,46 @@ fun WellbeingTrendChartCard(
 ) {
     val fixed = RunNoteTheme.fixed
     val scheme = MaterialTheme.colorScheme
+    val reduceMotion = RunNoteTheme.reduceMotion
     val spec = remember(kind) { WellbeingChartSpec.meta(kind) }
     val recordedCount = remember(kind, series) { WellbeingChartSpec.recordedDays(kind, series) }
     val empty = recordedCount == 0
     val summary = remember(kind, series) { WellbeingChartSpec.chartSummary(kind, series) }
     var tableExpanded by remember(kind) { mutableStateOf(false) }
     var selectedIndex by remember(kind, series) { mutableIntStateOf(-1) }
+    var lastValidIndex by remember(kind, series) { mutableIntStateOf(0) }
+    if (selectedIndex in series.indices) {
+        lastValidIndex = selectedIndex
+    }
+    val guideIndex by animateFloatAsState(
+        targetValue = lastValidIndex.toFloat(),
+        animationSpec = if (reduceMotion) snap() else tween(RunNoteTheme.motion.chartSelectionMs, easing = RunNoteMotionSpecs.standardEasing),
+        label = "trends_guide_x_${kind.wire}",
+    )
+    val guideAlpha by animateFloatAsState(
+        targetValue = if (selectedIndex in series.indices) 1f else 0f,
+        animationSpec = if (reduceMotion) snap() else tween(RunNoteTheme.motion.chartSelectionMs),
+        label = "trends_guide_alpha_${kind.wire}",
+    )
+    val chartReveal = remember(kind) { Animatable(if (reduceMotion) 1f else 0f) }
+    LaunchedEffect(series.size, reduceMotion) {
+        if (reduceMotion) {
+            chartReveal.snapTo(1f)
+        } else {
+            chartReveal.snapTo(0f)
+            chartReveal.animateTo(
+                targetValue = 1f,
+                animationSpec = RunNoteMotionSpecs.dataBarSpring(),
+            )
+        }
+    }
 
     RunNoteCard(
-        modifier = modifier.testTag("trends_card_${kind.wire}"),
+        modifier = modifier
+            .animateContentSize(
+                animationSpec = if (reduceMotion) snap() else tween(RunNoteTheme.motion.destinationFadeMs, easing = RunNoteMotionSpecs.emphasizedDecelerate),
+            )
+            .testTag("trends_card_${kind.wire}"),
     ) {
         Text(
             text = spec.title,
@@ -120,14 +173,49 @@ fun WellbeingTrendChartCard(
                 modifier = Modifier.testTag("trends_chart_${kind.wire}_empty"),
             )
         } else {
+            val primaryTone = when (kind) {
+                WellbeingTrendChartKind.MOOD -> fixed.wellbeingMood
+                WellbeingTrendChartKind.ANXIETY -> fixed.wellbeingAnxiety
+                WellbeingTrendChartKind.ENERGY_FOCUS -> fixed.wellbeingEnergy
+                WellbeingTrendChartKind.FUNCTIONING -> fixed.wellbeingFunction
+                WellbeingTrendChartKind.SLEEP -> fixed.wellbeingSleep
+            }
             val selectedDay = series.getOrNull(selectedIndex)
-            if (selectedDay != null) {
-                Text(
-                    text = WellbeingChartSpec.dayReadout(kind, selectedDay),
-                    style = tabularBody,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.testTag("trends_chart_${kind.wire}_readout"),
-                )
+            AnimatedVisibility(
+                visible = selectedDay != null,
+                enter = RunNoteMotionSpecs.expandVerticalEnter(reduceMotion, RunNoteTheme.motion.chartSelectionMs),
+                exit = RunNoteMotionSpecs.shrinkVerticalExit(reduceMotion, RunNoteTheme.motion.chartSelectionMs),
+            ) {
+                if (selectedDay != null) {
+                    val feelingWord = when (kind) {
+                        WellbeingTrendChartKind.MOOD -> selectedDay.rating(WellbeingRating.MOOD)?.let { WellbeingRating.MOOD.feelingLabel(it) }
+                        WellbeingTrendChartKind.ANXIETY -> selectedDay.rating(WellbeingRating.ANXIETY)?.let { WellbeingRating.ANXIETY.feelingLabel(it) }
+                        WellbeingTrendChartKind.FUNCTIONING -> selectedDay.rating(WellbeingRating.FUNCTIONING)?.let { WellbeingRating.FUNCTIONING.feelingLabel(it) }
+                        else -> null
+                    }
+                    AnimatedContent(
+                        targetState = WellbeingChartSpec.dayReadout(kind, selectedDay) to feelingWord,
+                        transitionSpec = { readoutCrossfade(reduceMotion = reduceMotion) },
+                        label = "trends_readout_${kind.wire}",
+                    ) { (readout, feeling) ->
+                        RunNoteGlassReadoutChip {
+                            Box(
+                                modifier = Modifier
+                                    .size(RunNoteTheme.androidSpacing.space2)
+                                    .background(primaryTone, RunNoteTheme.androidShapes.full),
+                            )
+                            Text(
+                                text = readout,
+                                style = tabularBody,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.testTag("trends_chart_${kind.wire}_readout"),
+                            )
+                            if (feeling != null) {
+                                RunNoteTintedStatusPill(text = feeling, tone = primaryTone)
+                            }
+                        }
+                    }
+                }
             }
 
             val chartHeight = if (kind == WellbeingTrendChartKind.SLEEP) {
@@ -138,12 +226,15 @@ fun WellbeingTrendChartCard(
             val textMeasurer = rememberTextMeasurer()
             val axisStyle = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
             val wakeLabelStyle = MaterialTheme.typography.labelSmall.copy(color = scheme.onSurface)
+            val haptic = LocalHapticFeedback.current
+            val viewConfig = LocalViewConfiguration.current
+            val chartWell = RunNoteCardDefaults.wellColor()
 
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RunNoteTheme.androidShapes.medium)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .background(chartWell)
                     .padding(RunNoteTheme.androidSpacing.space3)
                     .semantics(mergeDescendants = true) { contentDescription = summary }
                     .testTag("trends_chart_${kind.wire}"),
@@ -154,62 +245,99 @@ fun WellbeingTrendChartCard(
                         .height(chartHeight)
                         .clearAndSetSemantics {}
                         .pointerInput(series) {
-                            detectTapGestures { offset ->
-                                if (series.isEmpty()) return@detectTapGestures
-                                val leftPad = RunNoteTheme.androidSpacing.space6.toPx() + RunNoteTheme.androidSpacing.space1.toPx()
-                                val rightPad = if (kind == WellbeingTrendChartKind.SLEEP) {
-                                    RunNoteTheme.androidSpacing.space6.toPx() + RunNoteTheme.androidSpacing.space1.toPx()
-                                } else {
-                                    RunNoteTheme.androidSpacing.space2.toPx()
-                                }
+                            if (series.isEmpty()) return@pointerInput
+                            val leftPad = RunNoteTheme.androidSpacing.space6.toPx() + RunNoteTheme.androidSpacing.space1.toPx()
+                            val rightPad = if (kind == WellbeingTrendChartKind.SLEEP) {
+                                RunNoteTheme.androidSpacing.space6.toPx() + RunNoteTheme.androidSpacing.space1.toPx()
+                            } else {
+                                RunNoteTheme.androidSpacing.space2.toPx()
+                            }
+                            fun indexAt(x: Float): Int {
                                 val plotWidth = (size.width - leftPad - rightPad).coerceAtLeast(1f)
-                                val idx = if (kind == WellbeingTrendChartKind.SLEEP) {
+                                return if (kind == WellbeingTrendChartKind.SLEEP) {
                                     val slot = plotWidth / series.size
-                                    ((offset.x - leftPad) / slot).toInt().coerceIn(0, series.lastIndex)
+                                    ((x - leftPad) / slot).toInt().coerceIn(0, series.lastIndex)
                                 } else if (series.size == 1) {
                                     0
                                 } else {
                                     val step = plotWidth / (series.size - 1)
-                                    ((offset.x - leftPad) / step).roundToInt().coerceIn(0, series.lastIndex)
+                                    ((x - leftPad) / step).roundToInt().coerceIn(0, series.lastIndex)
                                 }
-                                selectedIndex = if (selectedIndex == idx) -1 else idx
+                            }
+                            val slop = viewConfig.touchSlop * 0.55f
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = true)
+                                val downX = down.position.x
+                                val downY = down.position.y
+                                var scrubbing = false
+                                var lastIdx = -1
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Main)
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (change.changedToUpIgnoreConsumed()) {
+                                        change.consume()
+                                        if (!scrubbing) {
+                                            val idx = indexAt(change.position.x)
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            selectedIndex = if (selectedIndex == idx) -1 else idx
+                                        }
+                                        break
+                                    }
+                                    val dx = change.position.x - downX
+                                    val dy = change.position.y - downY
+                                    if (!scrubbing) {
+                                        if (abs(dy) > viewConfig.touchSlop && abs(dy) > abs(dx) * 1.15f) break
+                                        if (abs(dx) > slop && abs(dx) >= abs(dy)) {
+                                            scrubbing = true
+                                        }
+                                    }
+                                    if (scrubbing) {
+                                        change.consume()
+                                        val idx = indexAt(change.position.x)
+                                        if (idx != lastIdx) {
+                                            lastIdx = idx
+                                            selectedIndex = idx
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
+                                    }
+                                }
                             }
                         },
                 ) {
+                    val reveal = chartReveal.value.coerceIn(0f, 1f)
                     if (kind == WellbeingTrendChartKind.SLEEP) {
                         drawSleepChart(
                             series = series,
-                            selectedIndex = selectedIndex,
+                            guideIndex = guideIndex,
+                            guideAlpha = guideAlpha,
+                            reveal = reveal,
                             textMeasurer = textMeasurer,
                             axisStyle = axisStyle,
                             wakeLabelStyle = wakeLabelStyle,
-                            hoursColor = fixed.wellbeingSleep.copy(alpha = 0.45f),
+                            hoursColor = fixed.wellbeingSleep.copy(alpha = 0.50f),
                             hoursBorderColor = fixed.wellbeingSleep,
                             qualityColor = fixed.wellbeingSleepQuality,
                             wakeupsColor = fixed.wellbeingWakeups,
                             gridColor = scheme.outlineVariant.copy(alpha = 0.6f),
                             baselineColor = scheme.onSurfaceVariant.copy(alpha = 0.7f),
-                            guideColor = scheme.outline,
-                            haloColor = scheme.surfaceContainerHigh,
+                            guideColor = fixed.wellbeingSleep,
+                            haloColor = chartWell,
                         )
                     } else {
                         drawRatingChart(
                             kind = kind,
                             series = series,
+                            guideIndex = guideIndex,
+                            guideAlpha = guideAlpha,
                             selectedIndex = selectedIndex,
+                            reveal = reveal,
                             textMeasurer = textMeasurer,
                             axisStyle = axisStyle,
-                            primaryColor = when (kind) {
-                                WellbeingTrendChartKind.MOOD -> fixed.wellbeingMood
-                                WellbeingTrendChartKind.ANXIETY -> fixed.wellbeingAnxiety
-                                WellbeingTrendChartKind.ENERGY_FOCUS -> fixed.wellbeingEnergy
-                                WellbeingTrendChartKind.FUNCTIONING -> fixed.wellbeingFunction
-                                WellbeingTrendChartKind.SLEEP -> fixed.wellbeingSleep
-                            },
+                            primaryColor = primaryTone,
                             secondaryColor = fixed.wellbeingFocus,
                             gridColor = scheme.outlineVariant.copy(alpha = 0.6f),
-                            guideColor = scheme.outline,
-                            haloColor = scheme.surfaceContainerHigh,
+                            guideColor = primaryTone,
+                            haloColor = chartWell,
                         )
                     }
                 }
@@ -366,7 +494,10 @@ private fun TrendDataTable(
 private fun DrawScope.drawRatingChart(
     kind: WellbeingTrendChartKind,
     series: List<TrendDay>,
+    guideIndex: Float,
+    guideAlpha: Float,
     selectedIndex: Int,
+    reveal: Float,
     textMeasurer: TextMeasurer,
     axisStyle: TextStyle,
     primaryColor: Color,
@@ -408,16 +539,20 @@ private fun DrawScope.drawRatingChart(
         )
     }
 
-    fun xFor(index: Int): Float =
-        if (series.size <= 1) plotLeft + plotWidth / 2f else plotLeft + index.toFloat() * plotWidth / (series.size - 1)
+    fun xForFloat(index: Float): Float =
+        if (series.size <= 1) plotLeft + plotWidth / 2f else plotLeft + index * plotWidth / (series.size - 1)
 
-    if (selectedIndex in series.indices) {
-        val sx = xFor(selectedIndex)
+    fun xFor(index: Int): Float = xForFloat(index.toFloat())
+
+    if (guideAlpha > 0.01f && series.isNotEmpty()) {
+        val sx = xForFloat(guideIndex.coerceIn(0f, series.lastIndex.toFloat()))
+        val dash = RunNoteTheme.androidSpacing.space1.toPx()
         drawLine(
-            color = guideColor,
+            color = guideColor.copy(alpha = 0.60f * guideAlpha),
             start = Offset(sx, plotTop),
             end = Offset(sx, plotBottom),
-            strokeWidth = hairlinePx,
+            strokeWidth = hairlinePx * 1.4f,
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, dash), 0f),
         )
     }
 
@@ -439,7 +574,7 @@ private fun DrawScope.drawRatingChart(
         drawSeriesLine(
             values = series.map { it.rating(WellbeingRating.ENERGY)?.toFloat() },
             xForIndex = ::xFor,
-            yForValue = { plotBottom - (it / 10f) * plotHeight },
+            yForValue = { plotBottom - ((it * reveal) / 10f) * plotHeight },
             color = primaryColor,
             haloColor = haloColor,
             strokePx = lineStrokePx,
@@ -451,7 +586,7 @@ private fun DrawScope.drawRatingChart(
         drawSeriesLine(
             values = series.map { it.rating(WellbeingRating.FOCUS)?.toFloat() },
             xForIndex = ::xFor,
-            yForValue = { plotBottom - (it / 10f) * plotHeight },
+            yForValue = { plotBottom - ((it * reveal) / 10f) * plotHeight },
             color = secondaryColor,
             haloColor = haloColor,
             strokePx = lineStrokePx,
@@ -467,10 +602,45 @@ private fun DrawScope.drawRatingChart(
             WellbeingTrendChartKind.FUNCTIONING -> WellbeingRating.FUNCTIONING
             else -> WellbeingRating.MOOD
         }
+        val values = series.map { it.rating(ratingKey)?.toFloat() }
+        // Soft area gradient under strictly contiguous recorded runs (missing days stay true gaps).
+        var runStart = -1
+        fun flushArea(startIdx: Int, endIdx: Int) {
+            if (endIdx <= startIdx) return
+            val areaPath = Path().apply {
+                val firstY = plotBottom - ((values[startIdx]!! * reveal) / 10f) * plotHeight
+                moveTo(xFor(startIdx), plotBottom)
+                lineTo(xFor(startIdx), firstY)
+                for (j in (startIdx + 1)..endIdx) {
+                    val py = plotBottom - ((values[j]!! * reveal) / 10f) * plotHeight
+                    lineTo(xFor(j), py)
+                }
+                lineTo(xFor(endIdx), plotBottom)
+                close()
+            }
+            drawPath(
+                path = areaPath,
+                brush = Brush.verticalGradient(
+                    colors = listOf(primaryColor.copy(alpha = 0.18f * reveal), Color.Transparent),
+                    startY = plotTop,
+                    endY = plotBottom,
+                ),
+            )
+        }
+        values.forEachIndexed { i, v ->
+            if (v != null) {
+                if (runStart < 0) runStart = i
+            } else if (runStart >= 0) {
+                flushArea(runStart, i - 1)
+                runStart = -1
+            }
+        }
+        if (runStart >= 0) flushArea(runStart, values.lastIndex)
+
         drawSeriesLine(
-            values = series.map { it.rating(ratingKey)?.toFloat() },
+            values = values,
             xForIndex = ::xFor,
-            yForValue = { plotBottom - (it / 10f) * plotHeight },
+            yForValue = { plotBottom - ((it * reveal) / 10f) * plotHeight },
             color = primaryColor,
             haloColor = haloColor,
             strokePx = lineStrokePx,
@@ -479,12 +649,36 @@ private fun DrawScope.drawRatingChart(
             dashed = false,
             diamond = false,
         )
+        // Glowing active scrubber bead on the selected day
+        if (guideAlpha > 0.05f && selectedIndex in values.indices) {
+            values[selectedIndex]?.let { selVal ->
+                val activeCenter = Offset(xFor(selectedIndex), plotBottom - ((selVal * reveal) / 10f) * plotHeight)
+                drawCircle(
+                    color = primaryColor.copy(alpha = 0.22f * guideAlpha),
+                    radius = haloRadiusPx * 1.9f,
+                    center = activeCenter,
+                )
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.95f * guideAlpha),
+                    radius = pointRadiusPx * 1.15f,
+                    center = activeCenter,
+                )
+                drawCircle(
+                    color = primaryColor.copy(alpha = guideAlpha),
+                    radius = pointRadiusPx * 1.15f,
+                    center = activeCenter,
+                    style = Stroke(width = lineStrokePx * 0.9f),
+                )
+            }
+        }
     }
 }
 
 private fun DrawScope.drawSleepChart(
     series: List<TrendDay>,
-    selectedIndex: Int,
+    guideIndex: Float,
+    guideAlpha: Float,
+    reveal: Float,
     textMeasurer: TextMeasurer,
     axisStyle: TextStyle,
     wakeLabelStyle: TextStyle,
@@ -572,12 +766,14 @@ private fun DrawScope.drawSleepChart(
     val barWidth = (slotWidth * 0.56f).coerceAtMost(RunNoteTheme.androidSpacing.space4.toPx() + RunNoteTheme.borders.rule.toPx())
     val cornerRadius = CornerRadius(RunNoteTheme.androidSpacing.space1.toPx(), RunNoteTheme.androidSpacing.space1.toPx())
 
-    fun xCenter(index: Int): Float = plotLeft + (index + 0.5f) * slotWidth
+    fun xCenterFloat(index: Float): Float = plotLeft + (index + 0.5f) * slotWidth
 
-    if (selectedIndex in series.indices) {
-        val sx = xCenter(selectedIndex)
+    fun xCenter(index: Int): Float = xCenterFloat(index.toFloat())
+
+    if (guideAlpha > 0.01f && series.isNotEmpty()) {
+        val sx = xCenterFloat(guideIndex.coerceIn(0f, series.lastIndex.toFloat()))
         drawLine(
-            color = guideColor,
+            color = guideColor.copy(alpha = guideColor.alpha * guideAlpha),
             start = Offset(sx, plotTop),
             end = Offset(sx, plotBottom),
             strokeWidth = hairlinePx,
@@ -601,7 +797,7 @@ private fun DrawScope.drawSleepChart(
 
         day.sleepHours?.let { hours ->
             val h = hours.toFloat().coerceIn(0f, hoursTop.toFloat())
-            val barH = (h / hoursTop) * aboveHeight
+            val barH = (h / hoursTop) * aboveHeight * reveal
             if (barH > 0f) {
                 drawRoundRect(
                     color = hoursColor,
@@ -620,7 +816,7 @@ private fun DrawScope.drawSleepChart(
         }
 
         day.sleepWakeups?.let { wakeups ->
-            val barH = wakeups * perWakePx
+            val barH = wakeups * perWakePx * reveal
             if (barH > 0f) {
                 drawRoundRect(
                     color = wakeupsColor,

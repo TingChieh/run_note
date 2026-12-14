@@ -1,5 +1,7 @@
 package com.tingchieh.runnote.ui.footprints
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -35,10 +38,13 @@ import com.tingchieh.runnote.ui.companion.FootprintsUiState
 import com.tingchieh.runnote.ui.companion.Loadable
 import com.tingchieh.runnote.ui.components.RunNoteButton
 import com.tingchieh.runnote.ui.components.RunNoteButtonEmphasis
+import com.tingchieh.runnote.ui.components.RunNoteCardDefaults
 import com.tingchieh.runnote.ui.components.RunNoteDisclosure
 import com.tingchieh.runnote.ui.components.RunNoteDivider
 import com.tingchieh.runnote.ui.components.RunNoteKeyValueRow
 import com.tingchieh.runnote.ui.components.RunNoteListRow
+import com.tingchieh.runnote.ui.components.RunNoteMotionSpecs
+import com.tingchieh.runnote.ui.components.RunNoteMotionSpecs.readoutCrossfade
 import com.tingchieh.runnote.ui.components.RunNoteSectionHeader
 import com.tingchieh.runnote.ui.components.RunNoteSkeletonBlock
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
@@ -98,16 +104,33 @@ private fun SummaryFigure(
     emphasised: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
-    Column {
-        Text(text = label, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
-        Text(
-            text = value ?: "—",
-            style = if (emphasised) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
-            color = scheme.onSurface,
-            modifier = Modifier
-                .semantics { if (value == null) contentDescription = "${label}暂无数据" }
-                .testTag(tag),
-        )
+    val reduceMotion = RunNoteTheme.reduceMotion
+    Surface(
+        shape = RunNoteTheme.androidShapes.small,
+        color = RunNoteCardDefaults.wellColor(),
+    ) {
+        Column(
+            modifier = Modifier.padding(
+                horizontal = RunNoteTheme.androidSpacing.space3,
+                vertical = RunNoteTheme.androidSpacing.space2,
+            ),
+        ) {
+            Text(text = label, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+            AnimatedContent(
+                targetState = value,
+                transitionSpec = { readoutCrossfade(reduceMotion = reduceMotion) },
+                label = "footprints_summary_$tag",
+            ) { display ->
+                Text(
+                    text = display ?: "—",
+                    style = if (emphasised) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
+                    color = scheme.onSurface,
+                    modifier = Modifier
+                        .semantics { if (display == null) contentDescription = "${label}暂无数据" }
+                        .testTag(tag),
+                )
+            }
+        }
     }
 }
 
@@ -149,7 +172,12 @@ internal fun FootprintsSheetDetails(
                         style = MaterialTheme.typography.bodyMedium,
                         color = scheme.onSurface,
                     )
-                    if (collection.mode == FootprintMode.HEATMAP && !collection.geometryOmitted && !collection.isEmpty) {
+                    val reduceMotion = RunNoteTheme.reduceMotion
+                    AnimatedVisibility(
+                        visible = collection.mode == FootprintMode.HEATMAP && !collection.geometryOmitted && !collection.isEmpty,
+                        enter = RunNoteMotionSpecs.expandVerticalEnter(reduceMotion),
+                        exit = RunNoteMotionSpecs.shrinkVerticalExit(reduceMotion),
+                    ) {
                         HeatmapLegend(maxCount = collection.maxCount)
                     }
                 }

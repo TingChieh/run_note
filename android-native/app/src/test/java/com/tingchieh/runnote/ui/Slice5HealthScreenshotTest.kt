@@ -130,8 +130,8 @@ class Slice5HealthScreenshotTest {
         captureEditor("wellbeing_editor_empty", state = dailyState(wellbeing = emptyWellbeing()))
 
     @Test
-    fun wellbeingEditorSleepTiles() =
-        captureEditor("wellbeing_editor_sleep", state = editedState(), scrollTo = "wellbeing_tile_sleep_wakeups")
+    fun wellbeingEditorRatings() =
+        captureEditor("wellbeing_editor_ratings", state = editedState(), scrollTo = "wellbeing_rating_functioning")
 
     @Test
     fun wellbeingEditorSaveArea() = captureEditor("wellbeing_editor_save", state = editedState(), scrollTo = "wellbeing_save")
@@ -155,7 +155,7 @@ class Slice5HealthScreenshotTest {
     fun sleepPickerAtDoubleFontKeepsEveryButtonUsable() {
         compose.setContent { RunNoteTheme(reduceMotion = true) { Screen(dailyState(), fixtureHealth) } }
         openEditor()
-        compose.onNodeWithTag("wellbeing_sleep_hours").performScrollTo()
+        compose.onNodeWithTag("wellbeing_sleep_hours_pick").performScrollTo()
             .performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
         listOf(

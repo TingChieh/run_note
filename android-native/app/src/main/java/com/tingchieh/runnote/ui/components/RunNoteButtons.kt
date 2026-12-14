@@ -1,7 +1,17 @@
 package com.tingchieh.runnote.ui.components
 
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +31,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
@@ -55,9 +66,16 @@ fun RunNoteButton(
 ) {
     val fixed = RunNoteTheme.fixed
     val scheme = MaterialTheme.colorScheme
+    val reduceMotion = RunNoteTheme.reduceMotion
     val interactiveEnabled = enabled && !loading
+    val interactionSource = remember { MutableInteractionSource() }
     val sizingModifier = modifier
         .let { if (fullWidth) it.fillMaxWidth() else it }
+        .runNotePressScale(
+            interactionSource = interactionSource,
+            enabled = interactiveEnabled,
+            pressedScale = 0.97f,
+        )
     val contentPadding = PaddingValues(
         horizontal = RunNoteTheme.androidSpacing.space4,
         vertical = RunNoteTheme.androidSpacing.space2,
@@ -72,20 +90,38 @@ fun RunNoteButton(
         disabledElevation = RunNoteTheme.androidElevation.level0,
     )
 
+    val leadingKey = when {
+        loading -> -1
+        leadingIconRes != null -> leadingIconRes
+        else -> 0
+    }
     val buttonContent: @Composable () -> Unit = {
-        if (loading) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(ButtonDefaults.IconSize),
-                strokeWidth = RunNoteTheme.borders.hairline,
-                color = LocalContentColor.current,
-            )
-            Spacer(modifier = Modifier.width(RunNoteTheme.androidSpacing.space2))
-        } else if (leadingIconRes != null) {
-            Icon(
-                painter = painterResource(id = leadingIconRes),
-                contentDescription = null,
-                modifier = Modifier.size(ButtonDefaults.IconSize),
-            )
+        if (leadingKey != 0) {
+            AnimatedContent(
+                targetState = leadingKey,
+                transitionSpec = {
+                    if (reduceMotion) {
+                        EnterTransition.None togetherWith ExitTransition.None
+                    } else {
+                        (fadeIn(tween(RunNoteTheme.motion.chartSelectionMs)) + scaleIn(initialScale = 0.8f)) togetherWith
+                            (fadeOut(tween(RunNoteTheme.motion.chartSelectionMs)) + scaleOut(targetScale = 0.8f))
+                    }
+                },
+                label = "rn_button_leading",
+            ) { state ->
+                when {
+                    state == -1 -> CircularProgressIndicator(
+                        modifier = Modifier.size(ButtonDefaults.IconSize),
+                        strokeWidth = RunNoteTheme.borders.hairline,
+                        color = LocalContentColor.current,
+                    )
+                    state > 0 -> Icon(
+                        painter = painterResource(id = state),
+                        contentDescription = null,
+                        modifier = Modifier.size(ButtonDefaults.IconSize),
+                    )
+                }
+            }
             Spacer(modifier = Modifier.width(RunNoteTheme.androidSpacing.space2))
         }
         Text(
@@ -98,6 +134,7 @@ fun RunNoteButton(
         RunNoteButtonEmphasis.Filled -> Button(
             onClick = onClick,
             enabled = interactiveEnabled,
+            interactionSource = interactionSource,
             shape = shape,
             elevation = flatElevation,
             colors = if (danger) {
@@ -120,6 +157,7 @@ fun RunNoteButton(
         RunNoteButtonEmphasis.Tonal -> FilledTonalButton(
             onClick = onClick,
             enabled = interactiveEnabled,
+            interactionSource = interactionSource,
             shape = shape,
             elevation = flatElevation,
             colors = if (danger) {
@@ -142,6 +180,7 @@ fun RunNoteButton(
         RunNoteButtonEmphasis.Outlined -> OutlinedButton(
             onClick = onClick,
             enabled = interactiveEnabled,
+            interactionSource = interactionSource,
             shape = shape,
             border = BorderStroke(
                 width = RunNoteTheme.borders.hairline,
@@ -163,6 +202,7 @@ fun RunNoteButton(
         RunNoteButtonEmphasis.Text -> TextButton(
             onClick = onClick,
             enabled = interactiveEnabled,
+            interactionSource = interactionSource,
             shape = shape,
             colors = ButtonDefaults.textButtonColors(
                 contentColor = if (danger) fixed.error else scheme.primary,

@@ -17,10 +17,10 @@
 
 ## 2. 外观偏好与存储边界
 
-- 偏好结构：`AppearancePreference(themeMode = SYSTEM | LIGHT | DARK, useSystemColor = true)`。
-- **本机按设备保存**：存储于独立设备偏好（`SharedPreferences` 文件 `runnote_device_appearance`），不同步服务端，不按账号分库，退出登录不清除，绝不混入 `AccountCacheStore` 或 `KeystoreTokenStore`。
-- 入口：位于“我的 › 外观”（UI 在 Phase C3 落地，存储与主题状态持有者在 Phase B2 落地）。
-- 切换外观模式或系统取色开关立即重组生效，不重启 App、不打断后台 GPS 记录；系统栏图标深浅跟随解析后的 `darkTheme`。
+- 偏好结构：`AppearancePreference(themeMode = SYSTEM | LIGHT | DARK, useSystemColor = true, useLiquidGlass = true)`。
+- **本机按设备保存**：存储于独立设备偏好（`SharedPreferences` 文件 `runnote_device_appearance`，键 `theme_mode`、`use_system_color`、`use_liquid_glass`），不同步服务端，不按账号分库，退出登录不清除，绝不混入 `AccountCacheStore` 或 `KeystoreTokenStore`。
+- 入口：位于“我的 › 外观”，包含主题模式、系统取色（API 31+）与液态玻璃浮层开关及实时预览。
+- 切换外观模式、系统取色或液态玻璃开关立即重组生效，不重启 App、不打断后台 GPS 记录；系统栏图标深浅跟随解析后的 `darkTheme`，系统省电模式开启时液态玻璃自动切为实色（`GlassTier.Solid`）。
 
 ## 3. 角色边界：跟随系统 vs 固定
 
@@ -28,7 +28,7 @@
 
 `mergeHybridDynamicColorScheme(brand, dynamic)`（`ui/theme/RunNoteTheme.kt`）只从系统方案取以下角色：
 
-- `primary` / `onPrimary` / `primaryContainer` / `onPrimaryContainer`：「开跑」胶囊、Filled 按钮、底栏与侧栏激活短线/图标/标签、开关、0–10 点选选中格、设置分组标题。
+- `primary` / `onPrimary` / `primaryContainer` / `onPrimaryContainer`：「开跑」胶囊、Filled 按钮、底栏与侧栏激活短线/图标/标签、开关、设置分组标题。
 - `secondary` / `onSecondary` / `secondaryContainer` / `onSecondaryContainer`：选中筛选 Chip、分段按钮选中态、Tonal 按钮。
 - `tertiary` / `onTertiary` / `tertiaryContainer` / `onTertiaryContainer`、`inversePrimary`。
 
@@ -54,7 +54,10 @@
 | --- | --- |
 | `onPrimary` / `primary` | ≥ 4.5 |
 | `onPrimaryContainer` / `primaryContainer` | ≥ 4.5 |
+| `onSecondary` / `secondary` | ≥ 4.5 |
 | `onSecondaryContainer` / `secondaryContainer` | ≥ 4.5 |
+| `onTertiary` / `tertiary` | ≥ 4.5 |
+| `onTertiaryContainer` / `tertiaryContainer` | ≥ 4.5 |
 | `onSurface` / `surface` | ≥ 4.5 |
 | `onSurfaceVariant` / `surface` | ≥ 4.5 |
 | `onSurfaceVariant` / `surfaceContainerHighest` | ≥ 4.5 |
@@ -64,12 +67,13 @@
 | `outline` / `surface` | ≥ 3.0 |
 
 退化配色要求：
-- **单色/低彩度壁纸**：选中态必须叠加非色相通道（底栏顶部短线 + 加粗标签、0–10 点选格实底反白、勾选图标或字重变化）；“记录中”胶囊因固定黄色与黑/白「开跑」胶囊明确区分。
+- **单色/低彩度壁纸**：选中态必须叠加非色相通道（底栏顶部短线 + 加粗标签、勾选图标、滑块旋钮位置与行标题数值或字重变化）；“记录中”胶囊因固定黄色与黑/白「开跑」胶囊明确区分。
 - **绿/橙/黄壁纸**：峰值柱与“今天”必须配有文字标签（且浅色峰值带 1dp `onSurface` 描边），不单靠色相区分。
 - **系统高对比度（Android 14+）**：直接使用系统生成的对比度方案；品牌回退高对比版本列为后续项。
 
 ## 5. 代码守护与测试夹具
 
 - `dynamicLightColorScheme` / `dynamicDarkColorScheme` 只允许出现在 `ui/theme/RunNoteTheme.kt`（由 `UiTokenPolicyTest` 强制）。
-- 地图、图表与记录安全绘制代码不得依赖动态 `MaterialTheme.colorScheme` 承载数据或安全色，必须读取 `RunNoteTheme.fixed`。
+- 地图、图表与记录安全绘制代码不得依赖动态 `MaterialTheme.colorScheme` 承载数据或安全色，必须读取 `RunNoteTheme.fixed`（`map/` 中调用 `RunNoteGlassSurface` 必须显式传入固定暖纸/墨色参数）。
+- 液态玻璃浮层在全 4 种配方（`Dock` / `Chrome` / `MapOverlay` / `Lens`，其中对比度测试覆盖前三种承载文字的配方）× 全 4 档降级 × 品牌及 4 套动态夹具下均通过最坏背板 WCAG AA 对比度测试（`GlassEngineTest`）。
 - 确定性测试夹具位于 [`design/tokens/android/dynamic-fixtures.json`](../../tokens/android/dynamic-fixtures.json)（覆盖蓝/紫/橙 `SchemeTonalSpot`、灰 `SchemeMonochrome` 浅/深以及故意不合格的回退用例），不为此引入生产依赖。

@@ -122,6 +122,44 @@ class DailyHealthViewModelTest {
     }
 
     @Test
+    fun theWeekOverviewRefreshesWhenAForegroundRetrySavesADraft() = runTest(dispatcher) {
+        val support = support()
+        val vm = DailyHealthViewModel(ACCOUNT_A, support)
+        advanceUntilIdle()
+        assertEquals(listOf(7), wellbeing.trendsReads)
+
+        // 1. A queued save on the currently open day lands on retry.
+        vm.setRating(WellbeingRating.MOOD, 7)
+        wellbeing.failures += CompanionApiException.NetworkError("无法连接服务器，请检查网络后重试")
+        vm.save()
+        advanceUntilIdle()
+        assertTrue(vm.editing.status is WellbeingStatus.Queued)
+        assertEquals(listOf(7), wellbeing.trendsReads)
+
+        support.saver.flushPending(ACCOUNT_A)
+        advanceUntilIdle()
+        assertEquals(WellbeingStatus.JustSaved, vm.editing.status)
+        assertEquals(listOf(7, 7), wellbeing.trendsReads)
+        assertEquals(7, (vm.uiState.value.overview as WeekOverviewState.Ready).trends.series.last().rating(WellbeingRating.MOOD))
+
+        // 2. A queued save for a different day (within the 7-day window) lands while viewing today.
+        val yesterday = today.minusDays(1)
+        store.write(
+            ACCOUNT_A,
+            yesterday,
+            WellbeingDraft(
+                form = WellbeingForm().withRating(WellbeingRating.MOOD, 9),
+                base = WellbeingBase.EmptyDay,
+                pendingSave = true,
+            ),
+        )
+        support.saver.flushPending(ACCOUNT_A)
+        advanceUntilIdle()
+        assertEquals(listOf(7, 7, 7), wellbeing.trendsReads)
+        assertEquals(2, (vm.uiState.value.overview as WeekOverviewState.Ready).trends.recordedDays)
+    }
+
+    @Test
     fun anUnreadableOverviewStaysHiddenAndAFailedRefreshKeepsTheLastOne() = runTest(dispatcher) {
         wellbeing.onGetTrends = { throw java.io.IOException("offline") }
         val vm = viewModel()

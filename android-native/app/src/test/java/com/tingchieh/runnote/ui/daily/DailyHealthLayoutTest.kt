@@ -11,6 +11,9 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.text.TextLayoutResult
 import com.tingchieh.runnote.testing.ScreenshotBaselineSupport
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 import org.junit.Assert.assertTrue
@@ -23,15 +26,12 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import java.io.FileOutputStream
 import java.time.ZoneId
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchWidthIsEqualTo
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.runtime.CompositionLocalProvider
 
 /**
  * The daily screen's responsive layout at the three reference viewports, light and dark.
@@ -118,10 +118,33 @@ class DailyHealthLayoutTest {
     fun doubleFontSizeKeepsEveryControlInsideTheWidth() {
         compose.setContent {
             RunNoteTheme {
-                DailyHealthScreen(state = editedState(), health = fixtureHealth, actions = DailyHealthActions(), zone = ZoneId.of("Asia/Shanghai"))
+                DailyHealthScreen(
+                    state = editedState().copy(overview = WeekOverviewState.Ready(fixtureTrends())),
+                    health = fixtureHealth,
+                    actions = DailyHealthActions(),
+                    zone = ZoneId.of("Asia/Shanghai"),
+                )
             }
         }
         val width = compose.onRoot().getUnclippedBoundsInRoot().right
+        val sleepLayouts = mutableListOf<TextLayoutResult>()
+        compose.onNode(hasText("7 小时 0 分"), useUnmergedTree = true)
+            .performScrollTo()
+            .fetchSemanticsNode()
+            .config[SemanticsActions.GetTextLayoutResult]
+            .action!!.invoke(sleepLayouts)
+        assertTrue("expected sleep average text layout", sleepLayouts.isNotEmpty())
+        val sleepLayout = sleepLayouts.first()
+        val lastLine = sleepLayout.lineCount - 1
+        assertTrue("sleep average must not ellipsize at 320dp/200%", !sleepLayout.isLineEllipsized(lastLine))
+        assertTrue(
+            "full sleep average must remain visible at 320dp/200%",
+            sleepLayout.getLineEnd(lastLine, visibleEnd = true) == "7 小时 0 分".length,
+        )
+        assertTrue(
+            "sleep average fits within available width",
+            sleepLayout.size.width <= sleepLayout.layoutInput.constraints.maxWidth,
+        )
         compose.onNodeWithTag("wellbeing_open_editor").performScrollTo().assertIsDisplayed()
         assertTrue(bounds("wellbeing_open_editor").right <= width)
         compose.onNodeWithTag("wellbeing_open_editor").performClick()
@@ -132,8 +155,20 @@ class DailyHealthLayoutTest {
         assertTrue("close stays inside the width: $close vs $sheetWidth", close.right <= sheetWidth)
         // 40dp visible icon container, 48dp touch target via minimumInteractiveComponentSize.
         compose.onNodeWithTag("wellbeing_editor_close").assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
+        // Sleep duration stacks label above value at 200% so "睡眠时长" never wraps awkwardly mid-word.
+        val sleepLabelLayouts = mutableListOf<TextLayoutResult>()
+        compose.onNode(hasText("睡眠时长"), useUnmergedTree = true)
+            .performScrollTo()
+            .fetchSemanticsNode()
+            .config[SemanticsActions.GetTextLayoutResult]
+            .action!!.invoke(sleepLabelLayouts)
+        assertTrue("expected sleep duration label layout", sleepLabelLayouts.isNotEmpty())
+        assertTrue(
+            "睡眠时长 should stay on one line at 320dp/200% (got ${sleepLabelLayouts.first().lineCount} lines)",
+            sleepLabelLayouts.first().lineCount == 1,
+        )
         val controls = listOf(
-            "wellbeing_sleep_apply", "wellbeing_sleep_hours", "wellbeing_sleep_hours_clear",
+            "wellbeing_sleep_apply", "wellbeing_sleep_hours_pick", "wellbeing_sleep_hours_clear",
             "wellbeing_sleep_wakeups", "wellbeing_sleep_wakeups_clear",
             "wellbeing_note", "wellbeing_save",
         )
@@ -142,15 +177,15 @@ class DailyHealthLayoutTest {
             val bounds = bounds(tag)
             assertTrue("$tag stays inside the width", bounds.left >= 0.dp && bounds.right <= sheetWidth)
         }
-        // At 200% the tiles drop to one column; every dial and its × stay inside the sheet.
-        listOf("wellbeing_rating_mood", "wellbeing_rating_mood_clear", "wellbeing_rating_functioning").forEach { tag ->
-            compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
-            val b = bounds(tag)
-            assertTrue("$tag stays inside the width", b.left >= 0.dp && b.right <= sheetWidth)
+        // Every slider, value and × stays inside the sheet at 200%.
+        listOf("mood", "functioning").forEach { key ->
+            listOf("", "_value", "_clear").filter { it != "_clear" || key == "mood" }.forEach { part ->
+                val tag = "wellbeing_rating_$key$part"
+                compose.onNodeWithTag(tag, useUnmergedTree = part == "_value").performScrollTo().assertIsDisplayed()
+                val b = compose.onNodeWithTag(tag, useUnmergedTree = part == "_value").getUnclippedBoundsInRoot()
+                assertTrue("$tag stays inside the width", b.left >= 0.dp && b.right <= sheetWidth)
+            }
         }
-        val mood = bounds("wellbeing_tile_mood")
-        val anxiety = bounds("wellbeing_tile_anxiety")
-        assertTrue("one tile per row at 200%: $mood / $anxiety", anxiety.top >= mood.bottom)
     }
 
     @Test

@@ -13,7 +13,8 @@
     "shape",
     "elevation",
     "size",
-    "motion"
+    "motion",
+    "glass"
   ],
   "additionalProperties": false,
   "$defs": {
@@ -317,6 +318,22 @@
                 "$description": { "type": "string" }
               }
             }
+          }
+        }
+      }
+    },
+    "glass": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^[a-z][a-zA-Z0-9]*$": {
+          "type": "object",
+          "required": ["$type", "$value"],
+          "additionalProperties": false,
+          "properties": {
+            "$type": { "const": "number" },
+            "$value": { "type": "number", "minimum": 0 },
+            "$description": { "type": "string" }
           }
         }
       }

@@ -29,10 +29,12 @@ enum class ThemeMode(val storageValue: String) {
  * Defaults follow design/specs/android/material-you.md:
  * - [themeMode] = [ThemeMode.SYSTEM]
  * - [useSystemColor] = true (active on Android 12 / API 31+ only; ignored on API <= 30)
+ * - [useLiquidGlass] = true (live blur/refraction on API 31+, specular fallback on API 29-30, solid when off)
  */
 data class AppearancePreference(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val useSystemColor: Boolean = true,
+    val useLiquidGlass: Boolean = true,
 ) {
     fun resolveDarkTheme(systemDarkTheme: Boolean): Boolean = when (themeMode) {
         ThemeMode.SYSTEM -> systemDarkTheme
@@ -45,6 +47,7 @@ interface AppearancePreferenceStore {
     val preference: StateFlow<AppearancePreference>
     fun setThemeMode(mode: ThemeMode)
     fun setUseSystemColor(enabled: Boolean)
+    fun setUseLiquidGlass(enabled: Boolean)
 }
 
 /**
@@ -76,15 +79,22 @@ class SharedPreferencesAppearanceStore(
         _preference.value = _preference.value.copy(useSystemColor = enabled)
     }
 
+    override fun setUseLiquidGlass(enabled: Boolean) {
+        prefs.edit { putBoolean(KEY_USE_LIQUID_GLASS, enabled) }
+        _preference.value = _preference.value.copy(useLiquidGlass = enabled)
+    }
+
     private fun readPreference(): AppearancePreference = AppearancePreference(
         themeMode = ThemeMode.fromStorageValue(prefs.getString(KEY_THEME_MODE, null)),
         useSystemColor = prefs.getBoolean(KEY_USE_SYSTEM_COLOR, true),
+        useLiquidGlass = prefs.getBoolean(KEY_USE_LIQUID_GLASS, true),
     )
 
     companion object {
         const val DEFAULT_PREFS_NAME = "runnote_device_appearance"
         internal const val KEY_THEME_MODE = "theme_mode"
         internal const val KEY_USE_SYSTEM_COLOR = "use_system_color"
+        internal const val KEY_USE_LIQUID_GLASS = "use_liquid_glass"
     }
 }
 
@@ -101,5 +111,9 @@ class InMemoryAppearanceStore(
 
     override fun setUseSystemColor(enabled: Boolean) {
         _preference.value = _preference.value.copy(useSystemColor = enabled)
+    }
+
+    override fun setUseLiquidGlass(enabled: Boolean) {
+        _preference.value = _preference.value.copy(useLiquidGlass = enabled)
     }
 }
