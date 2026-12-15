@@ -572,19 +572,27 @@ class OpenFreeMapStyleFetcher(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : BasemapStyleFetcher {
 
-    override suspend fun fetchStyleJson(style: BasemapStyle): String? = withContext(ioDispatcher) {
-        val request = Request.Builder()
-            .url(RunNoteMapStyle.basemapStyleUrl(style))
-            .header("Accept", "application/json")
-            .get()
-            .build()
-        try {
-            httpClient.newCall(request).execute().use { res ->
-                if (!res.isSuccessful) return@withContext null
-                res.body?.string()?.takeIf { it.isNotBlank() }
+    private val styleCache = java.util.concurrent.ConcurrentHashMap<BasemapStyle, String>()
+
+    override suspend fun fetchStyleJson(style: BasemapStyle): String? {
+        styleCache[style]?.let { return it }
+        return withContext(ioDispatcher) {
+            styleCache[style]?.let { return@withContext it }
+            val request = Request.Builder()
+                .url(RunNoteMapStyle.basemapStyleUrl(style))
+                .header("Accept", "application/json")
+                .get()
+                .build()
+            try {
+                httpClient.newCall(request).execute().use { res ->
+                    if (!res.isSuccessful) return@withContext null
+                    res.body?.string()?.takeIf { it.isNotBlank() }?.also { body ->
+                        styleCache[style] = body
+                    }
+                }
+            } catch (_: IOException) {
+                null
             }
-        } catch (_: IOException) {
-            null
         }
     }
 

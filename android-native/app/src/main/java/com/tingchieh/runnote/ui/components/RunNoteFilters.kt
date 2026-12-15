@@ -62,17 +62,21 @@ fun RunNoteFilterChip(
     val interactionSource = remember { MutableInteractionSource() }
     val chipAnimSpec = if (reduceMotion) snap() else tween<Color>(RunNoteTheme.motion.chartSelectionMs)
     val animatedContainer by animateColorAsState(
-        targetValue = if (selected) scheme.secondaryContainer else RunNoteCardDefaults.containerColor(),
+        targetValue = if (selected) scheme.primaryContainer else RunNoteCardDefaults.wellColor(),
         animationSpec = chipAnimSpec,
         label = "filter_chip_bg",
     )
     val animatedLabel by animateColorAsState(
-        targetValue = if (selected) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+        targetValue = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
         animationSpec = chipAnimSpec,
         label = "filter_chip_fg",
     )
     val animatedBorder by animateColorAsState(
-        targetValue = if (selected) Color.Transparent else scheme.outline,
+        targetValue = if (selected) {
+            scheme.primary.copy(alpha = if (RunNoteTheme.isDark) 0.36f else 0.24f)
+        } else {
+            scheme.outlineVariant.copy(alpha = 0.72f)
+        },
         animationSpec = chipAnimSpec,
         label = "filter_chip_border",
     )
@@ -81,7 +85,7 @@ fun RunNoteFilterChip(
         onClick = onClick,
         enabled = enabled,
         interactionSource = interactionSource,
-        shape = RunNoteTheme.androidShapes.small,
+        shape = RunNoteTheme.androidShapes.full,
         label = {
             Text(
                 text = label,
@@ -106,17 +110,23 @@ fun RunNoteFilterChip(
             selectedLabelColor = animatedLabel,
             selectedLeadingIconColor = animatedLabel,
         ),
+        elevation = FilterChipDefaults.filterChipElevation(
+            elevation = RunNoteTheme.androidElevation.level0,
+            pressedElevation = RunNoteTheme.androidElevation.level0,
+        ),
         border = FilterChipDefaults.filterChipBorder(
             enabled = enabled,
             selected = selected,
             borderColor = animatedBorder,
             selectedBorderColor = animatedBorder,
+            borderWidth = RunNoteTheme.borders.hairline,
+            selectedBorderWidth = RunNoteTheme.borders.hairline,
         ),
         modifier = modifier
             .animateContentSize(
                 animationSpec = if (reduceMotion) snap() else tween(RunNoteTheme.motion.chartSelectionMs),
             )
-            .runNotePressScale(interactionSource = interactionSource, enabled = enabled, pressedScale = 0.96f),
+            .runNotePressScale(interactionSource = interactionSource, enabled = enabled, pressedScale = 0.95f),
     )
 }
 
@@ -203,7 +213,7 @@ fun <T> RunNoteSegmentedSelector(
                         shape = SegmentedButtonDefaults.itemShape(
                             index = index,
                             count = options.size,
-                            baseShape = RunNoteTheme.androidShapes.small,
+                            baseShape = RunNoteTheme.androidShapes.full,
                         ),
                         colors = SegmentedButtonDefaults.colors(
                             activeContainerColor = scheme.secondaryContainer,
@@ -268,7 +278,7 @@ fun <T> RunNoteSegmentedSelector(
                         selected = selected,
                         onClick = { onSelect(option.value) },
                         enabled = enabled,
-                        shape = RunNoteTheme.androidShapes.small,
+                        shape = RunNoteTheme.androidShapes.medium,
                         color = containerColor,
                         contentColor = contentColor,
                         tonalElevation = RunNoteTheme.androidElevation.level0,

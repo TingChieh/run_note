@@ -32,7 +32,6 @@ import com.tingchieh.runnote.ui.companion.Loadable
 import com.tingchieh.runnote.ui.companion.RouteLoadState
 import com.tingchieh.runnote.ui.companion.ShoeBindingLoadState
 import com.tingchieh.runnote.ui.screens.ActivityDetailScreen
-import com.tingchieh.runnote.ui.screens.MAP_PRIVACY_EXPLANATION_COPY
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -200,17 +199,13 @@ class ActivityDetailMapTest {
             .fetchSemanticsNode().config[SemanticsProperties.ContentDescription].joinToString(" ")
         assertTrue("Empty track TalkBack should announce 无轨迹: $emptyDesc", emptyDesc.contains("无轨迹"))
 
-        // Notes hidden when blank
+        // Notes hidden when blank; noisy data quality & map privacy disclosures stay removed
         composeRule.onNodeWithTag("activity_detail_notes").assertDoesNotExist()
-
-        // Data quality & collapsible privacy explanation work cleanly
-        composeRule.onNodeWithTag("activity_temporal_quality_banner").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("activity_quality_warnings_banner").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("quality_details_toggle").performScrollTo().performClick()
-        composeRule.onNodeWithText("有效轨迹点", useUnmergedTree = true).assertExists()
-
-        composeRule.onNodeWithTag("map_privacy_toggle").performScrollTo().performClick()
-        composeRule.onNodeWithText(MAP_PRIVACY_EXPLANATION_COPY).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("activity_detail_quality_section").assertDoesNotExist()
+        composeRule.onNodeWithTag("activity_temporal_quality_banner").assertDoesNotExist()
+        composeRule.onNodeWithTag("activity_quality_warnings_banner").assertDoesNotExist()
+        composeRule.onNodeWithTag("quality_details_toggle").assertDoesNotExist()
+        composeRule.onNodeWithTag("map_privacy_toggle").assertDoesNotExist()
     }
 
     @Test

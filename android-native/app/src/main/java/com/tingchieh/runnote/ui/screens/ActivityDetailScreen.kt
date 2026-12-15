@@ -1,6 +1,7 @@
 package com.tingchieh.runnote.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -58,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -72,7 +74,6 @@ import com.tingchieh.runnote.data.ActivityItem
 import com.tingchieh.runnote.data.ActivityUpdatePayload
 import com.tingchieh.runnote.data.ActivityVisibility
 import com.tingchieh.runnote.data.CompanionFormatters
-import com.tingchieh.runnote.data.TemporalQuality
 import com.tingchieh.runnote.map.BasemapStatus
 import com.tingchieh.runnote.map.RunNoteRouteMap
 import com.tingchieh.runnote.ui.activity.ActivityDeleteConfirmDialog
@@ -93,11 +94,9 @@ import com.tingchieh.runnote.ui.components.RunNoteButton
 import com.tingchieh.runnote.ui.components.RunNoteButtonEmphasis
 import com.tingchieh.runnote.ui.components.RunNoteCard
 import com.tingchieh.runnote.ui.components.RunNoteCardDefaults
-import com.tingchieh.runnote.ui.components.RunNoteDisclosure
 import com.tingchieh.runnote.ui.components.RunNoteDivider
 import com.tingchieh.runnote.ui.components.RunNoteErrorState
 import com.tingchieh.runnote.ui.components.RunNoteInlineBanner
-import com.tingchieh.runnote.ui.components.RunNoteKeyValueRow
 import com.tingchieh.runnote.ui.components.RunNoteListRow
 import com.tingchieh.runnote.ui.components.RunNoteMotionSpecs
 import com.tingchieh.runnote.ui.components.RunNoteSectionHeader
@@ -105,10 +104,8 @@ import com.tingchieh.runnote.ui.components.RunNoteSkeleton
 import com.tingchieh.runnote.ui.components.RunNoteTintedStatusPill
 import com.tingchieh.runnote.ui.navigation.LocalRunNoteWindowWidthClass
 import com.tingchieh.runnote.ui.navigation.RunNoteWindowWidthClass
+import com.tingchieh.runnote.ui.recording.TreadmillDetailRulerCard
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
-
-internal const val MAP_PRIVACY_EXPLANATION_COPY =
-    "底图仅向 OpenFreeMap 请求公开样式与视口瓦片；你的轨迹坐标始终留在本机渲染，不会发送至第三方地图服务。"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -670,14 +667,12 @@ private fun ActivityDetailBody(
     onManageShoes: (() -> Unit)?,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val fixed = RunNoteTheme.fixed
     val density = LocalDensity.current
     val cappedMetricDensity = Density(
         density = density.density,
         fontScale = density.fontScale.coerceAtMost(RunNoteTheme.androidTypography.METRIC_MAX_FONT_SCALE),
     )
-
-    var qualityExpanded by remember(activity.id) { mutableStateOf(false) }
-    var privacyExpanded by remember(activity.id) { mutableStateOf(false) }
 
     val dateWithWeekday = CompanionFormatters.formatDateWithWeekday(activity.activityDate)
     val timeRange = CompanionFormatters.formatTimeRange(
@@ -720,41 +715,49 @@ private fun ActivityDetailBody(
                 }
             }
             RouteLoadState.NoRoute -> {
-                Surface(
-                    shape = RunNoteCardDefaults.shape,
-                    color = RunNoteCardDefaults.containerColor(),
-                    contentColor = scheme.onSurfaceVariant,
-                    tonalElevation = RunNoteTheme.androidElevation.level0,
-                    shadowElevation = RunNoteTheme.androidElevation.level0,
-                    border = BorderStroke(RunNoteTheme.borders.hairline, scheme.outlineVariant),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .semantics(mergeDescendants = true) {
-                            contentDescription = "无轨迹，此活动没有轨迹"
-                        }
-                        .testTag("activity_route_empty"),
-                ) {
-                    Row(
+                if (activity.isTreadmill) {
+                    val boundShoeName = (shoeState as? ShoeBindingLoadState.Content)?.binding?.shoe?.name
+                    TreadmillDetailRulerCard(
+                        activity = activity,
+                        shoeName = boundShoeName,
+                    )
+                } else {
+                    Surface(
+                        shape = RunNoteCardDefaults.shape,
+                        color = RunNoteCardDefaults.containerColor(),
+                        contentColor = scheme.onSurfaceVariant,
+                        tonalElevation = RunNoteTheme.androidElevation.level0,
+                        shadowElevation = RunNoteTheme.androidElevation.level0,
+                        border = BorderStroke(RunNoteTheme.borders.hairline, scheme.outlineVariant),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(
-                                horizontal = RunNoteTheme.androidSpacing.space4,
-                                vertical = RunNoteTheme.androidSpacing.space5,
-                            ),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
+                            .semantics(mergeDescendants = true) {
+                                contentDescription = "无轨迹，此活动没有轨迹"
+                            }
+                            .testTag("activity_route_empty"),
                     ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_rn_route),
-                            contentDescription = null,
-                            tint = scheme.onSurfaceVariant,
-                            modifier = Modifier.size(RunNoteTheme.dimens.navigationIconSize),
-                        )
-                        Text(
-                            text = "此活动没有轨迹",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = scheme.onSurfaceVariant,
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    horizontal = RunNoteTheme.androidSpacing.space4,
+                                    vertical = RunNoteTheme.androidSpacing.space5,
+                                ),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.ic_rn_route),
+                                contentDescription = null,
+                                tint = scheme.onSurfaceVariant,
+                                modifier = Modifier.size(RunNoteTheme.dimens.navigationIconSize),
+                            )
+                            Text(
+                                text = "此活动没有轨迹",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = scheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }
@@ -825,16 +828,14 @@ private fun ActivityDetailBody(
                     val visibilityIcon = when (activity.visibility) {
                         ActivityVisibility.PUBLIC -> R.drawable.ic_rn_globe
                         ActivityVisibility.UNLISTED -> R.drawable.ic_rn_link
-                        ActivityVisibility.PRIVATE -> null
+                        ActivityVisibility.PRIVATE -> R.drawable.ic_rn_lock
                     }
-                    if (visibilityIcon != null) {
-                        Icon(
-                            painter = painterResource(id = visibilityIcon),
-                            contentDescription = null,
-                            tint = scheme.onSurfaceVariant,
-                            modifier = Modifier.size(RunNoteTheme.iconSizes.stepper),
-                        )
-                    }
+                    Icon(
+                        painter = painterResource(id = visibilityIcon),
+                        contentDescription = null,
+                        tint = scheme.onSurfaceVariant,
+                        modifier = Modifier.size(RunNoteTheme.iconSizes.stepper),
+                    )
                     Text(
                         text = CompanionFormatters.visibilityLabel(activity.visibility),
                         style = MaterialTheme.typography.labelLarge,
@@ -906,35 +907,49 @@ private fun ActivityDetailBody(
             DetailGridMetric(
                 label = "经过时间",
                 value = CompanionFormatters.formatDuration(activity.elapsedSeconds),
+                iconRes = R.drawable.ic_rn_clock,
+                accent = scheme.primary,
             ),
             DetailGridMetric(
                 label = "运动计时",
                 value = CompanionFormatters.formatDuration(activity.timerSeconds),
+                iconRes = R.drawable.ic_rn_timer,
+                accent = fixed.dataPrimary,
             ),
             DetailGridMetric(
                 label = "最高心率",
                 value = activity.maxHeartRateBpm?.toString() ?: CompanionFormatters.MISSING_VALUE,
                 unit = "bpm",
+                iconRes = R.drawable.ic_rn_heart_pulse,
+                accent = fixed.error,
             ),
             DetailGridMetric(
                 label = "最低心率",
                 value = activity.minHeartRateBpm?.toString() ?: CompanionFormatters.MISSING_VALUE,
                 unit = "bpm",
+                iconRes = R.drawable.ic_rn_health,
+                accent = fixed.wellbeingMood,
             ),
             DetailGridMetric(
                 label = "平均步频",
                 value = activity.avgCadenceSpm?.toInt()?.toString() ?: CompanionFormatters.MISSING_VALUE,
                 unit = "spm",
+                iconRes = R.drawable.ic_rn_cadence,
+                accent = fixed.wellbeingSleepQuality,
             ),
             DetailGridMetric(
                 label = "消耗热量",
                 value = activity.caloriesKcal?.toString() ?: CompanionFormatters.MISSING_VALUE,
                 unit = "kcal",
+                iconRes = R.drawable.ic_rn_flame,
+                accent = fixed.wellbeingAnxiety,
             ),
             DetailGridMetric(
                 label = "步数",
                 value = activity.steps?.toString() ?: CompanionFormatters.MISSING_VALUE,
                 unit = "步",
+                iconRes = R.drawable.ic_rn_steps,
+                accent = fixed.dataPrimary,
             ),
         )
 
@@ -948,29 +963,32 @@ private fun ActivityDetailBody(
             if (isNarrowOrLargeFont) {
                 Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1)) {
                     gridMetrics.forEach { metric ->
-                        RunNoteKeyValueRow(
-                            label = metric.label,
-                            value = metric.value,
-                            unit = metric.unit,
+                        DetailIconKeyValueRow(
+                            metric = metric,
+                            cappedMetricDensity = cappedMetricDensity,
                         )
                     }
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3)) {
                     gridMetrics.chunked(2).forEach { rowItems ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space4),
-                        ) {
-                            rowItems.forEach { metric ->
-                                DetailMetricCell(
-                                    metric = metric,
-                                    cappedMetricDensity = cappedMetricDensity,
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                            if (rowItems.size == 1) {
-                                Spacer(modifier = Modifier.weight(1f))
+                        if (rowItems.size == 1) {
+                            DetailMetricFullWidthRow(
+                                metric = rowItems.first(),
+                                cappedMetricDensity = cappedMetricDensity,
+                            )
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
+                            ) {
+                                rowItems.forEach { metric ->
+                                    DetailMetricCell(
+                                        metric = metric,
+                                        cappedMetricDensity = cappedMetricDensity,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
                             }
                         }
                     }
@@ -1054,70 +1072,6 @@ private fun ActivityDetailBody(
             }
         }
 
-        // 7. Data Quality (time-quality note, warning summary, expandable details)
-        val hasQualitySection = activity.temporalQuality != TemporalQuality.COMPLETE ||
-            activity.qualityWarnings.isNotEmpty() ||
-            activity.qualityDetails.isNotEmpty()
-        if (hasQualitySection) {
-            RunNoteDivider()
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("activity_detail_quality_section"),
-                verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
-            ) {
-                RunNoteSectionHeader(title = "数据质量", compact = true)
-
-                if (activity.temporalQuality != TemporalQuality.COMPLETE) {
-                    RunNoteInlineBanner(
-                        message = "时间质量：${CompanionFormatters.qualityLabel(activity.temporalQuality)}",
-                        tone = RunNoteBannerTone.Warning,
-                        modifier = Modifier.testTag("activity_temporal_quality_banner"),
-                    )
-                }
-
-                if (activity.qualityWarnings.isNotEmpty()) {
-                    val joinedWarnings = activity.qualityWarnings
-                        .map(CompanionFormatters::warningLabel)
-                        .joinToString("；")
-                    RunNoteInlineBanner(
-                        message = "质量提示：$joinedWarnings",
-                        tone = RunNoteBannerTone.Warning,
-                        modifier = Modifier.testTag("activity_quality_warnings_banner"),
-                    )
-                }
-
-                if (activity.qualityDetails.isNotEmpty()) {
-                    RunNoteDisclosure(
-                        title = if (qualityExpanded) "收起数据质量明细" else "展开数据质量明细",
-                        expanded = qualityExpanded,
-                        onToggle = { qualityExpanded = !qualityExpanded },
-                        modifier = Modifier.testTag("quality_details_toggle"),
-                    ) {
-                        activity.qualityDetails.forEach { (label, value) ->
-                            RunNoteKeyValueRow(label = label, value = value)
-                        }
-                    }
-                }
-            }
-        }
-
-        // 8. Collapsible Map & Privacy Explanation
-        RunNoteDivider()
-        RunNoteDisclosure(
-            title = if (privacyExpanded) "收起地图与隐私说明" else "地图与隐私说明",
-            expanded = privacyExpanded,
-            onToggle = { privacyExpanded = !privacyExpanded },
-            modifier = Modifier.testTag("map_privacy_toggle"),
-        ) {
-            Text(
-                text = MAP_PRIVACY_EXPLANATION_COPY,
-                style = MaterialTheme.typography.bodySmall,
-                color = scheme.onSurfaceVariant,
-                modifier = Modifier.testTag("map_privacy_copy"),
-            )
-        }
-
         Spacer(modifier = Modifier.height(RunNoteTheme.androidSpacing.space4))
     }
 }
@@ -1126,6 +1080,8 @@ private data class DetailGridMetric(
     val label: String,
     val value: String,
     val unit: String = "",
+    @DrawableRes val iconRes: Int,
+    val accent: Color,
 )
 
 @Composable
@@ -1136,10 +1092,29 @@ private fun PrimaryMetricsStrip(
     isNarrowOrLargeFont: Boolean,
     cappedMetricDensity: Density,
 ) {
+    val scheme = MaterialTheme.colorScheme
+    val fixed = RunNoteTheme.fixed
     val metrics = listOf(
-        DetailGridMetric(label = "用时", value = durationVal),
-        DetailGridMetric(label = "平均配速", value = paceVal, unit = "/km"),
-        DetailGridMetric(label = "平均心率", value = avgHrVal, unit = "bpm"),
+        DetailGridMetric(
+            label = "用时",
+            value = durationVal,
+            iconRes = R.drawable.ic_rn_clock,
+            accent = scheme.primary,
+        ),
+        DetailGridMetric(
+            label = "平均配速",
+            value = paceVal,
+            unit = "/km",
+            iconRes = R.drawable.ic_rn_pace,
+            accent = fixed.dataPrimary,
+        ),
+        DetailGridMetric(
+            label = "平均心率",
+            value = avgHrVal,
+            unit = "bpm",
+            iconRes = R.drawable.ic_rn_heart_pulse,
+            accent = fixed.error,
+        ),
     )
 
     if (isNarrowOrLargeFont) {
@@ -1150,10 +1125,9 @@ private fun PrimaryMetricsStrip(
             verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
         ) {
             metrics.forEach { metric ->
-                RunNoteKeyValueRow(
-                    label = metric.label,
-                    value = metric.value,
-                    unit = metric.unit,
+                DetailIconKeyValueRow(
+                    metric = metric,
+                    cappedMetricDensity = cappedMetricDensity,
                 )
             }
         }
@@ -1165,12 +1139,97 @@ private fun PrimaryMetricsStrip(
             horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
         ) {
             metrics.forEach { metric ->
-                DetailMetricCell(
+                PrimaryMetricTile(
                     metric = metric,
                     cappedMetricDensity = cappedMetricDensity,
-                    prominent = true,
                     modifier = Modifier.weight(1f),
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MetricIconBadge(
+    @DrawableRes iconRes: Int,
+    accent: Color,
+    badgeSize: androidx.compose.ui.unit.Dp,
+) {
+    val bgAlpha = if (RunNoteTheme.isDark) 0.22f else 0.12f
+    Box(
+        modifier = Modifier
+            .size(badgeSize)
+            .clip(RunNoteTheme.androidShapes.full)
+            .background(accent.copy(alpha = bgAlpha)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = painterResource(id = iconRes),
+            contentDescription = null,
+            tint = accent,
+            modifier = Modifier.size(RunNoteTheme.iconSizes.stepper),
+        )
+    }
+}
+
+@Composable
+private fun PrimaryMetricTile(
+    metric: DetailGridMetric,
+    cappedMetricDensity: Density,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val spoken = CompanionFormatters.talkBackMetric(metric.label, metric.value, metric.unit)
+
+    Surface(
+        shape = RunNoteTheme.androidShapes.large,
+        color = RunNoteCardDefaults.containerColor(),
+        border = BorderStroke(RunNoteTheme.borders.hairline, scheme.outlineVariant),
+        modifier = modifier.clearAndSetSemantics { contentDescription = spoken },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(RunNoteTheme.androidSpacing.space3),
+            verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
+        ) {
+            MetricIconBadge(
+                iconRes = metric.iconRes,
+                accent = metric.accent,
+                badgeSize = RunNoteTheme.iconSizes.goalRing,
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1)) {
+                Text(
+                    text = metric.label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                CompositionLocalProvider(LocalDensity provides cappedMetricDensity) {
+                    Row(
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
+                    ) {
+                        Text(
+                            text = metric.value,
+                            style = RunNoteTheme.androidTypography.metricMedium,
+                            color = scheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (metric.unit.isNotBlank() && metric.value != CompanionFormatters.MISSING_VALUE) {
+                            Text(
+                                text = metric.unit,
+                                style = RunNoteTheme.androidTypography.unit,
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -1181,31 +1240,108 @@ private fun DetailMetricCell(
     metric: DetailGridMetric,
     cappedMetricDensity: Density,
     modifier: Modifier = Modifier,
-    prominent: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
     val spoken = CompanionFormatters.talkBackMetric(metric.label, metric.value, metric.unit)
 
     Surface(
-        shape = RunNoteTheme.androidShapes.small,
+        shape = RunNoteTheme.androidShapes.medium,
         color = RunNoteCardDefaults.wellColor(),
         modifier = modifier.clearAndSetSemantics { contentDescription = spoken },
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(
                     horizontal = RunNoteTheme.androidSpacing.space3,
-                    vertical = RunNoteTheme.androidSpacing.space2 + RunNoteTheme.borders.rule,
+                    vertical = RunNoteTheme.androidSpacing.space3,
                 ),
-            verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
         ) {
+            MetricIconBadge(
+                iconRes = metric.iconRes,
+                accent = metric.accent,
+                badgeSize = RunNoteTheme.androidSpacing.space8,
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
+            ) {
+                Text(
+                    text = metric.label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                CompositionLocalProvider(LocalDensity provides cappedMetricDensity) {
+                    Row(
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
+                    ) {
+                        Text(
+                            text = metric.value,
+                            style = RunNoteTheme.androidTypography.metricSmall,
+                            color = scheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (metric.unit.isNotBlank() && metric.value != CompanionFormatters.MISSING_VALUE) {
+                            Text(
+                                text = metric.unit,
+                                style = RunNoteTheme.androidTypography.unit,
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailMetricFullWidthRow(
+    metric: DetailGridMetric,
+    cappedMetricDensity: Density,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val spoken = CompanionFormatters.talkBackMetric(metric.label, metric.value, metric.unit)
+
+    Surface(
+        shape = RunNoteTheme.androidShapes.medium,
+        color = RunNoteCardDefaults.wellColor(),
+        modifier = modifier
+            .fillMaxWidth()
+            .clearAndSetSemantics { contentDescription = spoken },
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    horizontal = RunNoteTheme.androidSpacing.space3,
+                    vertical = RunNoteTheme.androidSpacing.space3,
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
+        ) {
+            MetricIconBadge(
+                iconRes = metric.iconRes,
+                accent = metric.accent,
+                badgeSize = RunNoteTheme.androidSpacing.space8,
+            )
             Text(
                 text = metric.label,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelLarge,
                 color = scheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
             CompositionLocalProvider(LocalDensity provides cappedMetricDensity) {
                 Row(
@@ -1214,15 +1350,10 @@ private fun DetailMetricCell(
                 ) {
                     Text(
                         text = metric.value,
-                        style = if (prominent) {
-                            RunNoteTheme.androidTypography.metricMedium
-                        } else {
-                            RunNoteTheme.androidTypography.metricSmall
-                        },
+                        style = RunNoteTheme.androidTypography.metricSmall,
                         color = scheme.onSurface,
                         maxLines = 1,
                         softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
                     )
                     if (metric.unit.isNotBlank() && metric.value != CompanionFormatters.MISSING_VALUE) {
                         Text(
@@ -1233,6 +1364,62 @@ private fun DetailMetricCell(
                             softWrap = false,
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailIconKeyValueRow(
+    metric: DetailGridMetric,
+    cappedMetricDensity: Density,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val spoken = CompanionFormatters.talkBackMetric(metric.label, metric.value, metric.unit)
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = RunNoteTheme.androidSpacing.space2)
+            .clearAndSetSemantics { contentDescription = spoken },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
+    ) {
+        MetricIconBadge(
+            iconRes = metric.iconRes,
+            accent = metric.accent,
+            badgeSize = RunNoteTheme.dimens.navigationIconSize,
+        )
+        Text(
+            text = metric.label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = scheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        CompositionLocalProvider(LocalDensity provides cappedMetricDensity) {
+            Row(
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
+            ) {
+                Text(
+                    text = metric.value,
+                    style = RunNoteTheme.androidTypography.metricSmall,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                if (metric.unit.isNotBlank() && metric.value != CompanionFormatters.MISSING_VALUE) {
+                    Text(
+                        text = metric.unit,
+                        style = RunNoteTheme.androidTypography.unit,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
                 }
             }
         }

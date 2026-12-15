@@ -1,5 +1,6 @@
 package com.tingchieh.runnote.ui.screens
 
+import android.os.SystemClock
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -11,8 +12,11 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -29,6 +33,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -63,7 +68,9 @@ import com.tingchieh.runnote.cache.accountKeyOf
 import com.tingchieh.runnote.data.CompanionRepository
 import com.tingchieh.runnote.health.HealthDataSource
 import com.tingchieh.runnote.recording.FinishOutcome
+import com.tingchieh.runnote.recording.FlushResult
 import com.tingchieh.runnote.recording.RecordingPhase
+import com.tingchieh.runnote.recording.TreadmillPhase
 import com.tingchieh.runnote.ui.appearance.AppearanceRoute
 import com.tingchieh.runnote.ui.appearance.formatAppearanceSummary
 import com.tingchieh.runnote.ui.companion.ActivitiesViewModel
@@ -87,16 +94,20 @@ import com.tingchieh.runnote.ui.health.HealthPrivacySheet
 import com.tingchieh.runnote.ui.health.HealthRoute
 import com.tingchieh.runnote.ui.health.openHealthSettings
 import com.tingchieh.runnote.ui.medications.MedicationsRoute
+import com.tingchieh.runnote.ui.navigation.LocalRunNoteStandardContentPadding
 import com.tingchieh.runnote.ui.navigation.RunNoteNavDestination
 import com.tingchieh.runnote.ui.navigation.RunNotePrimaryFabState
 import com.tingchieh.runnote.ui.navigation.RunNoteScaffold
 import com.tingchieh.runnote.ui.navigation.RunNoteTopBarAction
 import com.tingchieh.runnote.ui.navigation.RunNoteTopBarConfig
+import com.tingchieh.runnote.ui.navigation.RunNoteTopBarGlassIconButton
 import com.tingchieh.runnote.ui.profile.ProfileRoute
 import com.tingchieh.runnote.ui.profile.ProfileSection
 import com.tingchieh.runnote.ui.recording.RecordRoute
 import com.tingchieh.runnote.ui.recording.RecordingSupport
 import com.tingchieh.runnote.ui.recording.activeSessionFor
+import com.tingchieh.runnote.ui.recording.activeTreadmillSessionFor
+import com.tingchieh.runnote.ui.recording.formatElapsed
 import com.tingchieh.runnote.ui.recording.formatKm
 import com.tingchieh.runnote.ui.report.WellbeingReportRoute
 import com.tingchieh.runnote.ui.server.ServerSettingsRoute
@@ -114,6 +125,25 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Clock
 import java.time.LocalDate
+
+@Composable
+private fun StandardShellInset(
+    enabled: Boolean = true,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val padding = LocalRunNoteStandardContentPadding.current
+    Box(
+        modifier = if (enabled) {
+            Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .consumeWindowInsets(padding)
+        } else {
+            Modifier.fillMaxSize()
+        },
+        content = content,
+    )
+}
 
 enum class CompanionTab(
     val route: String,
@@ -461,11 +491,36 @@ fun CompanionShell(
     val activeRecording = recordingSnapshot?.let { activeSessionFor(it, accountKey) }
     val uploadQueue = recordingSupport?.uploader?.state?.collectAsStateWithLifecycle()?.value
         ?.takeIf { it.accountKey == accountKey }
+    val treadmillSnapshot = recordingSupport?.treadmill?.controller?.state?.collectAsStateWithLifecycle()?.value
+    val activeTreadmill = treadmillSnapshot?.let { activeTreadmillSessionFor(it, accountKey) }
+    val treadmillQueue = recordingSupport?.treadmill?.uploader?.state?.collectAsStateWithLifecycle()?.value
+        ?.takeIf { it.accountKey == accountKey }
+    val anyRecordingActive = activeRecording != null || activeTreadmill != null
+    val pendingUploadTotal: Int? = if (uploadQueue != null || treadmillQueue != null) {
+        (uploadQueue?.waitingCount ?: 0) + (treadmillQueue?.waitingCount ?: 0)
+    } else {
+        null
+    }
+    var treadmillNowElapsedMs by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(activeTreadmill?.sessionId, activeTreadmill?.phase) {
+        if (activeTreadmill?.phase == TreadmillPhase.RECORDING) {
+            while (true) {
+                treadmillNowElapsedMs = SystemClock.elapsedRealtime()
+                delay(1_000L - (treadmillNowElapsedMs % 1_000L).coerceIn(0L, 999L))
+            }
+        } else if (activeTreadmill != null) {
+            treadmillNowElapsedMs = SystemClock.elapsedRealtime()
+        }
+    }
     if (dailyHealthSupport != null) {
         WellbeingRetryEffects(dailyHealthSupport, accountKey)
     }
     if (recordingSupport != null) {
-        RecordingUploadEffects(recordingSupport, accountKey)
+        RecordingUploadEffects(
+            support = recordingSupport,
+            accountKey = accountKey,
+            onUploadSucceeded = { syncVm?.requestSync() },
+        )
         LaunchedEffect(openRecordingRequest) {
             if (openRecordingRequest > 0) openRecord?.invoke()
         }
@@ -494,6 +549,16 @@ fun CompanionShell(
             RunNotePrimaryFabState.RecordingInProgress(
                 text = "$statusPrefix · $km km · 返回",
                 railShortText = "$railPrefix\n$km km",
+                onClick = openRecord,
+            )
+        }
+        activeTreadmill != null && (!isPushedRoute || currentRoute == ROUTE_FOOTPRINTS) -> {
+            val statusPrefix = if (activeTreadmill.phase == TreadmillPhase.RECORDING) "● 跑步机" else "‖ 跑步机已暂停"
+            val railPrefix = if (activeTreadmill.phase == TreadmillPhase.RECORDING) "● 跑步机" else "‖ 已暂停"
+            val elapsed = formatElapsed(activeTreadmill.elapsedMs(treadmillNowElapsedMs))
+            RunNotePrimaryFabState.RecordingInProgress(
+                text = "$statusPrefix · $elapsed · 返回",
+                railShortText = "$railPrefix\n$elapsed",
                 onClick = openRecord,
             )
         }
@@ -646,21 +711,12 @@ fun CompanionShell(
                     {
                         val scheme = MaterialTheme.colorScheme
                         Box {
-                            IconButton(
+                            RunNoteTopBarGlassIconButton(
+                                iconRes = R.drawable.ic_rn_more_vert,
+                                contentDescription = "更多操作",
                                 onClick = { detailMoreMenuExpanded = true },
-                                modifier = Modifier
-                                    .defaultMinSize(
-                                        minWidth = RunNoteTheme.dimens.touchMin,
-                                        minHeight = RunNoteTheme.dimens.touchMin,
-                                    )
-                                    .testTag("activity_detail_more_button"),
-                            ) {
-                                Icon(
-                                    painter = painterResource(id = R.drawable.ic_rn_more_vert),
-                                    contentDescription = "更多操作",
-                                    modifier = Modifier.size(RunNoteTheme.dimens.navigationIconSize),
-                                )
-                            }
+                                modifier = Modifier.testTag("activity_detail_more_button"),
+                            )
                             DropdownMenu(
                                 expanded = detailMoreMenuExpanded,
                                 onDismissRequest = { detailMoreMenuExpanded = false },
@@ -820,7 +876,10 @@ fun CompanionShell(
         primaryFab = primaryFab,
         showNavigationChrome = !isPushedRoute,
         fullScreenContent = isFullScreenContent,
-        edgeToEdgeContent = currentRoute == ROUTE_FOOTPRINTS,
+        // Keep the NavHost container edge-to-edge and apply the shell's stable top-bar padding
+        // per barred destination so exiting screens never jump into the status bar when pushing
+        // edge-to-edge routes (Footprints, Record, fullscreen route map).
+        edgeToEdgeContent = true,
         snackbarHostState = snackbarHostState,
         topBarScrollResetTrigger = dashboardScrollToTopTrigger +
             activitiesScrollToTopTrigger +
@@ -918,56 +977,60 @@ fun CompanionShell(
                     DisposableEffect(dashboardVm) {
                         onDispose { dashboardVm.onHealthHidden() }
                     }
-                    DashboardScreen(
-                        state = dashboardState,
-                        onRefresh = {
-                            dashboardVm.refresh()
-                            requestSync()
-                        },
-                        onRetryWeekSummary = dashboardVm::retryWeekSummary,
-                        onRetryWeeklyGoal = dashboardVm::retryWeeklyGoal,
-                        onRetryStreaks = dashboardVm::retryStreaks,
-                        onRetryCalendar = dashboardVm::retryCalendar,
-                        onRetryRecentActivities = dashboardVm::retryRecentActivities,
-                        onRetryFootprintProvinces = dashboardVm::retryFootprintProvinces,
-                        onRetryHealth = dashboardVm::retryHealth,
-                        onSelectDayBar = dashboardVm::selectDayBar,
-                        onActivityClick = openActivityDetail,
-                        onViewAllActivities = { navigateToTab(CompanionTab.Activities) },
-                        onStartRun = openRecord,
-                        onOpenHealth = openHealth,
-                        onOpenFootprints = openFootprints,
-                        isOffline = (syncState?.isOffline == true) || servingCache,
-                        lastSyncLabel = syncState?.let { formatSyncTime(it.lastSuccessAtMs) },
-                        onDismissRefreshError = dashboardVm::dismissRefreshError,
-                        externalSnackbarManaged = true,
-                        scrollToTopTrigger = dashboardScrollToTopTrigger,
-                    )
+                    StandardShellInset {
+                        DashboardScreen(
+                            state = dashboardState,
+                            onRefresh = {
+                                dashboardVm.refresh()
+                                requestSync()
+                            },
+                            onRetryWeekSummary = dashboardVm::retryWeekSummary,
+                            onRetryWeeklyGoal = dashboardVm::retryWeeklyGoal,
+                            onRetryStreaks = dashboardVm::retryStreaks,
+                            onRetryCalendar = dashboardVm::retryCalendar,
+                            onRetryRecentActivities = dashboardVm::retryRecentActivities,
+                            onRetryFootprintProvinces = dashboardVm::retryFootprintProvinces,
+                            onRetryHealth = dashboardVm::retryHealth,
+                            onSelectDayBar = dashboardVm::selectDayBar,
+                            onActivityClick = openActivityDetail,
+                            onViewAllActivities = { navigateToTab(CompanionTab.Activities) },
+                            onStartRun = openRecord,
+                            onOpenHealth = openHealth,
+                            onOpenFootprints = openFootprints,
+                            isOffline = (syncState?.isOffline == true) || servingCache,
+                            lastSyncLabel = syncState?.let { formatSyncTime(it.lastSuccessAtMs) },
+                            onDismissRefreshError = dashboardVm::dismissRefreshError,
+                            externalSnackbarManaged = true,
+                            scrollToTopTrigger = dashboardScrollToTopTrigger,
+                        )
+                    }
                 }
 
                 composable(CompanionTab.Activities.route) {
                     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { activitiesVm.syncMonthIfChanged() }
-                    ActivitiesScreen(
-                        state = activitiesState,
-                        onRefresh = {
-                            activitiesVm.refresh()
-                            requestSync()
-                        },
-                        onRetry = activitiesVm::loadInitial,
-                        onSelectCategory = activitiesVm::selectCategory,
-                        onSelectMonth = activitiesVm::selectMonth,
-                        onClearFilters = activitiesVm::clearFilters,
-                        onLoadMore = activitiesVm::loadMore,
-                        onActivityClick = openActivityDetail,
-                        isOffline = (syncState?.isOffline == true) || servingCache,
-                        lastSyncLabel = syncState?.let { formatSyncTime(it.lastSuccessAtMs) },
-                        showFilterSheet = showActivitiesFilterSheet,
-                        onDismissFilterSheet = { showActivitiesFilterSheet = false },
-                        onOpenFilters = { showActivitiesFilterSheet = true },
-                        onDismissRefreshError = activitiesVm::dismissRefreshError,
-                        externalSnackbarManaged = true,
-                        scrollToTopTrigger = activitiesScrollToTopTrigger,
-                    )
+                    StandardShellInset {
+                        ActivitiesScreen(
+                            state = activitiesState,
+                            onRefresh = {
+                                activitiesVm.refresh()
+                                requestSync()
+                            },
+                            onRetry = activitiesVm::loadInitial,
+                            onSelectCategory = activitiesVm::selectCategory,
+                            onSelectMonth = activitiesVm::selectMonth,
+                            onClearFilters = activitiesVm::clearFilters,
+                            onLoadMore = activitiesVm::loadMore,
+                            onActivityClick = openActivityDetail,
+                            isOffline = (syncState?.isOffline == true) || servingCache,
+                            lastSyncLabel = syncState?.let { formatSyncTime(it.lastSuccessAtMs) },
+                            showFilterSheet = showActivitiesFilterSheet,
+                            onDismissFilterSheet = { showActivitiesFilterSheet = false },
+                            onOpenFilters = { showActivitiesFilterSheet = true },
+                            onDismissRefreshError = activitiesVm::dismissRefreshError,
+                            externalSnackbarManaged = true,
+                            scrollToTopTrigger = activitiesScrollToTopTrigger,
+                        )
+                    }
                 }
 
                 composable(ROUTE_FOOTPRINTS) {
@@ -1008,50 +1071,56 @@ fun CompanionShell(
                         goalsVm.load()
                         shoesVm.loadLists()
                     }
-                    AccountScreen(
-                        state = authState,
-                        onRefreshSession = onRefreshSession,
-                        onLogout = onLogout,
-                        lastSyncLabel = syncState?.let { formatSyncTime(it.lastSuccessAtMs) },
-                        onOpenHealth = openHealth,
-                        recordingInProgress = activeRecording != null,
-                        pendingUploadCount = uploadQueue?.waitingCount,
-                        onOpenServerSettings = openServerSettings,
-                        scrollToTopTrigger = accountScrollToTopTrigger,
-                        onOpenProfile = openProfile,
-                        onOpenUsername = openUsername,
-                        onOpenPassword = openPassword,
-                        onOpenAppearance = openAppearance,
-                        appearanceSummary = appearancePreference?.let { formatAppearanceSummary(it) },
-                        loadAvatarBytes = { url -> repository.getAvatarBytes(url) },
-                        onOpenShoes = openShoes,
-                        shoesSummary = shoesSummaryText(shoesState.lists),
-                        onOpenGoals = openGoals,
-                        goalsSummary = goalsSummaryText(goalsState.goals),
-                    )
+                    StandardShellInset {
+                        AccountScreen(
+                            state = authState,
+                            onRefreshSession = onRefreshSession,
+                            onLogout = onLogout,
+                            lastSyncLabel = syncState?.let { formatSyncTime(it.lastSuccessAtMs) },
+                            onOpenHealth = openHealth,
+                            recordingInProgress = anyRecordingActive,
+                            pendingUploadCount = pendingUploadTotal,
+                            onOpenServerSettings = openServerSettings,
+                            scrollToTopTrigger = accountScrollToTopTrigger,
+                            onOpenProfile = openProfile,
+                            onOpenUsername = openUsername,
+                            onOpenPassword = openPassword,
+                            onOpenAppearance = openAppearance,
+                            appearanceSummary = appearancePreference?.let { formatAppearanceSummary(it) },
+                            loadAvatarBytes = { url -> repository.getAvatarBytes(url) },
+                            onOpenShoes = openShoes,
+                            shoesSummary = shoesSummaryText(shoesState.lists),
+                            onOpenGoals = openGoals,
+                            goalsSummary = goalsSummaryText(goalsState.goals),
+                        )
+                    }
                 }
 
                 composable(ROUTE_GOALS) {
                     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { goalsVm.load() }
-                    GoalsScreen(
-                        state = goalsState,
-                        onInput = goalsVm::onInput,
-                        onSave = goalsVm::save,
-                        onRetry = goalsVm::load,
-                    )
+                    StandardShellInset {
+                        GoalsScreen(
+                            state = goalsState,
+                            onInput = goalsVm::onInput,
+                            onSave = goalsVm::save,
+                            onRetry = goalsVm::load,
+                        )
+                    }
                 }
 
                 composable(ROUTE_SHOES) {
                     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { shoesVm.loadLists() }
-                    ShoesScreen(
-                        state = shoesState,
-                        onRetry = shoesVm::loadLists,
-                        onAddShoe = shoesVm::startCreate,
-                        onOpenShoe = { shoeId ->
-                            shoesVm.resetForm()
-                            navController.navigate("shoes/$shoeId") { launchSingleTop = true }
-                        },
-                    )
+                    StandardShellInset {
+                        ShoesScreen(
+                            state = shoesState,
+                            onRetry = shoesVm::loadLists,
+                            onAddShoe = shoesVm::startCreate,
+                            onOpenShoe = { shoeId ->
+                                shoesVm.resetForm()
+                                navController.navigate("shoes/$shoeId") { launchSingleTop = true }
+                            },
+                        )
+                    }
                     shoesState.editor?.takeIf { it.shoeId == null }?.let { editor ->
                         ShoeEditSheet(
                             editor = editor,
@@ -1075,13 +1144,15 @@ fun CompanionShell(
                             navController.popBackStack()
                         }
                     }
-                    ShoeDetailScreen(
-                        state = detail,
-                        onRetry = { shoesVm.openShoe(shoeId) },
-                        onEdit = shoesVm::startEdit,
-                        onSetRetired = shoesVm::setRetired,
-                        onDelete = shoesVm::deleteShoe,
-                    )
+                    StandardShellInset {
+                        ShoeDetailScreen(
+                            state = detail,
+                            onRetry = { shoesVm.openShoe(shoeId) },
+                            onEdit = shoesVm::startEdit,
+                            onSetRetired = shoesVm::setRetired,
+                            onDelete = shoesVm::deleteShoe,
+                        )
+                    }
                     shoesState.editor?.takeIf { it.shoeId == shoeId }?.let { editor ->
                         ShoeEditSheet(
                             editor = editor,
@@ -1094,54 +1165,64 @@ fun CompanionShell(
 
                 if (appearanceStore != null) {
                     composable(ROUTE_APPEARANCE) {
-                        AppearanceRoute(store = appearanceStore)
+                        StandardShellInset {
+                            AppearanceRoute(store = appearanceStore)
+                        }
                     }
                 }
 
                 composable(ROUTE_PROFILE) {
-                    ProfileRoute(
-                        section = ProfileSection.BASIC,
-                        repository = repository,
-                        serverUrl = authState.session.serverUrl,
-                        sessionKey = sessionKey,
-                        viewModelStoreOwner = activeStoreOwner,
-                        onProfileUpdated = onProfileUpdated,
-                        onPasswordChanged = onPasswordChanged,
-                    )
+                    StandardShellInset {
+                        ProfileRoute(
+                            section = ProfileSection.BASIC,
+                            repository = repository,
+                            serverUrl = authState.session.serverUrl,
+                            sessionKey = sessionKey,
+                            viewModelStoreOwner = activeStoreOwner,
+                            onProfileUpdated = onProfileUpdated,
+                            onPasswordChanged = onPasswordChanged,
+                        )
+                    }
                 }
 
                 composable(ROUTE_USERNAME) {
-                    ProfileRoute(
-                        section = ProfileSection.USERNAME,
-                        repository = repository,
-                        serverUrl = authState.session.serverUrl,
-                        sessionKey = sessionKey,
-                        viewModelStoreOwner = activeStoreOwner,
-                        onProfileUpdated = onProfileUpdated,
-                        onPasswordChanged = onPasswordChanged,
-                    )
+                    StandardShellInset {
+                        ProfileRoute(
+                            section = ProfileSection.USERNAME,
+                            repository = repository,
+                            serverUrl = authState.session.serverUrl,
+                            sessionKey = sessionKey,
+                            viewModelStoreOwner = activeStoreOwner,
+                            onProfileUpdated = onProfileUpdated,
+                            onPasswordChanged = onPasswordChanged,
+                        )
+                    }
                 }
 
                 composable(ROUTE_PASSWORD) {
-                    ProfileRoute(
-                        section = ProfileSection.PASSWORD,
-                        repository = repository,
-                        serverUrl = authState.session.serverUrl,
-                        sessionKey = sessionKey,
-                        viewModelStoreOwner = activeStoreOwner,
-                        onProfileUpdated = onProfileUpdated,
-                        onPasswordChanged = onPasswordChanged,
-                    )
+                    StandardShellInset {
+                        ProfileRoute(
+                            section = ProfileSection.PASSWORD,
+                            repository = repository,
+                            serverUrl = authState.session.serverUrl,
+                            sessionKey = sessionKey,
+                            viewModelStoreOwner = activeStoreOwner,
+                            onProfileUpdated = onProfileUpdated,
+                            onPasswordChanged = onPasswordChanged,
+                        )
+                    }
                 }
 
                 if (serverSettings != null) {
                     composable(ROUTE_SERVER) {
-                        ServerSettingsRoute(
-                            support = serverSettings,
-                            switchServer = onSwitchServer,
-                            onClose = { navController.popBackStack() },
-                            recordingInProgress = activeRecording != null,
-                        )
+                        StandardShellInset {
+                            ServerSettingsRoute(
+                                support = serverSettings,
+                                switchServer = onSwitchServer,
+                                onClose = { navController.popBackStack() },
+                                recordingInProgress = anyRecordingActive,
+                            )
+                        }
                     }
                 }
 
@@ -1152,6 +1233,7 @@ fun CompanionShell(
                             accountKey = accountKey,
                             timezone = authState.session.user.timezone,
                             onBack = { navController.popBackStack() },
+                            onActivityUploaded = { syncVm?.requestSync() },
                         )
                     }
                 }
@@ -1162,36 +1244,42 @@ fun CompanionShell(
                         navController.navigate(ROUTE_REPORT) { launchSingleTop = true }
                     }
                     composable(CompanionTab.Health.route) {
-                        DailyHealthRoute(
-                            support = dailyHealthSupport,
-                            accountKey = accountKey,
-                            healthSource = healthDataSource,
-                            onOpenMedications = medications?.let {
-                                { day -> navController.navigate("health/medications?$ARG_MEDICATIONS_DATE=$day") { launchSingleTop = true } }
-                            },
-                            onOpenTrends = {
-                                navController.navigate(ROUTE_TRENDS) { launchSingleTop = true }
-                            },
-                            onOpenReport = openReport,
-                            scrollToTopTrigger = healthScrollToTopTrigger,
-                        )
+                        StandardShellInset {
+                            DailyHealthRoute(
+                                support = dailyHealthSupport,
+                                accountKey = accountKey,
+                                healthSource = healthDataSource,
+                                onOpenMedications = medications?.let {
+                                    { day -> navController.navigate("health/medications?$ARG_MEDICATIONS_DATE=$day") { launchSingleTop = true } }
+                                },
+                                onOpenTrends = {
+                                    navController.navigate(ROUTE_TRENDS) { launchSingleTop = true }
+                                },
+                                onOpenReport = openReport,
+                                scrollToTopTrigger = healthScrollToTopTrigger,
+                            )
+                        }
                     }
                     composable(ROUTE_TRENDS) {
-                        WellbeingTrendsRoute(
-                            remote = dailyHealthSupport.wellbeing,
-                            isOnline = dailyHealthSupport.isOnline,
-                            accountKey = accountKey,
-                            onOpenReport = openReport,
-                        )
+                        StandardShellInset {
+                            WellbeingTrendsRoute(
+                                remote = dailyHealthSupport.wellbeing,
+                                isOnline = dailyHealthSupport.isOnline,
+                                accountKey = accountKey,
+                                onOpenReport = openReport,
+                            )
+                        }
                     }
                     composable(ROUTE_REPORT) {
-                        WellbeingReportRoute(
-                            remote = dailyHealthSupport.wellbeing,
-                            isOnline = dailyHealthSupport.isOnline,
-                            accountKey = accountKey,
-                            accountTimezone = authState.session.user.timezone,
-                            clock = dailyHealthSupport.clock,
-                        )
+                        StandardShellInset {
+                            WellbeingReportRoute(
+                                remote = dailyHealthSupport.wellbeing,
+                                isOnline = dailyHealthSupport.isOnline,
+                                accountKey = accountKey,
+                                accountTimezone = authState.session.user.timezone,
+                                clock = dailyHealthSupport.clock,
+                            )
+                        }
                     }
                     if (medications != null) {
                         composable(
@@ -1206,26 +1294,30 @@ fun CompanionShell(
                             val day = entry.arguments?.getString(ARG_MEDICATIONS_DATE)
                                 ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
                                 ?: LocalDate.now()
-                            MedicationsRoute(
-                                remote = medications,
-                                isOnline = dailyHealthSupport.isOnline,
-                                accountKey = accountKey,
-                                initialDate = day,
-                                accountTimezone = authState.session.user.timezone,
-                                clock = dailyHealthSupport.clock,
-                                onEditorOpenChange = { medicationsEditorOpen = it },
-                                closeEditorTrigger = medicationsCloseEditorTrigger,
-                            )
+                            StandardShellInset {
+                                MedicationsRoute(
+                                    remote = medications,
+                                    isOnline = dailyHealthSupport.isOnline,
+                                    accountKey = accountKey,
+                                    initialDate = day,
+                                    accountTimezone = authState.session.user.timezone,
+                                    clock = dailyHealthSupport.clock,
+                                    onEditorOpenChange = { medicationsEditorOpen = it },
+                                    closeEditorTrigger = medicationsCloseEditorTrigger,
+                                )
+                            }
                         }
                     }
                 } else if (healthDataSource != null) {
                     composable(CompanionTab.Health.route) {
-                        HealthRoute(
-                            source = healthDataSource,
-                            onBack = { navController.popBackStack() },
-                            showBackButton = false,
-                            scrollToTopTrigger = healthScrollToTopTrigger,
-                        )
+                        StandardShellInset {
+                            HealthRoute(
+                                source = healthDataSource,
+                                onBack = { navController.popBackStack() },
+                                showBackButton = false,
+                                scrollToTopTrigger = healthScrollToTopTrigger,
+                            )
+                        }
                     }
                 }
 
@@ -1250,49 +1342,51 @@ fun CompanionShell(
                         if (state.isDeleted) navController.popBackStack()
                     }
                     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { detailVm.refreshShoeBinding() }
-                    ActivityDetailScreen(
-                        state = state,
-                        onBack = { navController.popBackStack() },
-                        onRetryDetail = detailVm::load,
-                        onRetryRoute = detailVm::retryRoute,
-                        showTopBar = false,
-                        isOffline = (syncState?.isOffline == true) || servingCache,
-                        lastSyncLabel = syncState?.let { formatSyncTime(it.lastSuccessAtMs) },
-                        onRetryShoeBinding = detailVm::retryShoeBinding,
-                        onOpenShoePicker = detailVm::loadActiveShoes,
-                        onBindShoe = { shoeId, onDone ->
-                            detailVm.bindShoe(shoeId) { onDone() }
-                        },
-                        onClearShoeSaveError = detailVm::clearShoeSaveError,
-                        onSaveEdit = { payload, onDone ->
-                            detailVm.saveEdit(payload) {
-                                onDone()
-                                dashboardVm.refresh()
-                                activitiesVm.invalidateAndRefresh()
-                                footprintsVm.refresh()
-                                requestSync()
-                            }
-                        },
-                        onClearEditError = detailVm::clearEditError,
-                        onConfirmDelete = { onDone ->
-                            detailVm.deleteActivity {
-                                onDone()
-                                activitiesVm.onActivityRemoved(activityId)
-                                dashboardVm.refresh()
-                                footprintsVm.refresh()
-                                requestSync()
-                            }
-                        },
-                        onClearDeleteError = detailVm::clearDeleteError,
-                        onFullScreenMapChange = { detailFullScreenMap = it },
-                        onHasUnsavedChangesChange = { detailHasUnsavedEdit = it },
-                        externalEditTrigger = detailEditTrigger,
-                        externalDeleteTrigger = detailDeleteTrigger,
-                        externalBackRequestTrigger = detailBackRequestTrigger,
-                        onEditSavedConsumed = detailVm::consumeEditSaved,
-                        onShoeSavedConsumed = detailVm::consumeShoeSaved,
-                        onManageShoes = openShoes,
-                    )
+                    StandardShellInset(enabled = !detailFullScreenMap) {
+                        ActivityDetailScreen(
+                            state = state,
+                            onBack = { navController.popBackStack() },
+                            onRetryDetail = detailVm::load,
+                            onRetryRoute = detailVm::retryRoute,
+                            showTopBar = false,
+                            isOffline = (syncState?.isOffline == true) || servingCache,
+                            lastSyncLabel = syncState?.let { formatSyncTime(it.lastSuccessAtMs) },
+                            onRetryShoeBinding = detailVm::retryShoeBinding,
+                            onOpenShoePicker = detailVm::loadActiveShoes,
+                            onBindShoe = { shoeId, onDone ->
+                                detailVm.bindShoe(shoeId) { onDone() }
+                            },
+                            onClearShoeSaveError = detailVm::clearShoeSaveError,
+                            onSaveEdit = { payload, onDone ->
+                                detailVm.saveEdit(payload) {
+                                    onDone()
+                                    dashboardVm.refresh()
+                                    activitiesVm.invalidateAndRefresh()
+                                    footprintsVm.refresh()
+                                    requestSync()
+                                }
+                            },
+                            onClearEditError = detailVm::clearEditError,
+                            onConfirmDelete = { onDone ->
+                                detailVm.deleteActivity {
+                                    onDone()
+                                    activitiesVm.onActivityRemoved(activityId)
+                                    dashboardVm.refresh()
+                                    footprintsVm.refresh()
+                                    requestSync()
+                                }
+                            },
+                            onClearDeleteError = detailVm::clearDeleteError,
+                            onFullScreenMapChange = { detailFullScreenMap = it },
+                            onHasUnsavedChangesChange = { detailHasUnsavedEdit = it },
+                            externalEditTrigger = detailEditTrigger,
+                            externalDeleteTrigger = detailDeleteTrigger,
+                            externalBackRequestTrigger = detailBackRequestTrigger,
+                            onEditSavedConsumed = detailVm::consumeEditSaved,
+                            onShoeSavedConsumed = detailVm::consumeShoeSaved,
+                            onManageShoes = openShoes,
+                        )
+                    }
                 }
             }
         }
@@ -1304,21 +1398,42 @@ fun CompanionShell(
  * run is saved, and when the earliest backoff is due. Nothing runs once the app leaves the screen.
  */
 @Composable
-private fun RecordingUploadEffects(support: RecordingSupport, accountKey: String) {
+private fun RecordingUploadEffects(
+    support: RecordingSupport,
+    accountKey: String,
+    onUploadSucceeded: () -> Unit = {},
+) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val snapshot by support.controller.state.collectAsStateWithLifecycle()
     val queue by support.uploader.state.collectAsStateWithLifecycle()
+    val treadmillSnapshot = support.treadmill?.controller?.state?.collectAsStateWithLifecycle()?.value
+    val treadmillQueue = support.treadmill?.uploader?.state?.collectAsStateWithLifecycle()?.value
     // Flushes run in the composition's scope, never inside the keyed effects below: a flush changes
     // the queue state those effects are keyed on, and restarting an effect must not cancel the upload
     // it started.
     val flushScope = rememberCoroutineScope()
-    val requestFlush: () -> Unit = { flushScope.launch { support.uploader.flush(accountKey) } }
+    val requestFlush: () -> Unit = {
+        flushScope.launch {
+            val gpxResult = support.uploader.flush(accountKey)
+            val treadmillResult = support.treadmill?.uploader?.flush(accountKey)
+            if (
+                gpxResult == FlushResult.UPLOADED ||
+                gpxResult == FlushResult.PARTIAL ||
+                treadmillResult == FlushResult.UPLOADED ||
+                treadmillResult == FlushResult.PARTIAL
+            ) {
+                onUploadSucceeded()
+            }
+        }
+    }
     LaunchedEffect(support, accountKey, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             // A previous account's unfinished run (its sign-in expired) is parked here, before this
             // account can see the record screen; its GPS and notification stop with it.
             support.controller.bindAccount(accountKey)
             support.uploader.refresh(accountKey)
+            support.treadmill?.controller?.bindAccount(accountKey)
+            support.treadmill?.uploader?.refresh(accountKey)
             requestFlush()
             support.networkAvailable.collect { requestFlush() }
         }
@@ -1327,7 +1442,14 @@ private fun RecordingUploadEffects(support: RecordingSupport, accountKey: String
     LaunchedEffect(savedKey) {
         if (savedKey != null) requestFlush()
     }
-    val nextRetry = queue.takeIf { it.accountKey == accountKey && !it.flushing }?.nextRetryAtMs
+    val savedTreadmillKey = treadmillSnapshot?.lastSaved?.idempotencyKey
+    LaunchedEffect(savedTreadmillKey) {
+        if (savedTreadmillKey != null) requestFlush()
+    }
+    val nextRetry = listOfNotNull(
+        queue.takeIf { it.accountKey == accountKey && !it.flushing }?.nextRetryAtMs,
+        treadmillQueue?.takeIf { it.accountKey == accountKey && !it.flushing }?.nextRetryAtMs,
+    ).minOrNull()
     LaunchedEffect(nextRetry, lifecycle) {
         if (nextRetry == null) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {

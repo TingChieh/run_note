@@ -87,7 +87,7 @@ fun RunNoteTextField(
         leadingIcon = leadingIcon,
         trailingIcon = trailingIcon,
         visualTransformation = visualTransformation,
-        shape = RunNoteTheme.androidShapes.small,
+        shape = RunNoteTheme.androidShapes.medium,
         colors = OutlinedTextFieldDefaults.colors(
             focusedTextColor = scheme.onSurface,
             unfocusedTextColor = scheme.onSurface,

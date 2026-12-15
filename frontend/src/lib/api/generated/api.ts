@@ -10,6 +10,31 @@ export interface ActivityBatchDelete {
   ids: string[];
 }
 
+export interface ActivityCreate {
+  title?: string | null;
+  distance_m: number;
+  timer_seconds?: number | null;
+  elapsed_seconds?: number | null;
+  activity_date?: string | null;
+  timezone?: string | null;
+  started_at?: string | null;
+  ended_at?: string | null;
+  category?: string;
+  notes?: string;
+  tags?: string[];
+  visibility?: 'private' | 'unlisted' | 'public';
+  shoe_id?: string | null;
+  calories_kcal?: number | null;
+  steps?: number | null;
+  avg_heart_rate_bpm?: number | null;
+  max_heart_rate_bpm?: number | null;
+  avg_cadence_spm?: number | null;
+  mode?: 'treadmill' | 'manual';
+  recording_method?: 'timer' | 'quick_log' | null;
+  incline_pct?: number | null;
+  expected_owner_id?: string | null;
+}
+
 export interface ActivityDeleted {
   deleted: true;
 }
@@ -87,6 +112,14 @@ export interface ActivityUpdate {
   category?: string;
   tags?: string[];
   fill_missing_metrics?: ActivityMetricFill | null;
+  distance_m?: number;
+  timer_seconds?: number | null;
+  elapsed_seconds?: number | null;
+  calories_kcal?: number | null;
+  steps?: number | null;
+  avg_heart_rate_bpm?: number | null;
+  max_heart_rate_bpm?: number | null;
+  incline_pct?: number | null;
 }
 
 export interface ActivityUpdateView {
@@ -1861,6 +1894,7 @@ export interface ApiOperations {
   };
   '/api/v1/activities': {
     get: { body: never; response: ActivityList };
+    post: { body: ActivityCreate; response: ActivityView };
   };
   '/api/v1/activities/batch-delete': {
     post: { body: ActivityBatchDelete; response: ActivitiesDeleted };
@@ -2314,6 +2348,7 @@ export const API_OPERATIONS = {
   },
   '/api/v1/activities': {
     get: ['activity_date', 'activity_month', 'category', 'limit', 'offset'],
+    post: [],
   },
   '/api/v1/activities/batch-delete': {
     post: [],

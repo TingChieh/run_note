@@ -80,8 +80,8 @@ fun RunNoteButton(
         horizontal = RunNoteTheme.androidSpacing.space4,
         vertical = RunNoteTheme.androidSpacing.space2,
     )
-    // Editorial Bento: compact 12dp corners; only status pills and the top-bar run pill stay full.
-    val shape = RunNoteTheme.androidShapes.medium
+    // Unified Liquid Bento shape tier: all action buttons use full pill capsules.
+    val shape = RunNoteTheme.androidShapes.full
     val flatElevation = ButtonDefaults.buttonElevation(
         defaultElevation = RunNoteTheme.androidElevation.level0,
         pressedElevation = RunNoteTheme.androidElevation.level0,

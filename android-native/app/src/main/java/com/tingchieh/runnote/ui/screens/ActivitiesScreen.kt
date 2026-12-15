@@ -1,6 +1,7 @@
 package com.tingchieh.runnote.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -26,8 +27,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.shape.ZeroCornerSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -59,11 +58,12 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -93,14 +93,14 @@ import com.tingchieh.runnote.ui.components.RunNoteDivider
 import com.tingchieh.runnote.ui.components.RunNoteEmptyState
 import com.tingchieh.runnote.ui.components.RunNoteErrorState
 import com.tingchieh.runnote.ui.components.RunNoteFilterChip
+import com.tingchieh.runnote.ui.components.RunNoteGlassSegmentBar
 import com.tingchieh.runnote.ui.components.RunNoteInlineBanner
 import com.tingchieh.runnote.ui.components.RunNoteMotionSpecs
+import com.tingchieh.runnote.ui.components.RunNoteSegmentOption
 import com.tingchieh.runnote.ui.components.RunNoteSkeleton
 import com.tingchieh.runnote.ui.components.RunNoteCardDefaults
 import com.tingchieh.runnote.ui.components.RunNoteSheetDefaults
 import com.tingchieh.runnote.ui.components.RunNoteTintedStatusPill
-import com.tingchieh.runnote.ui.glass.GlassRecipe
-import com.tingchieh.runnote.ui.glass.RunNoteGlassSurface
 import com.tingchieh.runnote.ui.navigation.LocalRunNoteWindowWidthClass
 import com.tingchieh.runnote.ui.navigation.RunNoteWindowWidthClass
 import com.tingchieh.runnote.ui.navigation.runNoteScrollBottomPadding
@@ -228,14 +228,24 @@ fun ActivitiesScreen(
                     density.fontScale >= RunNoteTheme.androidTypography.METRIC_MAX_FONT_SCALE
 
             val cardInnerPadding = RunNoteTheme.androidSpacing.space4
-            // Same 12dp corners as RunNoteCardDefaults.shape, typed for per-row corner splitting.
-            val cardShape = RunNoteTheme.androidShapes.medium
             val cardFace = RunNoteCardDefaults.containerColor()
             val cardOutline = scheme.outlineVariant
             val dividerStartInset = if (isCompactHighFontScale) {
                 cardInnerPadding
             } else {
                 cardInnerPadding + RunNoteTheme.dimens.activityRowLeading + RunNoteTheme.androidSpacing.space3
+            }
+
+            val pinnedMonthKey by remember(listState) {
+                derivedStateOf {
+                    val visible = listState.layoutInfo.visibleItemsInfo
+                    val first = visible.firstOrNull() ?: return@derivedStateOf null
+                    val keyStr = first.key as? String ?: return@derivedStateOf null
+                    if (!keyStr.startsWith("month_")) return@derivedStateOf null
+                    val next = visible.getOrNull(1)
+                    val tuckedUnder = next != null && next.offset < first.offset + first.size
+                    if (tuckedUnder) keyStr.removePrefix("month_") else null
+                }
             }
 
             LazyColumn(
@@ -318,6 +328,7 @@ fun ActivitiesScreen(
                                     summaryText = group.summaryText,
                                     stacked = isCompactHighFontScale,
                                     horizontalMargin = horizontalMargin,
+                                    pinned = pinnedMonthKey == group.key,
                                 )
                             }
 
@@ -327,22 +338,6 @@ fun ActivitiesScreen(
                             ) { idx, activity ->
                                 val isFirst = idx == 0
                                 val isLast = idx == group.items.lastIndex
-                                val rowShape = when {
-                                    isFirst && isLast -> cardShape
-                                    isFirst -> RoundedCornerShape(
-                                        topStart = cardShape.topStart,
-                                        topEnd = cardShape.topEnd,
-                                        bottomEnd = ZeroCornerSize,
-                                        bottomStart = ZeroCornerSize,
-                                    )
-                                    isLast -> RoundedCornerShape(
-                                        topStart = ZeroCornerSize,
-                                        topEnd = ZeroCornerSize,
-                                        bottomEnd = cardShape.bottomEnd,
-                                        bottomStart = cardShape.bottomStart,
-                                    )
-                                    else -> RectangleShape
-                                }
                                 CenteredRecordsSlot(
                                     modifier = Modifier.animateItem(
                                         fadeInSpec = if (reduceMotion) null else tween(RunNoteTheme.motion.destinationFadeMs),
@@ -357,15 +352,16 @@ fun ActivitiesScreen(
                                             .let { base ->
                                                 if (isLast) base.padding(bottom = RunNoteTheme.androidSpacing.space3) else base
                                             }
-                                            // Background + drawWithCache outline instead of an asymmetric
-                                            // clip, which Robolectric cannot hit-test reliably.
-                                            .background(cardFace, rowShape)
-                                            .groupedCardOutline(
+                                            // Visual-only clipPath + outline inside drawWithCache so press ripples
+                                            // stay strictly inside the 16dp grouped card corners without using an
+                                            // asymmetric graphicsLayer clip that breaks Robolectric hit-testing.
+                                            .groupedCardFrame(
                                                 isFirst = isFirst,
                                                 isLast = isLast,
-                                                radius = RunNoteAndroidRadius.medium,
+                                                radius = RunNoteAndroidRadius.large,
                                                 stroke = RunNoteTheme.borders.hairline,
-                                                color = cardOutline,
+                                                fillColor = cardFace,
+                                                borderColor = cardOutline,
                                             ),
                                     ) {
                                         if (idx > 0) {
@@ -434,6 +430,12 @@ fun ActivitiesScreen(
     }
 
     if (showMonthPicker) {
+        val monthCounts = remember(state.calendarMonthTotals, monthGroups) {
+            buildMap {
+                monthGroups.forEach { put(it.key, it.items.size) }
+                state.calendarMonthTotals.forEach { (k, summary) -> put(k, summary.count) }
+            }
+        }
         MonthPickerBottomSheet(
             referenceMonth = state.referenceMonth,
             currentSelection = ActivitiesFilterSupport.resolveYearMonth(
@@ -441,6 +443,7 @@ fun ActivitiesScreen(
                 referenceMonth = state.referenceMonth,
             ),
             hasMonthFilter = state.selectedMonth !is ActivitiesMonthFilter.All,
+            monthCounts = monthCounts,
             onPickMonth = { picked ->
                 showMonthPicker = false
                 onSelectMonth(ActivitiesMonthFilter.Picked(picked))
@@ -587,79 +590,80 @@ private fun StickyMonthHeader(
     summaryText: String,
     stacked: Boolean,
     horizontalMargin: Dp,
+    pinned: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
-    Box(
+    val dividerAlpha by animateFloatAsState(
+        targetValue = if (pinned) 1f else 0f,
+        animationSpec = tween(durationMillis = RunNoteTheme.motion.chartSelectionMs),
+        label = "month_header_divider_alpha",
+    )
+
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(scheme.surface.copy(alpha = 0.86f))
-            .padding(
-                top = RunNoteTheme.androidSpacing.space2,
-                bottom = RunNoteTheme.androidSpacing.space2,
-            )
+            .background(scheme.surface)
             .testTag("month_header_$key"),
     ) {
         CenteredRecordsSlot {
-            RunNoteGlassSurface(
-                recipe = GlassRecipe.Chrome,
-                shape = RunNoteTheme.androidShapes.medium,
-                baseColor = RunNoteCardDefaults.containerColor(),
-                shadowElevation = RunNoteTheme.androidElevation.level1,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = horizontalMargin),
-            ) {
-                if (stacked) {
-                    Column(
+            if (stacked) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = horizontalMargin,
+                            end = horizontalMargin,
+                            top = RunNoteTheme.androidSpacing.space3,
+                            bottom = RunNoteTheme.androidSpacing.space2,
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = scheme.primary,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                    Text(
+                        text = summaryText,
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = horizontalMargin,
+                            end = horizontalMargin,
+                            top = RunNoteTheme.androidSpacing.space3,
+                            bottom = RunNoteTheme.androidSpacing.space2,
+                        ),
+                    horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = scheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(
-                                horizontal = RunNoteTheme.androidSpacing.space3,
-                                vertical = RunNoteTheme.androidSpacing.space2,
-                            ),
-                        verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
-                    ) {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = scheme.primary,
-                            modifier = Modifier.semantics { heading() },
-                        )
-                        Text(
-                            text = summaryText,
-                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                            color = scheme.onSurfaceVariant,
-                        )
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(
-                                horizontal = RunNoteTheme.androidSpacing.space3,
-                                vertical = RunNoteTheme.androidSpacing.space2,
-                            ),
-                        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = scheme.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .weight(1f)
-                                .semantics { heading() },
-                        )
-                        RunNoteTintedStatusPill(
-                            text = summaryText,
-                            tone = scheme.primary,
-                        )
-                    }
+                            .weight(1f)
+                            .semantics { heading() },
+                    )
+                    RunNoteTintedStatusPill(
+                        text = summaryText,
+                        tone = scheme.primary,
+                    )
                 }
             }
         }
+        HorizontalDivider(
+            thickness = RunNoteTheme.borders.hairline,
+            color = scheme.outlineVariant.copy(alpha = dividerAlpha),
+        )
     }
 }
 
@@ -848,6 +852,13 @@ private fun ActivitiesFilterBottomSheet(
     }
 }
 
+private enum class MonthFilterSegment {
+    All,
+    Current,
+    Last,
+    Picked,
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ActivitiesFilterSheetContent(
@@ -908,7 +919,7 @@ internal fun ActivitiesFilterSheetContent(
                 .testTag("filter_sheet_scroll_body"),
             verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space4),
         ) {
-            // Month filter group
+            // Month filter group — real AGSL Liquid Glass segmented bar matching the bottom nav optics
             Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2)) {
                 Text(
                     text = "月份",
@@ -916,35 +927,34 @@ internal fun ActivitiesFilterSheetContent(
                     color = scheme.primary,
                     modifier = Modifier.semantics { heading() },
                 )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
-                    verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
-                ) {
-                    RunNoteFilterChip(
-                        label = "全部",
-                        selected = state.selectedMonth is ActivitiesMonthFilter.All,
-                        onClick = { onSelectMonth(ActivitiesMonthFilter.All) },
-                        modifier = Modifier.testTag("filter_sheet_month_all"),
-                    )
-                    RunNoteFilterChip(
-                        label = "本月",
-                        selected = state.selectedMonth is ActivitiesMonthFilter.CurrentMonth,
-                        onClick = { onSelectMonth(ActivitiesMonthFilter.CurrentMonth) },
-                        modifier = Modifier.testTag("filter_sheet_month_current"),
-                    )
-                    RunNoteFilterChip(
-                        label = "上月",
-                        selected = state.selectedMonth is ActivitiesMonthFilter.LastMonth,
-                        onClick = { onSelectMonth(ActivitiesMonthFilter.LastMonth) },
-                        modifier = Modifier.testTag("filter_sheet_month_last"),
-                    )
-                    RunNoteFilterChip(
-                        label = ActivitiesFilterSupport.formatPickedChipLabel(state.selectedMonth),
-                        selected = state.selectedMonth is ActivitiesMonthFilter.Picked,
-                        onClick = onOpenMonthPicker,
-                        modifier = Modifier.testTag("filter_sheet_month_pick"),
+                val selectedSegment = when (state.selectedMonth) {
+                    ActivitiesMonthFilter.All -> MonthFilterSegment.All
+                    ActivitiesMonthFilter.CurrentMonth -> MonthFilterSegment.Current
+                    ActivitiesMonthFilter.LastMonth -> MonthFilterSegment.Last
+                    is ActivitiesMonthFilter.Picked -> MonthFilterSegment.Picked
+                }
+                val pickedLabel = ActivitiesFilterSupport.formatPickedChipLabel(state.selectedMonth)
+                val monthOptions = remember(pickedLabel) {
+                    listOf(
+                        RunNoteSegmentOption(MonthFilterSegment.All, "全部", testTag = "filter_sheet_month_all"),
+                        RunNoteSegmentOption(MonthFilterSegment.Current, "本月", testTag = "filter_sheet_month_current"),
+                        RunNoteSegmentOption(MonthFilterSegment.Last, "上月", testTag = "filter_sheet_month_last"),
+                        RunNoteSegmentOption(MonthFilterSegment.Picked, pickedLabel, testTag = "filter_sheet_month_pick"),
                     )
                 }
+                RunNoteGlassSegmentBar(
+                    options = monthOptions,
+                    selectedValue = selectedSegment,
+                    onSelect = { segment ->
+                        when (segment) {
+                            MonthFilterSegment.All -> onSelectMonth(ActivitiesMonthFilter.All)
+                            MonthFilterSegment.Current -> onSelectMonth(ActivitiesMonthFilter.CurrentMonth)
+                            MonthFilterSegment.Last -> onSelectMonth(ActivitiesMonthFilter.LastMonth)
+                            MonthFilterSegment.Picked -> onOpenMonthPicker()
+                        }
+                    },
+                    surroundingColor = RunNoteSheetDefaults.containerColor(),
+                )
             }
 
             // Category filter group
@@ -1003,11 +1013,11 @@ private fun MonthPickerBottomSheet(
     referenceMonth: YearMonth,
     currentSelection: YearMonth?,
     hasMonthFilter: Boolean,
+    monthCounts: Map<String, Int> = emptyMap(),
     onPickMonth: (YearMonth) -> Unit,
     onClearMonth: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val scheme = MaterialTheme.colorScheme
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(
@@ -1022,6 +1032,7 @@ private fun MonthPickerBottomSheet(
             referenceMonth = referenceMonth,
             currentSelection = currentSelection,
             hasMonthFilter = hasMonthFilter,
+            monthCounts = monthCounts,
             onPickMonth = onPickMonth,
             onClearMonth = onClearMonth,
         )
@@ -1036,8 +1047,10 @@ internal fun MonthPickerSheetContent(
     onPickMonth: (YearMonth) -> Unit,
     onClearMonth: () -> Unit,
     modifier: Modifier = Modifier,
+    monthCounts: Map<String, Int> = emptyMap(),
 ) {
     val scheme = MaterialTheme.colorScheme
+    val fixed = RunNoteTheme.fixed
     val density = LocalDensity.current
     val columns = if (density.fontScale >= RunNoteTheme.androidTypography.METRIC_MAX_FONT_SCALE) 3 else 4
     val rows = 12 / columns
@@ -1061,7 +1074,7 @@ internal fun MonthPickerSheetContent(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(bottom = RunNoteTheme.androidSpacing.space3),
+                .padding(bottom = RunNoteTheme.androidSpacing.space4),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1080,10 +1093,16 @@ internal fun MonthPickerSheetContent(
                     emphasis = RunNoteButtonEmphasis.Text,
                     modifier = Modifier.testTag("month_picker_clear"),
                 )
+            } else if (pickerYear != referenceMonth.year) {
+                RunNoteButton(
+                    text = "回到今年",
+                    onClick = { pickerYear = referenceMonth.year },
+                    emphasis = RunNoteButtonEmphasis.Text,
+                )
             }
         }
 
-        // Scrollable year stepper + months grid
+        // Scrollable year pill + editorial 3x4 months grid
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1092,49 +1111,59 @@ internal fun MonthPickerSheetContent(
                 .testTag("month_picker_scroll_body"),
             verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space4),
         ) {
-            // Year stepper
-            Row(
+            // Unified flat tonal year selector capsule
+            Surface(
+                shape = RunNoteTheme.androidShapes.full,
+                color = RunNoteCardDefaults.wellColor(),
+                tonalElevation = RunNoteTheme.androidElevation.level0,
+                shadowElevation = RunNoteTheme.androidElevation.level0,
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(
-                    onClick = { pickerYear = (pickerYear - 1).coerceAtLeast(ActivitiesFilterSupport.MIN_YEAR) },
-                    enabled = pickerYear > ActivitiesFilterSupport.MIN_YEAR,
+                Row(
                     modifier = Modifier
-                        .defaultMinSize(
-                            minWidth = RunNoteTheme.dimens.touchMin,
-                            minHeight = RunNoteTheme.dimens.touchMin,
-                        )
-                        .testTag("month_picker_prev_year"),
+                        .fillMaxWidth()
+                        .padding(horizontal = RunNoteTheme.androidSpacing.space1),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_rn_chevron_left),
-                        contentDescription = "上一年",
-                        modifier = Modifier.size(RunNoteTheme.dimens.navigationIconSize),
-                    )
-                }
-                Text(
-                    text = "$pickerYear 年",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = scheme.onSurface,
-                    modifier = Modifier.testTag("month_picker_year"),
-                )
-                IconButton(
-                    onClick = { pickerYear = (pickerYear + 1).coerceAtMost(ActivitiesFilterSupport.MAX_YEAR) },
-                    enabled = pickerYear < ActivitiesFilterSupport.MAX_YEAR,
-                    modifier = Modifier
-                        .defaultMinSize(
-                            minWidth = RunNoteTheme.dimens.touchMin,
-                            minHeight = RunNoteTheme.dimens.touchMin,
+                    IconButton(
+                        onClick = { pickerYear = (pickerYear - 1).coerceAtLeast(ActivitiesFilterSupport.MIN_YEAR) },
+                        enabled = pickerYear > ActivitiesFilterSupport.MIN_YEAR,
+                        modifier = Modifier
+                            .defaultMinSize(
+                                minWidth = RunNoteTheme.dimens.touchMin,
+                                minHeight = RunNoteTheme.dimens.touchMin,
+                            )
+                            .testTag("month_picker_prev_year"),
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_rn_chevron_left),
+                            contentDescription = "上一年",
+                            modifier = Modifier.size(RunNoteTheme.iconSizes.nav),
                         )
-                        .testTag("month_picker_next_year"),
-                ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_rn_chevron_right),
-                        contentDescription = "下一年",
-                        modifier = Modifier.size(RunNoteTheme.dimens.navigationIconSize),
+                    }
+                    Text(
+                        text = "$pickerYear 年",
+                        style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                        color = scheme.onSurface,
+                        modifier = Modifier.testTag("month_picker_year"),
                     )
+                    IconButton(
+                        onClick = { pickerYear = (pickerYear + 1).coerceAtMost(ActivitiesFilterSupport.MAX_YEAR) },
+                        enabled = pickerYear < ActivitiesFilterSupport.MAX_YEAR,
+                        modifier = Modifier
+                            .defaultMinSize(
+                                minWidth = RunNoteTheme.dimens.touchMin,
+                                minHeight = RunNoteTheme.dimens.touchMin,
+                            )
+                            .testTag("month_picker_next_year"),
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_rn_chevron_right),
+                            contentDescription = "下一年",
+                            modifier = Modifier.size(RunNoteTheme.iconSizes.nav),
+                        )
+                    }
                 }
             }
 
@@ -1148,44 +1177,95 @@ internal fun MonthPickerSheetContent(
                         for (colIdx in 0 until columns) {
                             val month = rowIdx * columns + colIdx + 1
                             val candidate = YearMonth.of(pickerYear, month)
+                            val key = "%04d-%02d".format(pickerYear, month)
+                            val runCount = monthCounts[key] ?: 0
                             val isSelected = currentSelection == candidate
+                            val isCurrentMonth = candidate == referenceMonth
+                            val isFuture = candidate.isAfter(referenceMonth)
+                            val tileContainer = when {
+                                isSelected -> scheme.primary
+                                runCount > 0 || isCurrentMonth -> RunNoteCardDefaults.containerColor()
+                                else -> RunNoteCardDefaults.wellColor()
+                            }
+                            val tileContent = when {
+                                isSelected -> scheme.onPrimary
+                                isCurrentMonth -> scheme.primary
+                                isFuture -> scheme.onSurfaceVariant.copy(alpha = 0.65f)
+                                runCount > 0 -> scheme.onSurface
+                                else -> scheme.onSurfaceVariant
+                            }
+                            val tileBorder = when {
+                                isSelected -> null
+                                isCurrentMonth -> BorderStroke(
+                                    RunNoteTheme.borders.hairline,
+                                    scheme.primary.copy(alpha = 0.55f),
+                                )
+                                runCount > 0 -> BorderStroke(
+                                    RunNoteTheme.borders.hairline,
+                                    scheme.outlineVariant,
+                                )
+                                else -> null
+                            }
                             Surface(
                                 selected = isSelected,
                                 onClick = { onPickMonth(candidate) },
                                 shape = RunNoteTheme.androidShapes.medium,
-                                color = if (isSelected) scheme.secondaryContainer else scheme.surfaceContainerHigh,
-                                contentColor = if (isSelected) scheme.onSecondaryContainer else scheme.onSurface,
+                                color = tileContainer,
+                                contentColor = tileContent,
                                 tonalElevation = RunNoteTheme.androidElevation.level0,
                                 shadowElevation = RunNoteTheme.androidElevation.level0,
-                                border = if (isSelected) {
-                                    BorderStroke(RunNoteTheme.borders.hairline, scheme.primary)
-                                } else {
-                                    null
-                                },
+                                border = tileBorder,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .defaultMinSize(minHeight = RunNoteTheme.dimens.touchMin)
+                                    .defaultMinSize(minHeight = RunNoteTheme.dimens.listItemHeight1)
                                     .semantics {
                                         role = Role.Button
                                         selected = isSelected
                                     }
                                     .testTag("month_picker_month_$month"),
                             ) {
-                                Box(
+                                Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(vertical = RunNoteTheme.androidSpacing.space2),
-                                    contentAlignment = Alignment.Center,
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(
+                                        RunNoteTheme.borders.rule,
+                                        Alignment.CenterVertically,
+                                    ),
                                 ) {
                                     Text(
                                         text = "${month}月",
-                                        style = if (isSelected) {
-                                            MaterialTheme.typography.titleSmall
+                                        style = if (isSelected || isCurrentMonth || runCount > 0) {
+                                            MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum")
                                         } else {
-                                            MaterialTheme.typography.labelLarge
+                                            MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum")
                                         },
                                         maxLines = 1,
                                     )
+                                    if (runCount > 0) {
+                                        Text(
+                                            text = "${runCount}次",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                            color = if (isSelected) {
+                                                scheme.onPrimary.copy(alpha = 0.88f)
+                                            } else {
+                                                fixed.dataPrimary
+                                            },
+                                            maxLines = 1,
+                                        )
+                                    } else if (isCurrentMonth) {
+                                        Text(
+                                            text = "本月",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (isSelected) {
+                                                scheme.onPrimary.copy(alpha = 0.88f)
+                                            } else {
+                                                scheme.primary
+                                            },
+                                            maxLines = 1,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1239,25 +1319,68 @@ private fun buildMonthGroups(
 }
 
 /**
- * Continuous 1dp outline for a month card rendered one LazyColumn row at a time: the first row
- * draws the top edge with rounded corners, the last row the bottom edge, every row both sides.
+ * Continuous 1dp outline, background fill, and draw-time corner clipping for a month card rendered
+ * one LazyColumn row at a time: the first row clips and draws rounded top corners, the last row
+ * rounded bottom corners, single-row cards all four corners, and middle rows side hairlines.
+ * Clipping at draw time via [clipPath] keeps press ripples strictly inside the card corners while
+ * avoiding asymmetric [Modifier.clip] hit-test issues in Robolectric.
  */
-private fun Modifier.groupedCardOutline(
+private fun Modifier.groupedCardFrame(
     isFirst: Boolean,
     isLast: Boolean,
     radius: Dp,
     stroke: Dp,
-    color: Color,
+    fillColor: Color,
+    borderColor: Color,
 ): Modifier = drawWithCache {
     val strokePx = stroke.toPx()
     val half = strokePx / 2f
-    val r = (radius.toPx() - half).coerceAtLeast(0f)
+    val outerR = radius.toPx()
+    val r = (outerR - half).coerceAtLeast(0f)
     val left = half
     val right = size.width - half
     val top = half
     val bottom = size.height - half
     val style = Stroke(width = strokePx)
-    val path = when {
+    val fillClipPath = when {
+        isFirst && isLast -> Path().apply {
+            addRoundRect(
+                RoundRect(
+                    left = 0f,
+                    top = 0f,
+                    right = size.width,
+                    bottom = size.height,
+                    cornerRadius = CornerRadius(outerR, outerR),
+                ),
+            )
+        }
+        isFirst -> Path().apply {
+            addRoundRect(
+                RoundRect(
+                    left = 0f,
+                    top = 0f,
+                    right = size.width,
+                    bottom = size.height,
+                    topLeftCornerRadius = CornerRadius(outerR, outerR),
+                    topRightCornerRadius = CornerRadius(outerR, outerR),
+                ),
+            )
+        }
+        isLast -> Path().apply {
+            addRoundRect(
+                RoundRect(
+                    left = 0f,
+                    top = 0f,
+                    right = size.width,
+                    bottom = size.height,
+                    bottomLeftCornerRadius = CornerRadius(outerR, outerR),
+                    bottomRightCornerRadius = CornerRadius(outerR, outerR),
+                ),
+            )
+        }
+        else -> null
+    }
+    val borderPath = when {
         isFirst && isLast -> null
         isFirst -> Path().apply {
             moveTo(left, size.height)
@@ -1277,19 +1400,28 @@ private fun Modifier.groupedCardOutline(
         }
         else -> null
     }
-    onDrawBehind {
+    onDrawWithContent {
+        if (fillClipPath != null) {
+            clipPath(fillClipPath) {
+                drawRect(color = fillColor)
+                this@onDrawWithContent.drawContent()
+            }
+        } else {
+            drawRect(color = fillColor)
+            drawContent()
+        }
         when {
             isFirst && isLast -> drawRoundRect(
-                color = color,
+                color = borderColor,
                 topLeft = Offset(left, top),
                 size = Size(right - left, bottom - top),
                 cornerRadius = CornerRadius(r, r),
                 style = style,
             )
-            path != null -> drawPath(path, color = color, style = style)
+            borderPath != null -> drawPath(borderPath, color = borderColor, style = style)
             else -> {
-                drawLine(color, Offset(left, 0f), Offset(left, size.height), strokePx)
-                drawLine(color, Offset(right, 0f), Offset(right, size.height), strokePx)
+                drawLine(borderColor, Offset(left, 0f), Offset(left, size.height), strokePx)
+                drawLine(borderColor, Offset(right, 0f), Offset(right, size.height), strokePx)
             }
         }
     }

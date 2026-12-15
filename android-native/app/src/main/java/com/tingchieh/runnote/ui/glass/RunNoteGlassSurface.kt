@@ -63,7 +63,12 @@ fun RunNoteGlassSurface(
     val isDark = RunNoteTheme.isDark
     val tier = RunNoteTheme.glassTier
     val glassTokens = RunNoteTheme.glass
-    val spec = recipe.resolveSpec(darkTheme = isDark, tier = tier)
+    val backdropState = LocalGlassBackdropState.current
+    val useBackdropPass = tier.usesLiveBackdrop && backdropState != null
+    // Without an ancestor RunNoteGlassBackdropHost, live refraction has no opaque backdrop layer to
+    // cover the container elevation shadow, so degrade cleanly to SpecularFallback opacity.
+    val specTier = if (tier.usesLiveBackdrop && backdropState == null) GlassTier.SpecularFallback else tier
+    val spec = recipe.resolveSpec(darkTheme = isDark, tier = specTier)
     val strength = opticalStrength.coerceIn(0f, 1.35f)
     val alphaScale = opticalStrength.coerceIn(0f, 1f)
 
@@ -74,7 +79,6 @@ fun RunNoteGlassSurface(
     }
     val resolvedContent = contentColor ?: MaterialTheme.colorScheme.onSurface
     val resolvedBorder = borderColor ?: MaterialTheme.colorScheme.outlineVariant
-    val backdropState = LocalGlassBackdropState.current
     val density = LocalDensity.current
     val shaderHandle = remember { GlassShaderHandle() }
 
@@ -120,16 +124,16 @@ fun RunNoteGlassSurface(
         }
     }
 
-    val specularBrush = remember(isDark, tier, recipe, alphaScale) {
+    val specularBrush = remember(isDark, tier, useBackdropPass, recipe, alphaScale) {
         if (tier == GlassTier.Solid) {
             null
         } else {
-            // Keep overlay sheen whisper-thin on FullOptical because AGSL already renders the
-            // physically accurate -120° double-rim specular light.
+            // Keep overlay sheen whisper-thin on FullOptical when live AGSL is active because
+            // AGSL already renders the physically accurate -120° double-rim specular light.
             val scale = when {
-                recipe == GlassRecipe.Loupe && tier == GlassTier.FullOptical -> 0.30f * alphaScale
+                recipe == GlassRecipe.Loupe && useBackdropPass && tier == GlassTier.FullOptical -> 0.30f * alphaScale
                 recipe == GlassRecipe.Loupe -> alphaScale
-                tier == GlassTier.FullOptical -> 0.45f
+                useBackdropPass && tier == GlassTier.FullOptical -> 0.45f
                 else -> 1.0f
             }
             val peak = (if (isDark) glassTokens.specularPeakAlphaDark else glassTokens.specularPeakAlphaLight) * scale
@@ -144,8 +148,6 @@ fun RunNoteGlassSurface(
             )
         }
     }
-
-    val useBackdropPass = tier.usesLiveBackdrop && backdropState != null
 
     val renderEffect = if (
         useBackdropPass &&

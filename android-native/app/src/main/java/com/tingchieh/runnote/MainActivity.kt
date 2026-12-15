@@ -20,8 +20,10 @@ import com.tingchieh.runnote.data.CachingCompanionRepository
 import com.tingchieh.runnote.health.HealthConnectDataSource
 import com.tingchieh.runnote.recording.PlatformLocationSource
 import com.tingchieh.runnote.recording.RecordingUploader
+import com.tingchieh.runnote.recording.TreadmillUploader
 import com.tingchieh.runnote.sync.isNetworkAvailable
 import com.tingchieh.runnote.ui.recording.RecordingSupport
+import com.tingchieh.runnote.ui.recording.TreadmillSupport
 import com.tingchieh.runnote.ui.server.ServerSettingsSupport
 import com.tingchieh.runnote.sync.ActivitySyncEngine
 import com.tingchieh.runnote.sync.networkAvailableEvents
@@ -85,6 +87,7 @@ class MainActivity : ComponentActivity() {
                     onSessionUpdated = authViewModel::onSessionUpdated,
                     onSessionExpired = authViewModel::onSessionExpired,
                     uploadApi = app.recordingUploadApi,
+                    treadmillUploadApi = app.treadmillUploadApi,
                     wellbeingApi = app.wellbeingApi,
                     healthSyncApi = app.healthSyncApi,
                     medicationApi = app.medicationApi,
@@ -106,6 +109,17 @@ class MainActivity : ComponentActivity() {
                     device = location,
                     isOnline = { isNetworkAvailable(app) },
                     networkAvailable = networkAvailableEvents(app),
+                    treadmill = TreadmillSupport(
+                        controller = app.treadmillController,
+                        uploader = TreadmillUploader(
+                            store = app.treadmillStore,
+                            source = remote,
+                            isOnline = { isNetworkAvailable(app) },
+                        ),
+                    ),
+                    loadActiveShoes = {
+                        runCatching { repository.getActiveShoes(limit = 50).items }.getOrDefault(emptyList())
+                    },
                 )
                 val daily = DailyHealthSupport(
                     wellbeing = remote,

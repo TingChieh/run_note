@@ -260,6 +260,9 @@ object CompanionFormatters {
         "speed_jump_count" to "异常速度断点",
         "valid_point_count" to "有效轨迹点",
         "derived_segment_count" to "有效轨迹段",
+        "mode" to "记录模式",
+        "recording_method" to "录入方式",
+        "incline_pct" to "坡度（%）",
     )
 
     private val QUALITY_VALUE_LABELS: Map<String, String> = mapOf(
@@ -268,5 +271,9 @@ object CompanionFormatters {
         "device" to "设备汇总",
         "route" to "轨迹计算",
         "track_timestamps" to "轨迹时间差",
+        "treadmill" to "室内跑步机",
+        "manual" to "手动记录",
+        "timer" to "实时计时",
+        "quick_log" to "跑后补录",
     )
 }
