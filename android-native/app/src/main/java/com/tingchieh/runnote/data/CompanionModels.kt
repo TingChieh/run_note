@@ -165,10 +165,19 @@ data class ActivityItem(
     val allowSharedRoute: Boolean,
     val hasRoute: Boolean,
     val createdAt: String,
+    val activityMode: String? = null,
+    val recordingMethod: String? = null,
+    val inclinePct: Double? = null,
 ) {
     /** Mirrors Web `activityDuration`: prefer timer_seconds when present, else elapsed_seconds. */
     val primaryDurationSeconds: Double?
         get() = timerSeconds ?: elapsedSeconds
+
+    val isTreadmill: Boolean
+        get() = !hasRoute && (activityMode == "treadmill" || category == "跑步机")
+
+    val isManualEditable: Boolean
+        get() = !hasRoute && metricsVersion == "manual-v1"
 }
 
 data class ActivityUpdatePayload(
@@ -177,9 +186,23 @@ data class ActivityUpdatePayload(
     val category: String? = null,
     val tags: List<String>? = null,
     val visibility: ActivityVisibility? = null,
+    val distanceM: Double? = null,
+    val timerSeconds: Double? = null,
+    val elapsedSeconds: Double? = null,
+    val inclinePct: Double? = null,
+    val clearInclinePct: Boolean = false,
 ) {
     val isEmpty: Boolean
-        get() = title == null && notes == null && category == null && tags == null && visibility == null
+        get() = title == null &&
+            notes == null &&
+            category == null &&
+            tags == null &&
+            visibility == null &&
+            distanceM == null &&
+            timerSeconds == null &&
+            elapsedSeconds == null &&
+            inclinePct == null &&
+            !clearInclinePct
 }
 
 @Serializable

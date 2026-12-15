@@ -358,7 +358,7 @@ private fun GoalPresetChip(
         onClick = onClick,
         enabled = enabled,
         interactionSource = interactionSource,
-        shape = RunNoteTheme.androidShapes.medium,
+        shape = RunNoteTheme.androidShapes.full,
         color = bg,
         contentColor = textColor,
         border = BorderStroke(RunNoteTheme.borders.hairline, border),

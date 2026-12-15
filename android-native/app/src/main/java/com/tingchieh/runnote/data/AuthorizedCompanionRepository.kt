@@ -9,11 +9,14 @@ import com.tingchieh.runnote.healthsync.HealthDailyAggregate
 import com.tingchieh.runnote.healthsync.HealthSyncApi
 import com.tingchieh.runnote.healthsync.HealthSyncSettings
 import com.tingchieh.runnote.healthsync.HealthSyncUploadResult
+import com.tingchieh.runnote.recording.ManualActivityDraft
 import com.tingchieh.runnote.recording.RecordingUploadApi
 import com.tingchieh.runnote.recording.RecordingUploadException
 import com.tingchieh.runnote.recording.RecordingUploadRequest
 import com.tingchieh.runnote.recording.RecordingUploadResult
 import com.tingchieh.runnote.recording.RecordingUploadSource
+import com.tingchieh.runnote.recording.TreadmillUploadApi
+import com.tingchieh.runnote.recording.TreadmillUploadSource
 import com.tingchieh.runnote.wellbeing.BatchDosePayload
 import com.tingchieh.runnote.wellbeing.BatchDoseResult
 import com.tingchieh.runnote.wellbeing.Dose
@@ -97,10 +100,11 @@ class AuthorizedCompanionRepository(
     private val onSessionExpired: (Long, String) -> Unit = { _, _ -> },
     private val syncApi: ActivitySyncApi? = api as? ActivitySyncApi,
     private val uploadApi: RecordingUploadApi? = null,
+    private val treadmillUploadApi: TreadmillUploadApi? = null,
     private val wellbeingApi: WellbeingApi? = null,
     private val healthSyncApi: HealthSyncApi? = null,
     private val medicationApi: MedicationApi? = null,
-) : CompanionRepository, ActivitySyncSource, RecordingUploadSource, WellbeingRemote, HealthSyncRemote, MedicationRemote {
+) : CompanionRepository, ActivitySyncSource, RecordingUploadSource, TreadmillUploadSource, WellbeingRemote, HealthSyncRemote, MedicationRemote {
 
     /**
      * The one write this client makes. The session is checked against the recording's account on
@@ -119,6 +123,22 @@ class AuthorizedCompanionRepository(
                 accessToken = session.accessToken,
                 expectedOwnerId = session.user.id,
                 request = request,
+            )
+        }
+    }
+
+    override suspend fun createManualActivity(
+        accountKey: String,
+        draft: ManualActivityDraft,
+    ): RecordingUploadResult {
+        val upload = requireNotNull(treadmillUploadApi) { "This repository has no manual activity upload client" }
+        return withAuthorizedSession { session ->
+            if (accountKeyOf(session) != accountKey) throw RecordingUploadException.AccountMismatch()
+            upload.createManualActivity(
+                serverUrl = session.serverUrl,
+                accessToken = session.accessToken,
+                expectedOwnerId = session.user.id,
+                draft = draft,
             )
         }
     }

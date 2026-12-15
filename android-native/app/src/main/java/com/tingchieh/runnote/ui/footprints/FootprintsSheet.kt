@@ -106,7 +106,7 @@ private fun SummaryFigure(
     val scheme = MaterialTheme.colorScheme
     val reduceMotion = RunNoteTheme.reduceMotion
     Surface(
-        shape = RunNoteTheme.androidShapes.small,
+        shape = RunNoteTheme.androidShapes.medium,
         color = RunNoteCardDefaults.wellColor(),
     ) {
         Column(

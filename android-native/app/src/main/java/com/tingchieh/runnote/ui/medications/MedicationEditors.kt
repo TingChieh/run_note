@@ -284,7 +284,7 @@ private fun MedicineEditor(state: MedicationsUiState, editor: MedicationEditor.E
                         selected = true,
                         onClick = { actions.onRemoveSideEffect(effect) },
                         enabled = enabled,
-                        shape = RunNoteTheme.androidShapes.small,
+                        shape = RunNoteTheme.androidShapes.full,
                         label = { Text(text = effect, style = MaterialTheme.typography.titleSmall) },
                         trailingIcon = {
                             Icon(

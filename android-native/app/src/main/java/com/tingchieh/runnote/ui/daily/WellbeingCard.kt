@@ -275,7 +275,7 @@ private fun StatusChip(status: WellbeingStatusLabel, modifier: Modifier = Modifi
         StatusTone.Error -> fixed.errorContainer to fixed.onErrorContainer
     }
     Surface(
-        shape = RunNoteTheme.androidShapes.small,
+        shape = RunNoteTheme.androidShapes.full,
         color = container,
         contentColor = content,
         modifier = modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
@@ -285,7 +285,7 @@ private fun StatusChip(status: WellbeingStatusLabel, modifier: Modifier = Modifi
             style = MaterialTheme.typography.labelMedium,
             maxLines = 1,
             modifier = Modifier.padding(
-                horizontal = RunNoteTheme.androidSpacing.space2,
+                horizontal = RunNoteTheme.androidSpacing.space3,
                 vertical = RunNoteTheme.androidSpacing.space1,
             ),
         )
@@ -401,7 +401,7 @@ private fun WellbeingSummary(
         val suggestion = sleepHint?.let(::healthSleepSuggestion)?.takeIf { !it.matches(state.form) }
         if (suggestion != null) {
             Surface(
-                shape = RunNoteTheme.androidShapes.small,
+                shape = RunNoteTheme.androidShapes.medium,
                 color = RunNoteCardDefaults.wellColor(),
                 contentColor = scheme.onSurface,
                 modifier = Modifier
@@ -482,7 +482,7 @@ private fun SummaryMatrix(items: List<WellbeingSummaryItem>) {
 private fun SummaryCell(item: WellbeingSummaryItem, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     Surface(
-        shape = RunNoteTheme.androidShapes.small,
+        shape = RunNoteTheme.androidShapes.medium,
         color = RunNoteCardDefaults.wellColor(),
         modifier = modifier
             .testTag("wellbeing_summary_${item.key}")
@@ -877,7 +877,7 @@ private fun HealthSleepFillStrip(
     val stacked = LocalDensity.current.fontScale >= RunNoteTheme.androidTypography.METRIC_MAX_FONT_SCALE
 
     Surface(
-        shape = RunNoteTheme.androidShapes.small,
+        shape = RunNoteTheme.androidShapes.medium,
         color = RunNoteCardDefaults.wellColor(),
         contentColor = scheme.onSurface,
         modifier = Modifier

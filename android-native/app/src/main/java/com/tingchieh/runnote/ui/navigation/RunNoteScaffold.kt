@@ -29,8 +29,10 @@ import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -78,6 +80,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -138,6 +142,7 @@ import com.tingchieh.runnote.ui.glass.RunNoteGlassBackdropHost
 import com.tingchieh.runnote.ui.glass.RunNoteGlassSurface
 import com.tingchieh.runnote.ui.glass.resolveSpec
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
+import com.tingchieh.runnote.ui.theme.generated.RunNoteAndroidRadius
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -180,6 +185,14 @@ val LocalRunNoteCompactFabVisible = staticCompositionLocalOf { false }
  * cleanly above the dock while mid-scroll content glides underneath the frosted glass.
  */
 val LocalRunNoteFloatingDockInset = staticCompositionLocalOf { Dp(0f) }
+
+/**
+ * Latest [Scaffold] content padding observed while a shell top bar was mounted. Edge-to-edge
+ * hosts (such as [CompanionShell]'s `NavHost`, which mixes barred tabs and full-screen routes
+ * like Footprints) apply this per barred destination so exiting screens stay locked below the
+ * status/top bar instead of jumping upward during transitions to edge-to-edge routes.
+ */
+val LocalRunNoteStandardContentPadding = compositionLocalOf { PaddingValues() }
 
 /**
  * Bottom content padding for scrollable screens hosted inside [RunNoteScaffold], reserving
@@ -370,6 +383,18 @@ fun RunNoteScaffold(
                     } else {
                         Modifier.fillMaxSize()
                     }
+                    val showTopBar = topBar != null && !fullScreenContent
+                    var lastTopBarConfig by remember { mutableStateOf(topBar) }
+                    if (topBar != null) {
+                        lastTopBarConfig = topBar
+                    }
+                    val lastStandardPadding = remember { mutableStateOf<PaddingValues?>(null) }
+                    val topBarFadeSpec = if (RunNoteTheme.reduceMotion) {
+                        EnterTransition.None to ExitTransition.None
+                    } else {
+                        fadeIn(tween(RunNoteTheme.motion.chartSelectionMs)) to
+                            fadeOut(tween(RunNoteTheme.motion.chartSelectionMs))
+                    }
                     RunNoteGlassBackdropHost(
                         modifier = Modifier
                             .weight(1f)
@@ -381,31 +406,53 @@ fun RunNoteScaffold(
                                 containerColor = MaterialTheme.colorScheme.surface,
                                 contentWindowInsets = scaffoldContentInsets,
                                 topBar = {
-                                    if (topBar != null && !fullScreenContent) {
-                                        RunNoteTopAppBar(
-                                            config = topBar,
-                                            windowInsets = topBarInsets,
-                                            scrollBehavior = scrollBehavior,
-                                            startRun = topBarStartRun,
-                                            roomy = roomyTopBar,
-                                        )
+                                    androidx.compose.animation.AnimatedVisibility(
+                                        visible = showTopBar,
+                                        enter = topBarFadeSpec.first,
+                                        exit = topBarFadeSpec.second,
+                                    ) {
+                                        val activeConfig = topBar ?: lastTopBarConfig
+                                        if (activeConfig != null) {
+                                            RunNoteTopAppBar(
+                                                config = activeConfig,
+                                                windowInsets = topBarInsets,
+                                                scrollBehavior = scrollBehavior,
+                                                startRun = topBarStartRun,
+                                                roomy = roomyTopBar,
+                                            )
+                                        }
                                     }
                                 },
                             ) { innerPadding ->
-                                // Edge-to-edge pages draw under the system bars and apply the insets
-                                // themselves; Compact top-level tabs extend behind the floating glass
-                                // dock so scrolled cards blur & refract beneath it.
-                                Box(
-                                    modifier = if (edgeToEdgeContent) {
-                                        Modifier.fillMaxSize()
-                                    } else {
-                                        Modifier
-                                            .fillMaxSize()
-                                            .padding(innerPadding)
-                                            .consumeWindowInsets(innerPadding)
-                                    },
-                                ) {
-                                    movableContent()
+                                // Freeze the last padding observed while a top bar was mounted so
+                                // exiting barred routes never jump into the status bar during the
+                                // transition to an edge-to-edge or full-screen destination.
+                                val standardPadding = if (showTopBar) {
+                                    innerPadding
+                                } else {
+                                    lastStandardPadding.value ?: innerPadding
+                                }
+                                SideEffect {
+                                    if (showTopBar) {
+                                        lastStandardPadding.value = innerPadding
+                                    }
+                                }
+                                CompositionLocalProvider(LocalRunNoteStandardContentPadding provides standardPadding) {
+                                    // Edge-to-edge pages draw under the system bars and apply the insets
+                                    // themselves; Compact top-level tabs extend behind the floating glass
+                                    // dock so scrolled cards blur & refract beneath it.
+                                    Box(
+                                        modifier = if (edgeToEdgeContent) {
+                                            Modifier.fillMaxSize()
+                                        } else {
+                                            Modifier
+                                                .fillMaxSize()
+                                                .padding(innerPadding)
+                                                .consumeWindowInsets(innerPadding)
+                                        },
+                                    ) {
+                                        movableContent()
+                                    }
                                 }
                             }
                         },
@@ -597,23 +644,16 @@ private fun RunNoteTopAppBar(
             navigationIcon = {
                 val onBack = config.onNavigateBack
                 if (onBack != null) {
-                    IconButton(
+                    RunNoteTopBarGlassIconButton(
+                        iconRes = R.drawable.ic_rn_chevron_left,
+                        contentDescription = "返回",
                         onClick = onBack,
                         modifier = Modifier
-                            .defaultMinSize(
-                                minWidth = RunNoteTheme.dimens.touchMin,
-                                minHeight = RunNoteTheme.dimens.touchMin,
-                            )
+                            .padding(start = RunNoteTheme.androidSpacing.space1)
                             .let { base ->
                                 if (config.navigationBackTag != null) base.testTag(config.navigationBackTag) else base
                             },
-                    ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_rn_chevron_left),
-                            contentDescription = "返回",
-                            modifier = Modifier.size(RunNoteTheme.dimens.navigationIconSize),
-                        )
-                    }
+                    )
                 }
             },
             actions = {
@@ -653,6 +693,9 @@ private fun RunNoteTopAppBar(
                             Spacer(modifier = Modifier.width(RunNoteTheme.androidSpacing.space2))
                         }
                     }
+                }
+                if (startRun == null && (config.actions.isNotEmpty() || config.overflowMenu != null)) {
+                    Spacer(modifier = Modifier.width(RunNoteTheme.androidSpacing.space1))
                 }
             },
             windowInsets = windowInsets,
@@ -703,7 +746,7 @@ private fun TopBarActionIcon(action: RunNoteTopBarAction, contentDescription: St
         painter = painterResource(id = action.iconRes),
         contentDescription = contentDescription,
         tint = LocalContentColor.current,
-        modifier = Modifier.size(RunNoteTheme.dimens.navigationIconSize),
+        modifier = Modifier.size(RunNoteTheme.iconSizes.nav),
     )
 }
 
@@ -715,40 +758,122 @@ private fun TopBarActionBadge(action: RunNoteTopBarAction) {
     )
 }
 
+/**
+ * 48dp touch node hosting a crisp flat 36dp tonal capsule or circle for top-bar actions
+ * and toolbar buttons. Uses borderless Editorial Bento tonal fill (no fake glass shadows over
+ * solid paper) with full 48dp touch bounds, elastic press scale, and shape-clipped ripple.
+ */
+@Composable
+private fun TopBarTonalPillTarget(
+    onClick: () -> Unit,
+    enabled: Boolean,
+    containerColor: Color,
+    contentColor: Color,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val shape = RunNoteTheme.androidShapes.full
+    val resolvedContent = if (enabled) contentColor else contentColor.copy(alpha = 0.38f)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .defaultMinSize(minWidth = RunNoteTheme.dimens.touchMin, minHeight = RunNoteTheme.dimens.touchMin)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            ),
+    ) {
+        Surface(
+            shape = shape,
+            color = containerColor,
+            contentColor = resolvedContent,
+            tonalElevation = RunNoteTheme.androidElevation.level0,
+            shadowElevation = RunNoteTheme.androidElevation.level0,
+            modifier = Modifier
+                .runNotePressScale(interactionSource = interactionSource, enabled = enabled, pressedScale = 0.94f),
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(shape)
+                    .indication(interactionSource, ripple()),
+                contentAlignment = Alignment.Center,
+                content = content,
+            )
+        }
+    }
+}
+
+/** Circular 36dp flat tonal top-bar icon button inside a 48dp touch target. */
+@Composable
+fun RunNoteTopBarGlassIconButton(
+    @DrawableRes iconRes: Int,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    emphasized: Boolean = false,
+    tint: Color? = null,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val containerColor = if (emphasized) scheme.primaryContainer else RunNoteCardDefaults.wellColor()
+    val contentColor = tint ?: if (emphasized) scheme.onPrimaryContainer else scheme.onSurface
+    TopBarTonalPillTarget(
+        onClick = onClick,
+        enabled = enabled,
+        containerColor = containerColor,
+        contentColor = contentColor,
+        modifier = modifier.semantics { this.contentDescription = contentDescription },
+    ) {
+        Box(
+            modifier = Modifier.size(RunNoteTheme.dimens.topBarPillHeight),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(id = iconRes),
+                contentDescription = null,
+                tint = LocalContentColor.current,
+                modifier = Modifier.size(RunNoteTheme.iconSizes.nav),
+            )
+        }
+    }
+}
+
 @Composable
 private fun TopBarIconAction(action: RunNoteTopBarAction) {
+    val scheme = MaterialTheme.colorScheme
+    val containerColor = if (action.emphasized) scheme.primaryContainer else RunNoteCardDefaults.wellColor()
     val baseContent = action.tint ?: if (action.emphasized) {
-        MaterialTheme.colorScheme.primary
+        scheme.onPrimaryContainer
     } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
+        scheme.onSurface
     }
-    IconButton(
+    TopBarTonalPillTarget(
         onClick = action.onClick,
         enabled = action.enabled,
-        colors = IconButtonDefaults.iconButtonColors(
-            contentColor = baseContent,
-            disabledContentColor = baseContent.copy(alpha = 0.38f),
-        ),
+        containerColor = containerColor,
+        contentColor = baseContent,
         modifier = Modifier
-            .defaultMinSize(
-                minWidth = RunNoteTheme.dimens.touchMin,
-                minHeight = RunNoteTheme.dimens.touchMin,
-            )
-            .let { base ->
-                if (action.liveRegion != null) {
-                    base.semantics { liveRegion = action.liveRegion }
-                } else {
-                    base
-                }
+            .semantics {
+                contentDescription = action.contentDescription
+                action.liveRegion?.let { liveRegion = it }
             }
             .testTag(action.testTag),
     ) {
-        if (action.showBadge) {
-            BadgedBox(badge = { TopBarActionBadge(action) }) {
-                TopBarActionIcon(action, action.contentDescription)
+        Box(
+            modifier = Modifier.size(RunNoteTheme.dimens.topBarPillHeight),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (action.showBadge) {
+                BadgedBox(badge = { TopBarActionBadge(action) }) {
+                    TopBarActionIcon(action, null)
+                }
+            } else {
+                TopBarActionIcon(action, null)
             }
-        } else {
-            TopBarActionIcon(action, action.contentDescription)
         }
     }
 }
@@ -766,6 +891,7 @@ private fun TopBarPillTarget(
     contentColor: Color,
     border: BorderStroke?,
     modifier: Modifier = Modifier,
+    shadowElevation: Dp = RunNoteTheme.androidElevation.level0,
     content: @Composable () -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -785,33 +911,34 @@ private fun TopBarPillTarget(
             shape = shape,
             color = color,
             contentColor = contentColor,
+            shadowElevation = shadowElevation,
             border = border,
             modifier = Modifier
-                .runNotePressScale(interactionSource = interactionSource, enabled = enabled, pressedScale = 0.95f)
-                .clip(shape)
-                .indication(interactionSource, ripple()),
-            content = content,
-        )
+                .runNotePressScale(interactionSource = interactionSource, enabled = enabled, pressedScale = 0.94f),
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(shape)
+                    .indication(interactionSource, ripple()),
+                contentAlignment = Alignment.Center,
+            ) {
+                content()
+            }
+        }
     }
 }
 
-/** Compact outlined text button (36dp visual, 48dp touch) used for plain-language bar actions. */
+/** Crisp flat tonal pill button (36dp visual, 48dp touch) used for plain-language bar actions. */
 @Composable
 private fun TopBarLabeledAction(action: RunNoteTopBarAction, label: String) {
     val scheme = MaterialTheme.colorScheme
-    val container = if (action.emphasized) scheme.primaryContainer else Color.Transparent
+    val containerColor = if (action.emphasized) scheme.primaryContainer else RunNoteCardDefaults.wellColor()
     val content = action.tint ?: if (action.emphasized) scheme.onPrimaryContainer else scheme.onSurface
-    TopBarPillTarget(
+    TopBarTonalPillTarget(
         onClick = action.onClick,
         enabled = action.enabled,
-        shape = RunNoteTheme.androidShapes.small,
-        color = container,
+        containerColor = containerColor,
         contentColor = content,
-        border = if (action.emphasized) {
-            null
-        } else {
-            BorderStroke(RunNoteTheme.borders.hairline, scheme.outline)
-        },
         modifier = Modifier
             .padding(horizontal = RunNoteTheme.androidSpacing.space1)
             .semantics {
@@ -825,16 +952,18 @@ private fun TopBarLabeledAction(action: RunNoteTopBarAction, label: String) {
                 .height(RunNoteTheme.dimens.topBarPillHeight)
                 .padding(horizontal = RunNoteTheme.androidSpacing.space3),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1),
+            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space1 + RunNoteTheme.borders.rule),
         ) {
             Icon(
                 painter = painterResource(id = action.iconRes),
                 contentDescription = null,
-                modifier = Modifier.size(RunNoteTheme.iconSizes.control),
+                tint = LocalContentColor.current,
+                modifier = Modifier.size(RunNoteTheme.iconSizes.stepper),
             )
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
+                color = LocalContentColor.current,
                 maxLines = 1,
                 modifier = Modifier.clearAndSetSemantics {},
             )
@@ -879,6 +1008,7 @@ private fun TopBarStartRunPill(state: RunNotePrimaryFabState.StartRun, showLabel
         color = scheme.primary,
         contentColor = scheme.onPrimary,
         border = rimBorder,
+        shadowElevation = RunNoteTheme.androidElevation.level0,
         modifier = Modifier
             .padding(start = RunNoteTheme.androidSpacing.space1)
             .semantics { contentDescription = "开跑" }
@@ -1502,9 +1632,9 @@ private fun RunNoteGlassSnackbarHost(
     ) { data ->
         RunNoteGlassSurface(
             recipe = GlassRecipe.Chrome,
-            shape = RunNoteTheme.androidShapes.medium,
+            shape = RunNoteTheme.androidShapes.large,
             shadowElevation = RunNoteTheme.androidElevation.level3,
-            cornerRadiusHint = RunNoteTheme.androidSpacing.space3,
+            cornerRadiusHint = RunNoteAndroidRadius.large,
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = RunNoteTheme.dimens.contentMaxWidthSingle),

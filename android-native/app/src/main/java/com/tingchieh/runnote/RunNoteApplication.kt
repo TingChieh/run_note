@@ -11,9 +11,12 @@ import com.tingchieh.runnote.cache.PrivateHealthLocalStore
 import com.tingchieh.runnote.data.OkHttpCompanionApi
 import com.tingchieh.runnote.healthsync.OkHttpHealthSyncApi
 import com.tingchieh.runnote.recording.OkHttpRecordingUploadApi
+import com.tingchieh.runnote.recording.OkHttpTreadmillUploadApi
 import com.tingchieh.runnote.recording.RecordingController
 import com.tingchieh.runnote.recording.RecordingStateDatabase
 import com.tingchieh.runnote.recording.RecordingStore
+import com.tingchieh.runnote.recording.TreadmillController
+import com.tingchieh.runnote.recording.TreadmillStore
 import com.tingchieh.runnote.server.OkHttpServerHealthChecker
 import com.tingchieh.runnote.server.ServerConfigStore
 import com.tingchieh.runnote.server.ServerHealthChecker
@@ -124,6 +127,15 @@ class RunNoteApplication : Application() {
 
     val recordingUploadApi: OkHttpRecordingUploadApi by lazy {
         OkHttpRecordingUploadApi(httpClient = sharedHttpClient)
+    }
+
+    /** Indoor treadmill sessions, preferences and manual upload queue (outside RecordingDatabase v1). */
+    val treadmillStore: TreadmillStore by lazy { TreadmillStore.open(this) }
+
+    val treadmillController: TreadmillController by lazy { TreadmillController(treadmillStore) }
+
+    val treadmillUploadApi: OkHttpTreadmillUploadApi by lazy {
+        OkHttpTreadmillUploadApi(httpClient = sharedHttpClient)
     }
 
     val wellbeingApi: OkHttpWellbeingApi by lazy { OkHttpWellbeingApi(httpClient = sharedHttpClient) }

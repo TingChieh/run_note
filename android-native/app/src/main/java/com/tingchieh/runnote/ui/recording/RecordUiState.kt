@@ -1,5 +1,6 @@
 package com.tingchieh.runnote.ui.recording
 
+import com.tingchieh.runnote.data.ShoeItem
 import com.tingchieh.runnote.recording.DeviceLocationStatus
 import com.tingchieh.runnote.recording.FinishOutcome
 import com.tingchieh.runnote.recording.GpsSignal
@@ -10,10 +11,20 @@ import com.tingchieh.runnote.recording.RecordingPhase
 import com.tingchieh.runnote.recording.RecordingSession
 import com.tingchieh.runnote.recording.RecordingSnapshot
 import com.tingchieh.runnote.recording.RecordingUploader
+import com.tingchieh.runnote.recording.TreadmillController
+import com.tingchieh.runnote.recording.TreadmillSession
+import com.tingchieh.runnote.recording.TreadmillSnapshot
+import com.tingchieh.runnote.recording.TreadmillUploader
 import com.tingchieh.runnote.recording.UploadItem
 import com.tingchieh.runnote.recording.UploadQueueState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+
+/** Optional indoor treadmill engine and manual-activity upload queue attached to [RecordingSupport]. */
+class TreadmillSupport(
+    val controller: TreadmillController,
+    val uploader: TreadmillUploader,
+)
 
 /** What the shell needs for recording: the process-wide engine and the account's upload queue. */
 class RecordingSupport(
@@ -24,6 +35,8 @@ class RecordingSupport(
     val networkAvailable: Flow<Unit> = emptyFlow(),
     /** Wall clock used to schedule upload retries; must match the uploader's clock. */
     val wallClock: () -> Long = System::currentTimeMillis,
+    val treadmill: TreadmillSupport? = null,
+    val loadActiveShoes: (suspend () -> List<ShoeItem>)? = null,
 )
 
 /** Permission and device facts, read on every resume and after each permission result. */
@@ -98,4 +111,8 @@ fun recordUiStateOf(
 
 /** Shell strip "● 记录中 · 3.42 km": only for this account's live or paused session. */
 fun activeSessionFor(snapshot: RecordingSnapshot, accountKey: String): RecordingSession? =
+    snapshot.session?.takeIf { it.accountKey == accountKey && it.isActive }
+
+/** Shell strip "● 跑步机 · 12:34": only for this account's active or paused treadmill session. */
+fun activeTreadmillSessionFor(snapshot: TreadmillSnapshot, accountKey: String): TreadmillSession? =
     snapshot.session?.takeIf { it.accountKey == accountKey && it.isActive }

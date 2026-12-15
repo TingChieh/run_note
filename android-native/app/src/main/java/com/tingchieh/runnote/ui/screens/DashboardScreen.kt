@@ -86,7 +86,6 @@ import com.tingchieh.runnote.data.CompanionFormatters
 import com.tingchieh.runnote.data.ProvinceSummaryData
 import com.tingchieh.runnote.data.StreaksData
 import com.tingchieh.runnote.data.SummaryData
-import com.tingchieh.runnote.data.TemporalQuality
 import com.tingchieh.runnote.health.HealthMetric
 import com.tingchieh.runnote.ui.companion.DashboardUiState
 import com.tingchieh.runnote.ui.companion.Loadable
@@ -630,7 +629,7 @@ private fun WeekMetricColumn(
     val scheme = MaterialTheme.colorScheme
     val spoken = CompanionFormatters.talkBackMetric(label, value, unit)
     Surface(
-        shape = RunNoteTheme.androidShapes.small,
+        shape = RunNoteTheme.androidShapes.medium,
         color = RunNoteCardDefaults.wellColor(),
         modifier = modifier.clearAndSetSemantics { contentDescription = spoken },
     ) {
@@ -857,18 +856,18 @@ private fun SevenDayBarsContent(
             )
             // Fixed yellow legend badge with text label so color is never the sole cue.
             Surface(
-                shape = RunNoteTheme.androidShapes.small,
+                shape = RunNoteTheme.androidShapes.full,
                 color = fixed.dataHighlightContainer,
                 contentColor = fixed.onDataHighlightContainer,
                 modifier = Modifier.testTag("today_7day_today_legend"),
             ) {
                 Text(
                     text = "今天",
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelMedium,
                     maxLines = 1,
                     softWrap = false,
                     modifier = Modifier.padding(
-                        horizontal = RunNoteTheme.androidSpacing.space2,
+                        horizontal = RunNoteTheme.androidSpacing.space3,
                         vertical = RunNoteTheme.androidSpacing.space1,
                     ),
                 )
@@ -1501,7 +1500,6 @@ private fun TodayActivityRow(
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val fixed = RunNoteTheme.fixed
     val density = LocalDensity.current
     val cappedMetricDensity = Density(
         density = density.density,
@@ -1512,7 +1510,6 @@ private fun TodayActivityRow(
     val distanceVal = CompanionFormatters.formatDistanceValue(activity.distanceM)
     val durationVal = CompanionFormatters.formatDuration(activity.primaryDurationSeconds)
     val paceVal = CompanionFormatters.formatPace(activity.avgPaceSecondsPerKm)
-    val hasQualityWarning = activity.temporalQuality != TemporalQuality.COMPLETE || activity.qualityWarnings.isNotEmpty()
 
     val spokenRow = buildString {
         append(activity.activityDate)
@@ -1525,7 +1522,6 @@ private fun TodayActivityRow(
         append(CompanionFormatters.talkBackMetric("用时", durationVal))
         append("，")
         append(CompanionFormatters.talkBackMetric("配速", CompanionFormatters.formatPaceValue(activity.avgPaceSecondsPerKm), "每公里"))
-        if (hasQualityWarning) append("，含数据质量提示")
     }
 
     val metaParts = buildList {
@@ -1610,14 +1606,6 @@ private fun TodayActivityRow(
                                 painter = painterResource(id = R.drawable.ic_rn_route),
                                 contentDescription = null,
                                 tint = scheme.onSurfaceVariant,
-                                modifier = Modifier.size(RunNoteTheme.iconSizes.stepper),
-                            )
-                        }
-                        if (hasQualityWarning) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_rn_warning),
-                                contentDescription = null,
-                                tint = fixed.warning,
                                 modifier = Modifier.size(RunNoteTheme.iconSizes.stepper),
                             )
                         }

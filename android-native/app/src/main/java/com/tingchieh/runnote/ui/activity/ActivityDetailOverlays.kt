@@ -59,6 +59,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import com.tingchieh.runnote.R
@@ -310,6 +311,63 @@ internal fun ActivityEditFormContent(
                 imeAction = ImeAction.Next,
                 modifier = Modifier.testTag("activity_edit_title_input"),
             )
+
+            // Manual / treadmill editable metrics (only for manual GPS-less runs)
+            if (form.metricsEditable && activity.isManualEditable) {
+                Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space3)) {
+                    Text(
+                        text = "运动指标",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = scheme.primary,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                    RunNoteTextField(
+                        value = form.distanceKmInput,
+                        onValueChange = { onFormChange(form.copy(distanceKmInput = it)) },
+                        label = "距离（km）",
+                        enabled = !isSaving,
+                        errorText = if (attemptedSubmit) validation.distanceError else null,
+                        keyboardType = KeyboardType.Decimal,
+                        imeAction = ImeAction.Next,
+                        modifier = Modifier.testTag("activity_edit_distance_input"),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
+                    ) {
+                        RunNoteTextField(
+                            value = form.durationMinutesInput,
+                            onValueChange = { onFormChange(form.copy(durationMinutesInput = it.filter(Char::isDigit))) },
+                            label = "用时（分）",
+                            enabled = !isSaving,
+                            errorText = if (attemptedSubmit) validation.durationError else null,
+                            keyboardType = KeyboardType.Number,
+                            imeAction = ImeAction.Next,
+                            modifier = Modifier.weight(1f).testTag("activity_edit_duration_min_input"),
+                        )
+                        RunNoteTextField(
+                            value = form.durationSecondsInput,
+                            onValueChange = { onFormChange(form.copy(durationSecondsInput = it.filter(Char::isDigit).take(2))) },
+                            label = "秒（0–59）",
+                            enabled = !isSaving,
+                            keyboardType = KeyboardType.Number,
+                            imeAction = ImeAction.Next,
+                            modifier = Modifier.weight(1f).testTag("activity_edit_duration_sec_input"),
+                        )
+                    }
+                    RunNoteTextField(
+                        value = form.inclineInput,
+                        onValueChange = { onFormChange(form.copy(inclineInput = it)) },
+                        label = "坡度（%，选填）",
+                        enabled = !isSaving,
+                        placeholder = "例如 1.0",
+                        errorText = if (attemptedSubmit) validation.inclineError else null,
+                        keyboardType = KeyboardType.Decimal,
+                        imeAction = ImeAction.Next,
+                        modifier = Modifier.testTag("activity_edit_incline_input"),
+                    )
+                }
+            }
 
             // Category + suggestion chips
             Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2)) {

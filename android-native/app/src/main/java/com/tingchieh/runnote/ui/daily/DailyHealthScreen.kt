@@ -304,7 +304,7 @@ private fun QuickEntryTile(
                 Box(
                     modifier = Modifier
                         .size(RunNoteTheme.androidSpacing.space8)
-                        .background(badgeBg, RunNoteTheme.androidShapes.small)
+                        .background(badgeBg, RunNoteTheme.androidShapes.full)
                         .clearAndSetSemantics {},
                     contentAlignment = Alignment.Center,
                 ) {

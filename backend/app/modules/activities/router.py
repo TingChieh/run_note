@@ -2,7 +2,7 @@ from datetime import date, datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_identity, get_read_identity, get_session, require_write
@@ -11,6 +11,7 @@ from app.modules.activities import service
 from app.modules.activities.schema import (
     ActivitiesDeleted,
     ActivityBatchDelete,
+    ActivityCreate,
     ActivityDeleted,
     ActivityList,
     ActivitySyncView,
@@ -54,6 +55,29 @@ def listing(
         include_health_fills=True,
     )
     db.commit()
+    return envelope(request, data)
+
+
+@router.post("", status_code=201, response_model=ApiResponse[ActivityView])
+def create_activity(
+    payload: ActivityCreate,
+    request: Request,
+    response: Response,
+    identity: Annotated[tuple, Depends(require_write)],
+    db: Annotated[Session, Depends(get_session)],
+    idempotency_key: Annotated[UUID | None, Header()] = None,
+):
+    """Create a manual/treadmill activity without GPS; `Idempotency-Key` replays return 200."""
+    data, replayed = service.create_activity(
+        db,
+        identity[1].id,
+        payload,
+        request.app.state.clock(),
+        idempotency_key=idempotency_key,
+    )
+    db.commit()
+    if replayed:
+        response.status_code = 200
     return envelope(request, data)
 
 

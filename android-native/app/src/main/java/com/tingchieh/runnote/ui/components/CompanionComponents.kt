@@ -56,7 +56,6 @@ import com.tingchieh.runnote.R
 import com.tingchieh.runnote.data.ActivityItem
 import com.tingchieh.runnote.data.ActivityVisibility
 import com.tingchieh.runnote.data.CompanionFormatters
-import com.tingchieh.runnote.data.TemporalQuality
 import com.tingchieh.runnote.data.TrendBucket
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 
@@ -510,8 +509,6 @@ fun ActivityListRow(
     val paceVal = CompanionFormatters.formatPaceValue(activity.avgPaceSecondsPerKm)
     val paceDisplay = CompanionFormatters.formatPace(activity.avgPaceSecondsPerKm)
     val startTime = CompanionFormatters.formatStartTime(activity.startedAt, activity.timezone)
-    val hasQualityWarning =
-        activity.temporalQuality != TemporalQuality.COMPLETE || activity.qualityWarnings.isNotEmpty()
     val nonPrivateVisibility = activity.visibility.takeIf { it != ActivityVisibility.PRIVATE }
 
     val spokenRow = buildString {
@@ -532,18 +529,6 @@ fun ActivityListRow(
         append(CompanionFormatters.talkBackMetric("配速", paceVal, "每公里"))
         if (activity.hasRoute) {
             append("，含路线轨迹")
-        }
-        if (hasQualityWarning) {
-            val detail = if (activity.temporalQuality != TemporalQuality.COMPLETE) {
-                CompanionFormatters.qualityLabel(activity.temporalQuality)
-            } else {
-                activity.qualityWarnings.firstOrNull()?.let { CompanionFormatters.warningLabel(it) }
-            }
-            append("，数据质量提示")
-            if (!detail.isNullOrBlank()) {
-                append("：")
-                append(detail)
-            }
         }
         if (nonPrivateVisibility != null) {
             append("，可见性：")
@@ -618,7 +603,6 @@ fun ActivityListRow(
                     ActivityStatusIcons(
                         activityId = activity.id,
                         hasRoute = activity.hasRoute,
-                        hasQualityWarning = hasQualityWarning,
                         visibilityIconRes = visibilityIconRes,
                     )
                 }
@@ -652,7 +636,7 @@ fun ActivityListRow(
                     Column(
                         modifier = Modifier
                             .size(RunNoteTheme.dimens.activityRowLeading)
-                            .clip(RunNoteTheme.androidShapes.small)
+                            .clip(RunNoteTheme.androidShapes.medium)
                             .background(RunNoteCardDefaults.wellColor()),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
@@ -739,7 +723,7 @@ fun ActivityListRow(
                         if (activity.category.isNotBlank()) {
                             Box(
                                 modifier = Modifier
-                                    .clip(RunNoteTheme.androidShapes.small)
+                                    .clip(RunNoteTheme.androidShapes.full)
                                     .background(RunNoteCardDefaults.wellColor())
                                     .padding(
                                         horizontal = RunNoteTheme.androidSpacing.space2,
@@ -758,7 +742,6 @@ fun ActivityListRow(
                         ActivityStatusIcons(
                             activityId = activity.id,
                             hasRoute = activity.hasRoute,
-                            hasQualityWarning = hasQualityWarning,
                             visibilityIconRes = visibilityIconRes,
                         )
                     }
@@ -772,12 +755,10 @@ fun ActivityListRow(
 private fun ActivityStatusIcons(
     activityId: String,
     hasRoute: Boolean,
-    hasQualityWarning: Boolean,
     visibilityIconRes: Int?,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val fixed = RunNoteTheme.fixed
-    if (!hasRoute && !hasQualityWarning && visibilityIconRes == null) return
+    if (!hasRoute && visibilityIconRes == null) return
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
@@ -790,16 +771,6 @@ private fun ActivityStatusIcons(
                 modifier = Modifier
                     .size(RunNoteTheme.iconSizes.stepper)
                     .testTag("activity_route_icon_$activityId"),
-            )
-        }
-        if (hasQualityWarning) {
-            Icon(
-                painter = painterResource(id = R.drawable.ic_rn_warning),
-                contentDescription = null,
-                tint = fixed.warning,
-                modifier = Modifier
-                    .size(RunNoteTheme.iconSizes.stepper)
-                    .testTag("activity_quality_warning_$activityId"),
             )
         }
         if (visibilityIconRes != null) {

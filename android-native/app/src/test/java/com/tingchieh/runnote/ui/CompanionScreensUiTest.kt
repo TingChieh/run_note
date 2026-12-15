@@ -104,6 +104,7 @@ import com.tingchieh.runnote.ui.screens.DashboardScreen
 import com.tingchieh.runnote.ui.screens.FootprintsScreen
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -1272,14 +1273,14 @@ class CompanionScreensUiTest {
         composeRule.onNodeWithText("排序", substring = true).assertDoesNotExist()
         composeRule.onNodeWithText("需核对", substring = true).assertDoesNotExist()
 
-        // Visibility icon shown only for non-private; route & quality warning icons present on row 1
+        // Visibility icon shown only for non-private; route icon present on row 1, no quality warning triangle
         composeRule.onNodeWithTag("activity_route_icon_$sampleId1", useUnmergedTree = true).assertExists()
-        composeRule.onNodeWithTag("activity_quality_warning_$sampleId1", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("activity_quality_warning_$sampleId1", useUnmergedTree = true).assertDoesNotExist()
         composeRule.onNodeWithTag("activity_visibility_icon_$sampleId1", useUnmergedTree = true).assertExists()
         composeRule.onNodeWithTag("activity_visibility_icon_$sampleId2", useUnmergedTree = true).assertDoesNotExist()
         composeRule.onNodeWithTag("activity_route_icon_$sampleId2", useUnmergedTree = true).assertDoesNotExist()
 
-        // TalkBack description includes date, title, distance, duration, pace, quality warning
+        // TalkBack description includes date, title, distance, duration, pace (without quality warning noise)
         val row1Node = composeRule.onNodeWithTag("activity_row_$sampleId1").fetchSemanticsNode()
         val desc = row1Node.config[SemanticsProperties.ContentDescription].joinToString(" ")
         assertTrue("TalkBack must include date: $desc", desc.contains("2026-10-13"))
@@ -1287,7 +1288,7 @@ class CompanionScreensUiTest {
         assertTrue("TalkBack must include distance: $desc", desc.contains("5.1 公里"))
         assertTrue("TalkBack must include duration: $desc", desc.contains("30:00"))
         assertTrue("TalkBack must include pace: $desc", desc.contains("5:53 每公里"))
-        assertTrue("TalkBack must include quality warning: $desc", desc.contains("数据质量提示"))
+        assertFalse("TalkBack should not include quality warning noise: $desc", desc.contains("数据质量提示"))
 
         // Filters are chosen in the sheet behind the top-bar action
         composeRule.runOnIdle { sheetOpen = true }

@@ -1,31 +1,40 @@
 import base64
+import hashlib
 import json
 from calendar import monthrange
 from datetime import date, datetime
 from decimal import Decimal
 from itertools import groupby
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import and_, func, or_, select, text, update
 
 from app.core.errors import ApiError
 from app.modules.activities.model import Activity, ActivityHealthFill
 from app.modules.activities.schema import (
+    MANUAL_EDITABLE_METRIC_FIELDS,
+    ActivityCreate,
     ActivityList,
     ActivitySyncItem,
     ActivitySyncView,
     ActivityUpdateView,
     ActivityView,
     quantize_activity_distance,
+    quantize_activity_seconds,
+    quantize_incline_pct,
 )
 from app.modules.gpx.model import ActivitySegment
 from app.modules.gpx.queries import replay_points
 from app.modules.gpx.replay import ReplayPoint, build_replay
 from app.modules.health_sync.service import require_health_sync_enabled_locked
 from app.modules.sharing.model import ActivityShareLink
+from app.modules.shoes.model import Shoe
+from app.modules.statistics.service import pace_seconds_per_km
 from app.modules.users.model import User
 
 MAX_SYNC_ACTIVE_IDS = 5000
+MANUAL_METRICS_VERSION = "manual-v1"
 
 
 def _overlay_health_fill(fields: dict, activity: Activity, has_route: bool, health_fill) -> None:
@@ -43,10 +52,52 @@ def _overlay_health_fill(fields: dict, activity: Activity, has_route: bool, heal
             fields[name] = getattr(health_fill, name)
 
 
+def _public_quality_summary(raw) -> dict:
+    """Strip underscore-prefixed internal bookkeeping keys before exposing to clients."""
+    if not isinstance(raw, dict):
+        return {}
+    return {k: v for k, v in raw.items() if not str(k).startswith("_")}
+
+
+def _compute_manual_pace(duration: Decimal | None, distance: Decimal) -> Decimal | None:
+    if duration is None or duration <= 0 or distance <= 0:
+        return None
+    pace = pace_seconds_per_km(duration, distance)
+    if pace < Decimal("0.001") or pace >= Decimal("1000000000"):
+        return None
+    return pace
+
+
+def _default_manual_title(mode: str, reference: datetime, timezone: str) -> str:
+    local_hour = reference.astimezone(ZoneInfo(timezone)).hour
+    if 5 <= local_hour < 11:
+        period = "晨间"
+    elif 11 <= local_hour < 14:
+        period = "午间"
+    elif 14 <= local_hour < 18:
+        period = "午后"
+    elif 18 <= local_hour < 22:
+        period = "晚间"
+    else:
+        period = "夜间"
+    return f"{period}跑步机" if mode == "treadmill" else f"{period}跑步"
+
+
+def _manual_payload_hash(payload: ActivityCreate) -> str:
+    canonical = json.dumps(
+        payload.model_dump(mode="json", exclude={"expected_owner_id"}),
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
 def view(activity, has_route=True, health_fill=None):
     fields = {
         name: getattr(activity, name) for name in ActivityView.model_fields if name != "has_route"
     }
+    fields["quality_summary"] = _public_quality_summary(fields.get("quality_summary"))
     _overlay_health_fill(fields, activity, has_route, health_fill)
     return ActivityView(**fields, has_route=has_route)
 
@@ -57,6 +108,7 @@ def sync_item_view(activity, has_route=True, health_fill=None):
         for name in ActivitySyncItem.model_fields
         if name != "has_route"
     }
+    fields["quality_summary"] = _public_quality_summary(fields.get("quality_summary"))
     _overlay_health_fill(fields, activity, has_route, health_fill)
     return ActivitySyncItem(**fields, has_route=has_route)
 
@@ -241,14 +293,211 @@ def _apply_missing_metric_fill(db, owner: UUID, activity: Activity, fill, now: d
         existing_fill.updated_at = now
 
 
+def create_activity(
+    db,
+    owner: UUID,
+    payload: ActivityCreate,
+    now: datetime,
+    *,
+    idempotency_key: UUID | None = None,
+) -> tuple[ActivityView, bool]:
+    """Create a GPS-less manual/treadmill activity; replays return (current_view, True)."""
+    if payload.expected_owner_id is not None and payload.expected_owner_id != owner:
+        raise ApiError(
+            409,
+            "ACCOUNT_MISMATCH",
+            "当前登录账号已变更，已取消保存以防记录归属错误",
+        )
+    user = lock_owner(db, owner)
+    if user is None:
+        raise ApiError(401, "AUTH_REQUIRED", "请先登录")
+
+    payload_hash = _manual_payload_hash(payload) if idempotency_key is not None else None
+    if idempotency_key is not None:
+        existing = db.scalar(
+            select(Activity)
+            .where(
+                Activity.user_id == owner,
+                Activity.source == "manual",
+                Activity.quality_summary["_idempotency_key"].astext == str(idempotency_key),
+            )
+            .limit(1)
+        )
+        if existing is not None:
+            stored_hash = (existing.quality_summary or {}).get("_idempotency_hash")
+            if stored_hash != payload_hash:
+                raise ApiError(409, "IDEMPOTENCY_CONFLICT", "该请求标识已用于其他手动记录")
+            return detail(db, owner, existing.id, include_health_fills=True), True
+
+    shoe_id = payload.shoe_id
+    if shoe_id is not None:
+        shoe = db.scalar(select(Shoe).where(Shoe.id == shoe_id, Shoe.user_id == owner))
+        if shoe is None:
+            raise ApiError(404, "RESOURCE_NOT_FOUND", "跑鞋不存在")
+        if shoe.retired_on is not None:
+            raise ApiError(409, "SHOE_RETIRED", "跑鞋已退役，请选择使用中的跑鞋")
+
+    timezone = payload.timezone or user.timezone
+    distance_m = quantize_activity_distance(payload.distance_m)
+    timer_seconds = (
+        quantize_activity_seconds(payload.timer_seconds)
+        if payload.timer_seconds is not None
+        else None
+    )
+    elapsed_seconds = (
+        quantize_activity_seconds(payload.elapsed_seconds)
+        if payload.elapsed_seconds is not None
+        else None
+    )
+    if elapsed_seconds is None and timer_seconds is not None:
+        if payload.started_at is not None and payload.ended_at is not None:
+            span = Decimal(str((payload.ended_at - payload.started_at).total_seconds())).quantize(
+                Decimal("0.001")
+            )
+            elapsed_seconds = (
+                max(timer_seconds, span) if span < Decimal("1000000000") else timer_seconds
+            )
+        else:
+            elapsed_seconds = timer_seconds
+    primary_duration = timer_seconds if timer_seconds is not None else elapsed_seconds
+    avg_pace = _compute_manual_pace(primary_duration, distance_m)
+
+    reference_time = payload.started_at or now
+    activity_date = payload.activity_date or reference_time.astimezone(ZoneInfo(timezone)).date()
+    date_source = "timestamp" if payload.started_at is not None else "manual"
+    title = payload.title or _default_manual_title(payload.mode, reference_time, timezone)
+    category = payload.category or ("跑步机" if payload.mode == "treadmill" else "")
+    cadence = (
+        Decimal(str(payload.avg_cadence_spm)).quantize(Decimal("0.001"))
+        if payload.avg_cadence_spm is not None
+        else None
+    )
+
+    quality_summary: dict = {"warnings": [], "mode": payload.mode}
+    if payload.recording_method is not None:
+        quality_summary["recording_method"] = payload.recording_method
+    if payload.incline_pct is not None:
+        quality_summary["incline_pct"] = float(quantize_incline_pct(payload.incline_pct))
+    if idempotency_key is not None:
+        quality_summary["_idempotency_key"] = str(idempotency_key)
+        quality_summary["_idempotency_hash"] = payload_hash
+
+    activity = Activity(
+        user_id=owner,
+        shoe_id=shoe_id,
+        source="manual",
+        title=title,
+        notes=payload.notes,
+        category=category,
+        tags=payload.tags,
+        activity_date=activity_date,
+        date_source=date_source,
+        timezone=timezone,
+        started_at=payload.started_at,
+        ended_at=payload.ended_at,
+        distance_m=distance_m,
+        elapsed_seconds=elapsed_seconds,
+        timer_seconds=timer_seconds,
+        calories_kcal=payload.calories_kcal,
+        steps=payload.steps,
+        avg_heart_rate_bpm=payload.avg_heart_rate_bpm,
+        max_heart_rate_bpm=payload.max_heart_rate_bpm,
+        avg_cadence_spm=cadence,
+        avg_pace_seconds_per_km=avg_pace,
+        temporal_quality="manual",
+        quality_summary=quality_summary,
+        metrics_version=MANUAL_METRICS_VERSION,
+        visibility=payload.visibility,
+        allow_shared_route=False,
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(activity)
+    user.activity_data_version += 1
+    db.flush()
+    return view(activity, has_route=False), False
+
+
 def update_activity(db, owner, identifier, payload, now):
     user = lock_owner(db, owner)
     activity = owned_activity(db, owner, identifier)
     updates = payload.model_dump(exclude_unset=True)
     updates.pop("fill_missing_metrics", None)
-    has_ordinary_updates = bool(updates)
+    metric_keys = payload.model_fields_set & MANUAL_EDITABLE_METRIC_FIELDS
+    if metric_keys:
+        has_route = (
+            db.scalar(
+                select(ActivitySegment.id)
+                .where(ActivitySegment.activity_id == activity.id)
+                .limit(1)
+            )
+            is not None
+        )
+        if activity.source != "manual" or has_route:
+            raise ApiError(422, "METRICS_READ_ONLY", "导入的运动记录指标不可修改")
+
+    incline_provided = "incline_pct" in updates
+    incline_value = updates.pop("incline_pct", None)
+    has_ordinary_updates = bool(updates) or incline_provided
+
+    if "distance_m" in updates:
+        activity.distance_m = quantize_activity_distance(updates.pop("distance_m"))
+    if "timer_seconds" in updates:
+        raw_timer = updates.pop("timer_seconds")
+        activity.timer_seconds = (
+            quantize_activity_seconds(raw_timer) if raw_timer is not None else None
+        )
+        if (
+            "elapsed_seconds" not in updates
+            and activity.timer_seconds is not None
+            and (
+                activity.elapsed_seconds is None
+                or activity.elapsed_seconds < activity.timer_seconds
+            )
+        ):
+            activity.elapsed_seconds = activity.timer_seconds
+    if "elapsed_seconds" in updates:
+        raw_elapsed = updates.pop("elapsed_seconds")
+        activity.elapsed_seconds = (
+            quantize_activity_seconds(raw_elapsed) if raw_elapsed is not None else None
+        )
+    if metric_keys:
+        if activity.timer_seconds is None and activity.elapsed_seconds is None:
+            raise ApiError(422, "VALIDATION_ERROR", "运动用时不能为空")
+        if (
+            activity.timer_seconds is not None
+            and activity.elapsed_seconds is not None
+            and activity.elapsed_seconds < activity.timer_seconds
+        ):
+            raise ApiError(422, "VALIDATION_ERROR", "总耗时不能短于运动用时")
+
     for name, value in updates.items():
         setattr(activity, name, value)
+
+    if metric_keys:
+        min_hr = activity.min_heart_rate_bpm
+        avg_hr = activity.avg_heart_rate_bpm
+        max_hr = activity.max_heart_rate_bpm
+        if (
+            (min_hr is not None and avg_hr is not None and min_hr > avg_hr)
+            or (avg_hr is not None and max_hr is not None and avg_hr > max_hr)
+            or (min_hr is not None and max_hr is not None and min_hr > max_hr)
+        ):
+            raise ApiError(422, "VALIDATION_ERROR", "心率指标顺序不合法")
+        duration = (
+            activity.timer_seconds
+            if activity.timer_seconds is not None
+            else activity.elapsed_seconds
+        )
+        activity.avg_pace_seconds_per_km = _compute_manual_pace(duration, activity.distance_m)
+
+    if incline_provided:
+        next_summary = dict(activity.quality_summary or {})
+        if incline_value is None:
+            next_summary.pop("incline_pct", None)
+        else:
+            next_summary["incline_pct"] = float(quantize_incline_pct(incline_value))
+        activity.quality_summary = next_summary
     health_fill_skipped_reason = None
     if (
         "fill_missing_metrics" in payload.model_fields_set

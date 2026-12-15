@@ -926,11 +926,12 @@ class CompanionTabHealthTest {
         composeRule.waitForIdle()
 
         // The bar keeps the paper surface while scrolled; only its bottom hairline appears.
-        fun sampleTopBarPixel(): Int = samplePixelAt { it.width / 2 to 12 }
+        // Sample in the open bar zone between the title and the Liquid Glass action pills.
+        fun sampleTopBarPixel(): Int = samplePixelAt { it.width / 3 to 12 }
         fun sampleHairlinePixel(): Int {
             composeRule.waitForIdle()
             val divider = composeRule.onNodeWithTag("shell_top_bar_divider").fetchSemanticsNode().boundsInRoot
-            return samplePixelAt { it.width / 2 to divider.center.y.toInt() }
+            return samplePixelAt { it.width / 3 to divider.center.y.toInt() }
         }
 
         composeRule.onNodeWithTag("nav_tab_activities").performClick()

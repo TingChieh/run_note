@@ -89,10 +89,17 @@ import com.tingchieh.runnote.ui.components.RunNoteButton
 import com.tingchieh.runnote.ui.components.RunNoteButtonEmphasis
 import com.tingchieh.runnote.ui.components.RunNoteCard
 import com.tingchieh.runnote.ui.components.RunNoteDivider
+import com.tingchieh.runnote.ui.components.RunNoteGlassSegmentBar
 import com.tingchieh.runnote.ui.components.RunNoteInlineBanner
 import com.tingchieh.runnote.ui.components.RunNoteSectionHeader
+import com.tingchieh.runnote.ui.components.RunNoteSegmentOption
 import com.tingchieh.runnote.ui.components.StatusStripTone
+import com.tingchieh.runnote.ui.glass.GlassRecipe
+import com.tingchieh.runnote.ui.glass.RunNoteGlassBackdropHost
+import com.tingchieh.runnote.ui.glass.RunNoteGlassSurface
+import com.tingchieh.runnote.ui.components.RunNoteCardDefaults
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
+import com.tingchieh.runnote.ui.theme.generated.RunNoteAndroidRadius
 import com.tingchieh.runnote.ui.theme.generated.RunNoteFontWeights
 import com.tingchieh.runnote.ui.theme.generated.RunNoteLineHeights
 import kotlinx.coroutines.launch
@@ -122,7 +129,63 @@ fun RecordScreen(
     actions: RecordActions,
     modifier: Modifier = Modifier,
     zone: ZoneId = ZoneId.systemDefault(),
+    treadmillModeEnabled: Boolean = false,
+    selectedMode: RecordMode = RecordMode.OUTDOOR,
+    treadmillState: TreadmillUiState? = null,
+    treadmillActions: TreadmillActions = TreadmillActions(),
+    accountKey: String = "",
+    timezone: String = zone.id,
+    newDraftId: () -> String = { java.util.UUID.randomUUID().toString() },
 ) {
+    if (treadmillModeEnabled && treadmillState != null && state.screen is RecordScreenState.PreRun) {
+        val pendingReview = treadmillState.pendingReview
+        val activeTreadmill = treadmillState.session
+        val savedTreadmill = treadmillState.lastSaved
+        when {
+            pendingReview != null -> {
+                TreadmillReviewPage(
+                    seed = pendingReview,
+                    accountKey = accountKey,
+                    timezone = timezone,
+                    activeShoes = treadmillState.activeShoes,
+                    nowWallMs = nowWallMs,
+                    newDraftId = newDraftId,
+                    onBack = treadmillActions.onCancelReview,
+                    onSubmit = treadmillActions.onSubmitReview,
+                    modifier = modifier,
+                    zone = zone,
+                )
+                return
+            }
+            activeTreadmill != null -> {
+                TreadmillActivePage(
+                    session = activeTreadmill,
+                    online = state.online,
+                    nowElapsedMs = nowElapsedMs,
+                    onBack = actions.onBack,
+                    actions = treadmillActions,
+                    modifier = modifier,
+                )
+                return
+            }
+            savedTreadmill != null -> {
+                val liveItem = treadmillState.queue.firstOrNull { it.idempotencyKey == savedTreadmill.idempotencyKey } ?: savedTreadmill
+                TreadmillSavedPage(
+                    item = liveItem,
+                    online = state.online,
+                    nowWallMs = nowWallMs,
+                    onDone = {
+                        treadmillActions.onAcknowledgeSaved()
+                        actions.onBack()
+                    },
+                    onRetry = treadmillActions.onRetryUpload,
+                    zone = zone,
+                    modifier = modifier,
+                )
+                return
+            }
+        }
+    }
     when (val screen = state.screen) {
         RecordScreenState.Loading -> LightPage(actions.onBack, modifier) {
             Text(
@@ -131,7 +194,18 @@ fun RecordScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        is RecordScreenState.PreRun -> PreRunPage(screen, state, nowWallMs, actions, modifier, zone)
+        is RecordScreenState.PreRun -> PreRunPage(
+            screen = screen,
+            state = state,
+            nowWallMs = nowWallMs,
+            actions = actions,
+            modifier = modifier,
+            zone = zone,
+            treadmillModeEnabled = treadmillModeEnabled,
+            selectedMode = selectedMode,
+            treadmillState = treadmillState,
+            treadmillActions = treadmillActions,
+        )
         is RecordScreenState.Active ->
             if (screen.session.phase == RecordingPhase.FINISHING) {
                 SavingPage(state.error, actions.onFinish, modifier)
@@ -344,44 +418,46 @@ private fun PreRunPage(
     actions: RecordActions,
     modifier: Modifier,
     zone: ZoneId,
+    treadmillModeEnabled: Boolean = false,
+    selectedMode: RecordMode = RecordMode.OUTDOOR,
+    treadmillState: TreadmillUiState? = null,
+    treadmillActions: TreadmillActions = TreadmillActions(),
 ) {
     val scheme = MaterialTheme.colorScheme
     val readiness = screen.readiness
     val permissionAction = RecordingPermissionPolicy.actionFor(readiness.access)
-    LightPage(
-        onBack = actions.onBack,
-        modifier = modifier,
-        bottom = {
-            val height = RunNoteTheme.dimens.recordPrimaryPrepare
-            when {
-                permissionAction == PermissionAction.REQUEST -> PrimaryAction(
-                    text = "允许使用精确位置",
-                    onClick = actions.onRequestPermission,
-                    minHeight = height,
-                    modifier = Modifier.testTag("record_request_permission"),
-                )
-                permissionAction == PermissionAction.OPEN_APP_SETTINGS -> PrimaryAction(
-                    text = "打开应用权限设置",
-                    onClick = actions.onOpenAppSettings,
-                    minHeight = height,
-                    modifier = Modifier.testTag("record_open_app_settings"),
-                )
-                !readiness.locationEnabled -> PrimaryAction(
-                    text = "打开定位服务",
-                    onClick = actions.onOpenLocationSettings,
-                    minHeight = height,
-                    modifier = Modifier.testTag("record_open_location_settings"),
-                )
-                else -> PrimaryAction(
-                    text = "开始跑步",
-                    onClick = actions.onStart,
-                    minHeight = height,
-                    enabled = readiness.canStart,
-                    modifier = Modifier.testTag("record_start"),
-                )
-            }
-        },
-    ) {
+
+    val outdoorPrimaryCta: @Composable (Dp) -> Unit = { height ->
+        when {
+            permissionAction == PermissionAction.REQUEST -> PrimaryAction(
+                text = "允许使用精确位置",
+                onClick = actions.onRequestPermission,
+                minHeight = height,
+                modifier = Modifier.testTag("record_request_permission"),
+            )
+            permissionAction == PermissionAction.OPEN_APP_SETTINGS -> PrimaryAction(
+                text = "打开应用权限设置",
+                onClick = actions.onOpenAppSettings,
+                minHeight = height,
+                modifier = Modifier.testTag("record_open_app_settings"),
+            )
+            !readiness.locationEnabled -> PrimaryAction(
+                text = "打开定位服务",
+                onClick = actions.onOpenLocationSettings,
+                minHeight = height,
+                modifier = Modifier.testTag("record_open_location_settings"),
+            )
+            else -> PrimaryAction(
+                text = "开始跑步",
+                onClick = actions.onStart,
+                minHeight = height,
+                enabled = readiness.canStart,
+                modifier = Modifier.testTag("record_start"),
+            )
+        }
+    }
+
+    val outdoorBody: @Composable ColumnScope.() -> Unit = {
         RunNoteSectionHeader(title = "GPS 记录")
         RunNoteCard {
             Text("定位精度 · GPS", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
@@ -435,6 +511,149 @@ private fun PreRunPage(
         }
         state.error?.let { RecordBanner(message = it, tone = StatusStripTone.Error) }
         UploadQueueSection(state, nowWallMs, actions, zone)
+    }
+
+    if (!treadmillModeEnabled) {
+        LightPage(
+            onBack = actions.onBack,
+            modifier = modifier,
+            bottom = { outdoorPrimaryCta(RunNoteTheme.dimens.recordPrimaryPrepare) },
+            content = outdoorBody,
+        )
+        return
+    }
+
+    val scrollState = rememberScrollState()
+    val glassTier = RunNoteTheme.glassTier
+    val modeOptions = remember {
+        listOf(
+            RunNoteSegmentOption(RecordMode.OUTDOOR, "户外 GPS", "record_mode_outdoor"),
+            RunNoteSegmentOption(RecordMode.TREADMILL, "跑步机", "record_mode_treadmill"),
+        )
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(scheme.surface)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .testTag("record_screen"),
+    ) {
+        RunNoteGlassBackdropHost(
+            modifier = Modifier.fillMaxSize(),
+            invalidationSignal = { scrollState.value + if (selectedMode == RecordMode.TREADMILL) 10_000 else 0 },
+            captureEnabled = glassTier.usesLiveBackdrop,
+            backdropContent = {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(scheme.surface),
+                ) {
+                    TreadmillHeaderTrackWash(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(RunNoteTheme.dimens.bottomSheetPeekHeight + RunNoteTheme.androidSpacing.space10),
+                    )
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = RunNoteTheme.dimens.topAppBarSmallHeight)
+                                .padding(horizontal = RunNoteTheme.androidSpacing.space2),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2),
+                        ) {
+                            TreadmillGlassIconButton(
+                                iconRes = R.drawable.ic_rn_chevron_left,
+                                contentDescription = "返回",
+                                onClick = actions.onBack,
+                                modifier = Modifier.testTag("record_back"),
+                            )
+                            Text(
+                                text = "开跑",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = scheme.onSurface,
+                                modifier = Modifier.semantics { heading() },
+                            )
+                        }
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .verticalScroll(scrollState)
+                                .readableWidth()
+                                .padding(horizontal = RunNoteTheme.dimens.pageMarginCompact)
+                                .padding(
+                                    top = RunNoteTheme.androidSpacing.space1,
+                                    bottom = RunNoteTheme.dimens.bottomSheetPeekHeight + RunNoteTheme.androidSpacing.space12,
+                                ),
+                            verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space4),
+                        ) {
+                            RunNoteGlassSegmentBar(
+                                options = modeOptions,
+                                selectedValue = selectedMode,
+                                onSelect = treadmillActions.onSelectMode,
+                            )
+                            if (selectedMode == RecordMode.TREADMILL && treadmillState != null) {
+                                TreadmillPreRunContent(
+                                    treadmill = treadmillState,
+                                    online = state.online,
+                                    nowWallMs = nowWallMs,
+                                    actions = treadmillActions,
+                                    zone = zone,
+                                )
+                                UploadQueueSection(state, nowWallMs, actions, zone)
+                            } else {
+                                outdoorBody()
+                                if (treadmillState != null && treadmillState.queue.isNotEmpty()) {
+                                    TreadmillUploadQueueSection(
+                                        items = treadmillState.queue,
+                                        online = state.online,
+                                        nowWallMs = nowWallMs,
+                                        actions = treadmillActions,
+                                        zone = zone,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            overlayContent = {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(
+                            horizontal = RunNoteTheme.dimens.pageMarginCompact,
+                            vertical = RunNoteTheme.androidSpacing.space3,
+                        ),
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    if (selectedMode == RecordMode.TREADMILL) {
+                        TreadmillPreRunBottomDock(
+                            onStartTimer = treadmillActions.onStartTimer,
+                            onQuickLog = treadmillActions.onQuickLog,
+                            modifier = Modifier.widthIn(max = RunNoteTheme.dimens.contentMaxWidthSingle),
+                        )
+                    } else {
+                        RunNoteGlassSurface(
+                            recipe = GlassRecipe.Dock,
+                            shape = RunNoteTheme.androidShapes.extraLarge,
+                            baseColor = RunNoteCardDefaults.containerColor(),
+                            shadowElevation = RunNoteTheme.androidElevation.level3,
+                            cornerRadiusHint = RunNoteAndroidRadius.extraLarge,
+                            modifier = Modifier
+                                .widthIn(max = RunNoteTheme.dimens.contentMaxWidthSingle)
+                                .fillMaxWidth(),
+                        ) {
+                            Box(modifier = Modifier.padding(RunNoteTheme.androidSpacing.space2)) {
+                                outdoorPrimaryCta(RunNoteTheme.dimens.fabExtendedHeight)
+                            }
+                        }
+                    }
+                }
+            },
+        )
     }
 }
 
@@ -980,7 +1199,7 @@ private fun InkButton(text: String, onClick: () -> Unit, modifier: Modifier = Mo
  * for a confirmation dialog. Screen readers get the tap path as the button's action.
  */
 @Composable
-private fun HoldToConfirmButton(
+internal fun HoldToConfirmButton(
     text: String,
     onConfirmed: () -> Unit,
     onTap: () -> Unit,

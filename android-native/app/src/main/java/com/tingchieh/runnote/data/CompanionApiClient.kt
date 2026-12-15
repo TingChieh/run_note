@@ -441,6 +441,34 @@ class OkHttpCompanionApi(
             payload.visibility?.let { vis ->
                 put("visibility", vis.wireValue)
             }
+            payload.distanceM?.let { d ->
+                if (!d.isFinite() || d <= 0.0 || d >= 1_000_000_000.0) {
+                    throw CompanionApiException.Validation(message = "距离超出合法范围")
+                }
+                put("distance_m", d)
+            }
+            payload.timerSeconds?.let { s ->
+                if (!s.isFinite() || s <= 0.0 || s >= 1_000_000_000.0) {
+                    throw CompanionApiException.Validation(message = "用时超出合法范围")
+                }
+                put("timer_seconds", s)
+            }
+            payload.elapsedSeconds?.let { s ->
+                if (!s.isFinite() || s <= 0.0 || s >= 1_000_000_000.0) {
+                    throw CompanionApiException.Validation(message = "总耗时超出合法范围")
+                }
+                put("elapsed_seconds", s)
+            }
+            when {
+                payload.clearInclinePct -> put("incline_pct", JsonNull)
+                payload.inclinePct != null -> {
+                    val inc = payload.inclinePct
+                    if (!inc.isFinite() || inc < -10.0 || inc > 40.0) {
+                        throw CompanionApiException.Validation(message = "坡度需在 -10.0% 到 40.0% 之间")
+                    }
+                    put("incline_pct", inc)
+                }
+            }
         }
         val data = requestEnvelopeData(
             method = "PATCH",
@@ -1130,7 +1158,7 @@ class OkHttpCompanionApi(
             (elem as? JsonPrimitive)?.takeIf { it.isString }?.content
         } ?: emptyList()
         val qualityDetails = qualityObj.entries
-            .filter { (key, value) -> key != "warnings" && value !is JsonNull }
+            .filter { (key, value) -> key != "warnings" && !key.startsWith("_") && value !is JsonNull }
             .map { (key, value) ->
                 val label = CompanionFormatters.qualityDetailLabel(key)
                 val formatted = when (value) {
@@ -1139,6 +1167,12 @@ class OkHttpCompanionApi(
                 }
                 label to formatted
             }
+        val activityMode = (qualityObj["mode"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        val recordingMethod = (qualityObj["recording_method"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        val inclinePct = (qualityObj["incline_pct"] as? JsonPrimitive)
+            ?.takeUnless { it is JsonNull }
+            ?.let { it.doubleOrNull ?: it.content.toDoubleOrNull() }
+            ?.takeIf { it.isFinite() && it in -10.0..40.0 }
 
         return ActivityItem(
             id = id,
@@ -1169,6 +1203,9 @@ class OkHttpCompanionApi(
             allowSharedRoute = obj.requireBoolean("allow_shared_route"),
             hasRoute = obj.requireBoolean("has_route"),
             createdAt = obj.requireString("created_at"),
+            activityMode = activityMode,
+            recordingMethod = recordingMethod,
+            inclinePct = inclinePct,
         )
     }
 

@@ -36,10 +36,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -79,6 +81,10 @@ import com.tingchieh.runnote.ui.glass.RunNoteGlassBackdropHost
 import com.tingchieh.runnote.ui.glass.RunNoteGlassSurface
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 import com.tingchieh.runnote.ui.theme.generated.RunNoteFixedColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
@@ -387,10 +393,25 @@ fun RunNoteRouteMap(
     }
 }
 
+private data class FootprintGeoJsonBundle(
+    val tracksGeoJson: JsonObject? = null,
+    val heatmapGeoJson: JsonObject? = null,
+)
+
+private data class FootprintStyleBundle(
+    val localStyleJson: String? = null,
+    val mergedExternalStyleJson: String? = null,
+    val externalMergeFailed: Boolean = false,
+)
+
 /**
  * Full-bleed footprint map. It stays mounted while [collection] is loading, empty or replaced, so
  * [camera] survives mode and range switches; the camera only moves to the data the first time, or
  * when asked through [FootprintCameraState.request].
+ *
+ * GeoJSON/style serialization runs on [Dispatchers.Default], and [NativeMapLibreSurface] mounts
+ * after the first painted frame + navigation transition so entering Footprints never freezes the
+ * previous screen on the main thread while `libmaplibre` / EGL initializes.
  */
 @Composable
 fun RunNoteFootprintMap(
@@ -408,40 +429,81 @@ fun RunNoteFootprintMap(
     val rendererMode = LocalMapRendererMode.current
     val basemapFetcher = LocalBasemapStyleFetcher.current
     val basemapStyle = basemap.resolve(darkTheme)
+    val reduceMotion = RunNoteTheme.reduceMotion
 
     var basemapStatus by remember { mutableStateOf(initialBasemapStatus) }
     var externalStyleJson by remember(basemapStyle, basemapRetryToken) { mutableStateOf<String?>(null) }
     var nativeInitFailed by remember { mutableStateOf(false) }
+    var nativeMapReady by remember { mutableStateOf(false) }
+
+    val transitionDelayMs = if (reduceMotion) 0L else RunNoteTheme.motion.containerTransformMs.toLong()
+    var mountNativeMap by remember(rendererMode) {
+        mutableStateOf(rendererMode != MapRendererMode.MapLibreNative)
+    }
+    LaunchedEffect(rendererMode, transitionDelayMs) {
+        if (rendererMode == MapRendererMode.MapLibreNative && !mountNativeMap) {
+            withFrameNanos { }
+            if (transitionDelayMs > 0L) delay(transitionDelayMs)
+            mountNativeMap = true
+        }
+    }
 
     val paletteHex = remember(fixed) { RunNoteMapStyle.footprintPaletteHex(fixed) }
-    val tracksGeoJson = remember(collection, paletteHex) {
-        collection?.takeIf { it.mode == FootprintMode.TRACKS }
-            ?.let { TrackGeometry.buildFootprintTracksGeoJson(it.tracks, paletteHex) }
-    }
-    val heatmapGeoJson = remember(collection) {
-        collection?.takeIf { it.mode == FootprintMode.HEATMAP }
-            ?.let { TrackGeometry.buildFootprintHeatmapGeoJson(it.heatmapCells) }
-    }
     val bounds = remember(collection) {
         collection?.let { TrackGeometry.footprintBounds(it.tracks, it.heatmapCells) }
     }
-    val localStyleJson = remember(fixed, darkTheme, tracksGeoJson, heatmapGeoJson) {
-        RunNoteMapStyle.buildLocalStyleJson(
-            colors = fixed,
-            darkTheme = darkTheme,
-            footprintTracksGeoJson = tracksGeoJson,
-            footprintHeatmapGeoJson = heatmapGeoJson,
-        )
+    val emptyLocalStyleJson = remember(fixed, darkTheme) {
+        RunNoteMapStyle.buildLocalStyleJson(colors = fixed, darkTheme = darkTheme)
     }
-    // Local data is merged on the device; switching data never downloads the style again.
-    val mergedExternalStyle = remember(externalStyleJson, fixed, darkTheme, tracksGeoJson, heatmapGeoJson) {
-        externalStyleJson?.let {
-            RunNoteMapStyle.mergeExternalBasemapStyle(
-                externalStyleJson = it,
+    // Simplify & serialize footprint GeoJSON on Dispatchers.Default once per collection so arriving
+    // basemap styles never cancel or repeat track simplification on the main thread.
+    val geoJsonBundle by produceState(
+        initialValue = FootprintGeoJsonBundle(),
+        keys = arrayOf(rendererMode, collection, paletteHex),
+    ) {
+        if (rendererMode != MapRendererMode.MapLibreNative || collection == null) {
+            value = FootprintGeoJsonBundle()
+            return@produceState
+        }
+        value = withContext(Dispatchers.Default) {
+            val tracksGeoJson = collection.takeIf { it.mode == FootprintMode.TRACKS }
+                ?.let { TrackGeometry.buildFootprintTracksGeoJson(it.tracks, paletteHex) }
+            val heatmapGeoJson = collection.takeIf { it.mode == FootprintMode.HEATMAP }
+                ?.let { TrackGeometry.buildFootprintHeatmapGeoJson(it.heatmapCells) }
+            FootprintGeoJsonBundle(
+                tracksGeoJson = tracksGeoJson,
+                heatmapGeoJson = heatmapGeoJson,
+            )
+        }
+    }
+    val styleBundle by produceState(
+        initialValue = FootprintStyleBundle(localStyleJson = emptyLocalStyleJson),
+        keys = arrayOf(rendererMode, geoJsonBundle, fixed, darkTheme, externalStyleJson),
+    ) {
+        if (rendererMode != MapRendererMode.MapLibreNative) {
+            value = FootprintStyleBundle()
+            return@produceState
+        }
+        value = withContext(Dispatchers.Default) {
+            val localStyle = RunNoteMapStyle.buildLocalStyleJson(
                 colors = fixed,
                 darkTheme = darkTheme,
-                footprintTracksGeoJson = tracksGeoJson,
-                footprintHeatmapGeoJson = heatmapGeoJson,
+                footprintTracksGeoJson = geoJsonBundle.tracksGeoJson,
+                footprintHeatmapGeoJson = geoJsonBundle.heatmapGeoJson,
+            )
+            val mergedExternal = externalStyleJson?.let {
+                RunNoteMapStyle.mergeExternalBasemapStyle(
+                    externalStyleJson = it,
+                    colors = fixed,
+                    darkTheme = darkTheme,
+                    footprintTracksGeoJson = geoJsonBundle.tracksGeoJson,
+                    footprintHeatmapGeoJson = geoJsonBundle.heatmapGeoJson,
+                )
+            }
+            FootprintStyleBundle(
+                localStyleJson = localStyle,
+                mergedExternalStyleJson = mergedExternal,
+                externalMergeFailed = externalStyleJson != null && mergedExternal == null,
             )
         }
     }
@@ -456,8 +518,8 @@ fun RunNoteFootprintMap(
         externalStyleJson = fetched
         if (fetched == null) basemapStatus = BasemapStatus.Failed
     }
-    LaunchedEffect(externalStyleJson, mergedExternalStyle) {
-        if (externalStyleJson != null && mergedExternalStyle == null) basemapStatus = BasemapStatus.Failed
+    LaunchedEffect(styleBundle.externalMergeFailed) {
+        if (styleBundle.externalMergeFailed) basemapStatus = BasemapStatus.Failed
     }
     val latestOnStatus by rememberUpdatedState(onBasemapStatusChange)
     LaunchedEffect(basemapStatus) { latestOnStatus(basemapStatus) }
@@ -471,6 +533,9 @@ fun RunNoteFootprintMap(
         }
     }
 
+    val useNative = rendererMode == MapRendererMode.MapLibreNative && !nativeInitFailed
+    val localStyleJson = styleBundle.localStyleJson ?: emptyLocalStyleJson
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -478,26 +543,39 @@ fun RunNoteFootprintMap(
             .semantics { contentDescription = accessibilityLabel }
             .testTag("footprint_map_container"),
     ) {
-        if (rendererMode == MapRendererMode.MapLibreNative && !nativeInitFailed) {
-            NativeMapLibreSurface(
-                localStyleJson = localStyleJson,
-                externalMergedStyleJson = mergedExternalStyle,
-                bounds = bounds,
-                colors = fixed,
-                includeEndpointPins = false,
-                camera = camera,
-                contentPadding = contentPadding,
-                onExternalReady = { basemapStatus = BasemapStatus.Ready },
-                onExternalFailed = {
-                    externalStyleJson = null
-                    basemapStatus = BasemapStatus.Failed
-                },
-                onNativeUnavailable = {
-                    nativeInitFailed = true
-                    basemapStatus = BasemapStatus.Failed
-                },
-                modifier = Modifier.fillMaxSize(),
-            )
+        if (useNative) {
+            if (mountNativeMap) {
+                NativeMapLibreSurface(
+                    localStyleJson = localStyleJson,
+                    externalMergedStyleJson = styleBundle.mergedExternalStyleJson,
+                    bounds = bounds,
+                    colors = fixed,
+                    includeEndpointPins = false,
+                    camera = camera,
+                    contentPadding = contentPadding,
+                    onExternalReady = { basemapStatus = BasemapStatus.Ready },
+                    onExternalFailed = {
+                        externalStyleJson = null
+                        basemapStatus = BasemapStatus.Failed
+                    },
+                    onNativeUnavailable = {
+                        nativeInitFailed = true
+                        nativeMapReady = false
+                        basemapStatus = BasemapStatus.Failed
+                    },
+                    onFirstFrameRendered = { nativeMapReady = true },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            // Keep an opaque map-paper veil while MapLibre boots (without running the unsimplified
+            // fallback Canvas on the UI thread or overwriting the hoisted MapLibre camera viewport).
+            if (!mountNativeMap || !nativeMapReady) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(fixed.mapLocalBackground),
+                )
+            }
         } else {
             LocalFootprintCanvas(
                 collection = collection,
@@ -566,6 +644,7 @@ private fun NativeMapLibreSurface(
     interactive: Boolean = true,
     camera: FootprintCameraState? = null,
     contentPadding: MapEdgePadding = MapEdgePadding(),
+    onFirstFrameRendered: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -736,6 +815,7 @@ private fun NativeMapLibreSurface(
                 )
             }
             frame(map, latestBounds)
+            onFirstFrameRendered()
             if (isExternal) {
                 onExternalReady()
             }

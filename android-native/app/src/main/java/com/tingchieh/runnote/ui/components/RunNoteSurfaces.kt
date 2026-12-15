@@ -77,7 +77,7 @@ object RunNoteCardDefaults {
         }
 
     val shape: Shape
-        get() = RunNoteTheme.androidShapes.medium
+        get() = RunNoteTheme.androidShapes.large
 }
 
 /** Shared bottom-sheet surface so every sheet matches the card face and the 16dp top radius. */
