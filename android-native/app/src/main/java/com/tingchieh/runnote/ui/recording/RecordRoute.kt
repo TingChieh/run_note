@@ -72,6 +72,7 @@ fun RecordRoute(
 
     var selectedMode by rememberSaveable(accountKey) { mutableStateOf(RecordMode.OUTDOOR) }
     var activeShoes by remember(accountKey) { mutableStateOf<List<ShoeItem>>(emptyList()) }
+    var submittingReview by remember(accountKey) { mutableStateOf(false) }
     var readinessRevision by remember { mutableIntStateOf(0) }
     val readiness = remember(readinessRevision) { readReadiness(support.device, activity, prefs) }
     var online by remember { mutableStateOf(support.isOnline()) }
@@ -158,6 +159,7 @@ fun RecordRoute(
             lastSaved = snap?.lastSaved?.takeIf { item -> item.accountKey == accountKey },
             queue = items,
             activeShoes = activeShoes,
+            submittingReview = submittingReview,
             error = snap?.error ?: treadmillQueue?.storageError?.takeIf { treadmillQueue.accountKey == accountKey },
         )
     }
@@ -232,11 +234,18 @@ fun RecordRoute(
             onFinishToReview = { scope.launch { treadmillSupport?.controller?.beginReviewFromSession() } },
             onDiscardSession = { scope.launch { treadmillSupport?.controller?.discardSession() } },
             onCancelReview = { treadmillSupport?.controller?.cancelReview() },
-            onSubmitReview = { draft ->
+            onSubmitReview = submit@{ draft ->
+                val tm = treadmillSupport ?: return@submit
+                if (submittingReview) return@submit
+                submittingReview = true
                 scope.launch {
-                    val saved = treadmillSupport?.controller?.submitReview(accountKey, draft)
+                    val saved = try {
+                        tm.controller.submitReview(accountKey, draft)
+                    } finally {
+                        submittingReview = false
+                    }
                     if (saved != null) {
-                        val res = treadmillSupport.uploader.flush(accountKey)
+                        val res = tm.uploader.flush(accountKey)
                         if (res == FlushResult.UPLOADED || res == FlushResult.PARTIAL) onActivityUploaded()
                     }
                 }

@@ -218,29 +218,41 @@ object ActivityEditSupport {
         var nextIncline: Double? = null
         var clearIncline = false
         if (form.metricsEditable && original.isManualEditable) {
-            val parsedKm = form.distanceKmInput.trim().toDoubleOrNull()
-            if (parsedKm != null && parsedKm.isFinite() && parsedKm > 0.0) {
-                val meters = (parsedKm * 1000.0 * 1000.0).roundToInt() / 1000.0
-                if (abs(meters - original.distanceM) >= 0.5) nextDistanceM = meters
-            }
-            val m = form.durationMinutesInput.trim().ifEmpty { "0" }.toIntOrNull()
-            val s = form.durationSecondsInput.trim().ifEmpty { "0" }.toIntOrNull()
-            if (m != null && s != null && m >= 0 && s in 0..59) {
-                val totalSec = (m * 60 + s).toDouble()
-                val origSec = original.primaryDurationSeconds
-                if (totalSec > 0.0 && (origSec == null || abs(totalSec - origSec) >= 0.5)) {
-                    nextTimerSec = totalSec
+            // Compare against the initial formatted inputs so untouched fields with sub-display
+            // precision (e.g. 5244 m formatted as "5.24" km) are not silently rounded on save.
+            val initialForm = fromActivity(original)
+            if (form.distanceKmInput.trim() != initialForm.distanceKmInput) {
+                val parsedKm = form.distanceKmInput.trim().toDoubleOrNull()
+                if (parsedKm != null && parsedKm.isFinite() && parsedKm > 0.0) {
+                    val meters = (parsedKm * 1000.0 * 1000.0).roundToInt() / 1000.0
+                    if (abs(meters - original.distanceM) >= 0.5) nextDistanceM = meters
                 }
             }
-            val incRaw = form.inclineInput.trim()
-            if (incRaw.isEmpty()) {
-                if (original.inclinePct != null) clearIncline = true
-            } else {
-                val inc = incRaw.toDoubleOrNull()
-                if (inc != null && inc.isFinite()) {
-                    val rounded = (inc * 10.0).roundToInt() / 10.0
-                    val orig = original.inclinePct
-                    if (orig == null || abs(rounded - orig) >= 0.05) nextIncline = rounded
+            if (
+                form.durationMinutesInput.trim() != initialForm.durationMinutesInput ||
+                form.durationSecondsInput.trim() != initialForm.durationSecondsInput
+            ) {
+                val m = form.durationMinutesInput.trim().ifEmpty { "0" }.toIntOrNull()
+                val s = form.durationSecondsInput.trim().ifEmpty { "0" }.toIntOrNull()
+                if (m != null && s != null && m >= 0 && s in 0..59) {
+                    val totalSec = (m * 60 + s).toDouble()
+                    val origSec = original.primaryDurationSeconds
+                    if (totalSec > 0.0 && (origSec == null || abs(totalSec - origSec) >= 0.5)) {
+                        nextTimerSec = totalSec
+                    }
+                }
+            }
+            if (form.inclineInput.trim() != initialForm.inclineInput) {
+                val incRaw = form.inclineInput.trim()
+                if (incRaw.isEmpty()) {
+                    if (original.inclinePct != null) clearIncline = true
+                } else {
+                    val inc = incRaw.toDoubleOrNull()
+                    if (inc != null && inc.isFinite()) {
+                        val rounded = (inc * 10.0).roundToInt() / 10.0
+                        val orig = original.inclinePct
+                        if (orig == null || abs(rounded - orig) >= 0.05) nextIncline = rounded
+                    }
                 }
             }
         }

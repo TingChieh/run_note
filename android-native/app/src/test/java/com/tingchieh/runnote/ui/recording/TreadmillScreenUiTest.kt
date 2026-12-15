@@ -8,6 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -33,6 +34,7 @@ import com.tingchieh.runnote.recording.TreadmillStateMachine
 import com.tingchieh.runnote.ui.activity.ActivityEditSupport
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -41,6 +43,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.time.Instant
 import java.time.ZoneId
 
 @RunWith(RobolectricTestRunner::class)
@@ -387,5 +390,103 @@ class TreadmillScreenUiTest {
         compose.onNodeWithTag("treadmill_discard").assertIsDisplayed()
         compose.onNodeWithTag("treadmill_resume").performClick()
         compose.onNodeWithTag("treadmill_pause").assertIsDisplayed()
+    }
+
+    @Test
+    fun untouchedSubTenMeterDistanceIsPreservedOnTitleOnlyEdit() {
+        val manualRun = ActivityItem(
+            id = "44444444-4444-4444-4444-444444444444",
+            title = "原标题",
+            category = "跑步机",
+            activityDate = "2026-12-15",
+            timezone = "Asia/Shanghai",
+            startedAt = "2026-12-15T08:02:00Z",
+            endedAt = "2026-12-15T08:30:14Z",
+            distanceM = 5244.0,
+            elapsedSeconds = 1694.4,
+            timerSeconds = 1694.4,
+            avgPaceSecondsPerKm = 323.1,
+            temporalQuality = TemporalQuality.MANUAL,
+            metricsVersion = "manual-v1",
+            visibility = ActivityVisibility.PRIVATE,
+            allowSharedRoute = false,
+            hasRoute = false,
+            createdAt = "2026-12-15T08:31:00Z",
+            activityMode = "treadmill",
+            recordingMethod = "manual",
+            inclinePct = 1.25,
+        )
+        val initialForm = ActivityEditSupport.fromActivity(manualRun)
+        assertEquals("5.24", initialForm.distanceKmInput)
+        val titleOnlyPatch = ActivityEditSupport.buildPatch(
+            manualRun,
+            initialForm.copy(title = "新标题"),
+        )
+        assertEquals("新标题", titleOnlyPatch.title)
+        assertNull(titleOnlyPatch.distanceM)
+        assertNull(titleOnlyPatch.timerSeconds)
+        assertNull(titleOnlyPatch.inclinePct)
+        assertFalse(titleOnlyPatch.clearInclinePct)
+
+        val distanceEditedPatch = ActivityEditSupport.buildPatch(
+            manualRun,
+            initialForm.copy(distanceKmInput = "5.25"),
+        )
+        assertEquals(5250.0, distanceEditedPatch.distanceM!!, 0.1)
+    }
+
+    @Test
+    fun quickLogUsesAccountTimezoneForDefaultsAndRetainsSingleIdempotencyKey() {
+        val submissions = mutableListOf<ManualActivityDraft>()
+        var nextSeq = 0
+        var submitting by mutableStateOf(false)
+        // 2026-12-15 18:30Z = 2026-12-15 13:30 in New York, 2026-12-16 02:30 in Shanghai.
+        val utcWallMs = Instant.parse("2026-12-15T18:30:00Z").toEpochMilli()
+        compose.setContent {
+            RunNoteTheme(darkTheme = false, reduceMotion = true) {
+                TreadmillReviewPage(
+                    seed = TreadmillReviewSeed(
+                        sessionId = null,
+                        recordingMethod = ManualActivityDraft.METHOD_QUICK_LOG,
+                        initialDistanceKm = 5.0,
+                        wasEstimated = false,
+                        timerSeconds = 1800,
+                        elapsedSeconds = 1800,
+                        inclinePct = 1.0,
+                        speedKmhHint = null,
+                        startedAtWallMs = null,
+                        endedAtWallMs = null,
+                        shoeId = null,
+                    ),
+                    accountKey = "acc",
+                    timezone = "Asia/Shanghai",
+                    activeShoes = emptyList(),
+                    nowWallMs = utcWallMs,
+                    newDraftId = { "quick-${++nextSeq}" },
+                    onBack = {},
+                    onSubmit = { submissions += it },
+                    zone = ZoneId.of("America/New_York"),
+                    isSubmitting = submitting,
+                )
+            }
+        }
+        compose.onNodeWithTag("treadmill_save").performClick()
+        assertEquals(1, submissions.size)
+        assertEquals("2026-12-16", submissions[0].activityDate)
+        assertEquals("2026-12-16T02:30:00+08:00", submissions[0].startedAtIso)
+        assertEquals("quick-1", submissions[0].idempotencyKey)
+
+        // Concurrent tap while submitting is blocked
+        compose.runOnIdle { submitting = true }
+        compose.onNodeWithTag("treadmill_save").assertIsNotEnabled()
+        compose.onNodeWithTag("treadmill_save").performClick()
+        assertEquals(1, submissions.size)
+
+        // Retry after persistence error reuses the exact same idempotency key
+        compose.runOnIdle { submitting = false }
+        compose.onNodeWithTag("treadmill_save").performClick()
+        assertEquals(2, submissions.size)
+        assertEquals("quick-1", submissions[1].idempotencyKey)
+        assertEquals(1, nextSeq)
     }
 }

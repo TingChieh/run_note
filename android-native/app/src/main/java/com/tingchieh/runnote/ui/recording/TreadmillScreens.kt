@@ -159,6 +159,7 @@ data class TreadmillUiState(
     val lastSaved: TreadmillUploadItem? = null,
     val queue: List<TreadmillUploadItem> = emptyList(),
     val activeShoes: List<ShoeItem> = emptyList(),
+    val submittingReview: Boolean = false,
     val error: String? = null,
 )
 
@@ -910,16 +911,25 @@ internal fun TreadmillReviewPage(
     onSubmit: (ManualActivityDraft) -> Unit,
     modifier: Modifier = Modifier,
     zone: ZoneId = ZoneId.systemDefault(),
+    isSubmitting: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
     val isFromTimer = seed.recordingMethod == ManualActivityDraft.METHOD_TIMER
-    val initialDate = remember(seed, nowWallMs, zone) {
-        val ms = seed.startedAtWallMs ?: nowWallMs
-        Instant.ofEpochMilli(ms).atZone(zone).toLocalDate()
+    // Use the exact same effective timezone for initial date/time fields and submitted timestamps
+    // so differing device and account timezones never shift the recorded start instant or date.
+    val effectiveZone = remember(timezone, zone) {
+        runCatching { ZoneId.of(timezone) }.getOrDefault(zone)
     }
-    val initialTime = remember(seed, nowWallMs, zone) {
+    val initialDate = remember(seed, nowWallMs, effectiveZone) {
         val ms = seed.startedAtWallMs ?: nowWallMs
-        Instant.ofEpochMilli(ms).atZone(zone).toLocalTime().withSecond(0).withNano(0)
+        Instant.ofEpochMilli(ms).atZone(effectiveZone).toLocalDate()
+    }
+    val initialTime = remember(seed, nowWallMs, effectiveZone) {
+        val ms = seed.startedAtWallMs ?: nowWallMs
+        Instant.ofEpochMilli(ms).atZone(effectiveZone).toLocalTime().withSecond(0).withNano(0)
+    }
+    val draftIdempotencyKey = rememberSaveable(seed.sessionId, seed.recordingMethod) {
+        seed.sessionId ?: newDraftId()
     }
 
     var distanceKm by rememberSaveable(seed.sessionId, seed.recordingMethod) {
@@ -969,6 +979,7 @@ internal fun TreadmillReviewPage(
     val glassTier = RunNoteTheme.glassTier
 
     val submit: () -> Unit = submitBlock@{
+        if (isSubmitting) return@submitBlock
         val avgHr = avgHrInput.trim().takeIf { it.isNotEmpty() }?.toIntOrNull()
         val maxHr = maxHrInput.trim().takeIf { it.isNotEmpty() }?.toIntOrNull()
         val calories = caloriesInput.trim().takeIf { it.isNotEmpty() }?.toIntOrNull()
@@ -1000,7 +1011,6 @@ internal fun TreadmillReviewPage(
         validationError = null
 
         val parsedDate = runCatching { LocalDate.parse(selectedDateIso) }.getOrDefault(initialDate)
-        val effectiveZone = runCatching { ZoneId.of(timezone) }.getOrDefault(zone)
         val startZdt = if (isFromTimer && seed.startedAtWallMs != null) {
             Instant.ofEpochMilli(seed.startedAtWallMs).atZone(effectiveZone)
         } else {
@@ -1018,7 +1028,7 @@ internal fun TreadmillReviewPage(
 
         onSubmit(
             ManualActivityDraft(
-                idempotencyKey = seed.sessionId ?: newDraftId(),
+                idempotencyKey = draftIdempotencyKey,
                 accountKey = accountKey,
                 timezone = timezone,
                 title = finalTitle,
@@ -1532,6 +1542,7 @@ internal fun TreadmillReviewPage(
                         ) {
                             Button(
                                 onClick = submit,
+                                enabled = !isSubmitting,
                                 shape = RunNoteTheme.androidShapes.full,
                                 elevation = ButtonDefaults.buttonElevation(
                                     RunNoteTheme.androidElevation.level0,
@@ -1542,7 +1553,10 @@ internal fun TreadmillReviewPage(
                                     .defaultMinSize(minHeight = RunNoteTheme.dimens.fabExtendedHeight)
                                     .testTag("treadmill_save"),
                             ) {
-                                Text("保存跑步记录", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    if (isSubmitting) "正在保存…" else "保存跑步记录",
+                                    style = MaterialTheme.typography.titleMedium,
+                                )
                             }
                             Text(
                                 text = "平均配速预览，保存后以服务端计算为准",

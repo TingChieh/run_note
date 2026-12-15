@@ -154,6 +154,7 @@ fun RecordScreen(
                     onSubmit = treadmillActions.onSubmitReview,
                     modifier = modifier,
                     zone = zone,
+                    isSubmitting = treadmillState.submittingReview,
                 )
                 return
             }
