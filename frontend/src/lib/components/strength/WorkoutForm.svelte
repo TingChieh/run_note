@@ -3,6 +3,9 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import PageHeader from '#lib/components/PageHeader.svelte';
+  import PerforatedDivider from '#lib/components/PerforatedDivider.svelte';
+  import ReceiptSurface from '#lib/components/ReceiptSurface.svelte';
+  import StrengthSheet from './StrengthSheet.svelte';
   import FeedbackState from '#lib/components/FeedbackState.svelte';
   import PageSkeleton from '#lib/components/PageSkeleton.svelte';
   import { pageTitle } from '#lib/site.ts';
@@ -69,6 +72,11 @@
 
   const backHref = $derived(view.href(id ? `/activities/strength/${id}` : '/activities/strength'));
   const suggestionNames = $derived([...known.values()].map((item) => item.name));
+  const totals = $derived.by(() => {
+    const named = entries.filter((entry) => entry.name.trim());
+    if (!named.length) return '';
+    return `${named.length} 个动作 · ${named.reduce((sum, entry) => sum + entry.sets.length, 0)} 组`;
+  });
 
   function clearPrivateAndRedirect() {
     workout = null;
@@ -309,8 +317,10 @@
 
 <svelte:head><title>{pageTitle(id ? '编辑训练' : '记录力量训练', page.data.site)}</title></svelte:head>
 
-<div class="editorial-page workout-form-page">
-  <PageHeader title={id ? '编辑训练' : '记录力量训练'} />
+<StrengthSheet testId="strength-form-receipt">
+  {#snippet header()}
+    <PageHeader title={id ? '编辑训练' : '记录力量训练'} />
+  {/snippet}
 
   {#if id && !loaded && !loadError}
     <PageSkeleton title="正在读取训练…" />
@@ -324,187 +334,225 @@
       {#each suggestionNames as name (name)}<option value={name}></option>{/each}
     </datalist>
     <form class="workout-form" onsubmit={save} novalidate data-testid="strength-form">
-      <fieldset class="meta-fields" disabled={busy}>
-        <legend class="sr-only">训练信息</legend>
-        <label class="block-field"
-          >日期 <input
-            id={uid + '-date'}
-            class="text-field"
-            type="date"
-            bind:value={date}
-            required
-            min="1900-01-01"
-            max="2100-12-31"
-            aria-invalid={invalidField === `${uid}-date`}
-          /></label
-        >
-        <label class="block-field"
-          >标题 <input
-            id={uid + '-title'}
-            class="text-field"
-            bind:value={title}
-            maxlength="120"
-            required={!!id}
-            aria-invalid={invalidField === `${uid}-title`}
-            placeholder={id ? undefined : '留空按时间命名'}
-          /></label
-        >
-      </fieldset>
-
-      {#each entries as entry, index (entry.key)}
-        {@const measure = measureOf(entry)}
-        <fieldset class="section-hairline exercise-block" disabled={busy} data-testid="strength-exercise">
-          <legend class="sr-only">动作 {index + 1}</legend>
-          <div class="exercise-head">
-            <label class="block-field exercise-name"
-              >动作 {index + 1}
-              <input
-                id={field(entry, null, 'name')}
-                class="text-field"
-                bind:value={entry.name}
-                oninput={() => typed(entry)}
-                list={uid + '-names'}
-                maxlength="60"
-                autocomplete="off"
-                required
-                aria-invalid={invalidField === field(entry, null, 'name')}
-                placeholder="如：坐姿划船"
-              /></label
-            >
-            {#if entries.length > 1}<button type="button" class="button-text" onclick={() => removeEntry(entry)}
-                >删除动作</button
-              >{/if}
-          </div>
-          {#if isNew(entry)}
-            <div class="new-exercise">
-              <label class="block-field"
-                >计量方式
-                <select class="text-field" bind:value={entry.measure}>
-                  {#each Object.entries(measureLabels) as [value, label] (value)}<option {value}>{label}</option>{/each}
-                </select></label
-              >
-              <label class="block-field"
-                >部位
-                <select class="text-field" bind:value={entry.group}>
-                  {#each Object.entries(muscleGroupLabels) as [value, label] (value)}<option {value}>{label}</option
-                    >{/each}
-                </select></label
-              >
-            </div>
-          {/if}
-          <ol class="set-rows">
-            {#each entry.sets as item, setIndex (item.key)}
-              <li class="set-row">
-                <span class="set-number" aria-hidden="true">{setIndex + 1}</span>
-                {#if measure === 'weight_reps'}
-                  <label class="set-field"
-                    ><span class="set-label">kg</span><input
-                      id={field(entry, item, 'weight')}
-                      class="text-field"
-                      bind:value={item.weight}
-                      inputmode="decimal"
-                      aria-label={`第 ${setIndex + 1} 组重量（kg）`}
-                      aria-invalid={invalidField === field(entry, item, 'weight')}
-                    /></label
-                  >
-                {/if}
-                {#if measure === 'duration'}
-                  <label class="set-field"
-                    ><span class="set-label">秒</span><input
-                      id={field(entry, item, 'duration')}
-                      class="text-field"
-                      bind:value={item.duration}
-                      inputmode="numeric"
-                      aria-label={`第 ${setIndex + 1} 组时长（秒）`}
-                      aria-invalid={invalidField === field(entry, item, 'duration')}
-                    /></label
-                  >
-                {:else}
-                  <label class="set-field"
-                    ><span class="set-label">次</span><input
-                      id={field(entry, item, 'reps')}
-                      class="text-field"
-                      bind:value={item.reps}
-                      inputmode="numeric"
-                      aria-label={`第 ${setIndex + 1} 组次数`}
-                      aria-invalid={invalidField === field(entry, item, 'reps')}
-                    /></label
-                  >
-                {/if}
-                <label class="warmup"><input type="checkbox" bind:checked={item.warmup} />热身</label>
-                {#if entry.sets.length > 1}<button
-                    type="button"
-                    class="button-text remove-set"
-                    aria-label={`删除第 ${setIndex + 1} 组`}
-                    onclick={() => removeSet(entry, item)}>×</button
-                  >{/if}
-              </li>
-            {/each}
-          </ol>
-          <button type="button" class="button-secondary add-set" onclick={() => addSet(entry)}>加一组</button>
+      <section class="settings-editorial-group group-plain" aria-labelledby={uid + '-info'}>
+        <div class="settings-editorial-lead"><h2 id={uid + '-info'}>训练信息</h2></div>
+        <fieldset class="settings-editorial-body meta-fields" disabled={busy} aria-labelledby={uid + '-info'}>
+          <label class="block-field"
+            >日期 <input
+              id={uid + '-date'}
+              class="text-field"
+              type="date"
+              bind:value={date}
+              required
+              min="1900-01-01"
+              max="2100-12-31"
+              aria-invalid={invalidField === `${uid}-date`}
+            /></label
+          >
+          <label class="block-field"
+            >标题 <input
+              id={uid + '-title'}
+              class="text-field"
+              bind:value={title}
+              maxlength="120"
+              required={!!id}
+              aria-invalid={invalidField === `${uid}-title`}
+              placeholder={id ? undefined : '留空按时间命名'}
+            /></label
+          >
         </fieldset>
-      {/each}
+      </section>
 
-      <div class="form-actions-row">
-        <button type="button" class="button-secondary" disabled={busy} onclick={() => void addEntry()}>添加动作</button>
-      </div>
+      <PerforatedDivider variant="notched" />
 
-      <fieldset class="section-hairline meta-fields" disabled={busy}>
-        <legend class="sr-only">训练感受</legend>
-        <label class="block-field"
-          >主观强度
-          <select class="text-field" bind:value={effort}>
-            <option value="">未填写</option>
-            {#each Array.from({ length: 10 }, (_, index) => String(index + 1)) as value (value)}<option {value}
-                >{value} / 10</option
-              >{/each}
-          </select></label
-        >
-        <label class="block-field notes"
-          >备注 <textarea class="text-field" bind:value={notes} maxlength="5000" rows="3"></textarea></label
-        >
-      </fieldset>
+      <section class="settings-editorial-group group-plain" aria-labelledby={uid + '-exercises'}>
+        <div class="settings-editorial-lead">
+          <h2 id={uid + '-exercises'}>动作</h2>
+          {#if totals}<p class="lead-meta" aria-live="polite">{totals}</p>{/if}
+        </div>
+        <div class="settings-editorial-body">
+          {#each entries as entry, index (entry.key)}
+            {@const measure = measureOf(entry)}
+            <ReceiptSurface variant="well" class="exercise-well">
+              <fieldset class="exercise-block" disabled={busy} data-testid="strength-exercise">
+                <legend class="sr-only">动作 {index + 1}</legend>
+                <div class="exercise-head">
+                  <label class="block-field exercise-name"
+                    >动作 {index + 1}
+                    <input
+                      id={field(entry, null, 'name')}
+                      class="text-field"
+                      bind:value={entry.name}
+                      oninput={() => typed(entry)}
+                      list={uid + '-names'}
+                      maxlength="60"
+                      autocomplete="off"
+                      required
+                      aria-invalid={invalidField === field(entry, null, 'name')}
+                      placeholder="如：坐姿划船"
+                    /></label
+                  >
+                  {#if entries.length > 1}<button
+                      type="button"
+                      class="button-secondary button-compact"
+                      onclick={() => removeEntry(entry)}>删除动作</button
+                    >{/if}
+                </div>
+                {#if isNew(entry)}
+                  <div class="new-exercise">
+                    <label class="block-field"
+                      >计量方式
+                      <select class="text-field" bind:value={entry.measure}>
+                        {#each Object.entries(measureLabels) as [value, label] (value)}<option {value}>{label}</option
+                          >{/each}
+                      </select></label
+                    >
+                    <label class="block-field"
+                      >部位
+                      <select class="text-field" bind:value={entry.group}>
+                        {#each Object.entries(muscleGroupLabels) as [value, label] (value)}<option {value}
+                            >{label}</option
+                          >{/each}
+                      </select></label
+                    >
+                  </div>
+                {/if}
+                <div class="set-table" class:single={measure !== 'weight_reps'}>
+                  <div class="set-row set-columns" aria-hidden="true">
+                    <span>组</span>
+                    {#if measure === 'weight_reps'}<span>重量</span>{/if}
+                    <span>{measure === 'duration' ? '时长' : '次数'}</span>
+                    <span>热身</span>
+                    <span></span>
+                  </div>
+                  <ol class="set-rows">
+                    {#each entry.sets as item, setIndex (item.key)}
+                      <li class="set-row">
+                        <span class="set-number" aria-hidden="true">{setIndex + 1}</span>
+                        {#if measure === 'weight_reps'}
+                          <span class="input-suffix"
+                            ><input
+                              id={field(entry, item, 'weight')}
+                              class="text-field set-input"
+                              bind:value={item.weight}
+                              inputmode="decimal"
+                              aria-label={`第 ${setIndex + 1} 组重量（kg）`}
+                              aria-invalid={invalidField === field(entry, item, 'weight')}
+                            /><span class="input-suffix-unit" aria-hidden="true">kg</span></span
+                          >
+                        {/if}
+                        {#if measure === 'duration'}
+                          <span class="input-suffix"
+                            ><input
+                              id={field(entry, item, 'duration')}
+                              class="text-field set-input"
+                              bind:value={item.duration}
+                              inputmode="numeric"
+                              aria-label={`第 ${setIndex + 1} 组时长（秒）`}
+                              aria-invalid={invalidField === field(entry, item, 'duration')}
+                            /><span class="input-suffix-unit" aria-hidden="true">秒</span></span
+                          >
+                        {:else}
+                          <span class="input-suffix"
+                            ><input
+                              id={field(entry, item, 'reps')}
+                              class="text-field set-input"
+                              bind:value={item.reps}
+                              inputmode="numeric"
+                              aria-label={`第 ${setIndex + 1} 组次数`}
+                              aria-invalid={invalidField === field(entry, item, 'reps')}
+                            /><span class="input-suffix-unit" aria-hidden="true">次</span></span
+                          >
+                        {/if}
+                        <label class="warmup"
+                          ><input
+                            type="checkbox"
+                            bind:checked={item.warmup}
+                            aria-label={`第 ${setIndex + 1} 组是热身组`}
+                          /><span class="warmup-text" aria-hidden="true">热身</span></label
+                        >
+                        {#if entry.sets.length > 1}<button
+                            type="button"
+                            class="remove-set"
+                            aria-label={`删除第 ${setIndex + 1} 组`}
+                            onclick={() => removeSet(entry, item)}>×</button
+                          >{:else}<span></span>{/if}
+                      </li>
+                    {/each}
+                  </ol>
+                </div>
+                <button type="button" class="button-secondary button-compact add-set" onclick={() => addSet(entry)}
+                  >加一组</button
+                >
+              </fieldset>
+            </ReceiptSurface>
+          {/each}
+          <button type="button" class="button-secondary add-entry" disabled={busy} onclick={() => void addEntry()}
+            >添加动作</button
+          >
+        </div>
+      </section>
 
-      {#if error}<p role="alert" class="form-error">{error}</p>{/if}
-      <div class="form-actions-row">
-        <button type="submit" class="button-primary" disabled={busy} data-testid="strength-save"
-          >{busy ? '正在保存…' : '保存训练'}</button
-        >
-        <a class="button-secondary" href={backHref}>取消</a>
-      </div>
+      <PerforatedDivider variant="notched" />
+
+      <section class="settings-editorial-group group-plain" aria-labelledby={uid + '-feel'}>
+        <div class="settings-editorial-lead"><h2 id={uid + '-feel'}>感受与备注</h2></div>
+        <fieldset class="settings-editorial-body" disabled={busy} aria-labelledby={uid + '-feel'}>
+          <label class="block-field effort"
+            >主观强度
+            <select class="text-field" bind:value={effort}>
+              <option value="">未填写</option>
+              {#each Array.from({ length: 10 }, (_, index) => String(index + 1)) as value (value)}<option {value}
+                  >{value} / 10</option
+                >{/each}
+            </select></label
+          >
+          <label class="block-field"
+            >备注 <textarea class="text-field" bind:value={notes} maxlength="5000" rows="4"></textarea></label
+          >
+          {#if error}<p role="alert" class="form-error">{error}</p>{/if}
+          <div class="form-actions-row">
+            <button type="submit" class="button-primary" disabled={busy} data-testid="strength-save"
+              >{busy ? '正在保存…' : '保存训练'}</button
+            >
+            <a class="button-secondary" href={backHref}>取消</a>
+          </div>
+        </fieldset>
+      </section>
     </form>
   {/if}
-</div>
+</StrengthSheet>
 
 <style>
-  .workout-form-page {
-    display: grid;
-    gap: var(--space-6);
-    min-width: 0;
-  }
   .workout-form {
     display: grid;
-    gap: var(--space-6);
-    max-width: 44rem;
     min-width: 0;
   }
   fieldset {
     min-width: 0;
     margin: 0;
-    border-inline: 0;
-    border-bottom: 0;
+    padding: 0;
+    border: 0;
+  }
+  /* Sections are separated by the perforated rule, like 目标与隐私, so they carry no top hairline of their own. */
+  .group-plain {
+    border-top: 0;
+  }
+  .lead-meta {
+    color: var(--muted-foreground);
+    font-family: var(--font-mono);
+    font-size: var(--text-small);
+    font-variant-numeric: tabular-nums;
   }
   .meta-fields {
-    display: grid;
     grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
-    gap: var(--space-4);
   }
-  .meta-fields .notes {
-    grid-column: 1 / -1;
+  .workout-form :global(.exercise-well) {
+    padding: var(--space-4);
   }
   .exercise-block {
     display: grid;
-    gap: var(--space-3);
+    gap: var(--space-4);
   }
   .exercise-head {
     display: flex;
@@ -513,7 +561,7 @@
     gap: var(--space-3);
   }
   .exercise-name {
-    flex: 1 1 16rem;
+    flex: 1 1 14rem;
     min-width: 0;
   }
   .new-exercise {
@@ -521,53 +569,129 @@
     grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
     gap: var(--space-3);
   }
+  .set-table {
+    --set-columns: 1.75rem minmax(0, 1fr) minmax(0, 1fr) 2.75rem 2.75rem;
+    container-type: inline-size;
+    display: grid;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+  .set-table.single {
+    --set-columns: 1.75rem minmax(0, 1fr) 2.75rem 2.75rem;
+  }
   .set-rows {
     display: grid;
     gap: var(--space-2);
   }
   .set-row {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: var(--set-columns);
     align-items: center;
-    gap: var(--space-2) var(--space-3);
+    gap: var(--space-2);
+    min-width: 0;
+  }
+  .set-columns {
+    color: var(--muted-foreground);
+    font-size: var(--text-caption);
+    font-weight: var(--weight-medium);
+  }
+  .set-columns > :nth-last-child(2) {
+    text-align: center;
   }
   .set-number {
-    width: 1.5rem;
     color: var(--muted-foreground);
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
-    text-align: end;
   }
-  .set-field {
-    display: flex;
-    align-items: center;
-    gap: var(--space-1);
+  .input-suffix {
+    position: relative;
+    display: block;
+    min-width: 0;
   }
-  .set-field .text-field {
-    /* Number, weight, reps, warm-up and remove stay on one line down to a 390px phone. */
-    width: clamp(3.75rem, 18vw, 6rem);
+  .set-input {
+    width: 100%;
+    padding-right: 2.5rem;
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
   }
-  .set-label {
-    order: 1;
+  .input-suffix-unit {
+    position: absolute;
+    right: var(--space-3);
+    top: 50%;
+    transform: translateY(-50%);
     color: var(--muted-foreground);
     font-family: var(--font-mono);
     font-size: var(--text-small);
+    font-weight: var(--weight-medium);
+    pointer-events: none;
   }
   .warmup {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
+    display: grid;
+    place-items: center;
     min-height: 2.75rem;
-    font-size: var(--text-small);
+    cursor: pointer;
+  }
+  .warmup input {
+    width: 1.125rem;
+    height: 1.125rem;
+  }
+  .warmup-text {
+    display: none;
+  }
+  /* On a 320px phone the warm-up and remove columns leave the two inputs too narrow for a number, so each set
+     wraps: number, weight and reps first, then a labelled warm-up box and the remove button beneath. */
+  @container (max-width: 17rem) {
+    /* A container query styles only descendants, so the rows take the narrow columns directly. */
+    .set-row {
+      grid-template-columns: 1.75rem minmax(0, 1fr) minmax(0, 1fr);
+    }
+    .set-table.single .set-row {
+      grid-template-columns: 1.75rem minmax(0, 1fr);
+    }
+    .set-columns > :nth-last-child(-n + 2),
+    .set-row > span:empty {
+      display: none;
+    }
+    .warmup {
+      grid-row: 2;
+      grid-column: 2;
+      justify-self: start;
+      display: inline-flex;
+      gap: var(--space-2);
+      font-size: var(--text-small);
+      white-space: nowrap;
+    }
+    .warmup-text {
+      display: inline;
+    }
+    .remove-set {
+      grid-row: 2;
+      grid-column: -2;
+      justify-self: end;
+    }
   }
   .remove-set {
+    display: grid;
+    place-items: center;
     min-width: 2.75rem;
     min-height: 2.75rem;
+    border-radius: var(--radius-control);
+    color: var(--muted-foreground);
+    font-size: var(--text-card);
   }
-  .add-set {
+  .remove-set:hover {
+    color: var(--foreground);
+  }
+  .remove-set:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  .add-set,
+  .add-entry {
     justify-self: start;
+  }
+  .effort {
+    max-width: 14rem;
   }
   .form-actions-row {
     display: flex;

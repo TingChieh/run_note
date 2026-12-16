@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { page } from '$app/state';
   import PageHeader from '#lib/components/PageHeader.svelte';
+  import StrengthSheet from './StrengthSheet.svelte';
   import FeedbackState from '#lib/components/FeedbackState.svelte';
   import PageSkeleton from '#lib/components/PageSkeleton.svelte';
   import { pageTitle } from '#lib/site.ts';
@@ -83,15 +84,18 @@
 
 <svelte:head><title>{pageTitle('力量训练', page.data.site)}</title></svelte:head>
 
-<div class="editorial-page strength-page">
-  <PageHeader title="力量训练" {meta}>
-    {#snippet actions()}
-      <a class="button-primary" href={view.href('/activities/strength/new')} data-testid="strength-new-link">记录训练</a
-      >
-    {/snippet}
-  </PageHeader>
+<StrengthSheet testId="strength-receipt" meta={total ? `${total.toLocaleString('zh-CN')} 次` : undefined}>
+  {#snippet header()}
+    <PageHeader title="力量训练" {meta}>
+      {#snippet actions()}
+        <a class="button-primary" href={view.href('/activities/strength/new')} data-testid="strength-new-link"
+          >记录训练</a
+        >
+      {/snippet}
+    </PageHeader>
+  {/snippet}
 
-  <section class="section-rule strength-list" aria-labelledby="strength-list-title">
+  <section class="strength-list" aria-labelledby="strength-list-title">
     <div class="section-head">
       <h2 id="strength-list-title">训练记录{total === null ? '' : `（${total}）`}</h2>
     </div>
@@ -133,16 +137,16 @@
       {/if}
     {/if}
   </section>
-</div>
+</StrengthSheet>
 
 <style>
-  .strength-page {
-    display: grid;
-    gap: var(--space-6);
-    min-width: 0;
+  /* Like 我的活动 on 跑步记录: the heading sits right under the ticket cap with a hairline below it. */
+  .strength-list > .section-head {
+    padding-bottom: var(--space-3);
+    border-bottom: 1px solid var(--border);
   }
   .workout-rows {
-    margin-top: var(--space-3);
+    margin-top: var(--space-1);
   }
   .workout-row {
     display: grid;

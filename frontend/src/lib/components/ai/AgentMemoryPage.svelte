@@ -2,6 +2,8 @@
   import { onMount } from 'svelte';
   import { page } from '$app/state';
   import PageHeader from '#lib/components/PageHeader.svelte';
+  import PerforatedDivider from '#lib/components/PerforatedDivider.svelte';
+  import ReceiptSurface from '#lib/components/ReceiptSurface.svelte';
   import FeedbackState from '#lib/components/FeedbackState.svelte';
   import PageSkeleton from '#lib/components/PageSkeleton.svelte';
   import { pageTitle } from '#lib/site.ts';
@@ -231,172 +233,198 @@
   <title>{pageTitle('记忆', page.data.site)}</title>
 </svelte:head>
 
-<div class="editorial-page memory-page">
-  <PageHeader title="记忆">
-    {#snippet actions()}
-      <a class="button-secondary" href={view.href('/ai')}>返回 AI 助手</a>
+{#snippet colophon()}
+  <div class="receipt-colophon" data-testid="memory-colophon">
+    <PerforatedDivider variant="plain" class="colophon-rule" />
+    <p class="memory-note" role="note">两份文档在你同意后作为系统提示发送给 AI 供应商，不出现在任何公开或分享页面。</p>
+  </div>
+{/snippet}
+
+<!-- Same shell as the AI 助手 page (receipt-ai): desk -> receipt sheet with the PageHeader as ticket cap -> documents -> colophon. -->
+<div class="editorial-page memory-page receipt-ai">
+  <ReceiptSurface variant="sheet" serrated punched testId="memory-receipt" footer={colophon}>
+    {#snippet header()}
+      <PageHeader title="记忆">
+        {#snippet actions()}
+          <a class="button-secondary" href={view.href('/ai')}>返回 AI 助手</a>
+        {/snippet}
+      </PageHeader>
     {/snippet}
-  </PageHeader>
-
-  {#if loading}
-    <PageSkeleton title="正在读取记忆…" />
-  {:else if loadError}
-    <FeedbackState kind="error" title="暂时读不到记忆"
-      ><p>{loadError}</p>
-      <button type="button" class="button-secondary" onclick={loadAll}>重试</button></FeedbackState
-    >
-  {:else}
-    {#each KINDS as { kind, title, file } (kind)}
-      {@const editor = editors[kind]}
-      {@const doc = editor.doc}
-      {#if doc}
-        {@const length = charCount(editor.draft)}
-        {@const changed = editor.draft !== doc.content}
-        <section class="section-hairline memory-section" aria-labelledby="doc-{kind}" data-testid="memory-doc-{kind}">
-          <div class="doc-head">
-            <h2 id="doc-{kind}">{title} <span class="doc-file">{file}</span></h2>
-            <p class="doc-meta">
-              {#if doc.is_default}默认内容，尚未保存{:else}第 {doc.revision} 版 · {authorLabel(doc.updated_by)} · {timeLabel(
-                  doc.updated_at,
-                )}{/if}
-            </p>
-          </div>
-          <form class="doc-form" onsubmit={(event) => save(kind, event)}>
-            <label class="sr-only" for="doc-input-{kind}">{title}（{file}）</label>
-            <textarea
-              id="doc-input-{kind}"
-              class="text-field doc-input"
-              bind:value={editor.draft}
-              rows={kind === 'memory' ? 18 : 10}
-              spellcheck="false"
-              aria-invalid={length > doc.max_chars}
-              aria-describedby="doc-count-{kind}"
-              disabled={editor.busy}></textarea>
-            <div class="doc-actions">
-              <span id="doc-count-{kind}" class="doc-count" class:over={length > doc.max_chars}
-                >{length.toLocaleString('zh-CN')} / {doc.max_chars.toLocaleString('zh-CN')} 字</span
-              >
-              <button
-                type="submit"
-                class="button-primary"
-                disabled={editor.busy || !changed || length > doc.max_chars}
-                data-testid="memory-save-{kind}">{editor.busy ? '正在保存…' : '保存'}</button
-              >
-              {#if changed}
-                <button
-                  type="button"
-                  class="button-secondary"
-                  disabled={editor.busy}
-                  onclick={() => (editors[kind] = { ...editor, draft: doc.content, error: '', saved: '' })}
-                  >放弃修改</button
-                >
-              {/if}
-              <button type="button" class="button-secondary" onclick={() => exportFile(kind, file)}>导出</button>
-              <label class="button-secondary import-button"
-                >导入<input
-                  class="sr-only"
-                  type="file"
-                  accept=".md,.markdown,.txt,text/markdown,text/plain"
-                  disabled={editor.busy}
-                  onchange={(event) => importFile(kind, event)}
-                /></label
-              >
-            </div>
-            {#if editor.error}
-              <p role="alert" class="form-error">
-                {editor.error}
-                {#if editor.conflict}
-                  <button type="button" class="inline-link" disabled={editor.busy} onclick={() => reload(kind)}
-                    >载入最新内容</button
-                  >
-                {/if}
-              </p>
-            {:else if editor.saved}
-              <p role="status" class="doc-saved">{editor.saved}</p>
-            {/if}
-          </form>
-
-          <details
-            class="doc-history"
-            ontoggle={(event) => {
-              if ((event.currentTarget as HTMLDetailsElement).open && !editor.revisions) void loadRevisions(kind);
-            }}
-          >
-            <summary>修订历史</summary>
-            {#if editor.revisionsError}
-              <p role="alert" class="form-error">
-                {editor.revisionsError}
-                <button type="button" class="inline-link" onclick={() => loadRevisions(kind)}>重试</button>
-              </p>
-            {:else if !editor.revisions}
-              <p class="history-empty">正在读取…</p>
-            {:else if editor.revisions.length === 0}
-              <p class="history-empty">还没有保存过。</p>
-            {:else}
-              <ol class="history-list" data-testid="memory-history-{kind}">
-                {#each editor.revisions as item (item.revision)}
-                  <li class="history-row">
-                    <span class="history-label"
-                      >第 {item.revision} 版 · {authorLabel(item.updated_by)} · {timeLabel(item.created_at)} · {item.chars}
-                      字</span
+    <div class="memory-body">
+      {#if loading}
+        <PageSkeleton title="正在读取记忆…" />
+      {:else if loadError}
+        <FeedbackState kind="error" title="暂时读不到记忆"
+          ><p>{loadError}</p>
+          <button type="button" class="button-secondary" onclick={loadAll}>重试</button></FeedbackState
+        >
+      {:else}
+        {#each KINDS as { kind, title, file } (kind)}
+          {@const editor = editors[kind]}
+          {@const doc = editor.doc}
+          {#if doc}
+            {@const length = charCount(editor.draft)}
+            {@const changed = editor.draft !== doc.content}
+            <section
+              class="settings-editorial-group wide-body memory-section"
+              aria-labelledby="doc-{kind}"
+              data-testid="memory-doc-{kind}"
+            >
+              <div class="settings-editorial-lead">
+                <h2 id="doc-{kind}">{title}</h2>
+                <p class="doc-file">{file}</p>
+                <p class="doc-meta">
+                  {#if doc.is_default}默认内容，尚未保存{:else}第 {doc.revision} 版 · {authorLabel(doc.updated_by)} · {timeLabel(
+                      doc.updated_at,
+                    )}{/if}
+                </p>
+              </div>
+              <div class="settings-editorial-body">
+                <form class="doc-form" onsubmit={(event) => save(kind, event)}>
+                  <label class="sr-only" for="doc-input-{kind}">{title}（{file}）</label>
+                  <textarea
+                    id="doc-input-{kind}"
+                    class="text-field doc-input"
+                    bind:value={editor.draft}
+                    rows={kind === 'memory' ? 18 : 10}
+                    spellcheck="false"
+                    aria-invalid={length > doc.max_chars}
+                    aria-describedby="doc-count-{kind}"
+                    disabled={editor.busy}></textarea>
+                  <div class="doc-actions">
+                    <span id="doc-count-{kind}" class="doc-count" class:over={length > doc.max_chars}
+                      >{length.toLocaleString('zh-CN')} / {doc.max_chars.toLocaleString('zh-CN')} 字</span
                     >
-                    <span class="history-actions">
-                      <button type="button" class="inline-link" onclick={() => preview(kind, item.revision)}
-                        >查看</button
+                    <button
+                      type="submit"
+                      class="button-primary"
+                      disabled={editor.busy || !changed || length > doc.max_chars}
+                      data-testid="memory-save-{kind}">{editor.busy ? '正在保存…' : '保存'}</button
+                    >
+                    {#if changed}
+                      <button
+                        type="button"
+                        class="button-secondary"
+                        disabled={editor.busy}
+                        onclick={() => (editors[kind] = { ...editor, draft: doc.content, error: '', saved: '' })}
+                        >放弃修改</button
                       >
-                      {#if item.revision !== doc.revision}
-                        <button
-                          type="button"
-                          class="inline-link"
-                          disabled={editor.busy}
-                          onclick={() => restore(kind, item.revision)}>恢复</button
+                    {/if}
+                    <button type="button" class="button-secondary" onclick={() => exportFile(kind, file)}>导出</button>
+                    <label class="button-secondary import-button"
+                      >导入<input
+                        class="sr-only"
+                        type="file"
+                        accept=".md,.markdown,.txt,text/markdown,text/plain"
+                        disabled={editor.busy}
+                        onchange={(event) => importFile(kind, event)}
+                      /></label
+                    >
+                  </div>
+                  {#if editor.error}
+                    <p role="alert" class="form-error">
+                      {editor.error}
+                      {#if editor.conflict}
+                        <button type="button" class="inline-link" disabled={editor.busy} onclick={() => reload(kind)}
+                          >载入最新内容</button
                         >
                       {/if}
-                    </span>
-                  </li>
-                {/each}
-              </ol>
-              {#if editor.previewError}
-                <p role="alert" class="form-error">{editor.previewError}</p>
-              {/if}
-              {#if editor.preview}
-                <figure class="history-preview">
-                  <figcaption>第 {editor.preview.revision} 版</figcaption>
-                  <!-- svelte-ignore a11y_no_noninteractive_tabindex (scrollable code preview needs keyboard scroll) -->
-                  <pre tabindex="0">{editor.preview.content}</pre>
-                </figure>
-              {/if}
-            {/if}
-          </details>
-        </section>
+                    </p>
+                  {:else if editor.saved}
+                    <p role="status" class="doc-saved">{editor.saved}</p>
+                  {/if}
+                </form>
+
+                <details
+                  class="doc-history"
+                  ontoggle={(event) => {
+                    if ((event.currentTarget as HTMLDetailsElement).open && !editor.revisions) void loadRevisions(kind);
+                  }}
+                >
+                  <summary>修订历史</summary>
+                  {#if editor.revisionsError}
+                    <p role="alert" class="form-error">
+                      {editor.revisionsError}
+                      <button type="button" class="inline-link" onclick={() => loadRevisions(kind)}>重试</button>
+                    </p>
+                  {:else if !editor.revisions}
+                    <p class="history-empty">正在读取…</p>
+                  {:else if editor.revisions.length === 0}
+                    <p class="history-empty">还没有保存过。</p>
+                  {:else}
+                    <ol class="history-list" data-testid="memory-history-{kind}">
+                      {#each editor.revisions as item (item.revision)}
+                        <li class="history-row">
+                          <span class="history-label"
+                            >第 {item.revision} 版 · {authorLabel(item.updated_by)} · {timeLabel(item.created_at)} · {item.chars}
+                            字</span
+                          >
+                          <span class="history-actions">
+                            <button type="button" class="inline-link" onclick={() => preview(kind, item.revision)}
+                              >查看</button
+                            >
+                            {#if item.revision !== doc.revision}
+                              <button
+                                type="button"
+                                class="inline-link"
+                                disabled={editor.busy}
+                                onclick={() => restore(kind, item.revision)}>恢复</button
+                              >
+                            {/if}
+                          </span>
+                        </li>
+                      {/each}
+                    </ol>
+                    {#if editor.previewError}
+                      <p role="alert" class="form-error">{editor.previewError}</p>
+                    {/if}
+                    {#if editor.preview}
+                      <figure class="history-preview">
+                        <figcaption>第 {editor.preview.revision} 版</figcaption>
+                        <!-- svelte-ignore a11y_no_noninteractive_tabindex (scrollable code preview needs keyboard scroll) -->
+                        <pre tabindex="0">{editor.preview.content}</pre>
+                      </figure>
+                    {/if}
+                  {/if}
+                </details>
+              </div>
+            </section>
+          {/if}
+        {/each}
       {/if}
-    {/each}
-  {/if}
+    </div>
+  </ReceiptSurface>
 </div>
 
 <style>
   .memory-page {
     display: grid;
-    gap: var(--space-6);
+    grid-template-columns: minmax(0, 1fr);
     min-width: 0;
   }
-  .memory-section {
+  .memory-body {
     display: grid;
-    gap: var(--space-4);
-    max-width: 52rem;
     min-width: 0;
   }
-  .doc-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: var(--space-1) var(--space-4);
+  .receipt-colophon {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+    min-width: 0;
   }
-  .doc-head h2 {
+  .receipt-colophon :global(.colophon-rule) {
+    margin-block: 0;
+  }
+  .memory-note {
     margin: 0;
-    font-size: var(--text-section);
-    font-weight: var(--weight-bold);
+    color: var(--muted-foreground);
+    font-size: var(--text-caption);
+    line-height: var(--line-height-body);
+  }
+  /* The first document sits right under the ticket cap, so it drops the group hairline. */
+  .memory-section:first-child {
+    border-top: 0;
+    padding-top: 0;
   }
   .doc-file,
   .doc-meta,
