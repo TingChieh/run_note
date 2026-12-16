@@ -15,24 +15,47 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-### Added
-- **Strength training log** (Web 2.9.0 / App 2.9.0, `docs/117`): private `/api/v1/me/strength/*` API (exercise library with built-in suggestions, workouts and sets with server-computed volume, Epley e1RM and personal bests), Web pages at `/activities/strength` and `/workspace/activities/strength`, and Android quick entry under 我的 › 训练 › 力量训练 with an on-device offline upload queue reusing the same `Idempotency-Key` on every retry.
-- **AI assistant long-term memory** (`docs/118`): per-user `soul.md` / `memory.md` documents with 50 revisions, the `/ai/memory` page (edit, history, restore, import/export), the `update_memory` tool with in-chat undo, and read tools for strength training, Health Connect daily summaries and wellbeing ratings/sleep/symptoms/dose counts (`get_wellbeing` is offered only while both wellbeing switches are on; notes and dosages are never sent).
+## [Web 2.10.1] - 2026-12-16
 
-- **Strength templates and set check-off** (Web 2.10.0, `docs/117`): named templates (`/api/v1/me/strength/templates`, migration `0039_strength_templates`, at most 50 per account, names unique) saved from a workout's detail page with an explicit overwrite step, listed on the strength list to start a workout directly or delete. The entry form starts from a template (confirming before replacing in-progress sets): it lays out the exercises and planned sets unticked, each set gets a ✓, and only ticked sets are saved. Weight, reps and seconds can be dragged up and down (after a brief hold on touch screens so page scrolling stays natural), with the neighbouring values stacked as cards; 减一组 removes the last set. Perceived effort uses a new loupe slider (`enhanceLoupeSlider`, the Android treadmill control on the Web): − / + either side, a fill that follows the finger, and a glass loupe that blooms, stretches with drag speed and springs back, with a readout bubble. Ticking a set pops and draws the tick; rows and the card stack animate in and out.
-- **Android strength sessions: templates and set check-off** (App 2.10.0, `docs/117` §3): 我的 › 训练 › 力量训练 now lists this month's totals, the workout in progress (继续 / 丢弃) and the account's templates; a template or 空白训练 starts a session that is logged set by set with a ✓, and only ticked sets are saved (the template name becomes the title; perceived effort and warm-up sets are sent too). Numbers can be typed or held for 200 ms and dragged in steps of 2.5 kg / 1 rep / 5 s with a glass loupe of the neighbouring values (TalkBack gets 增加/减少 actions); 照上次 fills an exercise from its last session; exercises can be reordered. The session survives leaving the screen, process death and logout in `noBackupFilesDir/runnote_strength_session_v1.json` (per server + account) and keeps one `Idempotency-Key`. New workout detail screen (sets, e1RM, 新纪录) with 存为模板 (with an overwrite step) and delete, plus a read-only view of workouts still waiting to upload. Templates and last sessions are cached per account for offline starts; servers without the templates API simply hide them.
+### Added
+- **Strength training log** (#252, #254). Record workouts at `/activities/strength` or `/workspace/activities/strength`. The private `/api/v1/me/strength/*` API provides exercise suggestions, training volume, estimated one-rep max and personal bests.
+- **Templates and set check-off**. Save up to 50 named templates per account from workout details. Starting a template lays out the planned sets. Only checked sets are saved. Replacing work in progress or overwriting a template requires confirmation.
+- **AI assistant long-term memory** (`docs/118`): per-user `soul.md` / `memory.md` documents with 50 revisions, the `/ai/memory` page (edit, history, restore, import/export), the `update_memory` tool with in-chat undo, and read tools for strength training, Health Connect daily summaries and wellbeing ratings/sleep/symptoms/dose counts (`get_wellbeing` is offered only while both wellbeing switches are on; notes and dosages are never sent).
 
 ### Changed
 - **Simpler strength entry form** (Web 2.10.0): one narrow column on a centred slip (also used by the workout detail page). Exercises are divided by hairlines instead of boxes; the date uses the shared `DatePicker`, perceived effort a 1–10 scale with words (未填写 until chosen), and tapping a set number marks a warm-up. A library exercise shows its last session ("上次 11.20 · 45 kg × 12，50 kg × 10") with a one-tap 照上次.
-- AI consent moves to `ai-assistant-v2`; quick prompts now cover strength review and next-week planning.
-- Android: the liquid wellbeing slider moved to the shared `ui/components/RunNoteLiquidSlider` so the strength effort scale can reuse it without crossing the owner-health boundary (App 2.10.0).
+- Drag to change weight, reps or seconds. On touch screens, hold briefly before dragging so a swipe can still scroll the page. The effort slider shows the selected value above the thumb.
+- AI quick prompts now cover strength review and next-week planning.
 
 ### Fixed
 - **Strength workout entry** (Web 2.10.1): pressing Enter in a set number field finishes editing without saving a partial workout. Removing a completed set or an exercise with completed sets requires confirmation and returns focus to the remaining form.
 - **Strength and AI memory pages match the Web design** (Web 2.9.1): `/activities/strength` (list, detail, entry/edit) and `/ai/memory` now use the receipt sheet shell of 跑步记录 / AI 助手 (yellow ticket cap, desk background, binder holes, serrated edge, colophon). The entry form follows the 目标与隐私 layout (section titles on the left, perforated rules between sections, one well per exercise with labelled set columns and units inside the inputs), and on a 320px phone each set wraps onto two lines.
 
+### Breaking
+- AI consent changes to `ai-assistant-v2`. Previous consent no longer authorizes assistant requests. Review the new scope on `/ai` before using the assistant again.
+
 ### Upgrade notes
-- Run migrations `0037_strength_training`, `0038_ai_agent_memory` and `0039_strength_templates` (`ship.py --migrate`). Existing AI consent (v1) is no longer valid; users consent again on first visit to `/ai`.
+- From Web 2.8.23, use `ship.py --migrate` for `0037_strength_training`, `0038_ai_agent_memory` and `0039_strength_templates` after backup and restore verification. Web 2.10.0 already has these migrations.
+- No new required environment variables. The minimum mobile app version stays at 2.6.0.
+
+## [App 2.10.0] - 2026-12-16
+
+### Added
+- **Strength training** (#252, #255). Open 我的 › 训练 › 力量训练 for monthly totals, templates and the current workout. Start from a template or a blank session, reorder exercises, reuse the last session and tick off completed sets. Saved workouts include effort and warm-up flags.
+- **Offline sessions**. Resume a draft after leaving the screen or restarting the app. Drafts, cached templates and previous sets are isolated by server and account. Queued uploads keep the same idempotency key across retries and can be viewed while pending.
+- **Workout details** show sets, estimated one-rep max and personal records. Save a workout as a template with confirmation before overwriting an existing name.
+
+### Changed
+- Type numbers or hold for 200 ms and drag in steps of 2.5 kg, one rep or five seconds. TalkBack offers increase and decrease actions. The effort scale shares the wellbeing slider.
+
+### Fixed
+- Preserve weights on timed sets and ask before removing completed sets. Ignore stale responses and refresh history after queued uploads.
+
+### Breaking
+- Existing installations can upgrade in place. Only checked sets are included when saving a workout in the new editor.
+
+### Upgrade notes
+- Use Web 2.10.1 for all strength features. The templates section stays hidden on servers without the templates API. Android version code is `21000999`.
 
 ## [Web 2.8.23] - 2026-12-16
 
