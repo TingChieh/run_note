@@ -138,6 +138,15 @@ CROSS_USER_TESTS = {
     "/api/v1/me/wellbeing/symptom-names/{identifier}": (
         "test_wellbeing_privacy.py::test_other_user_cannot_change_medication_stock_or_symptom_names"
     ),
+    "/api/v1/ai-assistant/documents/{kind}": (
+        "test_ai_agent_memory.py::test_other_users_documents_stay_isolated"
+    ),
+    "/api/v1/me/strength/workouts/{identifier}": (
+        "test_strength.py::test_other_users_strength_ids_answer_404_and_change_nothing"
+    ),
+    "/api/v1/me/strength/exercises/{identifier}": (
+        "test_strength.py::test_other_users_strength_ids_answer_404_and_change_nothing"
+    ),
     "/api/v1/me/health-sync/days/{day}": (
         "test_health_sync.py::test_other_user_cannot_read_or_delete_health_sync_days"
     ),
@@ -379,7 +388,13 @@ def test_error_detail_keys_survive_the_allow_list():
 
 
 def test_private_wellbeing_module_is_not_imported_elsewhere():
-    allowed = {"app/main.py", "app/models/__init__.py"}
+    # The owner's own assistant reads the journal through one allowlisted tool module, after
+    # consent ai-assistant-v2 (docs/118). Notes and dose amounts never leave that module.
+    allowed = {
+        "app/main.py",
+        "app/models/__init__.py",
+        "app/modules/ai_assistant/wellbeing_tools.py",
+    }
     found = []
     for path in python_files(APP):
         if rel(path).startswith("app/modules/wellbeing/") or rel(path) in allowed:
@@ -401,7 +416,13 @@ def test_wellbeing_writes_do_not_lock_the_owner():
 
 
 def test_private_health_sync_module_is_not_imported_elsewhere():
-    allowed = {"app/main.py", "app/models/__init__.py"}
+    # The owner's own assistant reads daily summaries through one allowlisted tool module, after
+    # consent ai-assistant-v2 (docs/118).
+    allowed = {
+        "app/main.py",
+        "app/models/__init__.py",
+        "app/modules/ai_assistant/health_tools.py",
+    }
     found = []
     for path in python_files(APP):
         relative = rel(path)

@@ -24,6 +24,7 @@ from app.modules.ai_assistant.provider import (
     ProviderTextDelta,
     ProviderToolCall,
 )
+from app.modules.ai_assistant.tools import tool_definitions
 
 
 def _settings(**overrides) -> Settings:
@@ -337,6 +338,7 @@ def test_orchestrator_emits_ping_heartbeat_enforces_tool_caps_and_handles_bad_to
     saved: list[dict] = []
     monkeypatch.setattr(orchestrator, "_mark_streaming", lambda *_a, **_kw: True)
     monkeypatch.setattr(orchestrator, "_load_history", lambda *_a, **_kw: [])
+    monkeypatch.setattr(orchestrator, "_load_documents", lambda *_a, **_kw: ("", ""))
     monkeypatch.setattr(orchestrator, "_is_cancelled_in_db", lambda *_a, **_kw: False)
 
     def fake_save(_sf, _oid, _mid, status, **kwargs):
@@ -405,6 +407,7 @@ def test_orchestrator_emits_ping_heartbeat_enforces_tool_caps_and_handles_bad_to
         user_content="测试工具上限",
         remaining_messages_today=29,
         remaining_tokens_today=140_000,
+        wellbeing_enabled=True,
     )
 
     async def collect():
@@ -431,7 +434,7 @@ def test_orchestrator_emits_ping_heartbeat_enforces_tool_caps_and_handles_bad_to
     assert names.count("tool_end") == 8
     assert all(data["ok"] is False for name, data in events if name == "tool_end")
     # Second round receives empty tools because total_tool_calls reached 8.
-    assert provider.round_tools_counts == [10, 0]
+    assert provider.round_tools_counts == [len(tool_definitions()), 0]
     done_event, done_data = events[-1]
     assert done_event == "done"
     assert done_data["status"] == "succeeded"
@@ -450,6 +453,7 @@ def test_orchestrator_handles_cancel_race_before_succeeded_finish_and_retries_sa
 
     monkeypatch.setattr(orchestrator, "_mark_streaming", lambda *_a, **_kw: True)
     monkeypatch.setattr(orchestrator, "_load_history", lambda *_a, **_kw: [])
+    monkeypatch.setattr(orchestrator, "_load_documents", lambda *_a, **_kw: ("", ""))
 
     # Case 1 (P3-1): _is_cancelled_in_db returns False right before finish_turn("succeeded"),
     # then another worker cancels the row so finish_turn("succeeded") returns False and
@@ -561,6 +565,7 @@ def test_orchestrator_caps_maxed_out_turn_usage_within_turn_token_limit(monkeypa
 
     monkeypatch.setattr(orchestrator, "_mark_streaming", lambda *_a, **_kw: True)
     monkeypatch.setattr(orchestrator, "_load_history", lambda *_a, **_kw: list(maxed_history))
+    monkeypatch.setattr(orchestrator, "_load_documents", lambda *_a, **_kw: ("", ""))
     monkeypatch.setattr(orchestrator, "_is_cancelled_in_db", lambda *_a, **_kw: False)
     monkeypatch.setattr(
         orchestrator,
@@ -749,6 +754,7 @@ def test_orchestrator_caps_maxed_emoji_and_punctuation_and_preserves_normal_4_ro
         {"role": "user" if i % 2 == 0 else "assistant", "content": "🏃" * 2000} for i in range(4)
     ]
     monkeypatch.setattr(orchestrator, "_load_history", lambda *_a, **_kw: list(emoji_history))
+    monkeypatch.setattr(orchestrator, "_load_documents", lambda *_a, **_kw: ("", ""))
     monkeypatch.setattr(
         orchestrator,
         "_run_tool_in_isolated_session",
@@ -876,6 +882,7 @@ def test_orchestrator_caps_maxed_emoji_and_punctuation_and_preserves_normal_4_ro
         ],
     }
     monkeypatch.setattr(orchestrator, "_load_history", lambda *_a, **_kw: list(normal_history))
+    monkeypatch.setattr(orchestrator, "_load_documents", lambda *_a, **_kw: ("", ""))
     monkeypatch.setattr(
         orchestrator,
         "_run_tool_in_isolated_session",
@@ -930,6 +937,7 @@ def test_orchestrator_caps_maxed_emoji_and_punctuation_and_preserves_normal_4_ro
         ),
         remaining_messages_today=29,
         remaining_tokens_today=150_000,
+        wellbeing_enabled=True,
     )
 
     async def run_normal():
@@ -952,5 +960,6 @@ def test_orchestrator_caps_maxed_emoji_and_punctuation_and_preserves_normal_4_ro
     assert normal_done["is_truncated"] is False
     # Full 6-message history preserved on Round 1 (system + 6 history + user = 8).
     assert normal_provider.calls[0]["msg_count"] == 8
-    # All 10 tools preserved on Rounds 1, 2, 3; Round 4 receives 0 tools for final answer.
-    assert [c["tool_count"] for c in normal_provider.calls] == [10, 10, 10, 0]
+    # Every tool is offered on Rounds 1, 2, 3; Round 4 receives 0 tools for the final answer.
+    count = len(tool_definitions())
+    assert [c["tool_count"] for c in normal_provider.calls] == [count, count, count, 0]

@@ -17,6 +17,8 @@ import com.tingchieh.runnote.recording.RecordingStateDatabase
 import com.tingchieh.runnote.recording.RecordingStore
 import com.tingchieh.runnote.recording.TreadmillController
 import com.tingchieh.runnote.recording.TreadmillStore
+import com.tingchieh.runnote.strength.OkHttpStrengthApi
+import com.tingchieh.runnote.strength.StrengthStore
 import com.tingchieh.runnote.server.OkHttpServerHealthChecker
 import com.tingchieh.runnote.server.ServerConfigStore
 import com.tingchieh.runnote.server.ServerHealthChecker
@@ -84,6 +86,7 @@ class RunNoteApplication : Application() {
             localDataClearers = listOf(
                 { authRepository.clearAllLocalData() },
                 { cacheStore.purgeOrThrow() },
+                { strengthStore.clearServerCache() },
                 { check(WellbeingCsvShare.clearAll(cacheDir)) { "无法清理临时导出文件" } },
             ),
         )
@@ -102,6 +105,7 @@ class RunNoteApplication : Application() {
         MobileAuthRepository(
             api = OkHttpMobileAuthApi(httpClient = sharedHttpClient),
             tokenStore = CacheGuardingTokenStore(tokenVault, cacheStore) {
+                runCatching { strengthStore.clearServerCache() }
                 WellbeingCsvShare.clearAll(cacheDir)
             },
             deviceLabel = deviceLabel,
@@ -137,6 +141,10 @@ class RunNoteApplication : Application() {
     val treadmillUploadApi: OkHttpTreadmillUploadApi by lazy {
         OkHttpTreadmillUploadApi(httpClient = sharedHttpClient)
     }
+
+    val strengthStore: StrengthStore by lazy { StrengthStore.open(this) }
+
+    val strengthApi: OkHttpStrengthApi by lazy { OkHttpStrengthApi(httpClient = sharedHttpClient) }
 
     val wellbeingApi: OkHttpWellbeingApi by lazy { OkHttpWellbeingApi(httpClient = sharedHttpClient) }
 

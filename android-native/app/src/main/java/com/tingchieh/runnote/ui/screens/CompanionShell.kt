@@ -117,6 +117,12 @@ import com.tingchieh.runnote.ui.shoes.ShoeDetailState
 import com.tingchieh.runnote.ui.shoes.ShoeEditSheet
 import com.tingchieh.runnote.ui.shoes.ShoesScreen
 import com.tingchieh.runnote.ui.shoes.ShoesViewModel
+import com.tingchieh.runnote.ui.strength.StrengthEditorScreen
+import com.tingchieh.runnote.ui.strength.StrengthRetryEffects
+import com.tingchieh.runnote.ui.strength.StrengthScreen
+import com.tingchieh.runnote.ui.strength.StrengthSupport
+import com.tingchieh.runnote.ui.strength.StrengthViewModel
+import com.tingchieh.runnote.ui.strength.strengthSummaryText
 import com.tingchieh.runnote.ui.shoes.shoesSummaryText
 import com.tingchieh.runnote.ui.theme.AppearancePreferenceStore
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
@@ -174,6 +180,8 @@ private const val ROUTE_GOALS = "goals"
 private const val ROUTE_SHOES = "shoes"
 private const val ARG_SHOE_ID = "shoeId"
 private const val ROUTE_SHOE_DETAIL = "shoes/{$ARG_SHOE_ID}"
+private const val ROUTE_STRENGTH = "strength"
+private const val ROUTE_STRENGTH_NEW = "strength/new"
 
 private val TOP_LEVEL_ROUTES: Set<String> = CompanionTab.entries.mapTo(mutableSetOf()) { it.route }
 private val CONTAINER_TRANSFORM_ROUTES: Set<String> = setOf(ROUTE_FOOTPRINTS, ROUTE_RECORD)
@@ -197,6 +205,7 @@ fun CompanionShell(
     serverSettings: ServerSettingsSupport? = null,
     onSwitchServer: (String?) -> Boolean = { false },
     dailyHealthSupport: DailyHealthSupport? = null,
+    strengthSupport: StrengthSupport? = null,
     appearanceStore: AppearancePreferenceStore? = null,
     onProfileUpdated: (MobileUser) -> Unit = {},
     onPasswordChanged: () -> Unit = {},
@@ -210,7 +219,8 @@ fun CompanionShell(
         currentRoute == ROUTE_REPORT || currentRoute == ROUTE_RECORD || currentRoute == ROUTE_SERVER ||
         currentRoute == ROUTE_APPEARANCE || currentRoute == ROUTE_PROFILE ||
         currentRoute == ROUTE_USERNAME || currentRoute == ROUTE_PASSWORD ||
-        currentRoute == ROUTE_GOALS || currentRoute == ROUTE_SHOES || currentRoute == ROUTE_SHOE_DETAIL
+        currentRoute == ROUTE_GOALS || currentRoute == ROUTE_SHOES || currentRoute == ROUTE_SHOE_DETAIL ||
+        currentRoute == ROUTE_STRENGTH || currentRoute == ROUTE_STRENGTH_NEW
     val isFullScreenRecord = currentRoute == ROUTE_RECORD
 
     // Scope all companion ViewModels to the authenticated session store (owned by AuthViewModel
@@ -484,6 +494,16 @@ fun CompanionShell(
     val appearancePreference = appearanceStore?.preference?.collectAsStateWithLifecycle()?.value
 
     val accountKey = remember(authState.session.serverUrl, authState.session.user.id) { accountKeyOf(authState.session) }
+    val strengthViewModel: @Composable (StrengthSupport) -> StrengthViewModel = { support ->
+        viewModel(
+            viewModelStoreOwner = activeStoreOwner,
+            key = "strength_$sessionKey",
+            factory = StrengthViewModel.factory(accountKey, support, authState.session.user.timezone),
+        )
+    }
+    val openStrength: (() -> Unit)? = strengthSupport?.let {
+        { navController.navigate(ROUTE_STRENGTH) { launchSingleTop = true } }
+    }
     val openRecord: (() -> Unit)? = recordingSupport?.let {
         { navController.navigate(ROUTE_RECORD) { launchSingleTop = true } }
     }
@@ -495,9 +515,11 @@ fun CompanionShell(
     val activeTreadmill = treadmillSnapshot?.let { activeTreadmillSessionFor(it, accountKey) }
     val treadmillQueue = recordingSupport?.treadmill?.uploader?.state?.collectAsStateWithLifecycle()?.value
         ?.takeIf { it.accountKey == accountKey }
+    val strengthQueue = strengthSupport?.uploader?.state?.collectAsStateWithLifecycle()?.value
+        ?.takeIf { it.accountKey == accountKey }
     val anyRecordingActive = activeRecording != null || activeTreadmill != null
-    val pendingUploadTotal: Int? = if (uploadQueue != null || treadmillQueue != null) {
-        (uploadQueue?.waitingCount ?: 0) + (treadmillQueue?.waitingCount ?: 0)
+    val pendingUploadTotal: Int? = if (uploadQueue != null || treadmillQueue != null || strengthQueue != null) {
+        (uploadQueue?.waitingCount ?: 0) + (treadmillQueue?.waitingCount ?: 0) + (strengthQueue?.waiting?.size ?: 0)
     } else {
         null
     }
@@ -511,6 +533,9 @@ fun CompanionShell(
         } else if (activeTreadmill != null) {
             treadmillNowElapsedMs = SystemClock.elapsedRealtime()
         }
+    }
+    if (strengthSupport != null) {
+        StrengthRetryEffects(strengthSupport, accountKey)
     }
     if (dailyHealthSupport != null) {
         WellbeingRetryEffects(dailyHealthSupport, accountKey)
@@ -830,6 +855,16 @@ fun CompanionShell(
             navigationBackTag = "shoe_detail_back",
             onNavigateBack = { navController.popBackStack() },
         )
+        ROUTE_STRENGTH -> RunNoteTopBarConfig(
+            title = "力量训练",
+            navigationBackTag = "strength_back",
+            onNavigateBack = { navController.popBackStack() },
+        )
+        ROUTE_STRENGTH_NEW -> RunNoteTopBarConfig(
+            title = "记录训练",
+            navigationBackTag = "strength_editor_back",
+            onNavigateBack = { navController.popBackStack() },
+        )
         else -> {
             val activeTab = visibleTabs.firstOrNull { it.route == currentRoute } ?: CompanionTab.Dashboard
             RunNoteTopBarConfig(
@@ -1092,7 +1127,49 @@ fun CompanionShell(
                             shoesSummary = shoesSummaryText(shoesState.lists),
                             onOpenGoals = openGoals,
                             goalsSummary = goalsSummaryText(goalsState.goals),
+                            onOpenStrength = openStrength,
+                            strengthSummary = strengthSupport?.let { support ->
+                                val strengthState by strengthViewModel(support).state.collectAsStateWithLifecycle()
+                                strengthSummaryText(strengthState)
+                            },
                         )
+                    }
+                }
+
+                if (strengthSupport != null) {
+                    composable(ROUTE_STRENGTH) {
+                        val vm = strengthViewModel(strengthSupport)
+                        val state by vm.state.collectAsStateWithLifecycle()
+                        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refresh() }
+                        StandardShellInset {
+                            StrengthScreen(
+                                state = state,
+                                isOnline = state.isOnline,
+                                onNewWorkout = { navController.navigate(ROUTE_STRENGTH_NEW) { launchSingleTop = true } },
+                                onRetryList = vm::refresh,
+                                onRetryUpload = vm::retryUpload,
+                                onDiscardUpload = vm::discardUpload,
+                            )
+                        }
+                    }
+                    composable(ROUTE_STRENGTH_NEW) { entry ->
+                        val vm = strengthViewModel(strengthSupport)
+                        val state by vm.state.collectAsStateWithLifecycle()
+                        val saved by vm.saved.collectAsStateWithLifecycle()
+                        val savedOnEntry = remember { vm.saved.value }
+                        LaunchedEffect(Unit) { vm.onEditorOpened() }
+                        LaunchedEffect(saved) {
+                            if (saved != savedOnEntry && navController.currentBackStackEntry?.id == entry.id) {
+                                navController.popBackStack()
+                            }
+                        }
+                        StandardShellInset {
+                            StrengthEditorScreen(
+                                state = state,
+                                today = java.time.LocalDate.now(strengthSupport.zone()),
+                                actions = vm.editorActions,
+                            )
+                        }
                     }
                 }
 

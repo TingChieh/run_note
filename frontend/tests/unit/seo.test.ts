@@ -12,10 +12,22 @@ describe('public metadata', () => {
     expect(pageNoindex('/activities', 404)).toBe(true);
     expect(pageNoindex('/activities', 200)).toBe(false);
     expect(pageNoindex('/privacy', 200)).toBe(false);
+    expect(pageNoindex('/activities/strength', 200)).toBe(true);
+    expect(pageNoindex('/ai/memory', 200)).toBe(true);
+    expect(pageDescription('/activities/strength', 200, 'fallback')).not.toContain('查看这次跑步');
   });
   it('publishes a robots file and a static sitemap', () => {
     const robots = robotsTxt('https://run.example');
-    for (const path of ['/admin', '/workspace', '/settings', '/api', '/shared', '/public']) {
+    for (const path of [
+      '/admin',
+      '/workspace',
+      '/settings',
+      '/api',
+      '/shared',
+      '/public',
+      '/activities/strength',
+      '/ai/memory',
+    ]) {
       expect(robots).toContain(`Disallow: ${path}\n`);
     }
     expect(robots).not.toContain('Disallow: /\n');

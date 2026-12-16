@@ -43,7 +43,7 @@ infra/native/      原生部署资产：systemd 单元、Caddyfile、env 模板�
 docs/              设计与验收记录（中文）；docs/design-system/ 为 UI 规范；docs/engineering/ 为质量基线
 ```
 
-后端功能模块以 `backend/app/modules/` 目录为准（现有 activities、admin_users、ai_assistant、auth、footprints、gpx、health、mifitness、place_titles、route_groups、running_diary、running_goals、sharing、shoes、showcase、site_settings、statistics、tcx、together、users、version、wellbeing）；新增模块须按第 4 节注册。每个模块按自己的 `router/schema/service/model` 组织。**不要为每张表建立空壳 Repository/Manager/Factory**，简单查询直接写在模块 service 中；只有空间查询或确需复用的复杂查询才拆出 `queries.py`。
+后端功能模块以 `backend/app/modules/` 目录为准（现有 activities、admin_users、ai_assistant、auth、footprints、gpx、health、mifitness、place_titles、route_groups、running_diary、running_goals、sharing、shoes、showcase、site_settings、statistics、strength、tcx、together、users、version、wellbeing）；新增模块须按第 4 节注册。每个模块按自己的 `router/schema/service/model` 组织。**不要为每张表建立空壳 Repository/Manager/Factory**，简单查询直接写在模块 service 中；只有空间查询或确需复用的复杂查询才拆出 `queries.py`。
 
 ## 3. 架构边界
 
@@ -221,7 +221,7 @@ infra/native/tests/caddy-instances.sh                                # 需 caddy
 
 ### 私人数据边界
 
-- `wellbeing`（身心健康日记，`/api/v1/me/wellbeing`，见 `docs/76`）是纯私人数据：任何展示、分享、海报、公开主页、AI 上下文与日志都**不得**读取或输出药物、症状、评分与备注；不要为它新增公开接口，也不要在其写入路径调用 `lock_owner`。
+- `wellbeing`（身心健康日记，`/api/v1/me/wellbeing`，见 `docs/76`）是纯私人数据：任何展示、分享、海报、公开主页与日志都**不得**读取或输出药物、症状、评分与备注；不要为它新增公开接口，也不要在其写入路径调用 `lock_owner`。唯一例外是**本人的** AI 助手：在同意 `ai-assistant-v2` 且该账号的身心健康开关开启（`wellbeing_allowed` 与 `wellbeing_enabled`）时，只能经 `ai_assistant/wellbeing_tools.py` 读取评分、睡眠、症状名称与严重度、每种药物的服用次数，并只在 `get_wellbeing` 工具的输出中放行这些字段（`privacy.WELLBEING_OUTBOUND_KEYS`）；备注与剂量永不发送。本人在 AI 页维护的 `soul.md` / `memory.md`（`ai_agent_documents`）同样在该同意下作为系统提示发送给供应商，不得出现在任何公开或分享响应中（见 `docs/118`）。
 - 邮箱、账户用户名字段、备注、文件名、原始 GPX/TCX **不得**出现在公开响应、分享响应、外部地图 URL 或 AI 供应商请求中（具名展示 URL 中的 username 是公开标识，属例外）。
 - 坐标与精确起终点不得扩展到旧版摘要分享、外部地图 URL 或 AI 请求。
 - 底图只向 OpenFreeMap 请求公开样式、字体、sprite 与当前视口瓦片；轨迹 GeoJSON 始终留在浏览器内，不进入任何第三方请求。

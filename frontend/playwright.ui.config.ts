@@ -39,6 +39,8 @@ export default defineConfig({
     'scrollbars.spec.ts',
     'first-read-preload.spec.ts',
     'shoes.spec.ts',
+    'strength.spec.ts',
+    'ai-memory.spec.ts',
     'settings-hub.spec.ts',
     'running-diary.spec.ts',
     'companion-phase2.spec.ts',

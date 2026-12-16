@@ -17,11 +17,14 @@ from sqlalchemy.exc import DBAPIError
 from app.core.errors import ApiError
 from app.modules.activities import service as activities_service
 from app.modules.activities.model import Activity as A
+from app.modules.ai_assistant import health_tools, training_tools, wellbeing_tools
 from app.modules.ai_assistant.blocks import build_ui_blocks
 from app.modules.ai_assistant.privacy import MAX_TOOL_OUTPUT_BYTES, sanitize_tool_output
 from app.modules.ai_assistant.schema import (
     ActivityDetailInput,
     ComparePeriodsInput,
+    DailyHealthInput,
+    ExerciseHistoryInput,
     FootprintSummaryInput,
     FrequentRoutesInput,
     PeriodReportInput,
@@ -29,8 +32,12 @@ from app.modules.ai_assistant.schema import (
     RunningSummaryInput,
     RunningTrendsInput,
     SearchActivitiesInput,
+    SearchStrengthWorkoutsInput,
     StreaksAndGoalsInput,
+    StrengthSummaryInput,
     UIBlock,
+    UpdateMemoryInput,
+    WellbeingInput,
 )
 from app.modules.footprints import global_atlas, provinces
 from app.modules.footprints.model import ActivityGlobalFootprintCache, ActivityProvinceCache
@@ -755,24 +762,86 @@ _TOOL_SPECS: dict[str, _ToolSpec] = {
             input_model=FrequentRoutesInput,
             handler=_run_get_frequent_routes,
         ),
+        _ToolSpec(
+            name="get_strength_summary",
+            description=(
+                "按日期范围（左闭右开，最长366天）汇总当前用户的力量训练："
+                "次数、正式组数、训练量（kg）、按部位、按动作（含估算1RM）和按周的分布。"
+            ),
+            input_model=StrengthSummaryInput,
+            handler=training_tools.run_strength_summary,
+        ),
+        _ToolSpec(
+            name="get_exercise_history",
+            description=(
+                "按动作名称查询当前用户某个力量动作的历史最佳与最近几次训练的每组明细"
+                "（重量、次数、时长、RPE、是否热身）。名称不确定时返回候选动作名。"
+            ),
+            input_model=ExerciseHistoryInput,
+            handler=training_tools.run_exercise_history,
+        ),
+        _ToolSpec(
+            name="search_strength_workouts",
+            description=(
+                "按日期范围（左闭右开）和可选动作名检索当前用户最近的力量训练，"
+                "返回每次训练的主观强度、各动作的每组明细与新纪录（最多10次，不含标题与备注）。"
+            ),
+            input_model=SearchStrengthWorkoutsInput,
+            handler=training_tools.run_search_strength_workouts,
+        ),
+        _ToolSpec(
+            name="get_daily_health",
+            description=(
+                "查询当前用户手机健康数据的每日汇总（左闭右开，最长62天）：步数、活动热量、"
+                "静息心率、睡眠时长与分期、HRV、血氧、VO2max、体重、体脂。"
+            ),
+            input_model=DailyHealthInput,
+            handler=health_tools.run_daily_health,
+        ),
+        _ToolSpec(
+            name="get_wellbeing",
+            description=(
+                "查询当前用户身心健康日记的每日记录（左闭右开，最长62天）：情绪、焦虑、精力、专注、"
+                "功能（0-10）、睡眠时长/质量/夜醒、症状名称与严重度、每种药物的服用次数。"
+                "不含任何备注文本与剂量。"
+            ),
+            input_model=WellbeingInput,
+            handler=wellbeing_tools.run_wellbeing,
+        ),
     )
 }
+
+UPDATE_MEMORY_TOOL = "update_memory"
+UPDATE_MEMORY_DESCRIPTION = (
+    "修改用户的长期记忆 memory.md（会在下次对话时作为背景提供给你）。"
+    "仅在用户明确告诉你、且以后仍有用的事实或偏好时使用，例如目标、伤病、作息、器械条件、"
+    "训练偏好；不要记录一次性的数据或可以随时用工具查询到的统计。"
+    "operation=append：在 section 小节末尾追加一条 text（小节不存在则新建）；"
+    "replace：把唯一出现的 old_text 改成 new_text；remove：删除唯一出现的 old_text。"
+    "每次只改一处，内容简短，用简体中文。"
+)
 
 TOOL_NAMES: tuple[str, ...] = tuple(_TOOL_SPECS)
 
 
-def tool_definitions() -> list[dict[str, Any]]:
-    """Return OpenAI/DeepSeek function-calling schemas for all 10 read-only tools."""
+def tool_definitions(*, include_wellbeing: bool = True) -> list[dict[str, Any]]:
+    """Return function-calling schemas: every enabled read-only tool, then the memory write tool."""
+    specs = [
+        (spec.name, spec.description, spec.input_model)
+        for spec in _TOOL_SPECS.values()
+        if include_wellbeing or spec.name != "get_wellbeing"
+    ]
+    specs.append((UPDATE_MEMORY_TOOL, UPDATE_MEMORY_DESCRIPTION, UpdateMemoryInput))
     return [
         {
             "type": "function",
             "function": {
-                "name": spec.name,
-                "description": spec.description,
-                "parameters": spec.input_model.model_json_schema(),
+                "name": name,
+                "description": description,
+                "parameters": model.model_json_schema(),
             },
         }
-        for spec in _TOOL_SPECS.values()
+        for name, description, model in specs
     ]
 
 

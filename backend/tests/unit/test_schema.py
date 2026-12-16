@@ -4,7 +4,7 @@ import pytest
 def test_release_head_follows_complete_chain():
     from app.db.schema import get_expected_revision
 
-    assert get_expected_revision() == "0036_health_daily_summaries"
+    assert get_expected_revision() == "0038_ai_agent_memory"
 
 
 @pytest.mark.parametrize("revisions", [[], [("a", None), ("b", None)]])
@@ -31,6 +31,8 @@ def test_model_registry_and_autogenerate_preserve_unmanaged_tables():
         "ai_conversations",
         "ai_messages",
         "ai_user_consents",
+        "ai_agent_documents",
+        "ai_agent_document_revisions",
         "running_goals",
         "shoes",
         "auth_sessions",
@@ -65,6 +67,9 @@ def test_model_registry_and_autogenerate_preserve_unmanaged_tables():
         "wellbeing_medications",
         "wellbeing_symptom_names",
         "wellbeing_stock_movements",
+        "strength_exercises",
+        "strength_workouts",
+        "strength_sets",
     }
     assert set(models.Base.metadata.tables) == expected
     assert include_name("users", "table", {})

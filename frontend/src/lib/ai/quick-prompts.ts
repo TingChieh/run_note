@@ -5,7 +5,7 @@ export interface QuickPrompt {
   tools: readonly string[];
 }
 
-/** Curated starter prompts mapped directly to the server's 10 read-only running-data tools. */
+/** Curated starter prompts mapped to the server's read-only training, health and wellbeing tools. */
 export const QUICK_PROMPTS: readonly QuickPrompt[] = [
   {
     id: 'recent-trend',
@@ -26,16 +26,16 @@ export const QUICK_PROMPTS: readonly QuickPrompt[] = [
     tools: ['get_personal_records'],
   },
   {
-    id: 'footprints',
-    label: '足迹与城市分布',
-    prompt: '我一共在哪些省份和城市跑过？去得最多的是哪里？',
-    tools: ['get_footprint_summary'],
+    id: 'strength-balance',
+    label: '力量训练复盘',
+    prompt: '回顾我最近 4 周的力量训练，各部位的训练量是否均衡？',
+    tools: ['get_strength_summary'],
   },
   {
-    id: 'frequent-routes',
-    label: '常跑路线复盘',
-    prompt: '我最常跑的几条路线分别是哪些，配速有提升吗？',
-    tools: ['get_frequent_routes'],
+    id: 'week-plan',
+    label: '结合恢复排下周',
+    prompt: '结合我最近两周的训练、睡眠和身心状态，帮我排一下下周的训练',
+    tools: ['get_running_summary', 'get_strength_summary', 'get_daily_health', 'get_wellbeing'],
   },
   {
     id: 'streaks-goals',

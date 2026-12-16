@@ -10,6 +10,9 @@ import type { Activity, ActivityList, ActivityUpdateResult, Route } from '#lib/a
 import type { Footprints } from '#lib/api/footprints.ts';
 import type { AdminUserList } from '#lib/api/admin-users.ts';
 import type {
+  AgentDocument,
+  AgentDocumentRevision,
+  AgentDocumentRevisions,
   AssistantContext,
   ConsentUpdate,
   ConsentView,
@@ -39,6 +42,15 @@ import type {
   HealthDailySyncResult,
   HealthSyncSettings,
 } from '#lib/api/health-sync.ts';
+import type {
+  ExerciseEntryInput,
+  ExerciseSuggestion,
+  StrengthSummary,
+  WorkoutInput,
+  WorkoutList,
+  WorkoutPatch,
+  WorkoutView,
+} from '#lib/api/strength.ts';
 
 type Narrowed<T, K extends keyof T> = Omit<T, K> & { [P in K]: unknown };
 /** Request direction: what the frontend sends must not carry keys the strict backend rejects. */
@@ -94,6 +106,18 @@ export const responses = {
   aiAssistantConversationDetail: (v: ResponseData<'/api/v1/ai-assistant/conversations/{conversation_id}', 'get'>): ConversationDetail => v,
   aiAssistantConversationRenamed: (v: ResponseData<'/api/v1/ai-assistant/conversations/{conversation_id}', 'patch'>): ConversationView => v,
   aiAssistantMessageCancelled: (v: ResponseData<'/api/v1/ai-assistant/conversations/{conversation_id}/messages/{message_id}/cancel', 'post'>): MessageCancelled => v,
+  aiAgentDocument: (v: ResponseData<'/api/v1/ai-assistant/documents/{kind}', 'get'>): AgentDocument => v,
+  aiAgentDocumentSaved: (v: ResponseData<'/api/v1/ai-assistant/documents/{kind}', 'put'>): AgentDocument => v,
+  aiAgentDocumentRevisions: (v: ResponseData<'/api/v1/ai-assistant/documents/{kind}/revisions', 'get'>): AgentDocumentRevisions => v,
+  aiAgentDocumentRevision: (v: ResponseData<'/api/v1/ai-assistant/documents/{kind}/revisions/{revision}', 'get'>): AgentDocumentRevision => v,
+  aiAgentDocumentRestored: (v: ResponseData<'/api/v1/ai-assistant/documents/{kind}/revisions/{revision}/restore', 'post'>): AgentDocument => v,
+  strengthWorkouts: (v: ResponseData<'/api/v1/me/strength/workouts', 'get'>): WorkoutList => v,
+  strengthWorkoutCreated: (v: ResponseData<'/api/v1/me/strength/workouts', 'post'>): WorkoutView => v,
+  strengthWorkoutDetail: (v: ResponseData<'/api/v1/me/strength/workouts/{identifier}', 'get'>): WorkoutView => v,
+  strengthWorkoutUpdated: (v: ResponseData<'/api/v1/me/strength/workouts/{identifier}', 'patch'>): WorkoutView => v,
+  strengthSetsReplaced: (v: ResponseData<'/api/v1/me/strength/workouts/{identifier}/sets', 'put'>): WorkoutView => v,
+  strengthSuggestions: (v: ResponseData<'/api/v1/me/strength/exercises/suggestions', 'get'>): ExerciseSuggestion[] => v,
+  strengthSummary: (v: ResponseData<'/api/v1/me/strength/summary', 'get'>): StrengthSummary => v,
   routeGroups: (v: ResponseData<'/api/v1/routes/groups', 'get'>): RouteGroupList => v,
   routeGroup: (v: ResponseData<'/api/v1/routes/groups/{identifier}', 'get'>): RouteGroupDetail => v,
   showcaseProfile: (v: ResponseData<'/api/v1/showcase/profile', 'get'>): ShowcaseProfile => v,
@@ -119,6 +143,15 @@ export const requests = {
   aiAssistantMessageCreate: (
     v: NoExtraKeys<MessageCreate, RequestBody<'/api/v1/ai-assistant/conversations/{conversation_id}/messages', 'post'>>,
   ): RequestBody<'/api/v1/ai-assistant/conversations/{conversation_id}/messages', 'post'> => v,
+  strengthWorkoutCreate: (
+    v: NoExtraKeys<WorkoutInput, RequestBody<'/api/v1/me/strength/workouts', 'post'>>,
+  ): RequestBody<'/api/v1/me/strength/workouts', 'post'> => v,
+  strengthWorkoutUpdate: (
+    v: NoExtraKeys<WorkoutPatch, RequestBody<'/api/v1/me/strength/workouts/{identifier}', 'patch'>>,
+  ): RequestBody<'/api/v1/me/strength/workouts/{identifier}', 'patch'> => v,
+  strengthSetsReplace: (
+    v: NoExtraKeys<{ exercises: ExerciseEntryInput[] }, RequestBody<'/api/v1/me/strength/workouts/{identifier}/sets', 'put'>>,
+  ): RequestBody<'/api/v1/me/strength/workouts/{identifier}/sets', 'put'> => v,
 };
 
 // Not listed: parsers that reshape the wire format into a different domain type (together.ts turns

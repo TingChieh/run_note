@@ -165,6 +165,7 @@ export type StreamEvent =
       };
     }
   | { event: 'block'; data: UIBlock }
+  | { event: 'memory_updated'; data: { revision: number } }
   | { event: 'delta'; data: { text: string } }
   | { event: 'ping'; data: { ts: number } }
   | { event: 'error'; data: { code: string; message: string; retryable: boolean; message_id?: string } }
@@ -666,6 +667,10 @@ export function parseSseEvent(eventName: string, rawData: string): StreamEvent |
       if (typeof parsed.type !== 'string' || !UI_BLOCK_TYPES.has(parsed.type) || !isRecord(parsed.data)) return null;
       return { event: 'block', data: { type: parsed.type as UIBlockType, data: parsed.data } };
     }
+    case 'memory_updated': {
+      if (!isNonNegInt(parsed.revision) || parsed.revision < 1) return null;
+      return { event: 'memory_updated', data: { revision: parsed.revision } };
+    }
     case 'delta': {
       if (typeof parsed.text !== 'string') return null;
       return { event: 'delta', data: { text: parsed.text } };
@@ -849,4 +854,189 @@ export async function streamAssistantMessage(
     reader.releaseLock();
   }
   return { receivedDone };
+}
+
+// --- soul.md / memory.md ------------------------------------------------------------------------
+
+export type DocumentKind = 'soul' | 'memory';
+type DocumentAuthor = 'user' | 'assistant';
+
+export interface AgentDocument {
+  kind: DocumentKind;
+  content: string;
+  revision: number;
+  max_chars: number;
+  is_default: boolean;
+  updated_by: DocumentAuthor | null;
+  updated_at: string | null;
+}
+
+export interface AgentDocumentRevisionItem {
+  revision: number;
+  updated_by: DocumentAuthor;
+  chars: number;
+  created_at: string;
+}
+
+export interface AgentDocumentRevisions {
+  items: AgentDocumentRevisionItem[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface AgentDocumentRevision {
+  kind: DocumentKind;
+  revision: number;
+  content: string;
+  updated_by: DocumentAuthor;
+  created_at: string;
+}
+
+const DOCUMENT_KINDS: ReadonlySet<string> = new Set<DocumentKind>(['soul', 'memory']);
+const DOCUMENT_AUTHORS: ReadonlySet<string> = new Set<DocumentAuthor>(['user', 'assistant']);
+const isPositiveInt = (value: unknown): value is number => isNonNegInt(value) && value >= 1;
+
+export function parseAgentDocument(value: unknown, kind: DocumentKind): AgentDocument {
+  if (
+    !isRecord(value) ||
+    value.kind !== kind ||
+    typeof value.content !== 'string' ||
+    !isNonNegInt(value.revision) ||
+    !isPositiveInt(value.max_chars) ||
+    typeof value.is_default !== 'boolean' ||
+    !(value.updated_by === null || (typeof value.updated_by === 'string' && DOCUMENT_AUTHORS.has(value.updated_by))) ||
+    !(value.updated_at === null || isIsoTimestamp(value.updated_at)) ||
+    (value.is_default
+      ? value.revision !== 0
+      : value.revision < 1 || value.updated_by === null || value.updated_at === null)
+  ) {
+    invalid();
+  }
+  return {
+    kind,
+    content: value.content,
+    revision: value.revision,
+    max_chars: value.max_chars,
+    is_default: value.is_default,
+    updated_by: value.updated_by as DocumentAuthor | null,
+    updated_at: value.updated_at as string | null,
+  };
+}
+
+function parseRevisionItem(value: unknown): AgentDocumentRevisionItem {
+  if (
+    !isRecord(value) ||
+    !isPositiveInt(value.revision) ||
+    typeof value.updated_by !== 'string' ||
+    !DOCUMENT_AUTHORS.has(value.updated_by) ||
+    !isNonNegInt(value.chars) ||
+    !isIsoTimestamp(value.created_at)
+  ) {
+    invalid();
+  }
+  return {
+    revision: value.revision,
+    updated_by: value.updated_by as DocumentAuthor,
+    chars: value.chars,
+    created_at: value.created_at,
+  };
+}
+
+export function parseAgentDocumentRevisions(value: unknown): AgentDocumentRevisions {
+  if (
+    !isRecord(value) ||
+    !Array.isArray(value.items) ||
+    !isNonNegInt(value.total) ||
+    !isPositiveInt(value.limit) ||
+    !isNonNegInt(value.offset)
+  ) {
+    invalid();
+  }
+  return { items: value.items.map(parseRevisionItem), total: value.total, limit: value.limit, offset: value.offset };
+}
+
+export function parseAgentDocumentRevision(value: unknown, kind: DocumentKind): AgentDocumentRevision {
+  if (!isRecord(value) || value.kind !== kind || typeof value.content !== 'string') invalid();
+  const item = parseRevisionItem({ ...value, chars: value.content.length });
+  return {
+    kind,
+    revision: item.revision,
+    content: value.content,
+    updated_by: item.updated_by,
+    created_at: item.created_at,
+  };
+}
+
+function documentPath(kind: DocumentKind): string {
+  if (!DOCUMENT_KINDS.has(kind)) throw new AssistantError('未知的文档类型', 400, 'VALIDATION_ERROR');
+  return kind === 'soul' ? '/api/v1/ai-assistant/documents/soul' : '/api/v1/ai-assistant/documents/memory';
+}
+
+export async function readAgentDocument(kind: DocumentKind, fetcher: typeof fetch = fetch): Promise<AgentDocument> {
+  return parseAgentDocument(await requestJson(documentPath(kind), {}, fetcher), kind);
+}
+
+export async function saveAgentDocument(
+  kind: DocumentKind,
+  content: string,
+  baseRevision: number,
+  fetcher: typeof fetch = fetch,
+): Promise<AgentDocument> {
+  const token = await fetchCsrf(fetcher);
+  return parseAgentDocument(
+    await requestJson(
+      documentPath(kind),
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': token },
+        body: JSON.stringify({ content, base_revision: baseRevision }),
+      },
+      fetcher,
+    ),
+    kind,
+  );
+}
+
+export async function listAgentDocumentRevisions(
+  kind: DocumentKind,
+  fetcher: typeof fetch = fetch,
+): Promise<AgentDocumentRevisions> {
+  return parseAgentDocumentRevisions(await requestJson(`${documentPath(kind)}/revisions?limit=50`, {}, fetcher));
+}
+
+export async function readAgentDocumentRevision(
+  kind: DocumentKind,
+  revision: number,
+  fetcher: typeof fetch = fetch,
+): Promise<AgentDocumentRevision> {
+  if (!isPositiveInt(revision)) throw new AssistantError('无效的版本号', 400, 'VALIDATION_ERROR');
+  return parseAgentDocumentRevision(
+    await requestJson(`${documentPath(kind)}/revisions/${revision}`, {}, fetcher),
+    kind,
+  );
+}
+
+export async function restoreAgentDocumentRevision(
+  kind: DocumentKind,
+  revision: number,
+  baseRevision: number,
+  fetcher: typeof fetch = fetch,
+): Promise<AgentDocument> {
+  if (!isPositiveInt(revision) || !isNonNegInt(baseRevision)) {
+    throw new AssistantError('无效的版本号', 400, 'VALIDATION_ERROR');
+  }
+  const token = await fetchCsrf(fetcher);
+  return parseAgentDocument(
+    await requestJson(
+      `${documentPath(kind)}/revisions/${revision}/restore`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': token },
+        body: JSON.stringify({ base_revision: baseRevision }),
+      },
+      fetcher,
+    ),
+    kind,
+  );
 }

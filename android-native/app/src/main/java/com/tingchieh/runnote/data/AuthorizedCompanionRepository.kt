@@ -17,6 +17,12 @@ import com.tingchieh.runnote.recording.RecordingUploadResult
 import com.tingchieh.runnote.recording.RecordingUploadSource
 import com.tingchieh.runnote.recording.TreadmillUploadApi
 import com.tingchieh.runnote.recording.TreadmillUploadSource
+import com.tingchieh.runnote.strength.StrengthApi
+import com.tingchieh.runnote.strength.StrengthExerciseOption
+import com.tingchieh.runnote.strength.StrengthRemote
+import com.tingchieh.runnote.strength.StrengthUploadResult
+import com.tingchieh.runnote.strength.StrengthWorkoutDraft
+import com.tingchieh.runnote.strength.StrengthWorkoutSummary
 import com.tingchieh.runnote.wellbeing.BatchDosePayload
 import com.tingchieh.runnote.wellbeing.BatchDoseResult
 import com.tingchieh.runnote.wellbeing.Dose
@@ -104,7 +110,9 @@ class AuthorizedCompanionRepository(
     private val wellbeingApi: WellbeingApi? = null,
     private val healthSyncApi: HealthSyncApi? = null,
     private val medicationApi: MedicationApi? = null,
-) : CompanionRepository, ActivitySyncSource, RecordingUploadSource, TreadmillUploadSource, WellbeingRemote, HealthSyncRemote, MedicationRemote {
+    private val strengthApi: StrengthApi? = null,
+) : CompanionRepository, ActivitySyncSource, RecordingUploadSource, TreadmillUploadSource, WellbeingRemote, HealthSyncRemote,
+    MedicationRemote, StrengthRemote {
 
     /**
      * The one write this client makes. The session is checked against the recording's account on
@@ -141,6 +149,24 @@ class AuthorizedCompanionRepository(
                 draft = draft,
             )
         }
+    }
+
+    override suspend fun createStrengthWorkout(accountKey: String, draft: StrengthWorkoutDraft): StrengthUploadResult {
+        val api = requireNotNull(strengthApi) { "This repository has no strength client" }
+        return withAuthorizedSession { session ->
+            if (accountKeyOf(session) != accountKey) throw RecordingUploadException.AccountMismatch()
+            api.createWorkout(session.serverUrl, session.accessToken, session.user.id, draft)
+        }
+    }
+
+    override suspend fun listStrengthWorkouts(accountKey: String, limit: Int): List<StrengthWorkoutSummary> {
+        val api = requireNotNull(strengthApi) { "This repository has no strength client" }
+        return forAccount(accountKey) { session -> api.listWorkouts(session.serverUrl, session.accessToken, limit) }
+    }
+
+    override suspend fun strengthExerciseLibrary(accountKey: String): List<StrengthExerciseOption> {
+        val api = requireNotNull(strengthApi) { "This repository has no strength client" }
+        return forAccount(accountKey) { session -> api.exerciseLibrary(session.serverUrl, session.accessToken) }
     }
 
     override suspend fun getWellbeingDay(accountKey: String, day: LocalDate): WellbeingDay =

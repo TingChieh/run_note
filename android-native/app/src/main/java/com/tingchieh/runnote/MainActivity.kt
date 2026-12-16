@@ -21,6 +21,8 @@ import com.tingchieh.runnote.health.HealthConnectDataSource
 import com.tingchieh.runnote.recording.PlatformLocationSource
 import com.tingchieh.runnote.recording.RecordingUploader
 import com.tingchieh.runnote.recording.TreadmillUploader
+import com.tingchieh.runnote.strength.StrengthUploader
+import com.tingchieh.runnote.ui.strength.StrengthSupport
 import com.tingchieh.runnote.sync.isNetworkAvailable
 import com.tingchieh.runnote.ui.recording.RecordingSupport
 import com.tingchieh.runnote.ui.recording.TreadmillSupport
@@ -38,6 +40,7 @@ private class AppServices(
     val offline: OfflineSupport,
     val recording: RecordingSupport,
     val daily: DailyHealthSupport,
+    val strength: StrengthSupport,
 )
 
 class MainActivity : ComponentActivity() {
@@ -91,6 +94,7 @@ class MainActivity : ComponentActivity() {
                     wellbeingApi = app.wellbeingApi,
                     healthSyncApi = app.healthSyncApi,
                     medicationApi = app.medicationApi,
+                    strengthApi = app.strengthApi,
                 )
                 val repository = CachingCompanionRepository(remote, app.cacheStore)
                 val offline = OfflineSupport(
@@ -131,7 +135,18 @@ class MainActivity : ComponentActivity() {
                     isOnline = { isNetworkAvailable(app) },
                     networkAvailable = networkAvailableEvents(app),
                 )
-                AppServices(repository, offline, recording, daily)
+                val strength = StrengthSupport(
+                    remote = remote,
+                    uploader = StrengthUploader(
+                        store = app.strengthStore,
+                        remote = remote,
+                        isOnline = { isNetworkAvailable(app) },
+                    ),
+                    store = app.strengthStore,
+                    isOnline = { isNetworkAvailable(app) },
+                    networkAvailable = networkAvailableEvents(app),
+                )
+                AppServices(repository, offline, recording, daily, strength)
             }
             val healthDataSource = remember(application) { HealthConnectDataSource(application) }
             val serverSettings = remember(application) {
@@ -155,6 +170,7 @@ class MainActivity : ComponentActivity() {
                     healthDataSource = healthDataSource,
                     recordingSupport = services.recording,
                     dailyHealthSupport = services.daily,
+                    strengthSupport = services.strength,
                     openRecordingRequest = openRecordingRequest.intValue,
                     serverSettings = serverSettings,
                     appearanceStore = app.appearanceStore,

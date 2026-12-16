@@ -38,6 +38,7 @@ from app.modules.showcase.router import router as showcase_router
 from app.modules.site_settings.body_limit import ImageBodyLimit
 from app.modules.site_settings.router import router as site_router
 from app.modules.statistics.router import router as statistics_router
+from app.modules.strength.router import router as strength_router
 from app.modules.tcx.router import router as tcx_router
 from app.modules.together.router import router as together_router
 from app.modules.users.router import router as users_router
@@ -91,6 +92,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(running_goals_router)
     app.include_router(sharing_router)
     app.include_router(shoes_router)
+    app.include_router(strength_router)
     app.include_router(running_diary_router)
     app.include_router(ai_assistant_router)
     app.include_router(showcase_router)
