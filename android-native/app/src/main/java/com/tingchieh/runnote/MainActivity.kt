@@ -143,8 +143,9 @@ class MainActivity : ComponentActivity() {
                         isOnline = { isNetworkAvailable(app) },
                     ),
                     store = app.strengthStore,
+                    sessions = app.strengthSessions,
                     isOnline = { isNetworkAvailable(app) },
-                    networkAvailable = networkAvailableEvents(app),
+                    networkAvailable = networkAvailableEvents(app, includeLoss = true),
                 )
                 AppServices(repository, offline, recording, daily, strength)
             }

@@ -91,7 +91,9 @@ import com.tingchieh.runnote.ui.components.RunNoteBannerTone
 import com.tingchieh.runnote.ui.components.RunNoteButton
 import com.tingchieh.runnote.ui.components.RunNoteButtonEmphasis
 import com.tingchieh.runnote.ui.components.RunNoteCard
+import com.tingchieh.runnote.ui.components.NOT_ANSWERED_TEXT
 import com.tingchieh.runnote.ui.components.RunNoteCardDefaults
+import com.tingchieh.runnote.ui.components.RunNoteLiquidSlider
 import com.tingchieh.runnote.ui.components.RunNoteDivider
 import com.tingchieh.runnote.ui.components.RunNoteEmptyState
 import com.tingchieh.runnote.ui.components.RunNoteErrorState
@@ -984,7 +986,7 @@ private fun RatingSliderRow(
             )
         },
     ) { modifier ->
-        WellbeingSlider(
+        RunNoteLiquidSlider(
             label = rating.label,
             value = value,
             min = WellbeingLimits.RATING_MIN,
@@ -1382,7 +1384,7 @@ private fun SliderRow(
                 )
             }
         }
-        // Keep the 48dp touch targets of ClearAction (32dp extended) and WellbeingSlider (48dp)
+        // Keep the 48dp touch targets of ClearAction (32dp extended) and RunNoteLiquidSlider (48dp)
         // cleanly separated at the right edge (16dp + 8dp spacer + 24dp = 48dp center-to-center;
         // visually 8dp + 4dp built-in slider top inset = 12dp breathing room above the 40dp track).
         Spacer(modifier = Modifier.height(RunNoteTheme.androidSpacing.space2))

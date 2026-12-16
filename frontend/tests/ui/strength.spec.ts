@@ -102,6 +102,10 @@ test('records a workout with known, timed and new exercises, then edits and dele
   await expect(blocks.nth(0).getByRole('button', { name: '第 3 组已完成' })).toHaveAttribute('aria-pressed', 'true');
   await blocks.nth(0).getByLabel('第 3 组次数').fill('8');
   await blocks.nth(1).getByRole('button', { name: '删除动作' }).click();
+  await page
+    .getByRole('dialog', { name: /删除动作.*平板支撑/ })
+    .getByRole('button', { name: '确认删除' })
+    .click();
   await page.getByTestId('strength-save').click();
   await expect(page.getByRole('heading', { level: 1, name: '上肢日' })).toBeVisible();
   await expect(page.getByRole('heading', { level: 2, name: '平板支撑' })).toHaveCount(0);
@@ -319,10 +323,18 @@ test.describe('on a touch phone', () => {
     const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', at?: number) =>
       cdp.send('Input.dispatchTouchEvent', { type, touchPoints: at === undefined ? [] : [{ x, y: at }] });
 
-    // A quick swipe starts scrolling immediately and never mutates the field.
+    // Let the first swipe's momentum finish before measuring the second, independent gesture.
+    const swipe = await page.evaluateHandle(() => ({
+      start: window.scrollY,
+      end: new Promise<number>((resolve) =>
+        document.addEventListener('scrollend', () => resolve(window.scrollY), { once: true }),
+      ),
+    }));
     await touch('touchStart', y);
     for (let travel = 8; travel <= 64; travel += 8) await touch('touchMove', y - travel);
     await touch('touchEnd');
+    expect(await swipe.evaluate(async ({ start, end }) => (await end) - start)).toBeGreaterThan(0);
+    await swipe.dispose();
     await expect(weight).toHaveValue('');
 
     // Holding briefly (~200ms) enters scrubbing; dragging then changes the value without scrolling.
@@ -345,4 +357,47 @@ test.describe('on a touch phone', () => {
     await page.touchscreen.tap(x2, y2);
     await expect(weight).toBeFocused();
   });
+});
+
+test('Enter finishes number input without submitting a partial workout', async ({ page }) => {
+  await signIn(page, '/activities/strength/new');
+  await page.getByRole('button', { name: /背部日/ }).click();
+  const plank = page.getByTestId('strength-exercise').nth(1);
+  await plank.getByRole('button', { name: '第 1 组已完成' }).click();
+  const duration = plank.getByLabel('第 2 组时长（秒）');
+  await duration.fill('65');
+  await duration.press('Enter');
+  await expect(duration).not.toBeFocused();
+  await expect(duration).toHaveValue('65');
+  await expect(page.getByText('已完成 1/5 组')).toBeVisible();
+  await page.getByLabel('备注').press('Enter');
+  await expect(page.getByLabel('备注')).toHaveValue('\n');
+  await page.getByTestId('strength-save').press('Enter');
+  await expect(page).toHaveURL(/\/activities\/strength\/[0-9a-f-]{36}$/);
+});
+
+test('completed sets survive cancellation of both removal actions', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, '/activities/strength/new');
+  await page.getByRole('button', { name: /背部日/ }).click();
+  const row = page.getByTestId('strength-exercise').first();
+  await row.getByRole('button', { name: '第 3 组已完成' }).click();
+  const minus = row.getByRole('button', { name: '减一组' });
+  await minus.click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('坐姿划船');
+  await page.keyboard.press('Escape');
+  await expect(minus).toBeFocused();
+  await expect(page.getByText('已完成 1/5 组')).toBeVisible();
+  await minus.click();
+  await dialog.getByRole('button', { name: '确认删除' }).click();
+  await expect(page.getByText('已完成 0/4 组')).toBeVisible();
+  await row.getByRole('button', { name: '第 1 组已完成' }).click();
+  await row.getByRole('button', { name: '删除动作' }).click();
+  await dialog.getByRole('button', { name: '取消' }).click();
+  await expect(page.getByText('已完成 1/4 组')).toBeVisible();
+  await row.getByRole('button', { name: '删除动作' }).click();
+  await dialog.getByRole('button', { name: '确认删除' }).click();
+  await expect(page.getByText('已完成 0/2 组')).toBeVisible();
+  await expect(row.getByLabel('动作 1')).toBeFocused();
 });

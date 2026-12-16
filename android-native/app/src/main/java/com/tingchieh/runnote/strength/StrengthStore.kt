@@ -24,11 +24,17 @@ interface StrengthStore {
     fun pruneUploaded(accountKey: String, keep: Int = KEEP_UPLOADED)
     fun library(accountKey: String): List<StrengthExerciseOption>
     fun saveLibrary(accountKey: String, options: List<StrengthExerciseOption>)
+    fun templates(accountKey: String): List<StrengthTemplate>
+    fun saveTemplates(accountKey: String, templates: List<StrengthTemplate>)
+    fun lastPerformance(accountKey: String): Map<String, StrengthLastPerformance>
+    /** A null session clears this exercise after deletion or an empty history response; keeps the [KEEP_LAST_PERFORMANCE] most recently written. */
+    fun saveLastPerformance(accountKey: String, exerciseId: String, value: StrengthLastPerformance?)
     /** Clears server-cached libraries and already-uploaded items on logout/server switch while keeping unsent drafts. */
     fun clearServerCache()
 
     companion object {
         const val KEEP_UPLOADED = 5
+        const val KEEP_LAST_PERFORMANCE = 100
         const val FILE_NAME = "runnote_strength_v1.json"
 
         fun open(context: Context): StrengthStore =
@@ -41,6 +47,9 @@ private data class StrengthPersistedState(
     val version: Int = 1,
     val queue: List<StrengthUploadItem> = emptyList(),
     val libraries: Map<String, List<StrengthExerciseOption>> = emptyMap(),
+    val templates: Map<String, List<StrengthTemplate>> = emptyMap(),
+    /** Per account, exercise id → latest session, in insertion order so the oldest is dropped first. */
+    val lastPerformance: Map<String, Map<String, StrengthLastPerformance>> = emptyMap(),
 )
 
 class FileStrengthStore(private val file: File) : StrengthStore {
@@ -89,11 +98,34 @@ class FileStrengthStore(private val file: File) : StrengthStore {
         writeLocked(current.copy(libraries = current.libraries + (accountKey to options)))
     }
 
+    override fun templates(accountKey: String): List<StrengthTemplate> = synchronized(lock) {
+        readLocked().templates[accountKey].orEmpty()
+    }
+
+    override fun saveTemplates(accountKey: String, templates: List<StrengthTemplate>) = synchronized(lock) {
+        val current = readLocked()
+        if (current.templates[accountKey] == templates) return@synchronized
+        writeLocked(current.copy(templates = current.templates + (accountKey to templates)))
+    }
+
+    override fun lastPerformance(accountKey: String): Map<String, StrengthLastPerformance> = synchronized(lock) {
+        readLocked().lastPerformance[accountKey].orEmpty()
+    }
+
+    override fun saveLastPerformance(accountKey: String, exerciseId: String, value: StrengthLastPerformance?) = synchronized(lock) {
+        val current = readLocked()
+        val mine = current.lastPerformance[accountKey].orEmpty()
+        if (mine[exerciseId] == value) return@synchronized
+        val updated = mine.withLatest(exerciseId, value)
+        writeLocked(current.copy(lastPerformance = current.lastPerformance + (accountKey to updated)))
+    }
+
     override fun clearServerCache() = synchronized(lock) {
         val current = readLocked()
         val remaining = current.queue.filter { it.status != UploadStatus.UPLOADED }
-        if (current.libraries.isEmpty() && remaining.size == current.queue.size) return@synchronized
-        writeLocked(current.copy(queue = remaining, libraries = emptyMap()))
+        val noCaches = current.libraries.isEmpty() && current.templates.isEmpty() && current.lastPerformance.isEmpty()
+        if (noCaches && remaining.size == current.queue.size) return@synchronized
+        writeLocked(current.copy(queue = remaining, libraries = emptyMap(), templates = emptyMap(), lastPerformance = emptyMap()))
     }
 
     private fun readLocked(): StrengthPersistedState {
@@ -145,6 +177,8 @@ class InMemoryStrengthStore : StrengthStore {
     private val lock = Any()
     private val items = LinkedHashMap<Pair<String, String>, StrengthUploadItem>()
     private val libraries = LinkedHashMap<String, List<StrengthExerciseOption>>()
+    private val templates = LinkedHashMap<String, List<StrengthTemplate>>()
+    private val lastPerformance = LinkedHashMap<String, Map<String, StrengthLastPerformance>>()
 
     override fun queue(accountKey: String) = synchronized(lock) {
         items.values.filter { it.accountKey == accountKey }.sortedByDescending { it.createdAtMs }
@@ -168,8 +202,18 @@ class InMemoryStrengthStore : StrengthStore {
     override fun saveLibrary(accountKey: String, options: List<StrengthExerciseOption>) = synchronized(lock) {
         libraries[accountKey] = options
     }
+    override fun templates(accountKey: String) = synchronized(lock) { templates[accountKey].orEmpty() }
+    override fun saveTemplates(accountKey: String, templates: List<StrengthTemplate>) = synchronized(lock) {
+        this.templates[accountKey] = templates
+    }
+    override fun lastPerformance(accountKey: String) = synchronized(lock) { lastPerformance[accountKey].orEmpty() }
+    override fun saveLastPerformance(accountKey: String, exerciseId: String, value: StrengthLastPerformance?) = synchronized(lock) {
+        lastPerformance[accountKey] = lastPerformance[accountKey].orEmpty().withLatest(exerciseId, value)
+    }
     override fun clearServerCache() = synchronized(lock) {
         libraries.clear()
+        templates.clear()
+        lastPerformance.clear()
         items.entries.removeIf { it.value.status == UploadStatus.UPLOADED }
         Unit
     }
@@ -184,4 +228,15 @@ private fun List<StrengthUploadItem>.prunedUploaded(accountKey: String, keep: In
         .take(keep.coerceAtLeast(0))
         .mapTo(mutableSetOf()) { it.idempotencyKey }
     return filterNot { it.accountKey == accountKey && it.status == UploadStatus.UPLOADED && it.idempotencyKey !in keepIds }
+}
+
+private fun Map<String, StrengthLastPerformance>.withLatest(
+    exerciseId: String,
+    value: StrengthLastPerformance?,
+): Map<String, StrengthLastPerformance> {
+    val ordered = LinkedHashMap(this)
+    ordered.remove(exerciseId)
+    if (value != null) ordered[exerciseId] = value
+    while (ordered.size > StrengthStore.KEEP_LAST_PERFORMANCE) ordered.remove(ordered.keys.first())
+    return ordered
 }

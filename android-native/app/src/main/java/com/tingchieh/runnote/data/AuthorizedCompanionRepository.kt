@@ -19,8 +19,13 @@ import com.tingchieh.runnote.recording.TreadmillUploadApi
 import com.tingchieh.runnote.recording.TreadmillUploadSource
 import com.tingchieh.runnote.strength.StrengthApi
 import com.tingchieh.runnote.strength.StrengthExerciseOption
+import com.tingchieh.runnote.strength.StrengthLastPerformance
+import com.tingchieh.runnote.strength.StrengthPeriodTotals
 import com.tingchieh.runnote.strength.StrengthRemote
+import com.tingchieh.runnote.strength.StrengthTemplate
+import com.tingchieh.runnote.strength.StrengthTemplateExercise
 import com.tingchieh.runnote.strength.StrengthUploadResult
+import com.tingchieh.runnote.strength.StrengthWorkoutDetail
 import com.tingchieh.runnote.strength.StrengthWorkoutDraft
 import com.tingchieh.runnote.strength.StrengthWorkoutSummary
 import com.tingchieh.runnote.wellbeing.BatchDosePayload
@@ -168,6 +173,43 @@ class AuthorizedCompanionRepository(
         val api = requireNotNull(strengthApi) { "This repository has no strength client" }
         return forAccount(accountKey) { session -> api.exerciseLibrary(session.serverUrl, session.accessToken) }
     }
+
+    private fun strength(): StrengthApi = requireNotNull(strengthApi) { "This repository has no strength client" }
+
+    override suspend fun strengthTemplates(accountKey: String): List<StrengthTemplate> =
+        forAccount(accountKey) { session -> strength().listTemplates(session.serverUrl, session.accessToken) }
+
+    override suspend fun createStrengthTemplate(
+        accountKey: String,
+        name: String,
+        exercises: List<StrengthTemplateExercise>,
+    ): StrengthTemplate = forAccount(accountKey) { session ->
+        strength().saveTemplate(session.serverUrl, session.accessToken, name, exercises)
+    }
+
+    override suspend fun replaceStrengthTemplate(
+        accountKey: String,
+        id: String,
+        name: String,
+        exercises: List<StrengthTemplateExercise>,
+    ): StrengthTemplate = forAccount(accountKey) { session ->
+        strength().saveTemplate(session.serverUrl, session.accessToken, name, exercises, replaceId = id)
+    }
+
+    override suspend fun deleteStrengthTemplate(accountKey: String, id: String) =
+        forAccount(accountKey) { session -> strength().deleteTemplate(session.serverUrl, session.accessToken, id) }
+
+    override suspend fun strengthWorkout(accountKey: String, id: String): StrengthWorkoutDetail =
+        forAccount(accountKey) { session -> strength().workout(session.serverUrl, session.accessToken, id) }
+
+    override suspend fun deleteStrengthWorkout(accountKey: String, id: String) =
+        forAccount(accountKey) { session -> strength().deleteWorkout(session.serverUrl, session.accessToken, id) }
+
+    override suspend fun strengthLastPerformance(accountKey: String, exerciseId: String): StrengthLastPerformance? =
+        forAccount(accountKey) { session -> strength().lastPerformance(session.serverUrl, session.accessToken, exerciseId) }
+
+    override suspend fun strengthTotals(accountKey: String, from: LocalDate, to: LocalDate): StrengthPeriodTotals =
+        forAccount(accountKey) { session -> strength().totals(session.serverUrl, session.accessToken, from, to) }
 
     override suspend fun getWellbeingDay(accountKey: String, day: LocalDate): WellbeingDay =
         forAccount(accountKey) { session -> wellbeing().getDay(session.serverUrl, session.accessToken, day) }

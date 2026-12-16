@@ -18,6 +18,7 @@ import com.tingchieh.runnote.recording.RecordingStore
 import com.tingchieh.runnote.recording.TreadmillController
 import com.tingchieh.runnote.recording.TreadmillStore
 import com.tingchieh.runnote.strength.OkHttpStrengthApi
+import com.tingchieh.runnote.strength.StrengthSessionStore
 import com.tingchieh.runnote.strength.StrengthStore
 import com.tingchieh.runnote.server.OkHttpServerHealthChecker
 import com.tingchieh.runnote.server.ServerConfigStore
@@ -143,6 +144,7 @@ class RunNoteApplication : Application() {
     }
 
     val strengthStore: StrengthStore by lazy { StrengthStore.open(this) }
+    val strengthSessions: StrengthSessionStore by lazy { StrengthSessionStore.open(this) }
 
     val strengthApi: OkHttpStrengthApi by lazy { OkHttpStrengthApi(httpClient = sharedHttpClient) }
 
