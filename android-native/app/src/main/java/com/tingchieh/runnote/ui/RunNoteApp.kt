@@ -30,6 +30,7 @@ import com.tingchieh.runnote.health.HealthDataSource
 import com.tingchieh.runnote.recording.RecordingPhase
 import com.tingchieh.runnote.ui.companion.OfflineSupport
 import com.tingchieh.runnote.ui.daily.DailyHealthSupport
+import com.tingchieh.runnote.ui.strength.StrengthSupport
 import com.tingchieh.runnote.ui.recording.RecordingSupport
 import com.tingchieh.runnote.ui.screens.CompanionShell
 import com.tingchieh.runnote.ui.screens.LoginScreen
@@ -50,6 +51,7 @@ fun RunNoteApp(
     openRecordingRequest: Int = 0,
     serverSettings: ServerSettingsSupport? = null,
     dailyHealthSupport: DailyHealthSupport? = null,
+    strengthSupport: StrengthSupport? = null,
     appearanceStore: AppearancePreferenceStore? = null,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -75,6 +77,7 @@ fun RunNoteApp(
         serverSettings = serverSettings,
         onSwitchServer = viewModel::switchServer,
         dailyHealthSupport = dailyHealthSupport,
+        strengthSupport = strengthSupport,
         appearanceStore = appearanceStore,
     )
 }
@@ -100,6 +103,7 @@ fun RunNoteAppContent(
     serverSettings: ServerSettingsSupport? = null,
     onSwitchServer: (String?) -> Boolean = { false },
     dailyHealthSupport: DailyHealthSupport? = null,
+    strengthSupport: StrengthSupport? = null,
     appearanceStore: AppearancePreferenceStore? = null,
     onProfileUpdated: (MobileUser) -> Unit = {},
     onPasswordChanged: () -> Unit = {},
@@ -196,6 +200,7 @@ fun RunNoteAppContent(
                         serverSettings = serverSettings,
                         onSwitchServer = onSwitchServer,
                         dailyHealthSupport = dailyHealthSupport,
+                        strengthSupport = strengthSupport,
                         appearanceStore = appearanceStore,
                         onProfileUpdated = onProfileUpdated,
                         onPasswordChanged = onPasswordChanged,

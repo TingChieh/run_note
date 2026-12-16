@@ -253,7 +253,8 @@ def test_wellbeing_routes_are_private_and_nothing_else_reads_the_journal():
         assert names & {"read_enabled", "write_enabled"}, route.path
         if route.methods - {"GET", "HEAD"}:
             assert "write_enabled" in names, route.path
-    allowed = {"wellbeing", "models", "main.py"}
+    # wellbeing_tools.py is the owner's assistant read path after consent ai-assistant-v2.
+    allowed = {"wellbeing", "models", "main.py", "wellbeing_tools.py"}
     for source in APP.rglob("*.py"):
         relative = source.relative_to(APP)
         if relative.parts[0] == "modules" and relative.parts[1] == "wellbeing":

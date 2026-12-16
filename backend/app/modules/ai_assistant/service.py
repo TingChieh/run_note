@@ -25,8 +25,8 @@ from app.modules.ai_assistant.schema import (
 )
 from app.modules.users.model import User
 
-CONSENT_VERSION = "ai-assistant-v1"
-PROMPT_VERSION = "ai-assistant-v1"
+CONSENT_VERSION = "ai-assistant-v2"
+PROMPT_VERSION = "ai-assistant-v2"
 MAX_USER_MESSAGE_CHARS = 4000
 MAX_ASSISTANT_CONTENT_CHARS = 16000
 MAX_HISTORY_TURNS = 6

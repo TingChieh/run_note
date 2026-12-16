@@ -77,6 +77,14 @@ FORBIDDEN_OUTBOUND_KEYS: frozenset[str] = frozenset(
         "dose_amount",
         "dose_unit",
         "pills",
+        "taken_at",
+        "onset_at",
+        "strength_amount",
+        "strength_unit",
+        "default_pills",
+        "pills_per_box",
+        "side_effects",
+        "diary",
         # Sharing / visibility internals
         "visibility",
         "allow_shared_route",
@@ -160,17 +168,22 @@ def _clean_device_metrics(raw: dict[str, Any] | None) -> dict[str, Any] | None:
     return {key: raw[key] for key in DEVICE_METRIC_KEYS if key in raw}
 
 
-def assert_outbound_safe(value: Any, *, path: str = "$") -> None:
-    """Recursively verify no forbidden key exists anywhere in the outbound payload."""
+def assert_outbound_safe(
+    value: Any, *, path: str = "$", allowed: frozenset[str] = frozenset()
+) -> None:
+    """Recursively verify no forbidden key exists anywhere in the outbound payload.
+
+    `allowed` lifts specific keys for one tool only (the owner-consented wellbeing tool).
+    """
     if isinstance(value, dict):
         for key, item in value.items():
             lowered = str(key).lower()
-            if lowered in FORBIDDEN_OUTBOUND_KEYS:
+            if lowered in FORBIDDEN_OUTBOUND_KEYS and lowered not in allowed:
                 raise PrivacyViolationError(f"Forbidden outbound key at {path}.{key}")
-            assert_outbound_safe(item, path=f"{path}.{key}")
-    elif isinstance(value, list):
+            assert_outbound_safe(item, path=f"{path}.{key}", allowed=allowed)
+    elif isinstance(value, (list, tuple)):
         for index, item in enumerate(value):
-            assert_outbound_safe(item, path=f"{path}[{index}]")
+            assert_outbound_safe(item, path=f"{path}[{index}]", allowed=allowed)
 
 
 def _encode_size(payload: dict[str, Any]) -> int:
@@ -222,7 +235,8 @@ def _cap_payload_size(
         truncated = True
         if _encode_size(result) <= max_bytes:
             return result, True
-    chronological = {"monthly", "weekly", "yearly", "buckets"}
+    # Oldest-first lists drop from the front; newest-first lists (runs, sessions) from the back.
+    chronological = {"monthly", "weekly", "yearly", "buckets", "weeks", "days"}
     if list_key and isinstance(result.get(list_key), list):
         items = list(result[list_key])
         total_before = len(items)
@@ -260,6 +274,11 @@ def _cap_payload_size(
             "countries",
             "provinces",
             "items",
+            "weeks",
+            "days",
+            "sessions",
+            "workouts",
+            "exercises",
         ):
             if isinstance(result.get(key), list) and result[key]:
                 items = list(result[key])
@@ -618,9 +637,179 @@ def sanitize_tool_output(
                     for g in raw.get("groups", [])
                 ],
             }
+    elif tool_name in TRAINING_REBUILDERS:
+        out, list_key = TRAINING_REBUILDERS[tool_name](raw)
     else:
         raise ValueError(f"Unsupported tool for outbound serialization: {tool_name}")
 
     capped, truncated = _cap_payload_size(out, list_key=list_key, max_bytes=max_bytes)
-    assert_outbound_safe(capped)
+    allowed = WELLBEING_OUTBOUND_KEYS if tool_name == "get_wellbeing" else frozenset()
+    assert_outbound_safe(capped, allowed=allowed)
     return capped, truncated
+
+
+# --- strength, health and wellbeing tools ----------------------------------------------------
+
+SET_KEYS = ("reps", "weight_kg", "duration_seconds", "rpe", "is_warmup")
+HEALTH_DAY_KEYS = (
+    "date",
+    "steps",
+    "active_calories_kcal",
+    "resting_heart_rate_bpm",
+    "avg_heart_rate_bpm",
+    "sleep_minutes",
+    "sleep_deep_minutes",
+    "sleep_rem_minutes",
+    "sleep_light_minutes",
+    "sleep_awake_minutes",
+    "hrv_rmssd_ms",
+    "oxygen_saturation_pct",
+    "vo2_max_ml_kg_min",
+    "weight_kg",
+    "body_fat_pct",
+)
+WELLBEING_DAY_KEYS = (
+    "date",
+    "mood",
+    "anxiety",
+    "energy",
+    "focus",
+    "functioning",
+    "sleep_hours",
+    "sleep_quality",
+    "sleep_wakeups",
+)
+# Wellbeing keys lifted from FORBIDDEN_OUTBOUND_KEYS for get_wellbeing only. Notes, dose
+# amounts/units/pills and medication_name stay forbidden everywhere.
+WELLBEING_OUTBOUND_KEYS = frozenset(
+    {
+        "mood",
+        "anxiety",
+        "energy",
+        "focus",
+        "functioning",
+        "sleep_hours",
+        "sleep_quality",
+        "sleep_wakeups",
+        "symptoms",
+        "medications",
+    }
+)
+
+
+def _sets(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [_pick(item, SET_KEYS) for item in items]
+
+
+def _not_found(raw: dict[str, Any]) -> dict[str, Any]:
+    return {"found": False, "candidates": [str(name)[:60] for name in raw["candidates"][:20]]}
+
+
+def _rebuild_strength_summary(raw: dict[str, Any]) -> tuple[dict[str, Any], str]:
+    return {
+        **_pick(raw, ("date_from", "date_to", "workout_count", "working_set_count", "volume_kg")),
+        "muscle_groups": [
+            _pick(item, ("muscle_group", "working_set_count", "volume_kg"))
+            for item in raw["muscle_groups"]
+        ],
+        "exercises": [
+            _pick(
+                item,
+                (
+                    "exercise",
+                    "muscle_group",
+                    "workout_count",
+                    "working_set_count",
+                    "volume_kg",
+                    "best_e1rm_kg",
+                ),
+            )
+            for item in raw["exercises"]
+        ],
+        "weeks": [
+            _pick(item, ("week_start", "workout_count", "working_set_count", "volume_kg"))
+            for item in raw["weeks"]
+        ],
+    }, "weeks"
+
+
+def _rebuild_exercise_history(raw: dict[str, Any]) -> tuple[dict[str, Any], str | None]:
+    if not raw["found"]:
+        return _not_found(raw), None
+    return {
+        **_pick(raw, ("found", "exercise", "muscle_group", "measure", "workout_count")),
+        "records": _pick(
+            raw["records"],
+            (
+                "max_weight_kg",
+                "best_e1rm_kg",
+                "best_set_volume_kg",
+                "max_reps",
+                "max_duration_seconds",
+            ),
+        ),
+        "sessions": [
+            {
+                **_pick(item, ("workout_date", "volume_kg", "best_e1rm_kg")),
+                "sets": _sets(item["sets"]),
+            }
+            for item in raw["sessions"]
+        ],
+    }, "sessions"
+
+
+def _rebuild_strength_workouts(raw: dict[str, Any]) -> tuple[dict[str, Any], str | None]:
+    if not raw["found"]:
+        return _not_found(raw), None
+    return {
+        "found": True,
+        "total": raw["total"],
+        "workouts": [
+            {
+                **_pick(
+                    item, ("workout_date", "perceived_effort", "working_set_count", "volume_kg")
+                ),
+                "exercises": [
+                    {
+                        **_pick(entry, ("exercise", "muscle_group", "new_records")),
+                        "sets": _sets(entry["sets"]),
+                    }
+                    for entry in item["exercises"]
+                ],
+            }
+            for item in raw["workouts"]
+        ],
+    }, "workouts"
+
+
+def _rebuild_daily_health(raw: dict[str, Any]) -> tuple[dict[str, Any], str]:
+    return {
+        **_pick(raw, ("date_from", "date_to", "has_any_health_data")),
+        "days": [_pick(day, HEALTH_DAY_KEYS) for day in raw["days"]],
+    }, "days"
+
+
+def _rebuild_wellbeing(raw: dict[str, Any]) -> tuple[dict[str, Any], str]:
+    days = []
+    for day in raw["days"]:
+        item = _pick(day, WELLBEING_DAY_KEYS)
+        if day.get("symptoms"):
+            item["symptoms"] = [
+                {"name": str(s["name"])[:40], "severity": s["severity"]} for s in day["symptoms"]
+            ]
+        if day.get("medications"):
+            item["medications"] = [
+                {"name": str(m["name"])[:80], "regimen": m["regimen"], "doses": m["doses"]}
+                for m in day["medications"]
+            ]
+        days.append(item)
+    return {**_pick(raw, ("date_from", "date_to", "scale")), "days": days}, "days"
+
+
+TRAINING_REBUILDERS = {
+    "get_strength_summary": _rebuild_strength_summary,
+    "get_exercise_history": _rebuild_exercise_history,
+    "search_strength_workouts": _rebuild_strength_workouts,
+    "get_daily_health": _rebuild_daily_health,
+    "get_wellbeing": _rebuild_wellbeing,
+}

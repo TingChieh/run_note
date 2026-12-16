@@ -66,10 +66,10 @@ def test_ai_assistant_settings_defaults_match_confirmed_decisions():
     assert s.ai_max_output_tokens == 2048
 
 
-def test_tool_definitions_expose_only_10_read_only_tools_without_owner_or_sql_params():
+def test_tool_definitions_expose_15_read_only_tools_and_the_memory_tool_without_owner_params():
     defs = tool_definitions()
-    assert len(defs) == 10
-    assert [item["function"]["name"] for item in defs] == list(TOOL_NAMES)
+    assert len(TOOL_NAMES) == 15
+    assert [item["function"]["name"] for item in defs] == [*TOOL_NAMES, "update_memory"]
     forbidden_param_names = {
         "user_id",
         "owner",
@@ -473,7 +473,7 @@ def test_build_chat_request_disables_thinking_and_sets_streaming_tools():
     assert with_tools["stream_options"] == {"include_usage": True}
     assert with_tools["thinking"] == {"type": "disabled"}
     assert with_tools["tool_choice"] == "auto"
-    assert len(with_tools["tools"]) == 10
+    assert len(with_tools["tools"]) == 16
 
     without_tools = build_chat_request([{"role": "user", "content": "hi"}], [], s)
     assert "tools" not in without_tools

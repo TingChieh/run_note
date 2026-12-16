@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
 
-const CONSENT_VERSION = 'ai-assistant-v1';
+const CONSENT_VERSION = 'ai-assistant-v2';
+const MAX_CHARS = { soul: 1000, memory: 3000 };
+const DEFAULTS = {
+  soul: '# 教练\n\n你是我的私人训练教练，熟悉跑步和力量训练。\n',
+  memory: '# 记忆\n\n## 关于我\n\n## 目标\n\n## 身体与伤病\n\n## 作息与偏好\n\n## 训练要点\n\n## 近期观察\n',
+};
 
 /**
  * In-memory synthetic AI assistant backend mirroring Phase 2 SSE + CRUD contract.
@@ -23,6 +28,10 @@ export function createAIAssistant() {
         conversations: /** @type {any[]} */ ([]),
         messages: /** @type {Map<string, any[]>} */ (new Map()),
         byRequestKey: /** @type {Map<string, any>} */ (new Map()),
+        documents: /** @type {Record<string, any>} */ ({
+          soul: { content: DEFAULTS.soul, revision: 0, updated_by: null, updated_at: null, revisions: [] },
+          memory: { content: DEFAULTS.memory, revision: 0, updated_by: null, updated_at: null, revisions: [] },
+        }),
       };
       byUser.set(userId, state);
     }
@@ -183,6 +192,36 @@ export function createAIAssistant() {
     ];
   }
 
+  /** @param {string} kind @param {any} doc */
+  function documentView(kind, doc) {
+    return {
+      kind,
+      content: doc.content,
+      revision: doc.revision,
+      max_chars: MAX_CHARS[/** @type {'soul' | 'memory'} */ (kind)],
+      is_default: doc.revision === 0,
+      updated_by: doc.updated_by,
+      updated_at: doc.updated_at,
+    };
+  }
+
+  /** @param {any} doc @param {string} content @param {'user' | 'assistant'} by */
+  function writeDocument(doc, content, by) {
+    const now = new Date().toISOString();
+    doc.revision += 1;
+    doc.content = content;
+    doc.updated_by = by;
+    doc.updated_at = now;
+    doc.revisions.unshift({ revision: doc.revision, content, updated_by: by, created_at: now });
+  }
+
+  /** @param {import('node:http').IncomingMessage} req */
+  async function readJson(req) {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    return JSON.parse(body || '{}');
+  }
+
   /**
    * @param {import('node:http').IncomingMessage} req
    * @param {URL} url
@@ -219,6 +258,48 @@ export function createAIAssistant() {
         state.revoked_at = now;
       }
       return send(consentView(state));
+    }
+
+    const docMatch = /^\/documents\/(soul|memory)(?:\/revisions(?:\/(\d+)(\/restore)?)?)?$/.exec(sub);
+    if (docMatch) {
+      const [, kind, revisionText, restore] = docMatch;
+      const doc = state.documents[kind];
+      const listing = sub.endsWith('/revisions');
+      if (req.method !== 'GET' && req.headers['x-csrf-token'] !== 'ui-csrf') {
+        return send(null, 403, '请求校验失败', 'CSRF_FAILED');
+      }
+      if (!revisionText && !listing) {
+        if (req.method === 'GET') return send(documentView(kind, doc));
+        if (req.method !== 'PUT') return send(null, 405, '不支持的请求', 'METHOD_NOT_ALLOWED');
+        const payload = await readJson(req);
+        if (payload.base_revision !== doc.revision) {
+          return send(null, 409, '文档已在别处更新，请刷新后再保存', 'DOCUMENT_CONFLICT');
+        }
+        const content = String(payload.content ?? '').trim() + '\n';
+        if (content.length > MAX_CHARS[/** @type {'soul' | 'memory'} */ (kind)]) {
+          return send(null, 422, '内容过长', 'DOCUMENT_TOO_LONG');
+        }
+        if (content !== doc.content || doc.revision === 0) writeDocument(doc, content, 'user');
+        return send(documentView(kind, doc));
+      }
+      if (listing) {
+        const items = doc.revisions.map((/** @type {any} */ r) => ({
+          revision: r.revision,
+          updated_by: r.updated_by,
+          chars: r.content.length,
+          created_at: r.created_at,
+        }));
+        return send({ items, total: items.length, limit: 50, offset: 0 });
+      }
+      const found = doc.revisions.find((/** @type {any} */ r) => r.revision === Number(revisionText));
+      if (!found) return send(null, 404, '该版本不存在或已被清理', 'RESOURCE_NOT_FOUND');
+      if (!restore) return send({ kind, ...found });
+      const payload = await readJson(req);
+      if (payload.base_revision !== doc.revision) {
+        return send(null, 409, '文档已在别处更新，请刷新后再保存', 'DOCUMENT_CONFLICT');
+      }
+      writeDocument(doc, found.content, 'user');
+      return send(documentView(kind, doc));
     }
 
     if (sub === '/conversations' && req.method === 'GET') {
@@ -343,6 +424,16 @@ export function createAIAssistant() {
       res.write(sse('status', { stage: 'thinking', message: '正在分析问题…' }));
       res.write(sse('tool_start', { tool: 'get_running_summary', label: '查询跑步汇总数据' }));
       res.write(sse('tool_end', { tool: 'get_running_summary', label: '查询跑步汇总数据', duration_ms: 18, degraded: false, truncated: false, ok: true }));
+      if (content.includes('记住')) {
+        const memory = state.documents.memory;
+        const bullet = content.includes('髂胫束')
+          ? '- 左膝髂胫束，长距离后注意\n'
+          : `- ${content.replace(/^记住[:：]?\s*/, '').slice(0, 40)}\n`;
+        writeDocument(memory, memory.content.replace('## 身体与伤病\n', `## 身体与伤病\n${bullet}`), 'assistant');
+        res.write(sse('tool_start', { tool: 'update_memory', label: '更新长期记忆' }));
+        res.write(sse('tool_end', { tool: 'update_memory', label: '更新长期记忆', duration_ms: 6, degraded: false, truncated: false, ok: true }));
+        res.write(sse('memory_updated', { revision: memory.revision }));
+      }
       for (const b of blocks) res.write(sse('block', b));
       res.write(sse('delta', { text: replyText.slice(0, 40) }));
       res.write(sse('delta', { text: replyText.slice(40) }));

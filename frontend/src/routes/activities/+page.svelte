@@ -545,6 +545,8 @@
               class="button-primary"
               href={view.href('/activities/record')}
               data-testid="activities-record-link">记录跑步</a
+            ><a class="button-secondary" href={view.href('/activities/strength')} data-testid="activities-strength-link"
+              >力量训练</a
             ><button
               type="button"
               class="button-secondary import-toggle"

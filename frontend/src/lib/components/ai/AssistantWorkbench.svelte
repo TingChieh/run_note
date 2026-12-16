@@ -12,6 +12,7 @@
     readAssistantContext,
     readConversation,
     renameConversation,
+    restoreAgentDocumentRevision,
     streamAssistantMessage,
     updateAssistantConsent,
     type AssistantContext,
@@ -45,6 +46,12 @@
     get_activity_detail: '查看单次跑步权威指标',
     get_footprint_summary: '汇总省市与全球跑步足迹',
     get_frequent_routes: '查询常跑路线统计',
+    get_strength_summary: '汇总力量训练',
+    get_exercise_history: '查询动作历史',
+    search_strength_workouts: '检索力量训练记录',
+    get_daily_health: '读取每日健康数据',
+    get_wellbeing: '读取身心健康日记',
+    update_memory: '更新长期记忆',
   };
 
   interface LiveToolStep {
@@ -80,6 +87,18 @@
   let streamStatus = $state('');
   let liveTools = $state<LiveToolStep[]>([]);
   let truncatedMsgIds = $state<Record<string, boolean>>({});
+  // memory.md revisions written by update_memory during a turn, keyed by assistant message id.
+  let memoryEdits = $state<
+    Record<
+      string,
+      {
+        first: number;
+        last: number;
+        interleaved: boolean;
+        state: 'saved' | 'undoing' | 'undone' | 'conflict' | 'error';
+      }
+    >
+  >({});
   let streamAbort: AbortController | null = null;
   let stopRequested = false;
 
@@ -143,6 +162,24 @@
     if (context.quota.remaining_tokens_today <= 0) return '今日个人 AI 额度已用完（按 UTC 日期重置）。';
     return '';
   });
+
+  async function undoMemoryEdit(messageId: string) {
+    const edit = memoryEdits[messageId];
+    if (!edit || edit.interleaved || (edit.state !== 'saved' && edit.state !== 'error')) return;
+    memoryEdits = { ...memoryEdits, [messageId]: { ...edit, state: 'undoing' } };
+    try {
+      await restoreAgentDocumentRevision('memory', edit.first - 1, edit.last, fetcher);
+      if (!disposed) memoryEdits = { ...memoryEdits, [messageId]: { ...edit, state: 'undone' } };
+    } catch (cause) {
+      if (disposed) return;
+      if (cause instanceof AssistantError && cause.status === 401) {
+        handleAuthExpired();
+        return;
+      }
+      const conflict = cause instanceof AssistantError && cause.code === 'DOCUMENT_CONFLICT';
+      memoryEdits = { ...memoryEdits, [messageId]: { ...edit, state: conflict ? 'conflict' : 'error' } };
+    }
+  }
 
   function handleAuthExpired() {
     disposed = true;
@@ -668,6 +705,22 @@
           scrollThreadToBottom();
           break;
         }
+        case 'memory_updated': {
+          const previous = memoryEdits[assistantMsgId];
+          const interleaved = Boolean(
+            previous && (previous.interleaved || event.data.revision !== previous.last + 1),
+          );
+          memoryEdits = {
+            ...memoryEdits,
+            [assistantMsgId]: {
+              first: previous?.first ?? event.data.revision,
+              last: event.data.revision,
+              interleaved,
+              state: 'saved',
+            },
+          };
+          break;
+        }
         case 'delta': {
           streamStatus = '';
           updateAssistant((msg) => ({ ...msg, content: (msg.content ?? '') + event.data.text }));
@@ -1008,6 +1061,8 @@
           >
             新建会话
           </button>
+          <a class="button-secondary button-compact" href={view.href('/ai/memory')} data-testid="ai-memory-link">记忆</a
+          >
           <button
             type="button"
             class="button-secondary button-compact consent-btn"
@@ -1058,7 +1113,7 @@
         <div class="thread" role="log" aria-live="polite" aria-relevant="additions" aria-label="对话消息记录">
           {#if messages.length === 0}
             <div class="empty-stage" data-testid="ai-empty-stage">
-              <h2>问问你的跑步数据</h2>
+              <h2>问问你的训练</h2>
               <div class="prompt-grid" role="group" aria-label="快捷提问">
                 {#each QUICK_PROMPTS as item (item.id)}
                   <button
@@ -1169,6 +1224,28 @@
                       <p class="msg-meta-note">已停止生成，本次未产生文本内容。</p>
                     {/if}
 
+                    {#if memoryEdits[msg.id]}
+                      {@const edit = memoryEdits[msg.id]}
+                      <p class="memory-note" data-testid="ai-memory-updated">
+                        {edit.state === 'undone'
+                          ? '已撤销这次记忆更新'
+                          : edit.state === 'conflict'
+                            ? '记忆已在别处修改，未能撤销'
+                            : edit.state === 'error'
+                              ? '撤销失败，请稍后重试'
+                              : '已更新记忆'}
+                        · <a href={view.href('/ai/memory')}>查看</a>
+                        {#if edit.first > 1 && !edit.interleaved && (edit.state === 'saved' || edit.state === 'undoing' || edit.state === 'error')}
+                          · <button
+                            type="button"
+                            class="memory-undo"
+                            disabled={edit.state === 'undoing'}
+                            onclick={() => undoMemoryEdit(msg.id)}>{edit.state === 'error' ? '重试撤销' : '撤销'}</button
+                          >
+                        {/if}
+                      </p>
+                    {/if}
+
                     {#if msg.status === 'cancelled' || msg.status === 'failed' || truncatedMsgIds[msg.id] || msg.is_stale}
                       <div class="msg-badges">
                         {#if msg.status === 'cancelled'}
@@ -1262,7 +1339,7 @@
           rows="2"
           maxlength="4000"
           placeholder={context.consent.consented
-            ? '输入关于你的跑步数据的问题，Enter 发送，Shift+Enter 换行…'
+            ? '输入关于训练、恢复或计划的问题，Enter 发送，Shift+Enter 换行…'
             : '请先同意上方数据使用说明后即可提问…'}
           bind:value={draft}
           disabled={!canSend && !streaming}
@@ -1274,9 +1351,9 @@
             {#if draft.length > 3200}
               {draft.length} / 4000 字
             {:else if context.model}
-              <span class="hint-model">模型：{context.model} · </span>仅发送脱敏汇总，不含标题、备注、轨迹与健康数据
+              <span class="hint-model">模型：{context.model} · </span>不发送标题、备注与轨迹
             {:else}
-              仅发送脱敏汇总，不含标题、备注、轨迹与健康数据
+              不发送标题、备注与轨迹
             {/if}
           </span>
           <div class="composer-actions">
@@ -1982,5 +2059,26 @@
     .composer {
       background: Canvas;
     }
+  }
+  .memory-note {
+    margin: var(--space-2) 0 0;
+    color: var(--muted-foreground);
+    font-size: var(--text-small);
+  }
+  .memory-note a,
+  .memory-undo {
+    color: var(--primary);
+    text-decoration: underline;
+  }
+  .memory-undo {
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    cursor: pointer;
+  }
+  .memory-undo:disabled {
+    color: var(--muted-foreground);
+    cursor: default;
   }
 </style>

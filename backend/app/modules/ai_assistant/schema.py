@@ -1,7 +1,7 @@
 """StrictInput tool argument schemas, UI block schemas, and internal service views."""
 
 from datetime import date, datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, ClassVar, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -272,3 +272,157 @@ class MessageCreate(StrictInput):
 class MessageCancelled(ExactView):
     cancelled: bool
     status: Literal["pending", "streaming", "succeeded", "failed", "cancelled"]
+
+
+DocumentKind = Literal["soul", "memory"]
+DocumentAuthor = Literal["user", "assistant"]
+
+
+class AgentDocumentView(BaseModel):
+    kind: DocumentKind
+    content: str
+    revision: int
+    max_chars: int
+    is_default: bool
+    updated_by: DocumentAuthor | None
+    updated_at: datetime | None
+
+
+class AgentDocumentSave(StrictInput):
+    # Allow raw CRLF inputs above 3000 chars to reach save_document, which normalizes newlines
+    # and enforces MAX_CHARS[kind] consistently with DOCUMENT_TOO_LONG.
+    content: str = Field(max_length=6000)
+    base_revision: int = Field(ge=0, le=1_000_000_000)
+
+    @field_validator("content")
+    @classmethod
+    def no_nul(cls, value: str) -> str:
+        if "\x00" in value:
+            raise ValueError("内容不能包含空字符")
+        return value
+
+
+class AgentDocumentRestore(StrictInput):
+    base_revision: int = Field(ge=0, le=1_000_000_000)
+
+
+class AgentDocumentRevisionItem(BaseModel):
+    revision: int
+    updated_by: DocumentAuthor
+    chars: int
+    created_at: datetime
+
+
+class AgentDocumentRevisionList(BaseModel):
+    items: list[AgentDocumentRevisionItem]
+    total: int
+    limit: int
+    offset: int
+
+
+class AgentDocumentRevisionView(BaseModel):
+    kind: DocumentKind
+    revision: int
+    content: str
+    updated_by: DocumentAuthor
+    created_at: datetime
+
+
+MemoryOperation = Literal["append", "replace", "remove"]
+
+
+class UpdateMemoryInput(StrictInput):
+    operation: MemoryOperation
+    section: str | None = Field(default=None, min_length=1, max_length=20)
+    text: str | None = Field(default=None, min_length=1, max_length=300)
+    old_text: str | None = Field(default=None, min_length=1, max_length=300)
+    new_text: str | None = Field(default=None, min_length=1, max_length=300)
+
+    @field_validator("section", "text", "old_text", "new_text")
+    @classmethod
+    def no_nul(cls, value: str | None) -> str | None:
+        if value is not None and "\x00" in value:
+            raise ValueError("内容不能包含空字符")
+        return value
+
+    @model_validator(mode="after")
+    def operation_fields(self):
+        needed = {
+            "append": {"section", "text"},
+            "replace": {"old_text", "new_text"},
+            "remove": {"old_text"},
+        }[self.operation]
+        fields = ("section", "text", "old_text", "new_text")
+        given = {name for name in fields if getattr(self, name)}
+        if given != needed:
+            raise ValueError(f"{self.operation} takes exactly: {', '.join(sorted(needed))}")
+        return self
+
+
+def _check_year_range(value: date | None) -> None:
+    if value is not None and not 1900 <= value.year <= 2100:
+        raise ValueError("date must be between 1900 and 2100")
+
+
+class _BoundedRangeInput(StrictInput):
+    """Left-closed, right-open local date window, like the running tools."""
+
+    max_days: ClassVar[int] = 62
+    date_from: ToolDate
+    date_to: ToolDate
+
+    @model_validator(mode="after")
+    def bounded(self):
+        _check_year_range(self.date_from)
+        _check_year_range(self.date_to)
+        if self.date_from >= self.date_to:
+            raise ValueError("date_to must be after date_from")
+        if (self.date_to - self.date_from).days > self.max_days:
+            raise ValueError(f"the window may span at most {self.max_days} days")
+        return self
+
+
+class StrengthSummaryInput(_BoundedRangeInput):
+    max_days: ClassVar[int] = 366
+
+
+class ExerciseHistoryInput(StrictInput):
+    exercise: str = Field(min_length=1, max_length=60)
+    limit: int = Field(default=5, ge=1, le=10)
+
+    @field_validator("exercise", mode="before")
+    @classmethod
+    def trim_exercise(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+
+class SearchStrengthWorkoutsInput(StrictInput):
+    date_from: ToolDate | None = None
+    date_to: ToolDate | None = None
+    exercise: str | None = Field(default=None, min_length=1, max_length=60)
+    limit: int = Field(default=5, ge=1, le=10)
+
+    @field_validator("exercise", mode="before")
+    @classmethod
+    def trim_exercise(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+    @model_validator(mode="after")
+    def ordered(self):
+        _check_year_range(self.date_from)
+        _check_year_range(self.date_to)
+        if (
+            self.date_from is not None
+            and self.date_to is not None
+            and self.date_from >= self.date_to
+        ):
+            raise ValueError("date_to must be after date_from")
+        return self
+
+
+class DailyHealthInput(_BoundedRangeInput):
+    pass
+
+
+class WellbeingInput(_BoundedRangeInput):
+    pass

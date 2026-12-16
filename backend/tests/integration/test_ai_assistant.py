@@ -429,7 +429,14 @@ def test_all_10_tools_and_canary_privacy_zero_leakage(assistant_db):
                 )
             assert result.ui_blocks, f"Expected UI blocks for {tool_name}"
 
-        assert executed_names == set(TOOL_NAMES)
+        # The strength, health and wellbeing tools are covered in test_ai_agent_memory.py.
+        assert executed_names == set(TOOL_NAMES) - {
+            "get_strength_summary",
+            "get_exercise_history",
+            "search_strength_workouts",
+            "get_daily_health",
+            "get_wellbeing",
+        }
 
         # Verify authoritative numbers on owner-only summary (2 runs = 20,000 m in Nov 2026).
         nov_summary = execute_tool(

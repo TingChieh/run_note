@@ -15,6 +15,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+- **Strength training log** (Web 2.9.0 / App 2.9.0, `docs/117`): private `/api/v1/me/strength/*` API (exercise library with built-in suggestions, workouts and sets with server-computed volume, Epley e1RM and personal bests), Web pages at `/activities/strength` and `/workspace/activities/strength`, and Android quick entry under 我的 › 训练 › 力量训练 with an on-device offline upload queue reusing the same `Idempotency-Key` on every retry.
+- **AI assistant long-term memory** (`docs/118`): per-user `soul.md` / `memory.md` documents with 50 revisions, the `/ai/memory` page (edit, history, restore, import/export), the `update_memory` tool with in-chat undo, and read tools for strength training, Health Connect daily summaries and wellbeing ratings/sleep/symptoms/dose counts (`get_wellbeing` is offered only while both wellbeing switches are on; notes and dosages are never sent).
+
+### Changed
+- AI consent moves to `ai-assistant-v2`; quick prompts now cover strength review and next-week planning.
+
+### Upgrade notes
+- Run migrations `0037_strength_training` and `0038_ai_agent_memory` (`ship.py --migrate`). Existing AI consent (v1) is no longer valid; users consent again on first visit to `/ai`.
+
 ## [Web 2.8.23] - 2026-12-16
 
 ### Added

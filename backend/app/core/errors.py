@@ -27,6 +27,7 @@ class ApiError(Exception):
             "duplicate_kind",
             "available_at",
             "conversation_id",
+            "revision",
             "message_id",
         }
         self.details = [

@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { createWellbeing } from './ui-wellbeing.mjs';
 import { createShoes } from './ui-shoes.mjs';
+import { createStrength } from './ui-strength.mjs';
 import { createAIAssistant } from './ui-ai-assistant.mjs';
 /** @type {() => Record<string, any>} */
 const defaultUser = () => ({ id: '00000000-0000-4000-8000-000000000001', email: 'runner.with.a.long.email.address@example.com', username: 'runner', username_changed_at: null, avatar_url: null, display_name: '晨跑者', timezone: 'Asia/Shanghai', created_at: '2026-01-01T00:00:00Z', bio: '', profile_is_public: false, is_admin: true, is_active: true, showcase_enabled: true, together_allowed: false, together_enabled: false, wellbeing_allowed: true, wellbeing_enabled: true });
@@ -21,6 +22,7 @@ const goals = {week:null,month:null,year:null};
 // Private wellbeing journal (synthetic, in memory); cleared whenever the owner signs in so each test starts empty.
 const wellbeing = createWellbeing(() => user);
 const shoes = createShoes(user.id);
+const strength = createStrength(user.id);
 const aiAssistant = createAIAssistant();
 /** @type {{ enabled: boolean; days: Map<string, Record<string, any>> }} */
 const healthSync = { enabled: false, days: new Map() };
@@ -47,6 +49,7 @@ const resetAll = () => {
   avatars.clear();
   wellbeing.reset();
   shoes.reset();
+  strength.reset();
   aiAssistant.reset();
   resetHealthSync();
 };
@@ -406,6 +409,7 @@ createServer(async (req, res) => {
   if (url.pathname.endsWith('/auth/logout')) { sessions.delete(token); res.setHeader('Set-Cookie', 'run_session=; Path=/; Max-Age=0'); return send({ logged_out: true }); }
   if (url.pathname.endsWith('/auth/session')) return signedIn ? send({ user: current.is_admin ? user : clean(current) }) : send(null, 401);
   if (!showcase && await shoes.handle(req, url, send, current && { id: current.id, is_active: current.is_active })) return;
+  if (!showcase && await strength.handle(req, url, send, current && { id: current.id, is_active: current.is_active })) return;
   if (url.pathname === '/api/v1/site' && req.method === 'GET') return send(site);
   if (url.pathname === '/api/v1/site' && req.method === 'PATCH') {
     if (!signedIn) return send(null,401);

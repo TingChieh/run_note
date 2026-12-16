@@ -70,6 +70,8 @@ fun AccountScreen(
     onOpenShoes: (() -> Unit)? = null,
     shoesSummary: String? = null,
     onOpenGoals: (() -> Unit)? = null,
+    onOpenStrength: (() -> Unit)? = null,
+    strengthSummary: String? = null,
     goalsSummary: String? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -243,6 +245,21 @@ fun AccountScreen(
                             trailingContent = { TrailingChevron() },
                             onClick = onOpenAppearance,
                             modifier = Modifier.testTag("account_open_appearance"),
+                        )
+                    }
+                }
+            }
+
+            if (onOpenStrength != null) {
+                Column(verticalArrangement = Arrangement.spacedBy(RunNoteTheme.androidSpacing.space2)) {
+                    RunNoteSectionHeader(title = "训练", compact = true)
+                    RunNoteCard(contentPadding = PaddingValues()) {
+                        RunNoteListRow(
+                            headline = "力量训练",
+                            supportingText = strengthSummary,
+                            trailingContent = { TrailingChevron() },
+                            onClick = onOpenStrength,
+                            itemModifier = Modifier.testTag("account_open_strength"),
                         )
                     }
                 }

@@ -218,6 +218,47 @@ export interface AdminUserList {
   offset: number;
 }
 
+export interface AgentDocumentRestore {
+  base_revision: number;
+}
+
+export interface AgentDocumentRevisionItem {
+  revision: number;
+  updated_by: 'user' | 'assistant';
+  chars: number;
+  created_at: string;
+}
+
+export interface AgentDocumentRevisionList {
+  items: AgentDocumentRevisionItem[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface AgentDocumentRevisionView {
+  kind: 'soul' | 'memory';
+  revision: number;
+  content: string;
+  updated_by: 'user' | 'assistant';
+  created_at: string;
+}
+
+export interface AgentDocumentSave {
+  content: string;
+  base_revision: number;
+}
+
+export interface AgentDocumentView {
+  kind: 'soul' | 'memory';
+  content: string;
+  revision: number;
+  max_chars: number;
+  is_default: boolean;
+  updated_by: 'user' | 'assistant' | null;
+  updated_at: string | null;
+}
+
 export interface AllFootprintCollection {
   scope: 'all';
   type: 'FeatureCollection';
@@ -536,6 +577,103 @@ export interface ErrorInfo {
   code: string;
   message: string;
   details?: (Record<string, string>)[];
+}
+
+export interface ExerciseDeleted {
+  deleted: true;
+}
+
+export interface ExerciseEntries {
+  exercises: ExerciseEntryInput[];
+}
+
+export interface ExerciseEntryInput {
+  exercise_id?: string | null;
+  name?: string | null;
+  muscle_group?: 'chest' | 'back' | 'shoulders' | 'arms' | 'legs' | 'glutes' | 'core' | 'full_body' | 'cardio' | 'other' | null;
+  equipment?: 'barbell' | 'dumbbell' | 'machine' | 'cable' | 'bodyweight' | 'kettlebell' | 'band' | 'other' | null;
+  measure?: 'weight_reps' | 'reps' | 'duration' | null;
+  sets: SetInput[];
+}
+
+export interface ExerciseHistory {
+  exercise: ExerciseView;
+  records: ExerciseRecords;
+  sessions: ExerciseSession[];
+}
+
+export interface ExerciseInput {
+  name: string;
+  muscle_group?: 'chest' | 'back' | 'shoulders' | 'arms' | 'legs' | 'glutes' | 'core' | 'full_body' | 'cardio' | 'other';
+  equipment?: 'barbell' | 'dumbbell' | 'machine' | 'cable' | 'bodyweight' | 'kettlebell' | 'band' | 'other';
+  measure?: 'weight_reps' | 'reps' | 'duration';
+}
+
+export interface ExerciseList {
+  items: ExerciseView[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface ExercisePatch {
+  name?: string;
+  muscle_group?: 'chest' | 'back' | 'shoulders' | 'arms' | 'legs' | 'glutes' | 'core' | 'full_body' | 'cardio' | 'other';
+  equipment?: 'barbell' | 'dumbbell' | 'machine' | 'cable' | 'bodyweight' | 'kettlebell' | 'band' | 'other';
+  measure?: 'weight_reps' | 'reps' | 'duration';
+  archived?: boolean;
+}
+
+export interface ExerciseRecords {
+  max_weight_kg: string | null;
+  best_e1rm_kg: string | null;
+  best_set_volume_kg: string | null;
+  max_reps: number | null;
+  max_duration_seconds: number | null;
+}
+
+export interface ExerciseRef {
+  id: string;
+  name: string;
+  muscle_group: 'chest' | 'back' | 'shoulders' | 'arms' | 'legs' | 'glutes' | 'core' | 'full_body' | 'cardio' | 'other';
+  equipment: 'barbell' | 'dumbbell' | 'machine' | 'cable' | 'bodyweight' | 'kettlebell' | 'band' | 'other';
+  measure: 'weight_reps' | 'reps' | 'duration';
+}
+
+export interface ExerciseSession {
+  workout_id: string;
+  workout_date: string;
+  sets: SetView[];
+  volume_kg: string;
+  best_e1rm_kg: string | null;
+}
+
+export interface ExerciseSuggestion {
+  exercise_id: string | null;
+  name: string;
+  muscle_group: 'chest' | 'back' | 'shoulders' | 'arms' | 'legs' | 'glutes' | 'core' | 'full_body' | 'cardio' | 'other';
+  equipment: 'barbell' | 'dumbbell' | 'machine' | 'cable' | 'bodyweight' | 'kettlebell' | 'band' | 'other';
+  measure: 'weight_reps' | 'reps' | 'duration';
+}
+
+export interface ExerciseTotal {
+  exercise: ExerciseRef;
+  workout_count: number;
+  working_set_count: number;
+  volume_kg: string;
+  best_e1rm_kg: string | null;
+}
+
+export interface ExerciseView {
+  id: string;
+  name: string;
+  muscle_group: 'chest' | 'back' | 'shoulders' | 'arms' | 'legs' | 'glutes' | 'core' | 'full_body' | 'cardio' | 'other';
+  equipment: 'barbell' | 'dumbbell' | 'machine' | 'cable' | 'bodyweight' | 'kettlebell' | 'band' | 'other';
+  measure: 'weight_reps' | 'reps' | 'duration';
+  archived: boolean;
+  workout_count: number;
+  last_used_on: string | null;
+  created_at: string;
 }
 
 export interface ExplorationCatalog {
@@ -983,6 +1121,12 @@ export interface MonthPoint {
   avg_pace_seconds_per_km: string | null;
 }
 
+export interface MuscleGroupTotal {
+  muscle_group: 'chest' | 'back' | 'shoulders' | 'arms' | 'legs' | 'glutes' | 'core' | 'full_body' | 'cardio' | 'other';
+  working_set_count: number;
+  volume_kg: string;
+}
+
 export interface NoteView {
   date: string;
   note: string;
@@ -1290,6 +1434,26 @@ export interface RouteView {
 export interface SessionView {
   authenticated: boolean;
   user: UserView;
+}
+
+export interface SetInput {
+  reps?: number | null;
+  weight_kg?: number | string | null;
+  duration_seconds?: number | null;
+  rpe?: number | string | null;
+  is_warmup?: boolean;
+}
+
+export interface SetView {
+  id: string;
+  set_index: number;
+  reps: number | null;
+  weight_kg: string | null;
+  duration_seconds: number | null;
+  rpe: string | null;
+  is_warmup: boolean;
+  volume_kg: string;
+  estimated_1rm_kg: string | null;
 }
 
 export interface ShareCreate {
@@ -1649,6 +1813,17 @@ export interface Streaks {
   week: StreakDay[];
 }
 
+export interface StrengthSummary {
+  start: string;
+  end: string;
+  workout_count: number;
+  working_set_count: number;
+  volume_kg: string;
+  muscle_groups: MuscleGroupTotal[];
+  exercises: ExerciseTotal[];
+  weeks: WeekTotal[];
+}
+
 export type StrictInput = Record<string, never>;
 
 export interface Summary {
@@ -1850,6 +2025,13 @@ export interface WeekStat {
   anxiety_mean: number | null;
 }
 
+export interface WeekTotal {
+  week_start: string;
+  workout_count: number;
+  working_set_count: number;
+  volume_kg: string;
+}
+
 export interface WeekdayPoint {
   weekday: number;
   activity_count: number;
@@ -1863,6 +2045,81 @@ export interface WellbeingTrends {
   recorded_days: number;
   series: TrendDay[];
   symptoms: SymptomStat[];
+}
+
+export interface WorkoutDeleted {
+  deleted: true;
+}
+
+export interface WorkoutExerciseView {
+  exercise: ExerciseRef;
+  sets: SetView[];
+  working_set_count: number;
+  volume_kg: string;
+  best_e1rm_kg: string | null;
+  new_records: ('max_weight_kg' | 'best_e1rm_kg' | 'best_set_volume_kg' | 'max_reps' | 'max_duration_seconds')[];
+}
+
+export interface WorkoutInput {
+  exercises: ExerciseEntryInput[];
+  title?: string | null;
+  notes?: string;
+  workout_date?: string | null;
+  timezone?: string | null;
+  started_at?: string | null;
+  ended_at?: string | null;
+  perceived_effort?: number | null;
+  expected_owner_id?: string | null;
+}
+
+export interface WorkoutList {
+  items: WorkoutSummary[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface WorkoutPatch {
+  title?: string;
+  notes?: string;
+  workout_date?: string | null;
+  started_at?: string | null;
+  ended_at?: string | null;
+  perceived_effort?: number | null;
+}
+
+export interface WorkoutSummary {
+  id: string;
+  title: string;
+  workout_date: string;
+  timezone: string;
+  started_at: string | null;
+  ended_at: string | null;
+  perceived_effort: number | null;
+  exercise_count: number;
+  working_set_count: number;
+  volume_kg: string;
+  exercise_names: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WorkoutView {
+  id: string;
+  title: string;
+  workout_date: string;
+  timezone: string;
+  started_at: string | null;
+  ended_at: string | null;
+  perceived_effort: number | null;
+  exercise_count: number;
+  working_set_count: number;
+  volume_kg: string;
+  exercise_names: string[];
+  created_at: string;
+  updated_at: string;
+  notes: string;
+  exercises: WorkoutExerciseView[];
 }
 
 export interface YearDelta {
@@ -1975,6 +2232,19 @@ export interface ApiOperations {
   '/api/v1/ai-assistant/conversations/{conversation_id}/messages/{message_id}/cancel': {
     post: { body: never; response: MessageCancelled };
   };
+  '/api/v1/ai-assistant/documents/{kind}': {
+    get: { body: never; response: AgentDocumentView };
+    put: { body: AgentDocumentSave; response: AgentDocumentView };
+  };
+  '/api/v1/ai-assistant/documents/{kind}/revisions': {
+    get: { body: never; response: AgentDocumentRevisionList };
+  };
+  '/api/v1/ai-assistant/documents/{kind}/revisions/{revision}': {
+    get: { body: never; response: AgentDocumentRevisionView };
+  };
+  '/api/v1/ai-assistant/documents/{kind}/revisions/{revision}/restore': {
+    post: { body: AgentDocumentRestore; response: AgentDocumentView };
+  };
   '/api/v1/auth/csrf': {
     get: { body: never; response: CsrfView };
   };
@@ -2083,6 +2353,36 @@ export interface ApiOperations {
   };
   '/api/v1/me/shoes/{identifier}/activities': {
     get: { body: never; response: ShoeActivities };
+  };
+  '/api/v1/me/strength/exercises': {
+    get: { body: never; response: ExerciseList };
+    post: { body: ExerciseInput; response: ExerciseView };
+  };
+  '/api/v1/me/strength/exercises/suggestions': {
+    get: { body: never; response: ExerciseSuggestion[] };
+  };
+  '/api/v1/me/strength/exercises/{identifier}': {
+    get: { body: never; response: ExerciseView };
+    patch: { body: ExercisePatch; response: ExerciseView };
+    delete: { body: never; response: ExerciseDeleted };
+  };
+  '/api/v1/me/strength/exercises/{identifier}/history': {
+    get: { body: never; response: ExerciseHistory };
+  };
+  '/api/v1/me/strength/summary': {
+    get: { body: never; response: StrengthSummary };
+  };
+  '/api/v1/me/strength/workouts': {
+    get: { body: never; response: WorkoutList };
+    post: { body: WorkoutInput; response: WorkoutView };
+  };
+  '/api/v1/me/strength/workouts/{identifier}': {
+    get: { body: never; response: WorkoutView };
+    patch: { body: WorkoutPatch; response: WorkoutView };
+    delete: { body: never; response: WorkoutDeleted };
+  };
+  '/api/v1/me/strength/workouts/{identifier}/sets': {
+    put: { body: ExerciseEntries; response: WorkoutView };
   };
   '/api/v1/me/username': {
     patch: { body: UsernameUpdate; response: UserView };
@@ -2429,6 +2729,19 @@ export const API_OPERATIONS = {
   '/api/v1/ai-assistant/conversations/{conversation_id}/messages/{message_id}/cancel': {
     post: [],
   },
+  '/api/v1/ai-assistant/documents/{kind}': {
+    get: [],
+    put: [],
+  },
+  '/api/v1/ai-assistant/documents/{kind}/revisions': {
+    get: ['limit', 'offset'],
+  },
+  '/api/v1/ai-assistant/documents/{kind}/revisions/{revision}': {
+    get: [],
+  },
+  '/api/v1/ai-assistant/documents/{kind}/revisions/{revision}/restore': {
+    post: [],
+  },
   '/api/v1/auth/csrf': {
     get: [],
   },
@@ -2537,6 +2850,36 @@ export const API_OPERATIONS = {
   },
   '/api/v1/me/shoes/{identifier}/activities': {
     get: ['limit', 'offset'],
+  },
+  '/api/v1/me/strength/exercises': {
+    get: ['limit', 'offset', 'q', 'status'],
+    post: [],
+  },
+  '/api/v1/me/strength/exercises/suggestions': {
+    get: ['q'],
+  },
+  '/api/v1/me/strength/exercises/{identifier}': {
+    get: [],
+    patch: [],
+    delete: [],
+  },
+  '/api/v1/me/strength/exercises/{identifier}/history': {
+    get: ['limit'],
+  },
+  '/api/v1/me/strength/summary': {
+    get: ['from', 'to'],
+  },
+  '/api/v1/me/strength/workouts': {
+    get: ['exercise_id', 'from', 'limit', 'offset', 'to'],
+    post: [],
+  },
+  '/api/v1/me/strength/workouts/{identifier}': {
+    get: [],
+    patch: [],
+    delete: [],
+  },
+  '/api/v1/me/strength/workouts/{identifier}/sets': {
+    put: [],
   },
   '/api/v1/me/username': {
     patch: [],

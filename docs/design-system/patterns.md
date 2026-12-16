@@ -69,6 +69,19 @@ busy 时防重复提交，失败保留草稿，字段错误与输入关联。写
 
 跑步记录页 [/activities](../../frontend/src/routes/activities/+page.svelte)：PageHeader（右侧是整段时间的“生成分享图”，没有视图切换）→ 标题行（“我的活动（N）”，右侧“导入轨迹”与“编辑”）→ 折叠的导入区（GPX/TCX 与 Mi Fitness，高度动画展开/收起，收起时 `inert` 且不可见但仍挂载，所以选好的文件不丢；记录为空、导入进行中或有结果提示时自动展开）→ 列表。桌面（≥1024px）是左右两栏：左栏固定 26rem 的 `ActivityTimeline`，右栏 `ActivityPreview`；选中项写进地址 `?id=`（`replaceState`），上下方向键换选中项，Ctrl/Cmd/中键点击照常打开详情页；窄屏只有时间线，点击进入详情页。见 [82](../82-activity-timeline-preview.md)。
 
+AI 记忆 [/ai/memory](../../frontend/src/lib/components/ai/AgentMemoryPage.svelte) 是操作页，入口是 AI 助手工具栏的“记忆”，导航高亮“AI 助手”。页面结构：
+- `PageHeader` 只放“返回 AI 助手”。
+- 每份文档一个发丝线分节：标题加等宽文件名，`meta` 行写版本、作者和时间。
+- 编辑区是等宽原生 `textarea`，下面一行依次是字数、保存、放弃修改、导出和导入。
+- 修订历史放在 `<details>` 里，点开后按需加载。
+
+对话中的记忆提示只占一行弱化文字（“已更新记忆 · 查看 · 撤销”），不使用卡片或印章。
+
+力量训练 [/activities/strength](../../frontend/src/lib/components/strength/StrengthPage.svelte) 是私人页面，公开展示中不出现。入口是跑步记录页头的“力量训练”按钮，进入后导航仍高亮“跑步记录”。各页结构：
+- **列表**：`PageHeader`（`meta` 写本月的次数、组数和训练量）→ 2px 节线 → 发丝线分隔的账簿行，每行依次是日期、标题与动作名、组数与训练量。
+- **详情**：按动作分节，每组是一条点线分隔的等宽行，写法如“45 kg × 12”，热身组弱化显示。新纪录用 `Stamp variant="badge"` 标出，指标口径放在 `<details>` 里。
+- **录入与编辑**：属于操作页，不用票据元素。动作名用原生 `datalist` 补全，“加一组”会复制上一组的数值；校验失败时把焦点移到出错的字段。
+
 个人记录页 [/records](../../frontend/src/routes/records/+page.svelte) 是“先讲人话，再给数字”的样本：PageHeader → RecordsBanner（hero）→ 一句无边框总结（今年里程与去年同期，数字取服务端 `yearly`）→ 月度卡片（标题右侧 `.settings-tabs` 按钮组切换里程/配速，图表去掉网格线与纵轴，只给最大月份或最快月份标数值，其余柱为 `--primary` 的柔和透明度）→ 逐年回顾与训练规律两张卡并排（每张卡不足 28rem（按该行自身宽度）时上下堆叠）。逐年横条与周点、周内小柱都是页面私有的 CSS 图形，用 `--primary` 的 `color-mix` 档位表达强弱，进行中的年份用同色斜纹，正负变化用文字与符号表达。连续卡片不超过三层，每个图形下都有 `<details>` 数据表。
 
 反例：浏览器重算权威距离/配速；主题切换重建地图；用空数据/错误截图冒充非空图表成功；把真实轨迹放进 fixture。

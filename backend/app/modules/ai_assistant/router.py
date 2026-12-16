@@ -4,17 +4,22 @@ from typing import Annotated
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, Header, Query, Request
+from fastapi import APIRouter, Depends, Header, Path, Query, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from app.api.dependencies import get_identity, get_session, require_write
+from app.api.dependencies import get_identity, get_read_identity, get_session, require_write
 from app.core.responses import ApiResponse
 from app.modules.activities.router import envelope
-from app.modules.ai_assistant import service
+from app.modules.ai_assistant import documents, service
 from app.modules.ai_assistant.orchestrator import TurnStart, stream_turn
 from app.modules.ai_assistant.schema import (
+    AgentDocumentRestore,
+    AgentDocumentRevisionList,
+    AgentDocumentRevisionView,
+    AgentDocumentSave,
+    AgentDocumentView,
     AssistantContext,
     ConsentUpdate,
     ConsentView,
@@ -24,6 +29,7 @@ from app.modules.ai_assistant.schema import (
     ConversationList,
     ConversationUpdate,
     ConversationView,
+    DocumentKind,
     MessageCancelled,
     MessageCreate,
 )
@@ -31,6 +37,7 @@ from app.modules.ai_assistant.schema import (
 router = APIRouter(prefix="/api/v1/ai-assistant", tags=["AI assistant"])
 DB = Annotated[Session, Depends(get_session)]
 Read = Annotated[tuple, Depends(get_identity)]
+ReadOnly = Annotated[tuple, Depends(get_read_identity)]
 Write = Annotated[tuple, Depends(require_write)]
 
 
@@ -50,6 +57,78 @@ def update_consent(payload: ConsentUpdate, request: Request, identity: Write, db
         service.grant_consent(db, identity[1].id, now)
         if payload.consented
         else service.revoke_consent(db, identity[1].id, now)
+    )
+    db.commit()
+    return envelope(request, data)
+
+
+@router.get("/documents/{kind}", response_model=ApiResponse[AgentDocumentView])
+def get_document(kind: DocumentKind, request: Request, identity: ReadOnly, db: DB):
+    data = documents.get_document(db, identity[1].id, kind)
+    db.commit()
+    return envelope(request, data)
+
+
+@router.put("/documents/{kind}", response_model=ApiResponse[AgentDocumentView])
+def save_document(
+    kind: DocumentKind, payload: AgentDocumentSave, request: Request, identity: Write, db: DB
+):
+    data = documents.save_document(
+        db,
+        identity[1].id,
+        kind,
+        payload.content,
+        payload.base_revision,
+        request.app.state.clock(),
+    )
+    db.commit()
+    return envelope(request, data)
+
+
+@router.get("/documents/{kind}/revisions", response_model=ApiResponse[AgentDocumentRevisionList])
+def list_document_revisions(
+    kind: DocumentKind,
+    request: Request,
+    identity: ReadOnly,
+    db: DB,
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+    offset: Annotated[int, Query(ge=0, le=1000000)] = 0,
+):
+    data = documents.list_revisions(db, identity[1].id, kind, limit, offset)
+    db.commit()
+    return envelope(request, data)
+
+
+@router.get(
+    "/documents/{kind}/revisions/{revision}",
+    response_model=ApiResponse[AgentDocumentRevisionView],
+)
+def get_document_revision(
+    kind: DocumentKind,
+    revision: Annotated[int, Path(ge=1, le=1_000_000_000)],
+    request: Request,
+    identity: ReadOnly,
+    db: DB,
+):
+    data = documents.get_revision(db, identity[1].id, kind, revision)
+    db.commit()
+    return envelope(request, data)
+
+
+@router.post(
+    "/documents/{kind}/revisions/{revision}/restore",
+    response_model=ApiResponse[AgentDocumentView],
+)
+def restore_document_revision(
+    kind: DocumentKind,
+    revision: Annotated[int, Path(ge=1, le=1_000_000_000)],
+    payload: AgentDocumentRestore,
+    request: Request,
+    identity: Write,
+    db: DB,
+):
+    data = documents.restore_revision(
+        db, identity[1].id, kind, revision, payload.base_revision, request.app.state.clock()
     )
     db.commit()
     return envelope(request, data)
@@ -149,6 +228,7 @@ def _prepare_turn(
     db: Session,
     owner_id: UUID,
     owner_timezone: str,
+    wellbeing_enabled: bool,
     conversation_id: UUID,
     content: str,
     request_key: UUID,
@@ -181,6 +261,7 @@ def _prepare_turn(
             replayed_input_tokens=assistant_msg.input_tokens if replayed else None,
             replayed_output_tokens=assistant_msg.output_tokens if replayed else None,
             replayed_cached_input_tokens=assistant_msg.cached_input_tokens if replayed else None,
+            wellbeing_enabled=wellbeing_enabled,
         )
         db.commit()
         return turn
@@ -204,12 +285,14 @@ async def send_message(
     """Stream an assistant turn over SSE after committing turn rows in a short DB transaction."""
     user = identity[1]
     owner_id, owner_timezone = user.id, user.timezone
+    wellbeing_enabled = bool(user.wellbeing_allowed and user.wellbeing_enabled)
     now = request.app.state.clock()
     turn = await run_in_threadpool(
         _prepare_turn,
         db,
         owner_id,
         owner_timezone,
+        wellbeing_enabled,
         conversation_id,
         payload.content,
         idempotency_key,

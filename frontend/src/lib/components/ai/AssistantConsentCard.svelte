@@ -35,7 +35,13 @@
 
 <section class="consent-card" class:compact aria-labelledby={headingId} data-testid="ai-consent-card">
   <div class="consent-head">
-    <h2 id={headingId}>{consent.consented ? '数据使用与隐私授权' : '启用前请确认数据使用说明'}</h2>
+    <h2 id={headingId}>
+      {consent.consented
+        ? '数据使用与隐私授权'
+        : consent.consent_version && !consent.revoked_at
+          ? '数据范围已更新，请重新确认授权'
+          : '启用前请确认数据使用说明'}
+    </h2>
     <Stamp
       variant="badge"
       tone={consent.consented ? 'primary' : 'warning'}
@@ -48,16 +54,20 @@
       <h3>会发送至已配置的 AI 服务{model ? `（${model}）` : ''}</h3>
       <ul>
         <li>你输入的当前提问与同一会话内的最近对话内容</li>
+        <li>你在“记忆”中维护的 soul.md 与 memory.md 全文</li>
         <li>按问题查询到的运动统计摘要（里程、次数、有效时长、加权配速、汇总心率/热量/步数与覆盖率）</li>
         <li>脱敏单次跑步指标（日期、分类、距离、用时、配速、心率等，每次限 20 条内）</li>
+        <li>力量训练：动作名称、每组重量/次数/时长、RPE 与主观强度</li>
+        <li>手机健康数据每日汇总：步数、活动热量、睡眠、静息/平均心率、HRV、血氧、最大摄氧量、体重与体脂</li>
+        <li>身心健康日记：各项评分、睡眠、症状名称与严重度、每种药物的服用次数</li>
         <li>省/市级足迹聚合计数与常跑路线组汇总指标</li>
       </ul>
     </div>
     <div class="consent-box consent-never">
       <h3>永不发送给 AI 模型</h3>
       <ul>
-        <li>身心健康日记全部数据（用药、症状、评分与备注）</li>
-        <li>活动标题、自定义标签、自由文本备注（标题与标签仅在浏览器本地按记录 ID 回填）</li>
+        <li>所有备注与日记正文（身心健康、跑步、力量训练），以及药物剂量与服用时间</li>
+        <li>活动与训练标题、自定义标签（标题与标签仅在浏览器本地按记录 ID 回填）</li>
         <li>精确 GPS 轨迹点位、起终点坐标与街道地址</li>
         <li>照片、原始 GPX/TCX 文件与文件名、邮箱/账号凭据及他人数据</li>
       </ul>
@@ -82,7 +92,7 @@
   {:else}
     <label class="consent-check">
       <input type="checkbox" bind:checked disabled={busy} />
-      <span>我已阅读并同意将上述最小脱敏运动汇总发送至已配置的 DeepSeek 服务，并可随时撤回同意。</span>
+      <span>我已阅读并同意将上述数据发送至已配置的 AI 服务，并可随时撤回同意。</span>
     </label>
     <div class="consent-actions">
       <button type="button" class="button-primary" disabled={busy || !checked} onclick={ongrant}>

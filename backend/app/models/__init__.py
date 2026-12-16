@@ -2,7 +2,13 @@
 
 from app.db.base import Base
 from app.modules.activities.model import Activity, ActivityHealthFill
-from app.modules.ai_assistant.model import AIConversation, AIMessage, AIUserConsent
+from app.modules.ai_assistant.model import (
+    AIAgentDocument,
+    AIAgentDocumentRevision,
+    AIConversation,
+    AIMessage,
+    AIUserConsent,
+)
 from app.modules.auth.model import AuthRateBucket, AuthSession, MobileSession
 from app.modules.footprints.model import (
     ActivityGlobalFootprintCache,
@@ -20,6 +26,7 @@ from app.modules.running_goals.model import RunningGoal
 from app.modules.sharing.model import ActivityShareLink
 from app.modules.shoes.model import Shoe
 from app.modules.site_settings.model import SiteImage, SiteSettings
+from app.modules.strength.model import StrengthExercise, StrengthSet, StrengthWorkout
 from app.modules.tcx.model import TcxImport
 from app.modules.users.model import User, UserAvatar
 from app.modules.wellbeing.model import (
@@ -37,6 +44,8 @@ __all__ = [
     "AIConversation",
     "AIMessage",
     "AIUserConsent",
+    "AIAgentDocument",
+    "AIAgentDocumentRevision",
     "ActivityShareLink",
     "User",
     "UserAvatar",
@@ -72,4 +81,7 @@ __all__ = [
     "Medication",
     "SymptomName",
     "StockMovement",
+    "StrengthExercise",
+    "StrengthWorkout",
+    "StrengthSet",
 ]

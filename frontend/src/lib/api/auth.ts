@@ -119,7 +119,7 @@ export function redirectToLogin(reason: LoginRedirectReason = 'expired', next?: 
   );
   window.location.replace(buildLoginRedirectUrl(reason, next));
 }
-export function isProtected(path: string): boolean { return /^\/(settings|workspace|wellbeing|admin\/users|activities\/(shoes|record)|footprints\/exploration)(\/|$)/.test(path); }
+export function isProtected(path: string): boolean { return /^\/(settings|workspace|wellbeing|admin\/users|ai\/memory|activities\/(shoes|record|strength)|footprints\/exploration)(\/|$)/.test(path); }
 
 export function parseUser(value: unknown): User {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new AuthError('认证身份无效',502,'INVALID_RESPONSE');
