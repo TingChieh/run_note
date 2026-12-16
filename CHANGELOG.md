@@ -22,6 +22,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Changed
 - AI consent moves to `ai-assistant-v2`; quick prompts now cover strength review and next-week planning.
 
+### Fixed
+- **Strength and AI memory pages match the Web design** (Web 2.9.1): `/activities/strength` (list, detail, entry/edit) and `/ai/memory` now use the receipt sheet shell of 跑步记录 / AI 助手 (yellow ticket cap, desk background, binder holes, serrated edge, colophon). The entry form follows the 目标与隐私 layout (section titles on the left, perforated rules between sections, one well per exercise with labelled set columns and units inside the inputs), and on a 320px phone each set wraps onto two lines.
+
 ### Upgrade notes
 - Run migrations `0037_strength_training` and `0038_ai_agent_memory` (`ship.py --migrate`). Existing AI consent (v1) is no longer valid; users consent again on first visit to `/ai`.
 
