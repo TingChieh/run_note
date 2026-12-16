@@ -1,4 +1,4 @@
-"""Private strength-training log: the owner's exercise library, workouts, and sets."""
+"""Private strength-training log: the owner's exercise library, workouts, sets, and templates."""
 
 from datetime import date, datetime
 from decimal import Decimal
@@ -158,4 +158,64 @@ class StrengthSet(Base):
     weight_kg: Mapped[Decimal | None] = mapped_column(Numeric(6, 2))
     duration_seconds: Mapped[int | None] = mapped_column(Integer)
     rpe: Mapped[Decimal | None] = mapped_column(Numeric(3, 1))
+    is_warmup: Mapped[bool] = mapped_column(Boolean, server_default="false")
+
+
+class StrengthTemplate(Base):
+    """A named routine (背部日, 推/拉/腿): the exercises and target sets a workout starts from."""
+
+    __tablename__ = "strength_templates"
+    __table_args__ = (
+        UniqueConstraint("id", "user_id", name="uq_strength_templates_id_user_id"),
+        CheckConstraint("char_length(btrim(name)) BETWEEN 1 AND 60", name="name_length"),
+        Index("uq_strength_templates_user_name", "user_id", text("lower(name)"), unique=True),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(60))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class StrengthTemplateSet(Base):
+    """A planned set: a logged set's measurements without RPE, which is felt, not planned."""
+
+    __tablename__ = "strength_template_sets"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["template_id", "user_id"],
+            ["strength_templates.id", "strength_templates.user_id"],
+            ondelete="CASCADE",
+            name="fk_strength_template_sets_template_user",
+        ),
+        ForeignKeyConstraint(
+            ["exercise_id", "user_id"],
+            ["strength_exercises.id", "strength_exercises.user_id"],
+            ondelete="RESTRICT",
+            name="fk_strength_template_sets_exercise_user",
+        ),
+        UniqueConstraint(
+            "template_id", "exercise_order", "set_index", name="uq_strength_template_sets_position"
+        ),
+        CheckConstraint("exercise_order BETWEEN 0 AND 99", name="exercise_order_range"),
+        CheckConstraint("set_index BETWEEN 0 AND 99", name="set_index_range"),
+        CheckConstraint("reps BETWEEN 0 AND 1000", name="reps_range"),
+        CheckConstraint("weight_kg >= 0 AND weight_kg <= 1000", name="weight_range"),
+        CheckConstraint("duration_seconds BETWEEN 0 AND 86400", name="duration_range"),
+        CheckConstraint("reps IS NOT NULL OR duration_seconds IS NOT NULL", name="has_measurement"),
+        Index("ix_strength_template_sets_user_exercise", "user_id", "exercise_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    template_id: Mapped[UUID] = mapped_column()
+    exercise_id: Mapped[UUID] = mapped_column()
+    exercise_order: Mapped[int] = mapped_column(SmallInteger)
+    set_index: Mapped[int] = mapped_column(SmallInteger)
+    reps: Mapped[int | None] = mapped_column(Integer)
+    weight_kg: Mapped[Decimal | None] = mapped_column(Numeric(6, 2))
+    duration_seconds: Mapped[int | None] = mapped_column(Integer)
     is_warmup: Mapped[bool] = mapped_column(Boolean, server_default="false")

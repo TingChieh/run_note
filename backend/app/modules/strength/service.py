@@ -1,4 +1,4 @@
-"""Strength-training log rules: ownership, exercise library, workouts, and derived metrics.
+"""Strength-training log rules: ownership, exercise library, workouts, templates, and metrics.
 
 Writes take the owner row lock (lock_owner) to serialise one user's edits, but do not bump
 `activity_data_version`: that counter drives footprint snapshot rebuilds, which strength
@@ -26,8 +26,15 @@ from app.modules.strength.metrics import (
     new_records,
     set_volume,
 )
-from app.modules.strength.model import StrengthExercise, StrengthSet, StrengthWorkout
+from app.modules.strength.model import (
+    StrengthExercise,
+    StrengthSet,
+    StrengthTemplate,
+    StrengthTemplateSet,
+    StrengthWorkout,
+)
 from app.modules.strength.schema import (
+    MAX_TEMPLATES,
     ExerciseEntryInput,
     ExerciseHistory,
     ExerciseInput,
@@ -42,6 +49,11 @@ from app.modules.strength.schema import (
     MuscleGroupTotal,
     SetView,
     StrengthSummary,
+    TemplateExerciseView,
+    TemplateInput,
+    TemplateList,
+    TemplateSetView,
+    TemplateView,
     WeekTotal,
     WorkoutExerciseView,
     WorkoutInput,
@@ -269,13 +281,15 @@ def create_exercise(db, owner: UUID, payload: ExerciseInput, now: datetime) -> E
 
 
 def _has_sets(db, owner: UUID, exercise_id: UUID) -> bool:
-    return (
+    """Whether a logged or a planned (template) set uses the exercise."""
+    return any(
         db.scalar(
-            select(StrengthSet.id)
-            .where(StrengthSet.user_id == owner, StrengthSet.exercise_id == exercise_id)
+            select(model.id)
+            .where(model.user_id == owner, model.exercise_id == exercise_id)
             .limit(1)
         )
         is not None
+        for model in (StrengthSet, StrengthTemplateSet)
     )
 
 
@@ -293,7 +307,7 @@ def update_exercise(
         and changes["measure"] != exercise.measure
         and _has_sets(db, owner, exercise.id)
     ):
-        raise ApiError(409, "EXERCISE_MEASURE_LOCKED", "该动作已有训练记录，不能更改计量方式")
+        raise ApiError(409, "EXERCISE_MEASURE_LOCKED", "该动作已有训练记录或模板，不能更改计量方式")
     for field, value in changes.items():
         setattr(exercise, field, value)
     if archived is True and exercise.archived_at is None:
@@ -309,7 +323,7 @@ def delete_exercise(db, owner: UUID, identifier: UUID) -> None:
     lock_owner(db, owner)
     exercise = owned_exercise(db, owner, identifier)
     if _has_sets(db, owner, exercise.id):
-        raise ApiError(409, "EXERCISE_IN_USE", "已有训练记录使用该动作，请改为归档")
+        raise ApiError(409, "EXERCISE_IN_USE", "已有训练记录或模板使用该动作，请改为归档")
     db.delete(exercise)
     db.flush()
 
@@ -795,3 +809,160 @@ def strength_summary(db, owner: UUID, start: date, end: date) -> StrengthSummary
             for week_start, w in sorted(weeks.items())
         ],
     )
+
+
+# --- templates --------------------------------------------------------------------------------
+
+
+def template_not_found():
+    return ApiError(404, "RESOURCE_NOT_FOUND", "训练模板不存在")
+
+
+def owned_template(db, owner: UUID, identifier: UUID) -> StrengthTemplate:
+    template = db.scalar(
+        select(StrengthTemplate).where(
+            StrengthTemplate.id == identifier, StrengthTemplate.user_id == owner
+        )
+    )
+    if template is None:
+        raise template_not_found()
+    return template
+
+
+def _template_name_taken(db, owner: UUID, name: str, exclude: UUID | None = None) -> bool:
+    query = select(StrengthTemplate.id).where(
+        StrengthTemplate.user_id == owner,
+        func.lower(StrengthTemplate.name) == func.lower(name),
+    )
+    if exclude is not None:
+        query = query.where(StrengthTemplate.id != exclude)
+    return db.scalar(query.limit(1)) is not None
+
+
+def _write_template_sets(
+    db, owner: UUID, template_id: UUID, entries: list[ExerciseEntryInput], now: datetime
+) -> None:
+    for order, entry in enumerate(entries):
+        exercise = resolve_exercise(db, owner, entry, now)
+        for index, item in enumerate(entry.sets):
+            _check_set(exercise.measure, item, order, index)
+            db.add(
+                StrengthTemplateSet(
+                    user_id=owner,
+                    template_id=template_id,
+                    exercise_id=exercise.id,
+                    exercise_order=order,
+                    set_index=index,
+                    reps=item.reps,
+                    weight_kg=item.weight_kg,
+                    duration_seconds=item.duration_seconds,
+                    is_warmup=item.is_warmup,
+                )
+            )
+    db.flush()
+
+
+def _template_views(db, owner: UUID, templates: list[StrengthTemplate]) -> list[TemplateView]:
+    rows = db.execute(
+        select(StrengthTemplateSet, StrengthExercise)
+        .join(
+            StrengthExercise,
+            and_(
+                StrengthExercise.id == StrengthTemplateSet.exercise_id,
+                StrengthExercise.user_id == StrengthTemplateSet.user_id,
+            ),
+        )
+        .where(
+            StrengthTemplateSet.user_id == owner,
+            StrengthTemplateSet.template_id.in_([item.id for item in templates]),
+        )
+        .order_by(StrengthTemplateSet.exercise_order, StrengthTemplateSet.set_index)
+    ).all()
+    grouped: dict[UUID, dict[int, TemplateExerciseView]] = defaultdict(dict)
+    for item, exercise in rows:
+        entries = grouped[item.template_id]
+        entry = entries.get(item.exercise_order)
+        if entry is None:
+            entry = entries[item.exercise_order] = TemplateExerciseView(
+                exercise=_ref(exercise), sets=[]
+            )
+        entry.sets.append(
+            TemplateSetView(
+                set_index=item.set_index,
+                reps=item.reps,
+                weight_kg=item.weight_kg,
+                duration_seconds=item.duration_seconds,
+                is_warmup=item.is_warmup,
+            )
+        )
+    return [
+        TemplateView(
+            id=template.id,
+            name=template.name,
+            exercises=list(grouped[template.id].values()),
+            created_at=template.created_at,
+            updated_at=template.updated_at,
+        )
+        for template in templates
+    ]
+
+
+def template_detail(db, owner: UUID, identifier: UUID) -> TemplateView:
+    return _template_views(db, owner, [owned_template(db, owner, identifier)])[0]
+
+
+def list_templates(db, owner: UUID, limit: int, offset: int) -> TemplateList:
+    total = db.scalar(
+        select(func.count()).select_from(StrengthTemplate).where(StrengthTemplate.user_id == owner)
+    )
+    templates = db.scalars(
+        select(StrengthTemplate)
+        .where(StrengthTemplate.user_id == owner)
+        .order_by(func.lower(StrengthTemplate.name), StrengthTemplate.id)
+        .limit(limit)
+        .offset(offset)
+    ).all()
+    items = _template_views(db, owner, list(templates)) if templates else []
+    return TemplateList(items=items, total=total or 0, limit=limit, offset=offset)
+
+
+def create_template(db, owner: UUID, payload: TemplateInput, now: datetime) -> TemplateView:
+    lock_owner(db, owner)
+    count = db.scalar(
+        select(func.count()).select_from(StrengthTemplate).where(StrengthTemplate.user_id == owner)
+    )
+    if (count or 0) >= MAX_TEMPLATES:
+        raise ApiError(409, "STRENGTH_TEMPLATE_LIMIT", f"最多保存 {MAX_TEMPLATES} 个训练模板")
+    if _template_name_taken(db, owner, payload.name):
+        raise ApiError(409, "STRENGTH_TEMPLATE_NAME_TAKEN", "已有同名训练模板")
+    template = StrengthTemplate(user_id=owner, name=payload.name, created_at=now, updated_at=now)
+    db.add(template)
+    db.flush()
+    _write_template_sets(db, owner, template.id, payload.exercises, now)
+    return template_detail(db, owner, template.id)
+
+
+def replace_template(
+    db, owner: UUID, identifier: UUID, payload: TemplateInput, now: datetime
+) -> TemplateView:
+    """Rename and replace every planned set at once, like replace_sets for a workout."""
+    lock_owner(db, owner)
+    template = owned_template(db, owner, identifier)
+    if _template_name_taken(db, owner, payload.name, exclude=template.id):
+        raise ApiError(409, "STRENGTH_TEMPLATE_NAME_TAKEN", "已有同名训练模板")
+    db.execute(
+        delete(StrengthTemplateSet).where(
+            StrengthTemplateSet.user_id == owner, StrengthTemplateSet.template_id == template.id
+        )
+    )
+    db.flush()
+    template.name = payload.name
+    template.updated_at = now
+    _write_template_sets(db, owner, template.id, payload.exercises, now)
+    return template_detail(db, owner, identifier)
+
+
+def delete_template(db, owner: UUID, identifier: UUID) -> None:
+    lock_owner(db, owner)
+    db.delete(owned_template(db, owner, identifier))
+    db.flush()

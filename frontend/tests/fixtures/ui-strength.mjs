@@ -18,6 +18,8 @@ export function createStrength(ownerId) {
   const exercises = new Map();
   /** @type {Map<string, any>} */
   const workouts = new Map();
+  /** @type {Map<string, any>} */
+  const templates = new Map();
 
   /** @param {string} owner @param {any} entry */
   function resolve(owner, entry) {
@@ -159,7 +161,51 @@ export function createStrength(ownerId) {
     return { row };
   }
 
+  /** @param {any} row */
+  function templateView(row) {
+    /** @type {Map<number, any[]>} */
+    const groups = new Map();
+    for (const item of row.sets) groups.set(item.exercise_order, [...(groups.get(item.exercise_order) ?? []), item]);
+    return {
+      id: row.id,
+      name: row.name,
+      exercises: [...groups.entries()]
+        .sort(([a], [b]) => a - b)
+        .map(([, sets]) => ({
+          exercise: ref(exercises.get(sets[0].exercise_id)),
+          sets: sets.map((/** @type {any} */ item) => ({
+            set_index: item.set_index,
+            reps: item.reps,
+            weight_kg: item.weight_kg,
+            duration_seconds: item.duration_seconds,
+            is_warmup: item.is_warmup,
+          })),
+        })),
+      created_at: moment,
+      updated_at: moment,
+    };
+  }
+
+  /**
+   * @param {string} owner @param {any} payload @param {any} [row]
+   * @returns {{ row?: any, status?: number, message?: string }}
+   */
+  function saveTemplate(owner, payload, row) {
+    const name = String(payload.name ?? '').trim();
+    const taken = [...templates.values()].some(
+      (item) => item.userId === owner && item.id !== row?.id && item.name.toLowerCase() === name.toLowerCase(),
+    );
+    if (taken) return { status: 409, message: '已有同名训练模板' };
+    const built = buildSets(owner, payload.exercises);
+    if (!built.sets) return built;
+    const saved = row ?? { id: randomUUID(), userId: owner };
+    Object.assign(saved, { name, sets: built.sets });
+    templates.set(saved.id, saved);
+    return { row: saved };
+  }
+
   function reset() {
+    for (const [id, row] of templates) if (row.userId === ownerId) templates.delete(id);
     for (const [id, row] of workouts) if (row.userId === ownerId) workouts.delete(id);
     for (const [id, row] of exercises) if (row.userId === ownerId) exercises.delete(id);
     create(
@@ -181,6 +227,20 @@ export function createStrength(ownerId) {
       },
       sampleWorkout,
     );
+    saveTemplate(ownerId, {
+      name: '背部日',
+      exercises: [
+        {
+          name: '坐姿划船',
+          sets: [
+            { reps: 12, weight_kg: 20, is_warmup: true },
+            { reps: 12, weight_kg: 45 },
+            { reps: 10, weight_kg: 50 },
+          ],
+        },
+        { name: '平板支撑', sets: [{ duration_seconds: 60 }, { duration_seconds: 60 }] },
+      ],
+    });
   }
 
   /**
@@ -190,6 +250,78 @@ export function createStrength(ownerId) {
    * @param {{ id?: string, is_active?: boolean } | undefined} current
    */
   async function handle(req, url, send, current) {
+    const history = url.pathname.match(/^\/api\/v1\/me\/strength\/exercises\/([^/]+)\/history$/);
+    if (history) {
+      const exercise = exercises.get(history[1]);
+      if (!current?.is_active || !current.id) send(null, 401);
+      else if (!exercise || exercise.userId !== current.id) send(null, 404, '动作不存在');
+      else {
+        const limit = Number(url.searchParams.get('limit') ?? 5);
+        const sessions = [...workouts.values()]
+          .filter(
+            (row) =>
+              row.userId === current.id && row.sets.some((/** @type {any} */ item) => item.exercise_id === exercise.id),
+          )
+          .sort((a, b) => b.workout_date.localeCompare(a.workout_date) || b.created_at.localeCompare(a.created_at))
+          .slice(0, limit)
+          .map((row) => {
+            const sets = row.sets.filter((/** @type {any} */ item) => item.exercise_id === exercise.id);
+            return {
+              workout_id: row.id,
+              workout_date: row.workout_date,
+              sets: sets.map((/** @type {any} */ item) => {
+                const { exercise_id, exercise_order, ...visible } = item;
+                return { ...visible, volume_kg: volume(item).toFixed(2), estimated_1rm_kg: e1rm(item) };
+              }),
+              volume_kg: sets
+                .reduce((/** @type {number} */ total, /** @type {any} */ item) => total + volume(item), 0)
+                .toFixed(2),
+              best_e1rm_kg: null,
+            };
+          });
+        send({ exercise: ref(exercise), records: {}, sessions });
+      }
+      return true;
+    }
+    const template = url.pathname.match(/^\/api\/v1\/me\/strength\/templates(?:\/([^/]+))?$/);
+    if (template) {
+      if (!current?.is_active || !current.id) {
+        send(null, 401);
+        return true;
+      }
+      const owner = current.id;
+      if (req.method !== 'GET' && req.headers['x-csrf-token'] !== 'ui-csrf') {
+        send(null, 403, '请求来源或CSRF令牌不合法');
+        return true;
+      }
+      let body = '';
+      if (req.method !== 'GET') for await (const chunk of req) body += chunk;
+      const payload = body ? JSON.parse(body) : {};
+      const id = template[1];
+      if (!id && req.method === 'GET') {
+        const mine = [...templates.values()]
+          .filter((row) => row.userId === owner)
+          .sort((a, b) => a.name.localeCompare(b.name));
+        send({ items: mine.map(templateView), total: mine.length, limit: 50, offset: 0 });
+      } else if (!id && req.method === 'POST') {
+        const saved = saveTemplate(owner, payload);
+        if (saved.row) send(templateView(saved.row), 201);
+        else send(null, saved.status, saved.message);
+      } else {
+        const row = templates.get(id ?? '');
+        if (!row || row.userId !== owner) send(null, 404, '训练模板不存在');
+        else if (req.method === 'GET') send(templateView(row));
+        else if (req.method === 'PUT') {
+          const saved = saveTemplate(owner, payload, row);
+          if (saved.row) send(templateView(saved.row));
+          else send(null, saved.status, saved.message);
+        } else if (req.method === 'DELETE') {
+          templates.delete(row.id);
+          send({ deleted: true });
+        }
+      }
+      return true;
+    }
     const match = url.pathname.match(
       /^\/api\/v1\/me\/strength\/(workouts|exercises\/suggestions|summary)(?:\/([^/]+)(\/sets)?)?$/,
     );

@@ -20,6 +20,10 @@ from app.modules.strength.schema import (
     ExerciseSuggestion,
     ExerciseView,
     StrengthSummary,
+    TemplateDeleted,
+    TemplateInput,
+    TemplateList,
+    TemplateView,
     WorkoutDeleted,
     WorkoutInput,
     WorkoutList,
@@ -173,3 +177,38 @@ def summary(
     end: Annotated[date, Query(alias="to")],
 ):
     return envelope(request, service.strength_summary(db, identity[1].id, start, end))
+
+
+@router.get("/templates", response_model=ApiResponse[TemplateList])
+def list_templates(request: Request, identity: Read, db: DB, limit: Limit = 50, offset: Offset = 0):
+    return envelope(request, service.list_templates(db, identity[1].id, limit, offset))
+
+
+@router.post("/templates", status_code=201, response_model=ApiResponse[TemplateView])
+def create_template(payload: TemplateInput, request: Request, identity: Write, db: DB):
+    data = service.create_template(db, identity[1].id, payload, request.app.state.clock())
+    db.commit()
+    return envelope(request, data)
+
+
+@router.get("/templates/{identifier}", response_model=ApiResponse[TemplateView])
+def template_detail(identifier: UUID, request: Request, identity: Read, db: DB):
+    return envelope(request, service.template_detail(db, identity[1].id, identifier))
+
+
+@router.put("/templates/{identifier}", response_model=ApiResponse[TemplateView])
+def replace_template(
+    identifier: UUID, payload: TemplateInput, request: Request, identity: Write, db: DB
+):
+    data = service.replace_template(
+        db, identity[1].id, identifier, payload, request.app.state.clock()
+    )
+    db.commit()
+    return envelope(request, data)
+
+
+@router.delete("/templates/{identifier}", response_model=ApiResponse[TemplateDeleted])
+def delete_template(identifier: UUID, request: Request, identity: Write, db: DB):
+    service.delete_template(db, identity[1].id, identifier)
+    db.commit()
+    return envelope(request, TemplateDeleted())

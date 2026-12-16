@@ -37,15 +37,13 @@ import type { Calendar, Summary, Trends } from '#lib/api/statistics.ts';
 import type { FeedPage } from '#lib/api/together.ts';
 import type { ClientCapabilities } from '#lib/api/transport.ts';
 import type { VersionInfo } from '#lib/api/version.ts';
-import type {
-  HealthDailySummaryList,
-  HealthDailySyncResult,
-  HealthSyncSettings,
-} from '#lib/api/health-sync.ts';
+import type { HealthDailySummaryList, HealthDailySyncResult, HealthSyncSettings } from '#lib/api/health-sync.ts';
 import type {
   ExerciseEntryInput,
   ExerciseSuggestion,
   StrengthSummary,
+  TemplateInput,
+  TemplateView,
   WorkoutInput,
   WorkoutList,
   WorkoutPatch,
@@ -102,21 +100,46 @@ export const responses = {
   aiAssistantContext: (v: ResponseData<'/api/v1/ai-assistant/context', 'get'>): AssistantContext => v,
   aiAssistantConsent: (v: ResponseData<'/api/v1/ai-assistant/consent', 'put'>): ConsentView => v,
   aiAssistantConversations: (v: ResponseData<'/api/v1/ai-assistant/conversations', 'get'>): ConversationList => v,
-  aiAssistantConversationCreated: (v: ResponseData<'/api/v1/ai-assistant/conversations', 'post'>): ConversationView => v,
-  aiAssistantConversationDetail: (v: ResponseData<'/api/v1/ai-assistant/conversations/{conversation_id}', 'get'>): ConversationDetail => v,
-  aiAssistantConversationRenamed: (v: ResponseData<'/api/v1/ai-assistant/conversations/{conversation_id}', 'patch'>): ConversationView => v,
-  aiAssistantMessageCancelled: (v: ResponseData<'/api/v1/ai-assistant/conversations/{conversation_id}/messages/{message_id}/cancel', 'post'>): MessageCancelled => v,
+  aiAssistantConversationCreated: (v: ResponseData<'/api/v1/ai-assistant/conversations', 'post'>): ConversationView =>
+    v,
+  aiAssistantConversationDetail: (
+    v: ResponseData<'/api/v1/ai-assistant/conversations/{conversation_id}', 'get'>,
+  ): ConversationDetail => v,
+  aiAssistantConversationRenamed: (
+    v: ResponseData<'/api/v1/ai-assistant/conversations/{conversation_id}', 'patch'>,
+  ): ConversationView => v,
+  aiAssistantMessageCancelled: (
+    v: ResponseData<'/api/v1/ai-assistant/conversations/{conversation_id}/messages/{message_id}/cancel', 'post'>,
+  ): MessageCancelled => v,
   aiAgentDocument: (v: ResponseData<'/api/v1/ai-assistant/documents/{kind}', 'get'>): AgentDocument => v,
   aiAgentDocumentSaved: (v: ResponseData<'/api/v1/ai-assistant/documents/{kind}', 'put'>): AgentDocument => v,
-  aiAgentDocumentRevisions: (v: ResponseData<'/api/v1/ai-assistant/documents/{kind}/revisions', 'get'>): AgentDocumentRevisions => v,
-  aiAgentDocumentRevision: (v: ResponseData<'/api/v1/ai-assistant/documents/{kind}/revisions/{revision}', 'get'>): AgentDocumentRevision => v,
-  aiAgentDocumentRestored: (v: ResponseData<'/api/v1/ai-assistant/documents/{kind}/revisions/{revision}/restore', 'post'>): AgentDocument => v,
+  aiAgentDocumentRevisions: (
+    v: ResponseData<'/api/v1/ai-assistant/documents/{kind}/revisions', 'get'>,
+  ): AgentDocumentRevisions => v,
+  aiAgentDocumentRevision: (
+    v: ResponseData<'/api/v1/ai-assistant/documents/{kind}/revisions/{revision}', 'get'>,
+  ): AgentDocumentRevision => v,
+  aiAgentDocumentRestored: (
+    v: ResponseData<'/api/v1/ai-assistant/documents/{kind}/revisions/{revision}/restore', 'post'>,
+  ): AgentDocument => v,
   strengthWorkouts: (v: ResponseData<'/api/v1/me/strength/workouts', 'get'>): WorkoutList => v,
   strengthWorkoutCreated: (v: ResponseData<'/api/v1/me/strength/workouts', 'post'>): WorkoutView => v,
   strengthWorkoutDetail: (v: ResponseData<'/api/v1/me/strength/workouts/{identifier}', 'get'>): WorkoutView => v,
   strengthWorkoutUpdated: (v: ResponseData<'/api/v1/me/strength/workouts/{identifier}', 'patch'>): WorkoutView => v,
   strengthSetsReplaced: (v: ResponseData<'/api/v1/me/strength/workouts/{identifier}/sets', 'put'>): WorkoutView => v,
   strengthSuggestions: (v: ResponseData<'/api/v1/me/strength/exercises/suggestions', 'get'>): ExerciseSuggestion[] => v,
+  strengthExerciseHistory: (
+    v: ResponseData<'/api/v1/me/strength/exercises/{identifier}/history', 'get'>,
+  ): { sessions: { workout_id: string; workout_date: string; sets: WorkoutView['exercises'][number]['sets'] }[] } => v,
+  strengthTemplates: (
+    v: ResponseData<'/api/v1/me/strength/templates', 'get'>,
+  ): { items: TemplateView[]; total: number; limit: number; offset: number } => v,
+  strengthTemplateCreated: (v: ResponseData<'/api/v1/me/strength/templates', 'post'>): TemplateView => v,
+  strengthTemplateDetail: (v: ResponseData<'/api/v1/me/strength/templates/{identifier}', 'get'>): TemplateView => v,
+  strengthTemplateReplaced: (v: ResponseData<'/api/v1/me/strength/templates/{identifier}', 'put'>): TemplateView => v,
+  strengthTemplateDeleted: (
+    v: ResponseData<'/api/v1/me/strength/templates/{identifier}', 'delete'>,
+  ): { deleted: true } => v,
   strengthSummary: (v: ResponseData<'/api/v1/me/strength/summary', 'get'>): StrengthSummary => v,
   routeGroups: (v: ResponseData<'/api/v1/routes/groups', 'get'>): RouteGroupList => v,
   routeGroup: (v: ResponseData<'/api/v1/routes/groups/{identifier}', 'get'>): RouteGroupDetail => v,
@@ -150,8 +173,17 @@ export const requests = {
     v: NoExtraKeys<WorkoutPatch, RequestBody<'/api/v1/me/strength/workouts/{identifier}', 'patch'>>,
   ): RequestBody<'/api/v1/me/strength/workouts/{identifier}', 'patch'> => v,
   strengthSetsReplace: (
-    v: NoExtraKeys<{ exercises: ExerciseEntryInput[] }, RequestBody<'/api/v1/me/strength/workouts/{identifier}/sets', 'put'>>,
+    v: NoExtraKeys<
+      { exercises: ExerciseEntryInput[] },
+      RequestBody<'/api/v1/me/strength/workouts/{identifier}/sets', 'put'>
+    >,
   ): RequestBody<'/api/v1/me/strength/workouts/{identifier}/sets', 'put'> => v,
+  strengthTemplateCreate: (
+    v: NoExtraKeys<TemplateInput, RequestBody<'/api/v1/me/strength/templates', 'post'>>,
+  ): RequestBody<'/api/v1/me/strength/templates', 'post'> => v,
+  strengthTemplateReplace: (
+    v: NoExtraKeys<TemplateInput, RequestBody<'/api/v1/me/strength/templates/{identifier}', 'put'>>,
+  ): RequestBody<'/api/v1/me/strength/templates/{identifier}', 'put'> => v,
 };
 
 // Not listed: parsers that reshape the wire format into a different domain type (together.ts turns

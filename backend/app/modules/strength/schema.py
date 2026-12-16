@@ -289,6 +289,54 @@ class WorkoutList(BaseModel):
     offset: int
 
 
+MAX_TEMPLATES = 50
+
+
+class TemplateInput(ExerciseEntries):
+    """A routine to start workouts from: its name and planned sets (replaced as a whole on edit)."""
+
+    name: Name
+
+    @field_validator("exercises")
+    @classmethod
+    def no_rpe(cls, value):
+        if any(item.rpe is not None for entry in value for item in entry.sets):
+            raise ValueError("模板里的组不记录 RPE")
+        return value
+
+
+class TemplateSetView(BaseModel):
+    set_index: int
+    reps: int | None
+    weight_kg: Decimal | None
+    duration_seconds: int | None
+    is_warmup: bool
+
+
+class TemplateExerciseView(BaseModel):
+    exercise: ExerciseRef
+    sets: list[TemplateSetView]
+
+
+class TemplateView(BaseModel):
+    id: UUID
+    name: str
+    exercises: list[TemplateExerciseView]
+    created_at: datetime
+    updated_at: datetime
+
+
+class TemplateList(BaseModel):
+    items: list[TemplateView]
+    total: int
+    limit: int
+    offset: int
+
+
+class TemplateDeleted(BaseModel):
+    deleted: Literal[True] = True
+
+
 class WorkoutDeleted(BaseModel):
     deleted: Literal[True] = True
 

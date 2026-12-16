@@ -1901,6 +1901,43 @@ export interface SymptomView {
   affects_daily_life: boolean | null;
 }
 
+export interface TemplateDeleted {
+  deleted: true;
+}
+
+export interface TemplateExerciseView {
+  exercise: ExerciseRef;
+  sets: TemplateSetView[];
+}
+
+export interface TemplateInput {
+  exercises: ExerciseEntryInput[];
+  name: string;
+}
+
+export interface TemplateList {
+  items: TemplateView[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface TemplateSetView {
+  set_index: number;
+  reps: number | null;
+  weight_kg: string | null;
+  duration_seconds: number | null;
+  is_warmup: boolean;
+}
+
+export interface TemplateView {
+  id: string;
+  name: string;
+  exercises: TemplateExerciseView[];
+  created_at: string;
+  updated_at: string;
+}
+
 export interface TogetherView {
   distance_m: number;
   count: number;
@@ -2371,6 +2408,15 @@ export interface ApiOperations {
   };
   '/api/v1/me/strength/summary': {
     get: { body: never; response: StrengthSummary };
+  };
+  '/api/v1/me/strength/templates': {
+    get: { body: never; response: TemplateList };
+    post: { body: TemplateInput; response: TemplateView };
+  };
+  '/api/v1/me/strength/templates/{identifier}': {
+    get: { body: never; response: TemplateView };
+    put: { body: TemplateInput; response: TemplateView };
+    delete: { body: never; response: TemplateDeleted };
   };
   '/api/v1/me/strength/workouts': {
     get: { body: never; response: WorkoutList };
@@ -2868,6 +2914,15 @@ export const API_OPERATIONS = {
   },
   '/api/v1/me/strength/summary': {
     get: ['from', 'to'],
+  },
+  '/api/v1/me/strength/templates': {
+    get: ['limit', 'offset'],
+    post: [],
+  },
+  '/api/v1/me/strength/templates/{identifier}': {
+    get: [],
+    put: [],
+    delete: [],
   },
   '/api/v1/me/strength/workouts': {
     get: ['exercise_id', 'from', 'limit', 'offset', 'to'],

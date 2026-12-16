@@ -3,9 +3,12 @@ import {
   durationLabel,
   exerciseSuggestions,
   getWorkout,
+  listTemplates,
   listWorkouts,
+  previousSession,
   setLabel,
   StrengthError,
+  templateFromWorkout,
   volumeLabel,
   weightLabel,
 } from '../../src/lib/api/strength.ts';
@@ -97,6 +100,66 @@ describe('strength API client', () => {
     expect(await listWorkouts()).toEqual({ items: [], total: 0, limit: 20, offset: 0 });
     respond({ items: [], total: 0, limit: 50, offset: 0 });
     await expect(listWorkouts()).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
+  });
+
+  it('reads the last session of an exercise, skipping the workout being edited', async () => {
+    const session = (workoutId: string, date: string) => ({
+      workout_id: workoutId,
+      workout_date: date,
+      sets: workout.exercises[0].sets,
+      volume_kg: '540.00',
+      best_e1rm_kg: '63.0',
+    });
+    const other = id.replace('01', '09');
+    const history = {
+      exercise: workout.exercises[0].exercise,
+      records: {},
+      sessions: [session(id, '2026-11-20'), session(other, '2026-11-13')],
+    };
+    respond(history);
+    expect(await previousSession(exerciseId)).toMatchObject({ workout_date: '2026-11-20' });
+    respond(history);
+    expect(await previousSession(exerciseId, id)).toMatchObject({ workout_date: '2026-11-13' });
+    respond({ ...history, sessions: [session(id, '2026-11-20')] });
+    expect(await previousSession(exerciseId, id)).toBeNull();
+    respond({ ...history, sessions: [{ ...session(other, '2026-11-13'), workout_date: '11/13' }] });
+    await expect(previousSession(exerciseId)).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
+    await expect(previousSession('../me')).rejects.toBeInstanceOf(StrengthError);
+  });
+
+  it('reads templates field by field and builds one from a saved workout', async () => {
+    const template = {
+      id: id.replace('01', '07'),
+      name: '背部日',
+      exercises: [
+        {
+          exercise: workout.exercises[0].exercise,
+          sets: [{ set_index: 0, reps: 12, weight_kg: '45.00', duration_seconds: null, is_warmup: false }],
+        },
+      ],
+      created_at: '2026-11-20T12:00:00Z',
+      updated_at: '2026-11-20T12:00:00Z',
+    };
+    respond({ items: [template], total: 1, limit: 50, offset: 0 });
+    expect(await listTemplates()).toEqual([template]);
+    respond({
+      items: [{ ...template, exercises: [{ ...template.exercises[0], sets: [] }] }],
+      total: 1,
+      limit: 50,
+      offset: 0,
+    });
+    await expect(listTemplates()).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
+    respond({ items: [{ ...template, exercises: [] }], total: 1, limit: 50, offset: 0 });
+    await expect(listTemplates()).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
+    respond({ items: [{ ...template, name: ' ' }], total: 1, limit: 50, offset: 0 });
+    await expect(listTemplates()).rejects.toMatchObject({ code: 'INVALID_RESPONSE' });
+
+    expect(templateFromWorkout('拉', workout as never)).toEqual({
+      name: '拉',
+      exercises: [
+        { exercise_id: exerciseId, sets: [{ reps: 12, weight_kg: 45, duration_seconds: null, is_warmup: false }] },
+      ],
+    });
   });
 
   it('accepts full built-in suggestion lists and slices astral emoji queries safely', async () => {
