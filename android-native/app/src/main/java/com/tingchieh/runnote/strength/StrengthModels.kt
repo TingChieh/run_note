@@ -34,6 +34,7 @@ data class StrengthSetDraft(
     val weightKg: Double? = null,
     val reps: Int? = null,
     val durationSeconds: Int? = null,
+    val isWarmup: Boolean = false,
 )
 
 @Serializable
@@ -50,6 +51,9 @@ data class StrengthWorkoutDraft(
     val workoutDate: String,
     val timezone: String,
     val exercises: List<StrengthExerciseDraft>,
+    /** The template's name when the workout started from one; otherwise the server names it by time of day. */
+    val title: String? = null,
+    val perceivedEffort: Int? = null,
 ) {
     val setCount: Int get() = exercises.sumOf { it.sets.size }
     val volumeKg: Double get() = StrengthMath.volumeKg(exercises)
@@ -78,6 +82,8 @@ data class StrengthExerciseOption(
     val muscleGroup: String = "other",
     val fromOwnLibrary: Boolean = true,
     val archived: Boolean = false,
+    /** Library id, used to look up last time's sets; null for built-in names not used yet. */
+    val id: String? = null,
 )
 
 /**
@@ -114,9 +120,10 @@ object StrengthMath {
     const val MAX_DURATION_SECONDS = 86_400
     private val MAX_WEIGHT = BigDecimal("1000")
 
-    /** Same rule as the server: sum of weight × reps over sets that have both. */
+    /** Same rule as the server: sum of weight × reps over working sets that have both. */
     fun volumeKg(exercises: List<StrengthExerciseDraft>): Double = exercises.sumOf { exercise ->
         exercise.sets.sumOf { set ->
+            if (set.isWarmup) return@sumOf 0.0
             val weight = set.weightKg ?: return@sumOf 0.0
             val reps = set.reps ?: return@sumOf 0.0
             weight * reps
@@ -152,6 +159,81 @@ object StrengthMath {
     fun formatSet(measure: StrengthMeasure, set: StrengthSetDraft): String = when (measure) {
         StrengthMeasure.WEIGHT_REPS -> "${set.weightKg?.let(::formatWeight) ?: "0"} kg × ${set.reps ?: 0}"
         StrengthMeasure.REPS -> "${set.reps ?: 0} 次"
-        StrengthMeasure.DURATION -> "${set.durationSeconds ?: 0} 秒"
+        StrengthMeasure.DURATION -> formatDuration(set.weightKg, set.durationSeconds)
     }
+
+    fun formatDuration(weightKg: Double?, seconds: Int?): String {
+        val load = weightKg?.let { "${formatWeight(it)} kg × " }.orEmpty()
+        return "$load${seconds ?: 0} 秒"
+    }
+}
+
+/** A routine to start workouts from (`/templates`); its exercises are always in the owner's library. */
+@Serializable
+data class StrengthTemplate(
+    val id: String,
+    val name: String,
+    val exercises: List<StrengthTemplateExercise>,
+) {
+    val setCount: Int get() = exercises.sumOf { it.sets.size }
+}
+
+@Serializable
+data class StrengthTemplateExercise(
+    val exerciseId: String,
+    val name: String,
+    val measure: StrengthMeasure,
+    val sets: List<StrengthSetDraft>,
+)
+
+/** The most recent session of one library exercise, for "上次" and "照上次". */
+@Serializable
+data class StrengthLastPerformance(
+    val workoutDate: String,
+    val sets: List<StrengthSetDraft>,
+)
+
+data class StrengthDetailSet(
+    val weightKg: Double?,
+    val reps: Int?,
+    val durationSeconds: Int?,
+    val isWarmup: Boolean,
+    val estimated1rmKg: Double?,
+)
+
+data class StrengthDetailExercise(
+    val exerciseId: String,
+    val name: String,
+    val measure: StrengthMeasure,
+    val sets: List<StrengthDetailSet>,
+    val newRecords: List<String>,
+)
+
+/** One saved workout as `GET /workouts/{id}` returns it; numbers are the server's, only formatted here. */
+data class StrengthWorkoutDetail(
+    val id: String,
+    val title: String,
+    val workoutDate: LocalDate,
+    val perceivedEffort: Int?,
+    val workingSetCount: Int,
+    val volumeKg: Double,
+    val exercises: List<StrengthDetailExercise>,
+)
+
+data class StrengthPeriodTotals(
+    val workoutCount: Int,
+    val workingSetCount: Int,
+    val volumeKg: Double,
+)
+
+/** Thrown by template writes the server refused for a reason the sheet explains in place. */
+class StrengthTemplateException(val code: String, message: String) : Exception(message)
+
+/** Words for perceived effort 1–10, the same as the Web `EffortSlider`. */
+object StrengthEffort {
+    const val MIN = 1
+    const val MAX = 10
+    private val words = listOf("很轻松", "轻松", "适中", "有点吃力", "吃力", "吃力", "很吃力", "很吃力", "接近力竭", "力竭")
+
+    fun word(value: Int): String = words[(value - MIN).coerceIn(0, words.lastIndex)]
 }

@@ -29,20 +29,6 @@ class StrengthUploaderTest {
     private var now = 1_000_000L
     private var online = true
 
-    private class FakeRemote : StrengthRemote {
-        val sent = mutableListOf<Pair<String, StrengthWorkoutDraft>>()
-        val failures = ArrayDeque<Exception>()
-
-        override suspend fun createStrengthWorkout(accountKey: String, draft: StrengthWorkoutDraft): StrengthUploadResult {
-            sent += accountKey to draft
-            failures.removeFirstOrNull()?.let { throw it }
-            return StrengthUploadResult("w-${sent.size}", replayed = false)
-        }
-
-        override suspend fun listStrengthWorkouts(accountKey: String, limit: Int) = emptyList<StrengthWorkoutSummary>()
-        override suspend fun strengthExerciseLibrary(accountKey: String) = emptyList<StrengthExerciseOption>()
-    }
-
     private fun draft(key: String) = StrengthWorkoutDraft(
         idempotencyKey = key,
         workoutDate = "2026-12-16",
@@ -66,7 +52,7 @@ class StrengthUploaderTest {
     @Test
     fun offlineKeepsTheWorkoutQueuedAndOnlineSendsItOnce() = runTest {
         val store = InMemoryStrengthStore()
-        val remote = FakeRemote()
+        val remote = FakeStrengthRemote()
         val uploader = uploader(store, remote)
         online = false
         assertTrue(uploader.enqueue(account, draft("k1")))
@@ -86,7 +72,7 @@ class StrengthUploaderTest {
     @Test
     fun aTransientFailureRetriesWithTheSameKeyAfterBackoff() = runTest {
         val store = InMemoryStrengthStore()
-        val remote = FakeRemote().apply { failures += RecordingUploadException.Server(503, "暂时不可用") }
+        val remote = FakeStrengthRemote().apply { failures += RecordingUploadException.Server(503, "暂时不可用") }
         val uploader = uploader(store, remote)
         uploader.enqueue(account, draft("k1"))
         assertEquals(FlushResult.FAILED, uploader.flush(account))
@@ -103,7 +89,7 @@ class StrengthUploaderTest {
     @Test
     fun aRejectedWorkoutWaitsForTheUserAndCanBeDiscarded() = runTest {
         val store = InMemoryStrengthStore()
-        val remote = FakeRemote().apply { failures += RecordingUploadException.Rejected("STRENGTH_SET_INVALID", "第 1 组需要填写次数") }
+        val remote = FakeStrengthRemote().apply { failures += RecordingUploadException.Rejected("STRENGTH_SET_INVALID", "第 1 组需要填写次数") }
         val uploader = uploader(store, remote)
         uploader.enqueue(account, draft("k1"))
         uploader.flush(account)
@@ -121,7 +107,7 @@ class StrengthUploaderTest {
     @Test
     fun anExpiredSessionStopsTheFlush() = runTest {
         val store = InMemoryStrengthStore()
-        val remote = FakeRemote().apply { failures += CompanionApiException.Unauthorized() }
+        val remote = FakeStrengthRemote().apply { failures += CompanionApiException.Unauthorized() }
         val uploader = uploader(store, remote)
         uploader.enqueue(account, draft("k1"))
         uploader.enqueue(account, draft("k2"))
@@ -133,7 +119,7 @@ class StrengthUploaderTest {
     @Test
     fun accountsNeverSeeOrSendEachOthersWorkouts() = runTest {
         val store = InMemoryStrengthStore()
-        val remote = FakeRemote()
+        val remote = FakeStrengthRemote()
         val uploader = uploader(store, remote)
         uploader.enqueue(account, draft("k1"))
         uploader.enqueue(other, draft("k2"))
@@ -152,7 +138,7 @@ class StrengthUploaderTest {
         before.saveLibrary(account, listOf(StrengthExerciseOption("坐姿划船", StrengthMeasure.WEIGHT_REPS, "back")))
 
         val after = FileStrengthStore(file)
-        val remote = FakeRemote()
+        val remote = FakeStrengthRemote()
         assertEquals(FlushResult.UPLOADED, uploader(after, remote).flush(account))
         assertEquals(listOf("k1"), remote.sent.map { it.second.idempotencyKey })
         assertEquals("坐姿划船", FileStrengthStore(file).library(account).single().name)
@@ -161,7 +147,7 @@ class StrengthUploaderTest {
     @Test
     fun onlyTheNewestUploadedItemsAreKept() = runTest {
         val store = InMemoryStrengthStore()
-        val uploader = uploader(store, FakeRemote())
+        val uploader = uploader(store, FakeStrengthRemote())
         repeat(StrengthStore.KEEP_UPLOADED + 3) { index ->
             now += 1
             uploader.enqueue(account, draft("k$index"))
@@ -178,7 +164,7 @@ class StrengthUploaderTest {
         val started = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
         val sent = mutableListOf<String>()
-        val blockingRemote = object : StrengthRemote {
+        val blockingRemote = object : StrengthRemote by FakeStrengthRemote() {
             override suspend fun createStrengthWorkout(accountKey: String, draft: StrengthWorkoutDraft): StrengthUploadResult {
                 sent += draft.idempotencyKey
                 if (draft.idempotencyKey == "k1") {
@@ -216,7 +202,7 @@ class StrengthUploaderTest {
     fun clearServerCacheKeepsPendingDraftsAndExposesNextRetryAndValidIanaZone() = runTest {
         val file = File(folder.root, StrengthStore.FILE_NAME)
         val store = FileStrengthStore(file)
-        val remote = FakeRemote().apply { failures += RecordingUploadException.Server(503, "busy") }
+        val remote = FakeStrengthRemote().apply { failures += RecordingUploadException.Server(503, "busy") }
         val u = uploader(store, remote)
         store.saveLibrary(account, listOf(StrengthExerciseOption("坐姿划船", StrengthMeasure.WEIGHT_REPS, "back")))
         u.enqueue(account, draft("k1"))

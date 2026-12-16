@@ -76,6 +76,13 @@
     class="text-field set-input"
     class:muted
     bind:value
+    enterkeyhint="done"
+    onkeydown={(event) => {
+      // Finish this cell without implicitly submitting the whole workout.
+      if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229) return;
+      event.preventDefault();
+      event.currentTarget.blur();
+    }}
     use:scrub={{
       ...range,
       base,

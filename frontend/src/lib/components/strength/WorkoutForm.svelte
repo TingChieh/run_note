@@ -90,6 +90,8 @@
   let pendingTemplate = $state<TemplateView | null>(null);
   let replaceDialog = $state<HTMLDialogElement>(null!);
   let replaceOpener: HTMLElement | null = null;
+  let removal = $state.raw<{ entry: DraftEntry; kind: 'exercise' | 'set'; title: string; count: number } | null>(null);
+  let removeDialog = $state<HTMLDialogElement>(null!);
   let stagger = false;
   const entryDelay = (index: number) => (still() || !stagger ? 0 : Math.min(index, 6) * 50);
   /** Last session per library exercise id; null once read and empty. */
@@ -135,6 +137,8 @@
     pendingTemplate = null;
     previous = new Map();
     requested.clear();
+    removal = null;
+    if (removeDialog?.open) removeDialog.close();
     if (replaceDialog?.open) replaceDialog.close();
     redirectToLogin('expired');
   }
@@ -507,8 +511,32 @@
       fill: 'backwards',
     });
   }
-  function removeLastSet(entry: DraftEntry) {
-    entry.sets = entry.sets.slice(0, -1);
+  function requestRemoval(entry: DraftEntry, kind: 'exercise' | 'set') {
+    const affected = kind === 'exercise' ? entry.sets : entry.sets.slice(-1);
+    const count = affected.filter((item) => item.done).length;
+    if (!count) {
+      void remove(entry, kind);
+      return;
+    }
+    const name = entry.name.trim() || `动作 ${entries.indexOf(entry) + 1}`;
+    const title = kind === 'exercise' ? `删除动作“${name}”？` : `删除“${name}”第 ${entry.sets.length} 组？`;
+    removal = { entry, kind, title, count };
+    removeDialog.showModal();
+  }
+
+  async function remove(entry: DraftEntry, kind: 'exercise' | 'set') {
+    const index = entries.indexOf(entry);
+    if (index < 0) return;
+    if (kind === 'exercise') {
+      entries.splice(index, 1);
+    } else {
+      entry.sets.pop();
+    }
+    await tick();
+    const next = entries[index] ?? entries.at(-1);
+    if (!next) return;
+    const focusId = kind === 'exercise' ? field(next, null, 'name') : field(entry, entry.sets.at(-1)!, 'done');
+    document.getElementById(focusId)?.focus();
   }
   /** An empty field scrubs from the set above it, so the second set starts where the first ended. */
   const above = (entry: DraftEntry, item: DraftSet, key: 'reps' | 'weight' | 'duration') =>
@@ -518,9 +546,6 @@
     entries.push(entry);
     await tick();
     document.getElementById(field(entry, null, 'name'))?.focus();
-  }
-  function removeEntry(entry: DraftEntry) {
-    entries = entries.filter((candidate) => candidate !== entry);
   }
 </script>
 
@@ -620,7 +645,7 @@
                     type="button"
                     class="icon-button"
                     aria-label="删除动作"
-                    onclick={() => removeEntry(entry)}
+                    onclick={() => requestRemoval(entry, 'exercise')}
                     ><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"
                       ><path d="m4 4 8 8M12 4l-8 8" /></svg
                     ></button
@@ -724,7 +749,7 @@
                 >{#if entry.sets.length > 1}<button
                     type="button"
                     class="link-button quiet"
-                    onclick={() => removeLastSet(entry)}>− 减一组</button
+                    onclick={() => requestRemoval(entry, 'set')}>− 减一组</button
                   >{/if}
               </p>
             </fieldset>
@@ -752,6 +777,22 @@
         >
       </div>
     </form>
+
+    <dialog bind:this={removeDialog} aria-labelledby={uid + '-remove-title'} onclose={() => (removal = null)}>
+      <h2 id={uid + '-remove-title'} class="text-xl font-semibold">{removal?.title}</h2>
+      <p class="mt-2 text-muted-foreground">将删除 {removal?.count} 组已完成的记录。</p>
+      <div class="mt-4 flex flex-wrap justify-end gap-2">
+        <button class="button-secondary min-h-11" type="button" onclick={() => removeDialog.close()}>取消</button>
+        <button
+          class="button-primary min-h-11"
+          type="button"
+          onclick={() => {
+            removeDialog.close();
+            if (removal) void remove(removal.entry, removal.kind);
+          }}>确认删除</button
+        >
+      </div>
+    </dialog>
 
     <dialog
       bind:this={replaceDialog}
@@ -965,6 +1006,9 @@
       background-color var(--transition-control),
       border-color var(--transition-control),
       color var(--transition-control);
+  }
+  .check[aria-pressed='false'] svg {
+    visibility: hidden;
   }
   .check[aria-pressed='true'] {
     border: 1.5px solid var(--primary);

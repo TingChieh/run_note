@@ -34,6 +34,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performSemanticsAction
 import com.tingchieh.runnote.healthsync.HealthSyncSettings
+import com.tingchieh.runnote.ui.components.RunNoteLiquidSlider
 import com.tingchieh.runnote.ui.health.HealthUiState
 import com.tingchieh.runnote.ui.health.PermissionPrompt
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
@@ -258,7 +259,7 @@ class DailyHealthScreenUiTest {
         val value = mutableStateOf<Int?>(null)
         compose.setContent {
             RunNoteTheme {
-                WellbeingSlider(
+                RunNoteLiquidSlider(
                     label = "开心程度",
                     value = value.value,
                     min = 0,
@@ -343,7 +344,7 @@ class DailyHealthScreenUiTest {
         val value = mutableStateOf<Int?>(0)
         compose.setContent {
             RunNoteTheme(reduceMotion = true) {
-                WellbeingSlider(
+                RunNoteLiquidSlider(
                     label = "焦虑",
                     value = value.value,
                     min = 0,
@@ -1079,7 +1080,7 @@ class DailyHealthScreenUiTest {
         val useGlass = mutableStateOf(true)
         compose.setContent {
             RunNoteTheme(useLiquidGlass = useGlass.value) {
-                WellbeingSlider(
+                RunNoteLiquidSlider(
                     label = "开心程度",
                     value = current.value,
                     min = 0,

@@ -73,6 +73,7 @@ fun AccountScreen(
     onOpenStrength: (() -> Unit)? = null,
     strengthSummary: String? = null,
     goalsSummary: String? = null,
+    strengthSessionActive: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
     val fixed = RunNoteTheme.fixed
@@ -452,7 +453,7 @@ fun AccountScreen(
             "\n\n尚未上传的 $pendingUploadCount 条跑步记录会保留在本机，重新登录此账号后可继续上传。"
         } else {
             ""
-        }
+        } + if (strengthSessionActive) "\n\n进行中的力量训练会保留在本机，重新登录此账号后可继续。" else ""
         AlertDialog(
             onDismissRequest = { showLogoutConfirm = false },
             title = {

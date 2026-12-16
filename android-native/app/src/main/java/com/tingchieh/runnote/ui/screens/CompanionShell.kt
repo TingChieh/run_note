@@ -117,7 +117,12 @@ import com.tingchieh.runnote.ui.shoes.ShoeDetailState
 import com.tingchieh.runnote.ui.shoes.ShoeEditSheet
 import com.tingchieh.runnote.ui.shoes.ShoesScreen
 import com.tingchieh.runnote.ui.shoes.ShoesViewModel
+import com.tingchieh.runnote.ui.strength.StrengthDetailScreen
+import com.tingchieh.runnote.ui.strength.StrengthDetailState
 import com.tingchieh.runnote.ui.strength.StrengthEditorScreen
+import com.tingchieh.runnote.ui.strength.StrengthListActions
+import com.tingchieh.runnote.ui.strength.StrengthPendingScreen
+import com.tingchieh.runnote.ui.strength.StrengthTemplateSheet
 import com.tingchieh.runnote.ui.strength.StrengthRetryEffects
 import com.tingchieh.runnote.ui.strength.StrengthScreen
 import com.tingchieh.runnote.ui.strength.StrengthSupport
@@ -182,6 +187,11 @@ private const val ARG_SHOE_ID = "shoeId"
 private const val ROUTE_SHOE_DETAIL = "shoes/{$ARG_SHOE_ID}"
 private const val ROUTE_STRENGTH = "strength"
 private const val ROUTE_STRENGTH_NEW = "strength/new"
+private const val ARG_STRENGTH_WORKOUT_ID = "strengthWorkoutId"
+private const val ROUTE_STRENGTH_WORKOUT = "strength/workout/{$ARG_STRENGTH_WORKOUT_ID}"
+private const val ARG_STRENGTH_PENDING_KEY = "strengthPendingKey"
+private const val ROUTE_STRENGTH_PENDING = "strength/pending/{$ARG_STRENGTH_PENDING_KEY}"
+private val STRENGTH_ROUTES: Set<String> = setOf(ROUTE_STRENGTH, ROUTE_STRENGTH_NEW, ROUTE_STRENGTH_WORKOUT, ROUTE_STRENGTH_PENDING)
 
 private val TOP_LEVEL_ROUTES: Set<String> = CompanionTab.entries.mapTo(mutableSetOf()) { it.route }
 private val CONTAINER_TRANSFORM_ROUTES: Set<String> = setOf(ROUTE_FOOTPRINTS, ROUTE_RECORD)
@@ -220,7 +230,7 @@ fun CompanionShell(
         currentRoute == ROUTE_APPEARANCE || currentRoute == ROUTE_PROFILE ||
         currentRoute == ROUTE_USERNAME || currentRoute == ROUTE_PASSWORD ||
         currentRoute == ROUTE_GOALS || currentRoute == ROUTE_SHOES || currentRoute == ROUTE_SHOE_DETAIL ||
-        currentRoute == ROUTE_STRENGTH || currentRoute == ROUTE_STRENGTH_NEW
+        currentRoute in STRENGTH_ROUTES
     val isFullScreenRecord = currentRoute == ROUTE_RECORD
 
     // Scope all companion ViewModels to the authenticated session store (owned by AuthViewModel
@@ -717,6 +727,18 @@ fun CompanionShell(
         null
     }
 
+    // The strength routes share one view model; its state drives their top bars and Snackbars.
+    val strengthRouteVm = if (strengthSupport != null && currentRoute in STRENGTH_ROUTES) strengthViewModel(strengthSupport) else null
+    val strengthRouteState = strengthRouteVm?.state?.collectAsStateWithLifecycle()?.value
+    var strengthDetailMenuExpanded by remember(sessionKey, backStackEntry?.id) { mutableStateOf(false) }
+    val strengthMessage = strengthRouteState?.message
+    LaunchedEffect(strengthMessage) {
+        if (strengthMessage != null) {
+            strengthRouteVm?.consumeMessage()
+            snackbarHostState.showSnackbar(message = strengthMessage, duration = SnackbarDuration.Short)
+        }
+    }
+
     val topBarConfig: RunNoteTopBarConfig? = when (currentRoute) {
         ROUTE_RECORD -> null
         ROUTE_ACTIVITY_DETAIL -> if (detailFullScreenMap) {
@@ -860,9 +882,80 @@ fun CompanionShell(
             navigationBackTag = "strength_back",
             onNavigateBack = { navController.popBackStack() },
         )
-        ROUTE_STRENGTH_NEW -> RunNoteTopBarConfig(
-            title = "记录训练",
-            navigationBackTag = "strength_editor_back",
+        ROUTE_STRENGTH_NEW -> {
+            val editor = strengthRouteState?.editor
+            RunNoteTopBarConfig(
+                title = editor?.templateName ?: "力量训练",
+                navigationBackTag = "strength_editor_back",
+                onNavigateBack = { navController.popBackStack() },
+                actions = listOfNotNull(
+                    strengthRouteVm?.let { vm ->
+                        RunNoteTopBarAction(
+                            iconRes = R.drawable.ic_rn_check,
+                            contentDescription = "完成训练",
+                            testTag = "strength_finish",
+                            onClick = vm.editorActions.onFinish,
+                            enabled = editor?.canFinish == true && strengthRouteState?.saving != true,
+                            label = "完成",
+                            emphasized = true,
+                        )
+                    },
+                ),
+            )
+        }
+        ROUTE_STRENGTH_WORKOUT -> {
+            val workoutId = backStackEntry?.arguments?.getString(ARG_STRENGTH_WORKOUT_ID)
+            val active = strengthRouteState?.detail?.takeIf { it.id == workoutId && !it.deleting }
+            val detail = (active?.content as? Loadable.Content)?.data
+            val online = strengthRouteState?.isOnline == true
+            RunNoteTopBarConfig(
+                title = detail?.title ?: "训练详情",
+                navigationBackTag = "strength_detail_back",
+                onNavigateBack = { navController.popBackStack() },
+                overflowMenu = if (detail != null) {
+                    {
+                        Box {
+                            RunNoteTopBarGlassIconButton(
+                                iconRes = R.drawable.ic_rn_more_vert,
+                                contentDescription = "更多操作",
+                                onClick = { strengthDetailMenuExpanded = true },
+                                modifier = Modifier.testTag("strength_detail_more"),
+                            )
+                            DropdownMenu(
+                                expanded = strengthDetailMenuExpanded,
+                                onDismissRequest = { strengthDetailMenuExpanded = false },
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            ) {
+                                StrengthMenuItem(
+                                    text = if (online) "存为模板" else "存为模板（需联网）",
+                                    iconRes = R.drawable.ic_rn_calendar_list,
+                                    enabled = online,
+                                    tag = "strength_detail_save_template",
+                                ) {
+                                    strengthDetailMenuExpanded = false
+                                    strengthRouteVm?.openTemplateSheet()
+                                }
+                                StrengthMenuItem(
+                                    text = if (online) "删除" else "删除（需联网）",
+                                    iconRes = R.drawable.ic_rn_delete,
+                                    enabled = online,
+                                    danger = true,
+                                    tag = "strength_detail_delete",
+                                ) {
+                                    strengthDetailMenuExpanded = false
+                                    strengthRouteVm?.requestDeleteWorkout()
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    null
+                },
+            )
+        }
+        ROUTE_STRENGTH_PENDING -> RunNoteTopBarConfig(
+            title = "本机记录",
+            navigationBackTag = "strength_pending_back",
             onNavigateBack = { navController.popBackStack() },
         )
         else -> {
@@ -1132,6 +1225,10 @@ fun CompanionShell(
                                 val strengthState by strengthViewModel(support).state.collectAsStateWithLifecycle()
                                 strengthSummaryText(strengthState)
                             },
+                            strengthSessionActive = strengthSupport?.let { support ->
+                                val strengthState by strengthViewModel(support).state.collectAsStateWithLifecycle()
+                                strengthState.sessionActive
+                            } == true,
                         )
                     }
                 }
@@ -1142,13 +1239,29 @@ fun CompanionShell(
                         val state by vm.state.collectAsStateWithLifecycle()
                         LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refresh() }
                         StandardShellInset {
+                            val openEditor = { navController.navigate(ROUTE_STRENGTH_NEW) { launchSingleTop = true } }
                             StrengthScreen(
                                 state = state,
                                 isOnline = state.isOnline,
-                                onNewWorkout = { navController.navigate(ROUTE_STRENGTH_NEW) { launchSingleTop = true } },
-                                onRetryList = vm::refresh,
-                                onRetryUpload = vm::retryUpload,
-                                onDiscardUpload = vm::discardUpload,
+                                actions = StrengthListActions(
+                                    onContinue = openEditor,
+                                    onStartBlank = {
+                                        vm.startBlank()
+                                        openEditor()
+                                    },
+                                    onStartTemplate = { template ->
+                                        vm.startTemplate(template)
+                                        openEditor()
+                                    },
+                                    onDiscardSession = vm::discardSession,
+                                    onDeleteTemplate = vm::deleteTemplate,
+                                    onOpenWorkout = { id -> navController.navigate("strength/workout/$id") { launchSingleTop = true } },
+                                    onOpenPending = { key -> navController.navigate("strength/pending/$key") { launchSingleTop = true } },
+                                    onRetryList = vm::refresh,
+                                    onRetryUpload = vm::retryUpload,
+                                    onDiscardUpload = vm::discardUpload,
+                                ),
+                                nowMs = strengthSupport.wallClock(),
                             )
                         }
                     }
@@ -1158,6 +1271,8 @@ fun CompanionShell(
                         val saved by vm.saved.collectAsStateWithLifecycle()
                         val savedOnEntry = remember { vm.saved.value }
                         LaunchedEffect(Unit) { vm.onEditorOpened() }
+                        // The workout in progress reaches disk before the app can be killed in the background.
+                        LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vm.persistNow() }
                         LaunchedEffect(saved) {
                             if (saved != savedOnEntry && navController.currentBackStackEntry?.id == entry.id) {
                                 navController.popBackStack()
@@ -1168,7 +1283,61 @@ fun CompanionShell(
                                 state = state,
                                 today = java.time.LocalDate.now(strengthSupport.zone()),
                                 actions = vm.editorActions,
+                                onDiscard = {
+                                    vm.discardSession()
+                                    navController.popBackStack()
+                                },
                             )
+                        }
+                    }
+                    composable(
+                        route = ROUTE_STRENGTH_WORKOUT,
+                        arguments = listOf(navArgument(ARG_STRENGTH_WORKOUT_ID) { type = NavType.StringType }),
+                    ) { entry ->
+                        val workoutId = entry.arguments?.getString(ARG_STRENGTH_WORKOUT_ID).orEmpty()
+                        val vm = strengthViewModel(strengthSupport)
+                        val state by vm.state.collectAsStateWithLifecycle()
+                        val deleted by vm.deleted.collectAsStateWithLifecycle()
+                        val deletedOnEntry = remember { vm.deleted.value }
+                        LaunchedEffect(workoutId) { vm.openDetail(workoutId) }
+                        LaunchedEffect(deleted) {
+                            if (deleted != deletedOnEntry && navController.currentBackStackEntry?.id == entry.id) {
+                                navController.popBackStack()
+                            }
+                        }
+                        val detail = state.detail.takeIf { it.id == workoutId } ?: StrengthDetailState(id = workoutId)
+                        StandardShellInset {
+                            StrengthDetailScreen(
+                                detail = detail,
+                                isOnline = state.isOnline,
+                                onRetry = vm::retryDetail,
+                                onConfirmDelete = vm::deleteWorkout,
+                                onCancelDelete = vm::cancelDeleteWorkout,
+                            )
+                        }
+                        state.templateSheet?.takeIf { state.detail.id == workoutId }?.let { sheet ->
+                            StrengthTemplateSheet(
+                                sheet = sheet,
+                                onName = vm::onTemplateName,
+                                onSave = vm::saveTemplate,
+                                onDismiss = vm::dismissTemplateSheet,
+                            )
+                        }
+                    }
+                    composable(
+                        route = ROUTE_STRENGTH_PENDING,
+                        arguments = listOf(navArgument(ARG_STRENGTH_PENDING_KEY) { type = NavType.StringType }),
+                    ) { entry ->
+                        val key = entry.arguments?.getString(ARG_STRENGTH_PENDING_KEY).orEmpty()
+                        val vm = strengthViewModel(strengthSupport)
+                        val state by vm.state.collectAsStateWithLifecycle()
+                        StandardShellInset {
+                            StrengthPendingScreen(item = state.queue.items.firstOrNull { it.idempotencyKey == key }) { id ->
+                                navController.navigate("strength/workout/$id") {
+                                    popUpTo(ROUTE_STRENGTH_PENDING) { inclusive = true }
+                                    launchSingleTop = true
+                                }
+                            }
                         }
                     }
                 }
@@ -1583,4 +1752,34 @@ private fun HealthOverflowMenu(
             )
         }
     }
+}
+
+@Composable
+private fun StrengthMenuItem(
+    text: String,
+    iconRes: Int,
+    enabled: Boolean,
+    tag: String,
+    danger: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val tint = when {
+        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant
+        danger -> RunNoteTheme.fixed.error
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    DropdownMenuItem(
+        text = { Text(text = text, style = MaterialTheme.typography.bodyLarge, color = tint) },
+        leadingIcon = {
+            Icon(
+                painter = painterResource(id = iconRes),
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(RunNoteTheme.iconSizes.control),
+            )
+        },
+        enabled = enabled,
+        onClick = onClick,
+        modifier = Modifier.testTag(tag),
+    )
 }

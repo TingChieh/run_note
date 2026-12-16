@@ -1,4 +1,4 @@
-package com.tingchieh.runnote.ui.daily
+package com.tingchieh.runnote.ui.components
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -52,7 +52,6 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
-import com.tingchieh.runnote.ui.components.RunNoteCardDefaults
 import com.tingchieh.runnote.ui.theme.RunNoteTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
@@ -77,7 +76,7 @@ private const val EMPTY_TRACK_HINT = "轻点或滑动记录"
  * settles cleanly back to the grip bar on release while vertical swipes still scroll the sheet.
  */
 @Composable
-internal fun WellbeingSlider(
+internal fun RunNoteLiquidSlider(
     label: String,
     value: Int?,
     min: Int,
