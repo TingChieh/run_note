@@ -11,8 +11,12 @@
   import { useViewContext } from '#lib/view-context.ts';
   import { redirectToLogin } from '#lib/api/auth.ts';
   import {
+    createTemplate,
     deleteWorkout,
     getWorkout,
+    listTemplates,
+    replaceTemplate,
+    templateFromWorkout,
     muscleGroupLabels,
     recordLabels,
     setLabel,
@@ -26,12 +30,20 @@
   let { id }: { id: string } = $props();
 
   const view = useViewContext();
+  const uid = $props.id();
   let workout = $state.raw<WorkoutView | null>(null);
   let loadError = $state('');
   let busy = $state(false);
   let deleteError = $state('');
   let dialog = $state<HTMLDialogElement>(null!);
   let opener: HTMLElement | null = null;
+  let templateDialog = $state<HTMLDialogElement>(null!);
+  let templateName = $state('');
+  let templateError = $state('');
+  let templateSaved = $state('');
+  let existingTemplateNames = $state.raw<string[]>([]);
+  /** The same-named template the next save overwrites, once the user has been told about it. */
+  let overwrite = $state<{ id: string; name: string } | null>(null);
   let disposed = false;
   let request = 0;
 
@@ -56,6 +68,13 @@
   function expired(cause: unknown): boolean {
     if (!(cause instanceof StrengthError) || cause.status !== 401) return false;
     workout = null;
+    templateName = '';
+    templateSaved = '';
+    templateError = '';
+    overwrite = null;
+    existingTemplateNames = [];
+    if (dialog?.open) dialog.close();
+    if (templateDialog?.open) templateDialog.close();
     redirectToLogin('expired');
     return true;
   }
@@ -93,6 +112,64 @@
       if (!disposed && token === request) busy = false;
     }
   }
+
+  function openTemplateDialog(trigger: HTMLElement) {
+    opener = trigger;
+    // Workout titles allow 120 characters, while template names allow 60; slice by code points to stay valid.
+    templateName = [...(workout?.title ?? '')].slice(0, 60).join('');
+    templateError = templateSaved = '';
+    overwrite = null;
+    templateDialog.showModal();
+    void listTemplates()
+      .then((items) => {
+        if (!disposed) existingTemplateNames = items.map((item) => item.name);
+      })
+      .catch((cause) => {
+        if (!disposed) expired(cause);
+      });
+  }
+
+  async function saveTemplate(event: SubmitEvent) {
+    event.preventDefault();
+    if (busy || !workout) return;
+    const name = templateName.trim();
+    if (!name) {
+      templateError = '请填写模板名称';
+      return;
+    }
+    if ([...name].length > 60) {
+      templateError = '模板名称最多 60 个字符';
+      return;
+    }
+    const token = ++request;
+    busy = true;
+    templateError = '';
+    try {
+      const body = templateFromWorkout(name, workout);
+      if (overwrite?.name.toLowerCase() === name.toLowerCase()) {
+        await replaceTemplate(overwrite.id, body);
+      } else {
+        const list = await listTemplates();
+        if (disposed || token !== request) return;
+        existingTemplateNames = list.map((item) => item.name);
+        const existing = list.find((item) => item.name.toLowerCase() === name.toLowerCase());
+        if (existing) {
+          overwrite = { id: existing.id, name: existing.name };
+          templateError = `已有模板“${existing.name}”，再点一次“覆盖模板”会用这次训练替换它。`;
+          return;
+        }
+        await createTemplate(body);
+      }
+      if (disposed || token !== request) return;
+      templateSaved = `已存为模板“${name}”`;
+      templateDialog.close();
+    } catch (cause) {
+      if (disposed || token !== request || expired(cause)) return;
+      templateError = cause instanceof Error ? cause.message : '暂时无法保存模板';
+    } finally {
+      if (!disposed && token === request) busy = false;
+    }
+  }
 </script>
 
 <svelte:head><title>{pageTitle(workout?.title ?? '力量训练', page.data.site)}</title></svelte:head>
@@ -102,6 +179,9 @@
     <PageHeader title={workout.title} {meta}>
       {#snippet actions()}
         <a class="button-secondary" href={view.href(`/activities/strength/${id}/edit`)}>编辑</a>
+        <button type="button" class="button-secondary" onclick={(event) => openTemplateDialog(event.currentTarget)}
+          >存为模板</button
+        >
         <button
           type="button"
           class="button-secondary danger"
@@ -118,8 +198,13 @@
   {/if}
 {/snippet}
 
-<StrengthSheet header={detailHeader} testId="strength-detail-receipt">
+<StrengthSheet narrow header={detailHeader} testId="strength-detail-receipt">
   <div class="workout-detail">
+    {#if templateSaved}<p role="status" class="template-saved">
+        {templateSaved}，下次在<a class="text-primary underline" href={view.href('/activities/strength/new')}
+          >记录训练</a
+        >里点它即可。
+      </p>{/if}
     {#if workout}
       {#each workout.exercises as entry, index (index)}
         <section class="section-hairline exercise" aria-labelledby={`exercise-${index}`}>
@@ -175,6 +260,52 @@
     {:else}
       <PageSkeleton title="正在读取训练…" />
     {/if}
+
+    <dialog
+      bind:this={templateDialog}
+      aria-labelledby="workout-template-title"
+      oncancel={(event) => {
+        if (busy) event.preventDefault();
+      }}
+      onclose={() => {
+        if (opener?.isConnected) opener.focus();
+        opener = null;
+      }}
+    >
+      <form onsubmit={saveTemplate} novalidate>
+        <h2 class="text-xl font-semibold" id="workout-template-title">存为训练模板</h2>
+        <p class="mt-2 text-muted-foreground">保存这次的动作和每组目标。</p>
+        <datalist id={uid + '-template-names'}>
+          {#each existingTemplateNames as existingName (existingName)}<option value={existingName}></option>{/each}
+        </datalist>
+        <label class="block-field mt-4"
+          >模板名称 <input
+            class="text-field"
+            bind:value={templateName}
+            list={uid + '-template-names'}
+            maxlength="60"
+            required
+            oninput={() => {
+              templateError = '';
+              if (overwrite && overwrite.name.toLowerCase() !== templateName.trim().toLowerCase()) overwrite = null;
+            }}
+          /></label
+        >
+        {#if templateError}<p role="alert" class="danger mt-2 text-sm">{templateError}</p>{/if}
+        <div class="mt-4 flex flex-wrap justify-end gap-2">
+          <button class="button-secondary min-h-11" type="button" disabled={busy} onclick={() => templateDialog.close()}
+            >取消</button
+          >
+          <button class="button-primary min-h-11" type="submit" disabled={busy}
+            >{busy
+              ? '正在保存…'
+              : overwrite?.name.toLowerCase() === templateName.trim().toLowerCase()
+                ? '覆盖模板'
+                : '保存模板'}</button
+          >
+        </div>
+      </form>
+    </dialog>
 
     <dialog
       bind:this={dialog}
@@ -278,6 +409,10 @@
   }
   .danger {
     color: var(--error);
+  }
+  .template-saved {
+    color: var(--muted-foreground);
+    font-size: var(--text-small);
   }
   dialog {
     margin: auto;

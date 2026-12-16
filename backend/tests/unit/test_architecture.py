@@ -147,6 +147,9 @@ CROSS_USER_TESTS = {
     "/api/v1/me/strength/exercises/{identifier}": (
         "test_strength.py::test_other_users_strength_ids_answer_404_and_change_nothing"
     ),
+    "/api/v1/me/strength/templates/{identifier}": (
+        "test_strength.py::test_other_users_templates_answer_404_and_change_nothing"
+    ),
     "/api/v1/me/health-sync/days/{day}": (
         "test_health_sync.py::test_other_user_cannot_read_or_delete_health_sync_days"
     ),

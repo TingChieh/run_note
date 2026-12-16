@@ -26,7 +26,13 @@ from app.modules.running_goals.model import RunningGoal
 from app.modules.sharing.model import ActivityShareLink
 from app.modules.shoes.model import Shoe
 from app.modules.site_settings.model import SiteImage, SiteSettings
-from app.modules.strength.model import StrengthExercise, StrengthSet, StrengthWorkout
+from app.modules.strength.model import (
+    StrengthExercise,
+    StrengthSet,
+    StrengthTemplate,
+    StrengthTemplateSet,
+    StrengthWorkout,
+)
 from app.modules.tcx.model import TcxImport
 from app.modules.users.model import User, UserAvatar
 from app.modules.wellbeing.model import (
@@ -83,5 +89,7 @@ __all__ = [
     "StockMovement",
     "StrengthExercise",
     "StrengthWorkout",
+    "StrengthTemplate",
+    "StrengthTemplateSet",
     "StrengthSet",
 ]

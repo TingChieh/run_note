@@ -6,7 +6,14 @@ import pytest
 from sqlalchemy import func, select
 
 from app.modules.admin_users.service import delete_many
-from app.modules.strength.model import StrengthExercise, StrengthSet, StrengthWorkout
+from app.modules.strength import service as strength_service
+from app.modules.strength.model import (
+    StrengthExercise,
+    StrengthSet,
+    StrengthTemplate,
+    StrengthTemplateSet,
+    StrengthWorkout,
+)
 from tests.conftest import headers, register
 from tests.integration.test_migrations import assert_downgrade_guard
 from tests.integration.test_mobile_auth import _bearer, _create_user, _mobile_login
@@ -15,6 +22,7 @@ pytestmark = pytest.mark.integration
 BASE = "/api/v1/me/strength"
 WORKOUTS = f"{BASE}/workouts"
 EXERCISES = f"{BASE}/exercises"
+TEMPLATES = f"{BASE}/templates"
 
 
 def workout_body(**fields):
@@ -310,6 +318,152 @@ def test_other_users_strength_ids_answer_404_and_change_nothing(clients):
     assert a.get(workout_url).json()["data"] == workout
 
 
+def template_body(**fields):
+    return {
+        "name": "背部日",
+        "exercises": [
+            {
+                "name": "坐姿划船",
+                "sets": [
+                    {"reps": 12, "weight_kg": 20, "is_warmup": True},
+                    {"reps": 12, "weight_kg": 45},
+                    {"reps": 12, "weight_kg": 45},
+                ],
+            },
+            {"name": "平板支撑", "sets": [{"duration_seconds": 60}]},
+        ],
+        **fields,
+    }
+
+
+def template_counts(app, owner):
+    with app.state.session_factory() as db:
+        return tuple(
+            db.scalar(select(func.count()).select_from(model).where(model.user_id == owner))
+            for model in (StrengthTemplate, StrengthTemplateSet)
+        )
+
+
+def test_templates_plan_sets_share_the_library_and_guard_their_exercises(clients, monkeypatch):
+    a, _, _, _ = clients
+    register(a)
+    response = a.post(TEMPLATES, json=template_body(), headers=headers(a))
+    assert response.status_code == 201, response.text
+    template = response.json()["data"]
+    assert template["name"] == "背部日"
+    row, plank = template["exercises"]
+    assert row["exercise"]["muscle_group"] == "back"
+    assert [(s["set_index"], s["reps"], s["weight_kg"], s["is_warmup"]) for s in row["sets"]] == [
+        (0, 12, "20.00", True),
+        (1, 12, "45.00", False),
+        (2, 12, "45.00", False),
+    ]
+    assert plank["sets"] == [
+        {
+            "set_index": 0,
+            "reps": None,
+            "weight_kg": None,
+            "duration_seconds": 60,
+            "is_warmup": False,
+        }
+    ]
+    # Template exercises join the library, so the picker and the workout form share them.
+    names = {item["name"] for item in a.get(EXERCISES).json()["data"]["items"]}
+    assert names == {"坐姿划船", "平板支撑"}
+
+    duplicate = a.post(TEMPLATES, json=template_body(name="背部日 "), headers=headers(a))
+    assert duplicate.status_code == 409
+    assert duplicate.json()["error"]["code"] == "STRENGTH_TEMPLATE_NAME_TAKEN"
+    with_rpe = template_body()
+    with_rpe["exercises"][0]["sets"][1]["rpe"] = 8
+    assert a.post(TEMPLATES, json=with_rpe, headers=headers(a)).status_code == 422
+    mismatch = template_body(name="错的")
+    mismatch["exercises"][1]["sets"] = [{"reps": 10}]
+    assert a.post(TEMPLATES, json=mismatch, headers=headers(a)).status_code == 422
+    assert a.get(TEMPLATES).json()["data"]["total"] == 1
+
+    # Enforcing the per-account template cap and paging through multiple templates.
+    second_resp = a.post(TEMPLATES, json=template_body(name="腿部日"), headers=headers(a))
+    assert second_resp.status_code == 201, second_resp.text
+    second = second_resp.json()["data"]
+    paged = a.get(TEMPLATES, params={"limit": 1, "offset": 1}).json()["data"]
+    assert paged["total"] == 2 and len(paged["items"]) == 1
+    monkeypatch.setattr(strength_service, "MAX_TEMPLATES", 2)
+    capped = a.post(TEMPLATES, json=template_body(name="第三份"), headers=headers(a))
+    assert capped.status_code == 409
+    assert capped.json()["error"]["code"] == "STRENGTH_TEMPLATE_LIMIT"
+
+    url = f"{TEMPLATES}/{template['id']}"
+    # Replacing with another template's name is rejected; keeping or changing its own name succeeds.
+    clash = a.put(url, json=template_body(name="腿部日"), headers=headers(a))
+    assert clash.status_code == 409
+    assert clash.json()["error"]["code"] == "STRENGTH_TEMPLATE_NAME_TAKEN"
+    same_name = a.put(url, json=template_body(name="背部日"), headers=headers(a))
+    assert same_name.status_code == 200, same_name.text
+    assert a.delete(f"{TEMPLATES}/{second['id']}", headers=headers(a)).status_code == 200
+
+    replaced = a.put(
+        url,
+        json={
+            "name": "拉",
+            "exercises": [
+                {"exercise_id": row["exercise"]["id"], "sets": [{"reps": 10, "weight_kg": 50}]}
+            ],
+        },
+        headers=headers(a),
+    )
+    assert replaced.status_code == 200, replaced.text
+    assert replaced.json()["data"]["name"] == "拉"
+    assert [len(item["sets"]) for item in replaced.json()["data"]["exercises"]] == [1]
+    assert a.get(url).json()["data"] == replaced.json()["data"]
+
+    # A planned set keeps its exercise from being deleted or changing measure, like a logged one.
+    exercise_url = f"{EXERCISES}/{row['exercise']['id']}"
+    in_use = a.delete(exercise_url, headers=headers(a))
+    assert in_use.status_code == 409
+    assert in_use.json()["error"]["code"] == "EXERCISE_IN_USE"
+    locked = a.patch(exercise_url, json={"measure": "reps"}, headers=headers(a))
+    assert locked.json()["error"]["code"] == "EXERCISE_MEASURE_LOCKED"
+
+    assert a.delete(url, headers=headers(a)).json()["data"] == {"deleted": True}
+    assert a.get(url).status_code == 404
+    assert a.delete(exercise_url, headers=headers(a)).status_code == 200
+
+
+def test_other_users_templates_answer_404_and_change_nothing(clients):
+    a, b, _, app = clients
+    owner = register(a)
+    template = a.post(TEMPLATES, json=template_body(), headers=headers(a)).json()["data"]
+    register(b)
+    before = template_counts(app, owner)
+    url = f"{TEMPLATES}/{template['id']}"
+
+    assert b.get(TEMPLATES).json()["data"]["total"] == 0
+    assert b.get(url).status_code == 404
+    assert b.put(url, json=template_body(name="x"), headers=headers(b)).status_code == 404
+    assert b.delete(url, headers=headers(b)).status_code == 404
+    borrowed = {
+        "name": "借用",
+        "exercises": [
+            {"exercise_id": template["exercises"][0]["exercise"]["id"], "sets": [{"reps": 1}]}
+        ],
+    }
+    assert b.post(TEMPLATES, json=borrowed, headers=headers(b)).status_code == 404
+    own_b = b.post(TEMPLATES, json=template_body(name="自己的"), headers=headers(b)).json()["data"]
+    assert b.put(f"{TEMPLATES}/{own_b['id']}", json=borrowed, headers=headers(b)).status_code == 404
+    assert b.delete(f"{TEMPLATES}/{own_b['id']}", headers=headers(b)).status_code == 200
+
+    assert template_counts(app, owner) == before
+    assert a.get(url).json()["data"] == template
+
+
+def test_downgrade_refuses_while_templates_exist(clients):
+    a, _, engine, _ = clients
+    register(a)
+    assert a.post(TEMPLATES, json=template_body(), headers=headers(a)).status_code == 201
+    assert_downgrade_guard(engine, "0039_strength_templates", "strength templates exist")
+
+
 def test_downgrade_refuses_while_strength_data_exists(clients):
     a, _, engine, _ = clients
     register(a)
@@ -322,7 +476,9 @@ def test_deleting_an_account_removes_its_strength_log(clients):
     register(a)
     owner = register(b)
     create(b)
+    assert b.post(TEMPLATES, json=template_body(), headers=headers(b)).status_code == 201
     with app.state.session_factory() as db:
         assert delete_many(db, [UUID(owner)], app.state.settings)["deleted_count"] == 1
         db.commit()
     assert counts(app, owner) == (0, 0, 0)
+    assert template_counts(app, owner) == (0, 0)

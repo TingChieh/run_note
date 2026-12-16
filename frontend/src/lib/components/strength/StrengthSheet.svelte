@@ -5,8 +5,15 @@
 
   // The strength pages share the private-page shell of 跑步记录 and 身心健康: desk -> receipt sheet whose
   // ticket cap is the PageHeader -> page body -> one-line archive colophon.
-  let { header, meta, testId, children }: { header: Snippet; meta?: string; testId?: string; children: Snippet } =
-    $props();
+  // `narrow`: one workout (its entry form and its record) is a short column, so it prints on a narrow slip
+  // centred on the desk instead of stretching across the page.
+  let {
+    header,
+    meta,
+    narrow = false,
+    testId,
+    children,
+  }: { header: Snippet; meta?: string; narrow?: boolean; testId?: string; children: Snippet } = $props();
 </script>
 
 {#snippet colophon()}
@@ -20,7 +27,7 @@
 {/snippet}
 
 <!-- receipt-activities: a sub-page of 跑步记录, so it takes that page's yellow ticket cap and desk. -->
-<div class="editorial-page strength-sheet receipt-activities">
+<div class="editorial-page strength-sheet receipt-activities" class:narrow>
   <ReceiptSurface variant="sheet" serrated punched {testId} {header} footer={colophon}>
     {@render children()}
   </ReceiptSurface>
@@ -31,6 +38,11 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     min-width: 0;
+  }
+  .strength-sheet.narrow {
+    width: 100%;
+    max-width: 46rem;
+    margin-inline: auto;
   }
   .receipt-colophon {
     display: grid;

@@ -5,6 +5,8 @@ import type {
   ExerciseSuggestion,
   SetView,
   StrengthSummary,
+  TemplateInput,
+  TemplateView,
   WorkoutExerciseView,
   WorkoutInput,
   WorkoutList,
@@ -19,6 +21,8 @@ export type {
   ExerciseSuggestion,
   SetView,
   StrengthSummary,
+  TemplateInput,
+  TemplateView,
   WorkoutExerciseView,
   WorkoutInput,
   WorkoutList,
@@ -357,6 +361,110 @@ export async function exerciseSuggestions(q = ''): Promise<ExerciseSuggestion[]>
   const value = await read(`/api/v1/me/strength/exercises/suggestions?q=${encodeURIComponent(safeQuery)}`);
   if (!Array.isArray(value) || value.length > 100) invalid();
   return value.map(parseSuggestion);
+}
+
+export interface PreviousSession {
+  workout_date: string;
+  sets: SetView[];
+}
+
+/**
+ * The most recent session of a library exercise other than `excludeWorkout` (the workout being edited), or null
+ * when there is none. The entry form offers it as "上次" so a routine can be repeated with one tap.
+ */
+export async function previousSession(exerciseId: string, excludeWorkout: string | null = null) {
+  const value = await read(`/api/v1/me/strength/exercises/${identifier(exerciseId)}/history?limit=2`);
+  if (!object(value) || !Array.isArray(value.sessions) || value.sessions.length > 2) invalid();
+  for (const session of value.sessions) {
+    if (!object(session) || !isStrengthId(session.workout_id) || !calendarDate(session.workout_date)) invalid();
+    if (!Array.isArray(session.sets) || session.sets.length > 200) invalid();
+    if (session.workout_id === excludeWorkout) continue;
+    return { workout_date: session.workout_date, sets: session.sets.map(parseSet) } satisfies PreviousSession;
+  }
+  return null;
+}
+
+function parseTemplate(value: unknown): TemplateView {
+  if (
+    !object(value) ||
+    !isStrengthId(value.id) ||
+    !text(value.name, 60) ||
+    !Array.isArray(value.exercises) ||
+    !value.exercises.length ||
+    value.exercises.length > 30 ||
+    !timestamp(value.created_at) ||
+    !timestamp(value.updated_at)
+  )
+    invalid();
+  return {
+    id: value.id,
+    name: value.name,
+    exercises: value.exercises.map((entry) => {
+      if (!object(entry) || !Array.isArray(entry.sets) || !entry.sets.length || entry.sets.length > 30) invalid();
+      return {
+        exercise: parseRef(entry.exercise),
+        sets: entry.sets.map((item) => {
+          if (!object(item)) invalid();
+          const { set_index, reps, weight_kg, duration_seconds, is_warmup } = item;
+          if (
+            !count(set_index, 99) ||
+            !nullableCount(reps, 1000) ||
+            !nullableDecimal(weight_kg) ||
+            !nullableCount(duration_seconds, 86400) ||
+            typeof is_warmup !== 'boolean'
+          )
+            invalid();
+          return { set_index, reps, weight_kg, duration_seconds, is_warmup };
+        }),
+      };
+    }),
+    created_at: value.created_at,
+    updated_at: value.updated_at,
+  };
+}
+
+/** Every template of the account (at most 50 by the server's limit), sorted by name. */
+export async function listTemplates(): Promise<TemplateView[]> {
+  const value = await read('/api/v1/me/strength/templates?limit=50&offset=0');
+  if (
+    !object(value) ||
+    !Array.isArray(value.items) ||
+    !count(value.total) ||
+    value.limit !== 50 ||
+    value.offset !== 0 ||
+    value.items.length > 50
+  )
+    invalid();
+  return value.items.map(parseTemplate);
+}
+
+export async function createTemplate(body: TemplateInput): Promise<TemplateView> {
+  return parseTemplate(await write('/api/v1/me/strength/templates', 'POST', body));
+}
+
+export async function replaceTemplate(id: string, body: TemplateInput): Promise<TemplateView> {
+  return parseTemplate(await write(`/api/v1/me/strength/templates/${identifier(id)}`, 'PUT', body));
+}
+
+export async function deleteTemplate(id: string): Promise<void> {
+  const value = await write(`/api/v1/me/strength/templates/${identifier(id)}`, 'DELETE');
+  if (!object(value) || value.deleted !== true) invalid();
+}
+
+/** A saved workout as a template body: its exercises by id and every set's measurements (RPE is not planned). */
+export function templateFromWorkout(name: string, workout: WorkoutView): TemplateInput {
+  return {
+    name,
+    exercises: workout.exercises.map((entry) => ({
+      exercise_id: entry.exercise.id,
+      sets: entry.sets.map((item) => ({
+        reps: item.reps,
+        weight_kg: item.weight_kg === null ? null : Number(item.weight_kg),
+        duration_seconds: item.duration_seconds,
+        is_warmup: item.is_warmup,
+      })),
+    })),
+  };
 }
 
 export async function strengthSummary(start: string, end: string): Promise<StrengthSummary> {

@@ -87,6 +87,22 @@
 .rn-slider input:focus-visible ~ .rn-slider-decoration .rn-slider-thumb,
 .rn-slider input:focus-visible ~ .rn-slider-decoration .rn-slider-shadow { outline: 2px solid var(--ring); outline-offset: 3px; }
 .rn-slider input:disabled ~ .rn-slider-decoration { opacity: .5; }
+
+/* Loupe slider (liquid-glass-loupe-slider.ts): the Android treadmill track. Positions are written per frame. */
+.rn-slider-loupe { --loupe-tone: var(--primary); }
+.sport-theme .rn-slider-loupe.rn-slider-ready > input { touch-action: pan-y; cursor: grab; }
+.rn-loupe-track { position: absolute; left: 0; right: 0; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-well); background: var(--receipt-well, var(--muted)); }
+.rn-loupe-fill { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: linear-gradient(90deg, color-mix(in srgb, var(--loupe-tone) 42%, var(--receipt-well, var(--muted))), var(--loupe-tone)); }
+.rn-loupe-fill::after { position: absolute; inset: 0 0 50%; border-radius: inherit; background: linear-gradient(rgb(255 255 255 / .26), transparent); content: ""; }
+.rn-loupe-dot { position: absolute; top: 50%; width: 4px; height: 4px; border-radius: var(--radius-pill); background: color-mix(in srgb, var(--muted-foreground) 68%, var(--loupe-tone)); opacity: .5; transform: translate(-50%, -50%); transition: opacity var(--transition-control); }
+.rn-loupe-lens { position: absolute; inset: -16px; background: var(--loupe-ground, var(--paper, var(--surface))); }
+.rn-loupe-lens::after { position: absolute; inset: 0; background: linear-gradient(100deg, transparent calc(35% + var(--loupe-light, 0) * 30%), rgb(255 255 255 / .22) calc(48% + var(--loupe-light, 0) * 30%), transparent calc(62% + var(--loupe-light, 0) * 30%)); content: ""; pointer-events: none; }
+.rn-loupe-lens .rn-loupe-track { left: 16px; right: auto; }
+.rn-loupe-shadow, .rn-loupe-grip { position: absolute; left: 0; top: 0; }
+.rn-loupe-shadow { z-index: 2; box-shadow: inset 0 1px var(--glass-edge), 0 .375rem 1rem var(--glass-shadow), 0 0 0 1px color-mix(in srgb, var(--loupe-tone) 24%, transparent); }
+.rn-loupe-lens { z-index: 2; }
+.rn-loupe-grip { z-index: 3; border-radius: var(--radius-pill); background: rgb(255 255 255 / .96); box-shadow: 0 1px 0 rgb(0 0 0 / var(--grip-shadow, .14)); }
+.rn-slider-loupe input:focus-visible ~ .rn-slider-decoration .rn-loupe-track { outline: 2px solid var(--ring); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
   .sport-theme :is(.rn-glass-menu, .date-popover, .rn-select-toggle, .rn-select-toggle svg) { transition: none; }
   .sport-theme button.rn-select-toggle:active { scale: 1; }

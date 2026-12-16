@@ -9,11 +9,14 @@
   import { useViewContext } from '#lib/view-context.ts';
   import { redirectToLogin } from '#lib/api/auth.ts';
   import {
+    deleteTemplate,
+    listTemplates,
     listWorkouts,
     strengthSummary,
     StrengthError,
     volumeLabel,
     type StrengthSummary,
+    type TemplateView,
     type WorkoutSummary,
   } from '#lib/api/strength.ts';
   import { dayLabel, monthBounds } from './format.ts';
@@ -28,6 +31,13 @@
   let error = $state('');
   let disposed = false;
   let request = 0;
+  let templates = $state.raw<TemplateView[] | null>(null);
+  let removing = $state<TemplateView | null>(null);
+  let removeBusy = $state(false);
+  let removeError = $state('');
+  let removeDialog = $state<HTMLDialogElement>(null!);
+  let opener: HTMLElement | null = null;
+  let deletedIndex: number | null = null;
 
   const meta = $derived(
     month
@@ -40,6 +50,9 @@
       items = [];
       total = null;
       month = null;
+      templates = null;
+      removing = null;
+      if (removeDialog?.open) removeDialog.close();
       redirectToLogin('expired');
       return;
     }
@@ -73,8 +86,41 @@
     }
   }
 
+  async function loadTemplates() {
+    try {
+      const value = await listTemplates();
+      if (!disposed) templates = value;
+    } catch (cause) {
+      // The workout list carries the page; templates only show once they can be read.
+      if (!disposed && cause instanceof StrengthError && cause.status === 401) fail(cause);
+    }
+  }
+
+  async function confirmRemove() {
+    if (!removing || removeBusy) return;
+    removeBusy = true;
+    removeError = '';
+    const targetId = removing.id;
+    const before = templates ?? [];
+    const index = before.findIndex((item) => item.id === targetId);
+    try {
+      await deleteTemplate(targetId);
+      if (disposed) return;
+      templates = before.filter((item) => item.id !== targetId);
+      deletedIndex = index;
+      removeDialog.close();
+    } catch (cause) {
+      if (disposed) return;
+      if (cause instanceof StrengthError && cause.status === 401) fail(cause);
+      else removeError = cause instanceof Error ? cause.message : '暂时无法删除模板';
+    } finally {
+      if (!disposed) removeBusy = false;
+    }
+  }
+
   onMount(() => {
     void load(0);
+    void loadTemplates();
     return () => {
       disposed = true;
       request++;
@@ -137,10 +183,77 @@
       {/if}
     {/if}
   </section>
+
+  {#if templates?.length}
+    <section class="strength-templates" aria-labelledby="strength-templates-title">
+      <div class="section-head">
+        <h2 id="strength-templates-title">训练模板（{templates.length}）</h2>
+      </div>
+      <ul class="hairline-rows" data-testid="strength-templates">
+        {#each templates as template (template.id)}
+          <li class="template-row">
+            <a class="template-main" href={view.href(`/activities/strength/new?template=${template.id}`)}>
+              <span class="workout-title">{template.name}</span>
+              <span class="workout-names">{template.exercises.map((entry) => entry.exercise.name).join(' · ')}</span>
+            </a>
+            <button
+              type="button"
+              class="button-secondary button-compact"
+              aria-label={`删除模板“${template.name}”`}
+              onclick={(event) => {
+                opener = event.currentTarget;
+                removing = template;
+                removeError = '';
+                deletedIndex = null;
+                removeDialog.showModal();
+              }}>删除</button
+            >
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
+
+  <dialog
+    bind:this={removeDialog}
+    aria-labelledby="template-delete-title"
+    oncancel={(event) => {
+      if (removeBusy) event.preventDefault();
+    }}
+    onclose={() => {
+      if (opener?.isConnected) {
+        opener.focus();
+      } else if (deletedIndex !== null) {
+        const buttons = document.querySelectorAll<HTMLButtonElement>('[data-testid="strength-templates"] button');
+        const next = buttons[Math.min(deletedIndex, buttons.length - 1)];
+        if (next) next.focus();
+        else document.querySelector<HTMLElement>('[data-testid="strength-new-link"]')?.focus();
+      }
+      opener = null;
+      removing = null;
+      deletedIndex = null;
+    }}
+  >
+    <h2 class="text-xl font-semibold" id="template-delete-title">删除模板“{removing?.name}”？</h2>
+    <p class="mt-2 text-muted-foreground">已记录的训练不受影响。</p>
+    {#if removeError}<p role="alert" class="danger mt-2 text-sm">{removeError}</p>{/if}
+    <div class="mt-4 flex flex-wrap justify-end gap-2">
+      <button class="button-secondary min-h-11" type="button" disabled={removeBusy} onclick={() => removeDialog.close()}
+        >取消</button
+      >
+      <button class="button-primary min-h-11" type="button" disabled={removeBusy} onclick={() => void confirmRemove()}
+        >{removeBusy ? '删除中…' : '确认删除'}</button
+      >
+    </div>
+  </dialog>
 </StrengthSheet>
 
 <style>
   /* Like 我的活动 on 跑步记录: the heading sits right under the ticket cap with a hairline below it. */
+  .strength-templates {
+    margin-top: var(--space-8);
+  }
+  .strength-templates > .section-head,
   .strength-list > .section-head {
     padding-bottom: var(--space-3);
     border-bottom: 1px solid var(--border);
@@ -207,5 +320,42 @@
     .workout-date {
       grid-column: 1 / -1;
     }
+  }
+  .template-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    padding-block: var(--space-3);
+  }
+  .template-main {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+    gap: var(--space-1);
+    color: inherit;
+    text-decoration: none;
+  }
+  @media (hover: hover) {
+    .template-main:hover .workout-title {
+      color: var(--primary);
+    }
+  }
+  .template-main:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+    border-radius: var(--radius-field);
+  }
+  dialog {
+    margin: auto;
+    width: min(28rem, calc(100vw - var(--space-8)));
+    padding: var(--space-6);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    background: var(--surface);
+    color: var(--foreground);
+  }
+  dialog::backdrop {
+    background: var(--surface-backdrop);
   }
 </style>

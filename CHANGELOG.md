@@ -19,14 +19,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Strength training log** (Web 2.9.0 / App 2.9.0, `docs/117`): private `/api/v1/me/strength/*` API (exercise library with built-in suggestions, workouts and sets with server-computed volume, Epley e1RM and personal bests), Web pages at `/activities/strength` and `/workspace/activities/strength`, and Android quick entry under 我的 › 训练 › 力量训练 with an on-device offline upload queue reusing the same `Idempotency-Key` on every retry.
 - **AI assistant long-term memory** (`docs/118`): per-user `soul.md` / `memory.md` documents with 50 revisions, the `/ai/memory` page (edit, history, restore, import/export), the `update_memory` tool with in-chat undo, and read tools for strength training, Health Connect daily summaries and wellbeing ratings/sleep/symptoms/dose counts (`get_wellbeing` is offered only while both wellbeing switches are on; notes and dosages are never sent).
 
+- **Strength templates and set check-off** (Web 2.10.0, `docs/117`): named templates (`/api/v1/me/strength/templates`, migration `0039_strength_templates`, at most 50 per account, names unique) saved from a workout's detail page with an explicit overwrite step, listed on the strength list to start a workout directly or delete. The entry form starts from a template (confirming before replacing in-progress sets): it lays out the exercises and planned sets unticked, each set gets a ✓, and only ticked sets are saved. Weight, reps and seconds can be dragged up and down (after a brief hold on touch screens so page scrolling stays natural), with the neighbouring values stacked as cards; 减一组 removes the last set. Perceived effort uses a new loupe slider (`enhanceLoupeSlider`, the Android treadmill control on the Web): − / + either side, a fill that follows the finger, and a glass loupe that blooms, stretches with drag speed and springs back, with a readout bubble. Ticking a set pops and draws the tick; rows and the card stack animate in and out.
+
 ### Changed
+- **Simpler strength entry form** (Web 2.10.0): one narrow column on a centred slip (also used by the workout detail page). Exercises are divided by hairlines instead of boxes; the date uses the shared `DatePicker`, perceived effort a 1–10 scale with words (未填写 until chosen), and tapping a set number marks a warm-up. A library exercise shows its last session ("上次 11.20 · 45 kg × 12，50 kg × 10") with a one-tap 照上次.
 - AI consent moves to `ai-assistant-v2`; quick prompts now cover strength review and next-week planning.
 
 ### Fixed
 - **Strength and AI memory pages match the Web design** (Web 2.9.1): `/activities/strength` (list, detail, entry/edit) and `/ai/memory` now use the receipt sheet shell of 跑步记录 / AI 助手 (yellow ticket cap, desk background, binder holes, serrated edge, colophon). The entry form follows the 目标与隐私 layout (section titles on the left, perforated rules between sections, one well per exercise with labelled set columns and units inside the inputs), and on a 320px phone each set wraps onto two lines.
 
 ### Upgrade notes
-- Run migrations `0037_strength_training` and `0038_ai_agent_memory` (`ship.py --migrate`). Existing AI consent (v1) is no longer valid; users consent again on first visit to `/ai`.
+- Run migrations `0037_strength_training`, `0038_ai_agent_memory` and `0039_strength_templates` (`ship.py --migrate`). Existing AI consent (v1) is no longer valid; users consent again on first visit to `/ai`.
 
 ## [Web 2.8.23] - 2026-12-16
 

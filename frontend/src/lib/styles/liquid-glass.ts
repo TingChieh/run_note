@@ -9,6 +9,7 @@ export function liquidGlass(root: HTMLElement) {
     import('../vendor/liquidglass/liquid-glass.js'),
     import('./liquid-glass-indicator.ts'),
     import('./liquid-glass-slider.ts'),
+    import('./liquid-glass-loupe-slider.ts'),
     import('./liquid-glass-select.ts'),
     import('./liquid-glass-switch.ts'),
   ])
@@ -17,6 +18,7 @@ export function liquidGlass(root: HTMLElement) {
         { createGlass, createSpring, engine },
         { enhanceNavigation, enhanceSegmented },
         { enhanceSlider },
+        { enhanceLoupeSlider },
         { enhanceSelect },
         { enhanceSwitch },
       ]) => {
@@ -398,7 +400,13 @@ export function liquidGlass(root: HTMLElement) {
                 !element.querySelector('optgroup')
               )
                 enhancements.set(element, enhanceSelect(element, root, settings));
-            } else if (element instanceof HTMLInputElement) enhancements.set(element, enhanceSlider(element, settings));
+            } else if (element instanceof HTMLInputElement)
+              enhancements.set(
+                element,
+                element.parentElement?.classList.contains('rn-slider-loupe')
+                  ? enhanceLoupeSlider(element, settings)
+                  : enhanceSlider(element, settings),
+              );
             else if (element.classList.contains('rn-switch-track'))
               enhancements.set(element, enhanceSwitch(element, settings));
             else if (element.matches('.settings-tabs, .compact-switch'))
