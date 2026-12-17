@@ -17,7 +17,8 @@
   import WellbeingTrends from '#lib/components/WellbeingTrends.svelte';
   import WellbeingDeviceData from '#lib/components/WellbeingDeviceData.svelte';
   import { todayIn } from '#lib/api/wellbeing.ts';
-  import { loginRedirectPending } from '#lib/api/auth.ts';
+  import { loginRedirectPending, redirectToLogin } from '#lib/api/auth.ts';
+  import { keepSessionDrafts } from '#lib/session-draft.ts';
   // Private health diary. Nothing from this page goes to localStorage; only an expired session keeps the day's unsaved answers as a per-tab sessionStorage draft (session-draft.ts).
   type Tab = 'today' | 'medications' | 'history' | 'trends' | 'report' | 'device';
   const TABS: { id: Tab; label: string }[] = [
@@ -46,6 +47,11 @@
     direction = TABS.findIndex((item) => item.id === next) > TABS.findIndex((item) => item.id === tab) ? 1 : -1;
     unsaved = false;
     tab = next;
+  }
+  function authRequired() {
+    // A device request can finish while a day editor is mounted during a tab transition.
+    keepSessionDrafts();
+    redirectToLogin('expired');
   }
   beforeNavigate(({ cancel, willUnload }) => {
     // Leaving for the login page after the session ended: the day's answers are already kept as a session draft
@@ -128,7 +134,7 @@
               />{/if}
             {#if tab === 'trends'}<WellbeingTrends />{/if}
             {#if tab === 'report'}<WellbeingReport {today} {timezone} />{/if}
-            {#if tab === 'device'}<WellbeingDeviceData {timezone} />{/if}
+            {#if tab === 'device'}<WellbeingDeviceData {timezone} onauthrequired={authRequired} />{/if}
           </div>
         {/key}
       </div>

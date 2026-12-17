@@ -947,7 +947,7 @@
         <details class="uploaded-days" bind:open={uploadedOpen} data-testid="health-sync-days">
           <summary>查看已上传的每日汇总</summary>
           {#if uploadedOpen}
-            {#key syncSettings}<WellbeingDeviceData {timezone} embedded />{/key}
+            {#key syncSettings}<WellbeingDeviceData {timezone} embedded {onauthrequired} />{/key}
           {/if}
         </details>
       {/if}

@@ -76,11 +76,19 @@ test('a dose can be recorded as an amount and unit, and edited the same way', as
 
 test('a dose recorded in pills can be switched to an amount and back, and stock follows', async ({ page }) => {
   await open(page);
-  await api(page, 'POST', '/api/v1/me/wellbeing/medications', { name: '示例药物', pills_per_box: 28 });
+  const path = '/api/v1/me/wellbeing/medications';
+  const med = await api<{ id: string }>(page, 'POST', path, { name: '示例药物', pills_per_box: 28 });
+  await api(page, 'POST', `${path}/${med.id}/stock`, { boxes: 1, pills: 0 });
+  const stock = async () => {
+    const meds = await api<{ id: string; stock: { pills: number } | null }[]>(page, 'GET', path);
+    return meds.find((item) => item.id === med.id)?.stock?.pills;
+  };
+  expect(await stock()).toBe(28);
   const form = await fillNewDose(page, '示例药物');
   await form.getByLabel(/^吃了几/).fill('2');
   await form.getByRole('button', { name: '保存服药' }).click();
   await expect(form).toHaveCount(0);
+  expect(await stock()).toBe(26);
   const edit = page.getByRole('button', { name: '编辑 示例药物 服药记录' });
   await edit.click();
   await expect(form.getByLabel(/^吃了几/)).toHaveValue('2');
@@ -97,6 +105,7 @@ test('a dose recorded in pills can be switched to an amount and back, and stock 
   expect((await today(page)).doses).toMatchObject([{ pills: null, dose_amount: 5, dose_unit: 'ml' }]);
   expect(patches[0]).toMatchObject({ dose_amount: 5, dose_unit: 'ml' });
   expect(patches[0]).not.toHaveProperty('pills');
+  expect(await stock()).toBe(28);
 
   await edit.click();
   await expect(form.getByRole('button', { name: '按剂量' })).toHaveAttribute('aria-pressed', 'true');
@@ -107,6 +116,7 @@ test('a dose recorded in pills can be switched to an amount and back, and stock 
   expect((await today(page)).doses).toMatchObject([{ pills: 1, dose_amount: null }]);
   expect(patches[1]).toMatchObject({ pills: 1 });
   expect(patches[1]).not.toHaveProperty('dose_amount');
+  expect(await stock()).toBe(27);
 });
 
 test('a half-filled switch to an amount is stopped before anything is sent', async ({ page }) => {
@@ -126,19 +136,23 @@ test('a half-filled switch to an amount is stopped before anything is sent', asy
   await form.getByRole('button', { name: '保存修改' }).click();
   await expect(page.getByTestId('wellbeing-event-error')).toContainText('并填写单位');
   expect(sent).toBe(0);
-  // The server refuses the same half-finished change on its own, and the dose keeps its pills.
+  // The synthetic API also refuses half-finished and mixed changes without changing the dose.
   const [dose] = (await today(page)).doses;
-  const refusedPatch = await page.evaluate(async (id) => {
-    const csrf = (await (await fetch('/api/v1/auth/csrf')).json()).data.csrf_token;
-    const r = await fetch(`/api/v1/me/wellbeing/doses/${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
-      body: JSON.stringify({ pills: null, dose_amount: 5 }),
+  expect(dose.pills).toBe(2);
+  const csrf = (await (await page.request.get('/api/v1/auth/csrf')).json()).data.csrf_token;
+  for (const data of [
+    { pills: null, dose_amount: 5 },
+    { pills: 3, dose_amount: 5 },
+    { pills: 3, dose_unit: 'ml' },
+    { pills: 3, dose_amount: 5, dose_unit: 'ml' },
+  ]) {
+    const response = await page.request.patch(`/api/v1/me/wellbeing/doses/${dose.id}`, {
+      headers: { Origin: new URL(page.url()).origin, 'X-CSRF-Token': csrf },
+      data,
     });
-    return r.status;
-  }, dose.id);
-  expect(refusedPatch).toBe(422);
-  expect((await today(page)).doses).toMatchObject([{ pills: 2 }]);
+    expect(response.status(), JSON.stringify(data)).toBe(422);
+    expect((await today(page)).doses).toEqual([dose]);
+  }
 });
 
 test('restock and stock count say what was there before and what is there now', async ({ page }) => {

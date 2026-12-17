@@ -363,6 +363,62 @@ test('layout focus check on a public page without edits reloads in place instead
   expect(await listDraftKeys(page)).toEqual([]);
 });
 
+test('a device summary 401 during the switch to today preserves the new wellbeing note', async ({ page }) => {
+  await loginRunner(page);
+  const held = Promise.withResolvers<void>();
+  await page.route('**/api/v1/me/health-sync/days?*', async (route) => {
+    await held.promise;
+    await route.fulfill({ status: 401, json: {} });
+  });
+  await page.goto('/wellbeing?tab=device');
+  await expect(page).toHaveURL(/\/wellbeing$/);
+  // Hold the outgoing pane so the request can finish while the new editor is dirty, even on slow CI.
+  await page.getByTestId('wellbeing-device-data').evaluate((device) => {
+    const pane = device.closest('.pane')!;
+    pane.addEventListener('outrostart', () => queueMicrotask(() => pane.getAnimations().forEach((a) => a.pause())));
+  });
+  await page.getByTestId('wellbeing-tab-today').click();
+  const note = page.getByRole('textbox', { name: '当日备注', exact: true });
+  await note.fill('切回今日后写下的备注');
+  held.resolve();
+  await expect(page).toHaveURL(/\/admin\?reason=expired&next=%2Fwellbeing$/);
+  expect(await listDraftKeys(page)).toHaveLength(1);
+
+  await page.context().clearCookies();
+  await page.reload();
+  await signInViaForm(page, OWNER_EMAIL, OWNER_PASSWORD);
+  await expect(page).toHaveURL(/\/wellbeing$/);
+  await expect(page.getByTestId('wellbeing-draft-restored')).toBeVisible();
+  await expect(note).toHaveValue('切回今日后写下的备注');
+});
+
+test('a 401 from uploaded days keeps both goals and privacy edits in Settings', async ({ page }) => {
+  await loginRunner(page);
+  await page.goto('/settings/preferences');
+  await expect(page.getByTestId('health-sync-status')).toBeVisible();
+  const week = page.getByRole('textbox', { name: '每周目标', exact: true });
+  const toggle = page.getByRole('switch', { name: '公开个人主页', exact: true });
+  await week.fill('36.5');
+  const before = await toggle.isChecked();
+  await toggle.click();
+  await expect(toggle).toBeChecked({ checked: !before });
+
+  // Only the expanded list expires. The panel's own settings read has already succeeded.
+  await page.route('**/api/v1/me/health-sync/days?*', (route) => route.fulfill({ status: 401, json: {} }));
+  await page.getByTestId('health-sync-days').getByText('查看已上传的每日汇总').click();
+  await expect(page).toHaveURL(/\/admin\?reason=expired&next=%2Fsettings%2Fpreferences$/);
+  expect(await listDraftKeys(page)).toHaveLength(2);
+
+  await page.context().clearCookies();
+  await page.reload();
+  await signInViaForm(page, OWNER_EMAIL, OWNER_PASSWORD);
+  await expect(page).toHaveURL(/\/settings\/preferences$/);
+  await expect(page.getByTestId('goals-draft-restored')).toBeVisible();
+  await expect(page.getByTestId('privacy-draft-restored')).toBeVisible();
+  await expect(week).toHaveValue('36.5');
+  await expect(toggle).toBeChecked({ checked: !before });
+});
+
 test('a background sync 401 keeps the privacy draft and returns to preferences after login', async ({ page }) => {
   await loginRunner(page);
   await page.route('**/api/v1/activities/sync?**', (route) =>
