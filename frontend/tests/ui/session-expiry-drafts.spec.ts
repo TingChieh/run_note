@@ -202,12 +202,23 @@ test('drafts are never restored across different accounts and never store passwo
 
   expect((await listDraftKeys(page)).length).toBeGreaterThan(0);
 
+  await seedDeletedEditors(page);
+  expect(await listDraftKeys(page)).toEqual(
+    expect.arrayContaining([
+      'runnote:session-draft:wellbeing-medications',
+      `runnote:session-draft:wellbeing-dose:${today()}`,
+    ]),
+  );
+
   // Account B signs in on the same browser tab: Account A's draft MUST be discarded and never shown.
   await signInViaForm(page, otherEmail, otherPassword);
   await expect(page).toHaveURL(/\/wellbeing$/);
   await expect(page.getByRole('textbox', { name: '当日备注', exact: true })).toHaveValue('');
   await expect(page.getByTestId('wellbeing-draft-restored')).toHaveCount(0);
   expect(await listDraftKeys(page)).toEqual([]);
+
+  await expect(page.getByTestId('wellbeing-event-error')).toHaveCount(0);
+  await expect(page.getByTestId('wellbeing-dose-form')).toHaveCount(0);
 
   // Profile form saves non-sensitive bio draft on 401, and never stores password fields in sessionStorage.
   await page.goto('/settings');
@@ -617,6 +628,209 @@ test('expiry during the first stock count resumes only the count, never creates 
   await expect(page.getByTestId('wellbeing-medication')).toHaveCount(1);
   expect(await listDraftKeys(page)).toEqual([]);
 });
+
+const wellbeingApi = '/api/v1/me/wellbeing';
+const writeHeaders = { Origin: uiOrigin(), 'X-CSRF-Token': 'ui-csrf' };
+const medicationTab = '/wellbeing?tab=medications';
+const medicineName = '示例甲';
+const doseDraft = (medicationId: string, id: string | null = null) => ({
+  id,
+  medicationId,
+  name: medicineName,
+  pills: '2',
+  custom: false,
+  byAmount: false,
+  amount: '',
+  amountUnit: 'mg',
+  stale: false,
+  time: '00:00',
+  regimen: 'scheduled',
+  note: '待保存修改',
+  effects: [],
+  other: '',
+});
+const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' }).format(new Date());
+
+async function createMedicine(page: Page, name = medicineName): Promise<string> {
+  const response = await page.request.post(`${wellbeingApi}/medications`, {
+    headers: writeHeaders,
+    data: { name, pills_per_box: 20, default_pills: 1 },
+  });
+  expect(response.status()).toBe(201);
+  return (await response.json()).data.id;
+}
+
+for (const listFirst of [true, false]) {
+  test(`a restored dose detaches a deleted medicine (${listFirst ? 'empty list first' : 'day first, another medicine remains'})`, async ({
+    page,
+  }) => {
+    await loginRunner(page);
+    const id = await createMedicine(page);
+    const date = today();
+    const saved = await page.request.post(`${wellbeingApi}/doses`, {
+      headers: writeHeaders,
+      data: { medication_id: id, medication_name: medicineName, pills: 1, taken_at: `${date}T00:00:00+08:00` },
+    });
+    expect(saved.status()).toBe(201);
+    const doseId = (await saved.json()).data.id;
+    await seedDraft(page, `wellbeing-dose:${date}`, doseDraft(id, doseId));
+    expect((await page.request.delete(`${wellbeingApi}/medications/${id}`, { headers: writeHeaders })).ok()).toBe(true);
+    if (!listFirst) await createMedicine(page, '示例乙');
+
+    // Exercise both orders of the independent day and medication requests.
+    const held = Promise.withResolvers<void>();
+    const first = page.waitForResponse(`**${wellbeingApi}/${listFirst ? 'medications' : 'days/*'}`);
+    await page.route(
+      `**${wellbeingApi}/${listFirst ? 'days/*' : 'medications'}`,
+      async (route) => {
+        await held.promise;
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    await page.goto('/wellbeing');
+    const form = page.getByTestId('wellbeing-dose-form');
+    await (await first).finished();
+    if (!listFirst) await expect(form).toBeVisible();
+    held.resolve();
+    if (!listFirst) await expect(form.getByRole('button', { name: '示例乙' })).toBeVisible();
+    await expect(form.getByLabel('药物名称')).toHaveValue(medicineName);
+    await form.getByLabel('药物名称').fill('保留自填名称');
+    const patch = page.waitForRequest(`**${wellbeingApi}/doses/${doseId}`);
+    await form.getByRole('button', { name: '保存修改' }).click();
+    expect((await patch).postDataJSON()).toMatchObject({
+      medication_id: null,
+      medication_name: '保留自填名称',
+      pills: 2,
+      note: '待保存修改',
+    });
+    await expect(form).toHaveCount(0);
+    await expect(page.getByTestId('wellbeing-dose')).toContainText('保留自填名称');
+    expect(await listDraftKeys(page)).toEqual([]);
+  });
+}
+
+test('a restored create survives a symptom 503 and reload without a second dose or stock deduction', async ({
+  page,
+}) => {
+  await loginRunner(page);
+  const id = await createMedicine(page);
+  const counted = await page.request.post(`${wellbeingApi}/medications/${id}/stock/count`, {
+    headers: writeHeaders,
+    data: { boxes: 1, pills: 0 },
+  });
+  expect(counted.ok()).toBe(true);
+  const date = today();
+  await seedDraft(page, `wellbeing-dose:${date}`, { ...doseDraft(id), other: '示例反应' });
+  await page.route(`**${wellbeingApi}/symptoms`, (route) => route.fulfill({ status: 503, json: {} }), { times: 1 });
+  await page.goto('/wellbeing');
+  const form = page.getByTestId('wellbeing-dose-form');
+  await expect(form.getByRole('button', { name: medicineName })).toHaveAttribute('aria-pressed', 'true');
+  await form.getByRole('button', { name: '保存服药' }).click();
+  await expect(page.getByTestId('wellbeing-event-error')).toContainText('副作用没有全部保存');
+  await page.reload();
+  await expect(form.getByLabel('其他副作用（可选）')).toHaveValue('示例反应');
+  await expect(form.getByRole('button', { name: '保存修改' })).toBeVisible();
+  await form.getByRole('button', { name: '保存修改' }).click();
+  await expect(form).toHaveCount(0);
+  const day = (await (await page.request.get(`${wellbeingApi}/days/${date}`)).json()).data;
+  expect(day.doses).toHaveLength(1);
+  expect(day.symptoms).toMatchObject([{ dose_id: day.doses[0].id, symptom: '示例反应' }]);
+  expect((await (await page.request.get(`${wellbeingApi}/medications`)).json()).data).toMatchObject([
+    { id, stock: { pills: 18 } },
+  ]);
+  expect(await listDraftKeys(page)).toEqual([]);
+});
+
+test('a restored create survives a count 503 and remount as a count for the saved medicine', async ({ page }) => {
+  await loginRunner(page);
+  await page.goto(medicationTab);
+  await expect(page).toHaveURL(/\/wellbeing$/);
+  await page.getByTestId('wellbeing-add-medication').click();
+  const form = page.getByTestId('wellbeing-medication-form');
+  await form.getByLabel('药物名称').fill(medicineName);
+  await form.getByLabel('每盒几颗').fill('20');
+  await form.getByLabel('现有几盒').fill('2');
+  await page.route(`**${wellbeingApi}/medications`, (route) => route.fulfill({ status: 401, json: {} }), { times: 1 });
+  await form.getByRole('button', { name: '保存药物' }).click();
+  await expect(page).toHaveURL(/\/admin\?reason=expired&next=%2Fwellbeing$/);
+  await page.goto(medicationTab);
+  await page.route(`**${wellbeingApi}/medications/*/stock/count`, (route) => route.fulfill({ status: 503, json: {} }), {
+    times: 1,
+  });
+  await form.getByRole('button', { name: '保存药物' }).click();
+  await expect(page.getByTestId('wellbeing-med-error')).toBeVisible();
+  await page.goto(medicationTab);
+  const panel = page.getByTestId('wellbeing-panel-count');
+  await expect(panel.getByLabel('盒数')).toHaveValue('2');
+  await expect(form).toHaveCount(0);
+  await panel.getByRole('button', { name: '确认盘点' }).click();
+  await expect(page.getByTestId('wellbeing-med-notice')).toContainText('已盘点');
+  expect((await (await page.request.get(`${wellbeingApi}/medications`)).json()).data).toMatchObject([
+    { name: medicineName, stock: { pills: 40 } },
+  ]);
+  expect(await listDraftKeys(page)).toEqual([]);
+});
+
+async function seedDeletedEditors(page: Page) {
+  const id = '00000000-0000-4000-8000-000000000123';
+  const date = today();
+  await seedDraft(page, `wellbeing-dose:${date}`, doseDraft(id, '00000000-0000-4000-8000-000000000124'));
+  await seedDraft(page, 'wellbeing-medications', {
+    id,
+    kind: 'restock',
+    boxes: '3',
+    pills: '1',
+    start: date,
+    end: date,
+    times: ['08:00'],
+    perDose: '1',
+    note: '',
+  });
+}
+
+test('restoring deleted records shows each notice and clears only the affected draft', async ({ page }) => {
+  await loginRunner(page);
+  await seedDeletedEditors(page);
+  await page.goto('/wellbeing');
+  await expect(page.getByTestId('wellbeing-event-error')).toContainText('原服药记录已删除，无法恢复修改。');
+  await expect(page.getByTestId('wellbeing-dose-form')).toHaveCount(0);
+  expect(await listDraftKeys(page)).toEqual(['runnote:session-draft:wellbeing-medications']);
+  await page.getByTestId('wellbeing-tab-medications').click();
+  await expect(page.getByTestId('wellbeing-med-error')).toContainText('原药物已移除，无法恢复修改。');
+  await expect(page.getByTestId('wellbeing-panel-restock')).toHaveCount(0);
+  expect(await listDraftKeys(page)).toEqual([]);
+});
+
+for (const [kind, open, field, value, save] of [
+  ['edit', '编辑药物 示例甲', '药物名称', '示例新名称', '保存修改'],
+  ['restock', '给 示例甲 补货', '盒数', '3', '确认补货'],
+  ['batch', '补录 示例甲 多天记录', '备注（可选）', '示例补录备注', '生成记录'],
+]) {
+  test(`medication ${kind} resumes the interrupted write after a 401`, async ({ page }) => {
+    await loginRunner(page);
+    const id = await createMedicine(page);
+    await page.goto(medicationTab);
+    await expect(page).toHaveURL(/\/wellbeing$/);
+    await page.getByRole('button', { name: open }).click();
+    const editor = page.getByTestId(kind === 'edit' ? 'wellbeing-medication-form' : `wellbeing-panel-${kind}`);
+    await editor.getByLabel(field).fill(value);
+    const path = kind === 'batch' ? 'doses/batch' : `medications/${id}${kind === 'restock' ? '/stock' : ''}`;
+    await page.route(`**${wellbeingApi}/${path}`, (route) => route.fulfill({ status: 401, json: {} }), { times: 1 });
+    await editor.getByRole('button', { name: save }).click();
+    await expect(page).toHaveURL(/\/admin\?reason=expired&next=%2Fwellbeing$/);
+    expect(await listDraftKeys(page)).toEqual(['runnote:session-draft:wellbeing-medications']);
+    await page.goto(medicationTab);
+    await expect(editor.getByLabel(field)).toHaveValue(value);
+    const retry = page.waitForResponse(`**${wellbeingApi}/${path}`);
+    await editor.getByRole('button', { name: save }).click();
+    const response = await retry;
+    expect(response.ok()).toBe(true);
+    if (kind === 'batch') expect(response.request().postDataJSON()).toMatchObject({ medication_id: id, note: value });
+    await expect(page.getByTestId('wellbeing-med-notice')).toBeVisible();
+    expect(await listDraftKeys(page)).toEqual([]);
+  });
+}
 
 test('a device summary 401 during the switch to today preserves the new wellbeing note', async ({ page }) => {
   await loginRunner(page);

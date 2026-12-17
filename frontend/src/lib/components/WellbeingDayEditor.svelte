@@ -12,8 +12,8 @@
   import WellbeingWakeups from './WellbeingWakeups.svelte';
   import WellbeingTile from './WellbeingTile.svelte';
   import { ActivityError } from '#lib/api/activities.ts';
-  import { parseDoseDraft, type DoseForm } from './wellbeing-drafts.ts';
-  import { redirectToLogin } from '#lib/api/auth.ts';
+  import { parseDoseDraft, updateRestoredDraft, type DoseForm } from './wellbeing-drafts.ts';
+  import { loginRedirectPending, redirectToLogin } from '#lib/api/auth.ts';
   import {
     clearSessionDraft,
     readSessionDraft,
@@ -213,19 +213,28 @@
     // Shortcuts are optional, but their requests can be the first to notice an expired session.
     if (!disposed && cause instanceof ActivityError && cause.status === 401) fail401();
   }
+  let medicationsLoaded = false;
+  let listToken = 0;
+  // The day and its shortcuts load independently. Only a successful list can confirm a deletion.
+  function reconcileMedicine() {
+    const form = doseForm;
+    if (!form?.medicationId || !medicationsLoaded) return;
+    form.custom = !medications.some((med) => med.id === form.medicationId);
+    if (form.custom) form.medicationId = null;
+  }
   const refreshLists = () => {
+    const mine = ++listToken;
     void readMedications()
       .then((list) => {
-        if (disposed) return;
+        if (disposed || mine !== listToken) return;
         medications = list;
-        // A medicine that was only in the typed field (added by name) now has its own choice: select that instead.
-        const form = doseForm;
-        if (form?.custom && form.medicationId && list.some((m) => m.id === form.medicationId)) form.custom = false;
+        medicationsLoaded = true;
+        reconcileMedicine();
       })
       .catch(shortcutFailure);
     void readSymptomNames()
       .then((list) => {
-        if (!disposed) symptomNames = list;
+        if (!disposed && mine === listToken) symptomNames = list;
       })
       .catch(shortcutFailure);
   };
@@ -234,6 +243,7 @@
     const mine = ++token;
     loading = true;
     loadError = '';
+    eventError = '';
     saved = '';
     saveError = '';
     conflict = false;
@@ -256,7 +266,8 @@
         } else {
           doseSnapshot = '';
           doseForm = dose;
-          if (dose.name && !medications.some((m) => m.id === dose.medicationId)) doseForm.custom = true;
+          if (dose.name && !dose.medicationId) doseForm.custom = true;
+          reconcileMedicine();
         }
       }
       base = draftOf(result.entry);
@@ -290,7 +301,7 @@
     token++;
     // The page calls our registered keeper synchronously, while the date is still available.
     if (onauthrequired) onauthrequired();
-    else {
+    else if (!loginRedirectPending()) {
       keepDraft();
       redirectToLogin('expired');
     }
@@ -656,12 +667,14 @@
       doseSaved = true;
       // From here the form edits the saved dose: a retry must not log the intake again, and it keeps the medicine the
       // server linked the dose to.
+      const created = form.id === null;
       form.id = result.id;
       form.medicationId = result.medication_id;
       form.name = result.medication_name;
       // Same rule as opening a saved dose: a medicine the list does not show yet (it was just added by name and the list
       // has not been read again) stays in the typed "其他药物" field rather than leaving no choice selected.
       form.custom = !medications.some((m) => m.id === result.medication_id);
+      if (created) updateRestoredDraft(doseKey(data.date), page.data.user?.id, form);
       onchanged?.();
       refreshLists();
       // The side effects belong to this dose: the ones no longer ticked are removed, the new ones are added, each on its own.

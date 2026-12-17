@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { page } from '$app/state';
-  import { parseMedicationDraft, type Form, type Panel } from './wellbeing-drafts.ts';
+  import { parseMedicationDraft, updateRestoredDraft, type Form, type Panel } from './wellbeing-drafts.ts';
   import {
     clearSessionDraft,
     readSessionDraft,
@@ -14,7 +14,7 @@
   import WellbeingStockRing from './WellbeingStockRing.svelte';
   import WellbeingTile from './WellbeingTile.svelte';
   import { ActivityError } from '#lib/api/activities.ts';
-  import { redirectToLogin } from '#lib/api/auth.ts';
+  import { loginRedirectPending, redirectToLogin } from '#lib/api/auth.ts';
   import {
     COMMON_SYMPTOMS,
     COMMON_UNITS,
@@ -108,7 +108,7 @@
     disposed = true;
     token++;
     if (onauthrequired) onauthrequired();
-    else {
+    else if (!loginRedirectPending()) {
       keepDraft();
       redirectToLogin('expired');
     }
@@ -284,6 +284,7 @@
       if (!f.id && (whole(f.boxes) > 0 || whole(f.loose) > 0)) {
         // Even a background 401 during the second write must resume only the count.
         pendingCount = { ...panelFor(saved, 'count'), boxes: f.boxes, pills: f.loose };
+        updateRestoredDraft(draftKey, page.data.user?.id, pendingCount);
         try {
           saved = (await countMedication(saved.id, whole(f.boxes), whole(f.loose))).medication;
         } catch (cause) {

@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   parseDoseDraft,
   parseMedicationDraft,
+  updateRestoredDraft,
   type DoseForm,
   type Form,
   type Panel,
@@ -51,6 +52,28 @@ const panel: Panel = {
 };
 
 describe('wellbeing drafts', () => {
+  it('only advances an existing draft and removes a replayable create if the replacement fails', () => {
+    const key = 'wellbeing-dose:2026-11-28';
+    const getItem = vi.fn().mockReturnValue(null);
+    const setItem = vi.fn(() => {
+      throw new Error('storage full');
+    });
+    const removeItem = vi.fn();
+    vi.stubGlobal('window', { sessionStorage: { getItem, setItem, removeItem } });
+    try {
+      updateRestoredDraft(key, 'user', dose);
+      expect(setItem).not.toHaveBeenCalled();
+      expect(removeItem).not.toHaveBeenCalled();
+      getItem.mockReturnValue(
+        JSON.stringify({ v: 1, userId: 'user', savedAt: Date.now(), data: { ...dose, id: null } }),
+      );
+      updateRestoredDraft(key, 'user', dose);
+      expect(setItem).toHaveBeenCalledOnce();
+      expect(removeItem).toHaveBeenCalledWith(`runnote:session-draft:${key}`);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
   it('keeps unfinished input and the identity of a partially saved dose', () => {
     expect(parseDoseDraft(dose)).toEqual(dose);
     expect(parseDoseDraft({ ...dose, id: null })).toEqual({ ...dose, id: null });
@@ -59,6 +82,24 @@ describe('wellbeing drafts', () => {
   });
   it.each(['batch', 'count', 'restock'])('keeps the %s panel attached to its medicine', (kind) => {
     expect(parseMedicationDraft({ ...panel, kind })).toEqual({ ...panel, kind });
+  });
+  it('rebuilds just the known fields instead of keeping arbitrary stored properties', () => {
+    expect(parseDoseDraft({ ...dose, extra: 'discard' })).toStrictEqual(dose);
+    expect(parseMedicationDraft({ ...form, extra: 'discard' })).toStrictEqual(form);
+    expect(parseMedicationDraft({ ...panel, extra: 'discard' })).toStrictEqual(panel);
+  });
+  it('bounds lists and strings while preserving partial numbers and full-length Unicode input', () => {
+    const effects = Array.from({ length: 50 }, (_, i) => String(i));
+    const full = { ...dose, name: '🌱'.repeat(80), effects, note: '字'.repeat(500) };
+    expect(parseDoseDraft(full)).toEqual(full);
+    expect(parseDoseDraft({ ...dose, effects: [...effects, 'extra'] })).toBeNull();
+    expect(parseDoseDraft({ ...dose, note: '字'.repeat(501) })).toBeNull();
+    expect(parseDoseDraft({ ...dose, effects: ['字'.repeat(41)] })).toBeNull();
+    expect(parseMedicationDraft({ ...form, effects: effects.slice(0, 21) })).toBeNull();
+    expect(parseMedicationDraft({ ...form, name: '字'.repeat(81) })).toBeNull();
+    expect(parseMedicationDraft({ ...form, strength: '1'.repeat(1000) })).toBeNull();
+    expect(parseMedicationDraft({ ...panel, times: ['1'.repeat(1000)] })).toBeNull();
+    expect(parseMedicationDraft({ ...panel, note: '字'.repeat(501) })).toBeNull();
   });
   it('rejects invalid IDs, incompatible shapes and malformed controls before rendering', () => {
     for (const value of [null, [], form, { ...dose, id: '../' }, { ...dose, other: 3 }, { ...dose, effects: [null] }]) {
