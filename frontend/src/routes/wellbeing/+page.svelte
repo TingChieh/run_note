@@ -19,7 +19,7 @@
   import { todayIn } from '#lib/api/wellbeing.ts';
   import { loginRedirectPending, redirectToLogin } from '#lib/api/auth.ts';
   import { keepSessionDrafts } from '#lib/session-draft.ts';
-  // Private health diary. Nothing from this page goes to localStorage; only an expired session keeps the day's unsaved answers as a per-tab sessionStorage draft (session-draft.ts).
+  // Only session expiry keeps unsaved journal forms in this tab's sessionStorage.
   type Tab = 'today' | 'medications' | 'history' | 'trends' | 'report' | 'device';
   const TABS: { id: Tab; label: string }[] = [
     { id: 'today', label: '今日' },
@@ -49,7 +49,8 @@
     tab = next;
   }
   function authRequired() {
-    // A device request can finish while a day editor is mounted during a tab transition.
+    // Several panes and their nested requests can notice the same expiry during a transition.
+    if (loginRedirectPending()) return;
     keepSessionDrafts();
     redirectToLogin('expired');
   }
@@ -92,7 +93,13 @@
         <LedgerRow as="li" label="可见范围" value="仅登录后的本人" wrap />
         <LedgerRow as="li" label="公开主页、足迹墙、分享链接与跑步海报" value="不出现" wrap />
         <LedgerRow as="li" label="AI 助手与第三方" value="不发送" wrap />
-        <LedgerRow as="li" label="草稿" sublabel="不写入浏览器本地存储" value="仅当前页面内存" wrap />
+        <LedgerRow
+          as="li"
+          label="草稿"
+          sublabel="登录过期时仅在当前标签页暂存"
+          value="同一账号可在 2 小时内恢复"
+          wrap
+        />
       </ul>
     </details>
     <div class="colophon-meta">
@@ -119,11 +126,12 @@
           >
             {#if tab === 'today'}<WellbeingDayEditor
                 day={today}
+                onauthrequired={authRequired}
                 onunsaved={(value) => {
                   unsaved = value;
                 }}
               />{/if}
-            {#if tab === 'medications'}<WellbeingMedications {today} {timezone} />{/if}
+            {#if tab === 'medications'}<WellbeingMedications {today} {timezone} onauthrequired={authRequired} />{/if}
             {#if tab === 'history'}<WellbeingHistory
                 {today}
                 {timezone}
@@ -131,9 +139,10 @@
                   unsaved = value;
                 }}
                 onrequestswitch={canLeave}
+                onauthrequired={authRequired}
               />{/if}
-            {#if tab === 'trends'}<WellbeingTrends />{/if}
-            {#if tab === 'report'}<WellbeingReport {today} {timezone} />{/if}
+            {#if tab === 'trends'}<WellbeingTrends onauthrequired={authRequired} />{/if}
+            {#if tab === 'report'}<WellbeingReport {today} {timezone} onauthrequired={authRequired} />{/if}
             {#if tab === 'device'}<WellbeingDeviceData {timezone} onauthrequired={authRequired} />{/if}
           </div>
         {/key}

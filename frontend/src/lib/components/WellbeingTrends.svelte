@@ -8,6 +8,7 @@
   import { redirectToLogin } from '#lib/api/auth.ts';
   import { readTrends, type TrendDays, type Trends } from '#lib/api/wellbeing.ts';
   // Trend analysis over the last 7 / 14 / 30 account-local days. Charts show only what was recorded; every chart states which direction is better or worse.
+  let { onauthrequired }: { onauthrequired?: () => void } = $props();
   let days = $state<TrendDays>(7),
     data = $state<Trends | null>(null),
     loading = $state(true),
@@ -28,7 +29,8 @@
         disposed = true;
         token++;
         data = null;
-        redirectToLogin('expired');
+        if (onauthrequired) onauthrequired();
+        else redirectToLogin('expired');
         return;
       }
       message = cause instanceof Error ? cause.message : '读取失败，请稍后重试';
@@ -92,7 +94,7 @@
       <WellbeingChart kind="energy_focus" series={data.series} />
       <WellbeingChart kind="functioning" series={data.series} />
       <WellbeingChart kind="sleep" series={data.series} />
-      <WellbeingSideEffects series={data.series} />
+      <WellbeingSideEffects series={data.series} {onauthrequired} />
     </div>
   {/if}
 </div>

@@ -1,12 +1,20 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { page } from '$app/state';
+  import { parseMedicationDraft, updateRestoredDraft, type Form, type Panel } from './wellbeing-drafts.ts';
+  import {
+    clearSessionDraft,
+    readSessionDraft,
+    registerSessionDraftKeeper,
+    saveSessionDraft,
+  } from '#lib/session-draft.ts';
   import FeedbackState from './FeedbackState.svelte';
   import PageSkeleton from './PageSkeleton.svelte';
   import WellbeingDialog from './WellbeingDialog.svelte';
   import WellbeingStockRing from './WellbeingStockRing.svelte';
   import WellbeingTile from './WellbeingTile.svelte';
   import { ActivityError } from '#lib/api/activities.ts';
-  import { redirectToLogin } from '#lib/api/auth.ts';
+  import { loginRedirectPending, redirectToLogin } from '#lib/api/auth.ts';
   import {
     COMMON_SYMPTOMS,
     COMMON_UNITS,
@@ -33,33 +41,11 @@
   } from '#lib/api/wellbeing.ts';
   // Medicines: set each one up once (box size, strength of a pill, usual pills, its side effects), keep the stock, log "taken N pills" in one tap, or back-fill several days.
   // Stock is the user's own count minus the pills logged since; the page only does the arithmetic and gives no dosing advice.
-  let { today, timezone }: { today: string; timezone: string } = $props();
+  let { today, timezone, onauthrequired }: { today: string; timezone: string; onauthrequired?: () => void } = $props();
   const id = $props.id();
-  interface Form {
-    id: string | null;
-    name: string;
-    countUnit: string;
-    box: string;
-    strength: string;
-    strengthUnit: string;
-    usual: string;
-    regimen: Regimen;
-    boxes: string;
-    loose: string;
-    effects: string[];
-    effectText: string;
-  }
-  interface Panel {
-    id: string;
-    kind: 'restock' | 'count' | 'batch';
-    boxes: string;
-    pills: string;
-    start: string;
-    end: string;
-    times: string[];
-    perDose: string;
-    note: string;
-  }
+  const draftKey = 'wellbeing-medications';
+  let snapshot = '';
+  let pendingCount: Panel | null = null;
   let medications = $state<Medication[]>([]),
     loading = $state(true),
     loadError = $state('');
@@ -107,10 +93,25 @@
   let disposed = false,
     token = 0;
 
+  function keepDraft() {
+    const current = pendingCount ?? panel ?? form;
+    if (!current || JSON.stringify(current) === snapshot) return false;
+    return saveSessionDraft(draftKey, page.data.user?.id, current);
+  }
+  function closeEditor() {
+    clearSessionDraft(draftKey);
+    form = null;
+    panel = null;
+    error = '';
+  }
   function expired() {
     disposed = true;
     token++;
-    redirectToLogin('expired');
+    if (onauthrequired) onauthrequired();
+    else if (!loginRedirectPending()) {
+      keepDraft();
+      redirectToLogin('expired');
+    }
   }
   async function load() {
     const mine = ++token;
@@ -120,6 +121,16 @@
       const meds = await readMedications();
       if (disposed || mine !== token) return;
       medications = meds;
+      const draft = readSessionDraft(draftKey, page.data.user?.id, parseMedicationDraft);
+      if (!draft || form || panel) return;
+      if (draft.id && !meds.some((med) => med.id === draft.id)) {
+        clearSessionDraft(draftKey);
+        error = '原药物已移除，无法恢复修改。';
+        return;
+      }
+      snapshot = '';
+      if ('kind' in draft) panel = draft;
+      else form = draft;
     } catch (cause) {
       if (disposed || mine !== token) return;
       if (cause instanceof ActivityError && cause.status === 401) {
@@ -132,8 +143,10 @@
     }
   }
   onMount(() => {
+    const unregister = registerSessionDraftKeeper(keepDraft);
     void load();
     return () => {
+      unregister();
       disposed = true;
       token++;
       medications = [];
@@ -204,6 +217,7 @@
           effects: [],
           effectText: '',
         };
+    snapshot = JSON.stringify(form);
   }
   /** Adds the typed (or tapped) side effect once; repeats in any case are ignored. */
   function addEffect(name = form?.effectText ?? '') {
@@ -266,12 +280,26 @@
     };
     void guard(async () => {
       let saved = f.id ? await updateMedication(f.id, draft) : await createMedication(draft);
-      // "How many do I have now" at set-up time is a first count.
-      if (!f.id && (whole(f.boxes) > 0 || whole(f.loose) > 0))
-        saved = (await countMedication(saved.id, whole(f.boxes), whole(f.loose))).medication;
+      if (disposed) return;
+      if (!f.id && (whole(f.boxes) > 0 || whole(f.loose) > 0)) {
+        // Even a background 401 during the second write must resume only the count.
+        pendingCount = { ...panelFor(saved, 'count'), boxes: f.boxes, pills: f.loose };
+        updateRestoredDraft(draftKey, page.data.user?.id, pendingCount);
+        try {
+          saved = (await countMedication(saved.id, whole(f.boxes), whole(f.loose))).medication;
+        } catch (cause) {
+          if (disposed) return;
+          replace(saved);
+          form = null;
+          panel = pendingCount;
+          throw cause;
+        } finally {
+          pendingCount = null;
+        }
+      }
       if (disposed) return;
       replace(saved);
-      form = null;
+      closeEditor();
       notice = f.id ? '已保存' : `已添加 ${saved.name}`;
     });
   }
@@ -330,8 +358,12 @@
     error = '';
     notice = '';
     undo = null;
+    panel = panelFor(med, kind);
+    snapshot = JSON.stringify(panel);
+  }
+  function panelFor(med: Medication, kind: Panel['kind']): Panel {
     const stock = med.stock;
-    panel = {
+    return {
       id: med.id,
       kind,
       boxes: kind === 'count' && stock?.boxes !== null && stock?.boxes !== undefined ? String(stock.boxes) : '',
@@ -368,7 +400,7 @@
             : await countMedication(med.id, whole(p.boxes), whole(p.pills));
         if (disposed) return;
         replace(change.medication);
-        panel = null;
+        closeEditor();
         notice = stockChangeText(kind, change);
       });
       return;
@@ -399,8 +431,10 @@
         note: p.note.trim() || null,
       });
       if (disposed) return;
-      medications = await readMedications();
-      panel = null;
+      closeEditor();
+      const refreshed = await readMedications();
+      if (disposed) return;
+      medications = refreshed;
       notice = `已补录 ${result.created} 条${result.skipped_existing ? `，${result.skipped_existing} 条已存在已跳过` : ''}${result.skipped_future ? `，${result.skipped_future} 条还没到时间已跳过` : ''}`;
     });
   }
@@ -564,15 +598,7 @@
     <div class="buttons">
       <button type="submit" class="button-primary small" disabled={busy}
         >{busy ? '保存中…' : f.id ? '保存修改' : '保存药物'}</button
-      ><button
-        type="button"
-        class="button-secondary small"
-        disabled={busy}
-        onclick={() => {
-          form = null;
-          error = '';
-        }}>取消</button
-      >
+      ><button type="button" class="button-secondary small" disabled={busy} onclick={closeEditor}>取消</button>
     </div>
   </form>
 {/snippet}
@@ -688,15 +714,7 @@
     <div class="buttons">
       <button type="submit" class="button-primary small" disabled={busy}
         >{busy ? '保存中…' : p.kind === 'restock' ? '确认补货' : p.kind === 'count' ? '确认盘点' : '生成记录'}</button
-      ><button
-        type="button"
-        class="button-secondary small"
-        disabled={busy}
-        onclick={() => {
-          panel = null;
-          error = '';
-        }}>取消</button
-      >
+      ><button type="button" class="button-secondary small" disabled={busy} onclick={closeEditor}>取消</button>
     </div>
   </form>
 {/snippet}
@@ -890,10 +908,7 @@
     labelledby={`${id}-form-title`}
     {busy}
     onclose={() => {
-      if (form) {
-        form = null;
-        error = '';
-      }
+      if (form) closeEditor();
     }}
   >
     {#if shownForm}
@@ -907,10 +922,7 @@
     labelledby={`${id}-panel-title`}
     {busy}
     onclose={() => {
-      if (panel) {
-        panel = null;
-        error = '';
-      }
+      if (panel) closeEditor();
     }}
   >
     {#if shownPanel}

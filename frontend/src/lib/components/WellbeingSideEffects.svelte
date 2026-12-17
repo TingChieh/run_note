@@ -8,7 +8,7 @@
   import { redirectToLogin } from '#lib/api/auth.ts';
   import { readDay, type TrendDay } from '#lib/api/wellbeing.ts';
   // A wide widget: on the left the days of the chosen range (7 or 14 as one big circle of slices, 30 as the history calendar's small rings), on the right what was recorded on the chosen day (names only, no counts).
-  let { series }: { series: TrendDay[] } = $props();
+  let { series, onauthrequired }: { series: TrendDay[]; onauthrequired?: () => void } = $props();
   const week = $derived(series);
   /** Empty cells before the first day, so each day sits under its weekday (weeks start on Monday, like the history calendar). */
   const withWeekdays = $derived(week.length > 14); // a week or a fortnight is one big circle and needs no weekday header; longer ranges line the days up under theirs
@@ -29,7 +29,13 @@
       names[date] = [...new Set(day.symptoms.map(item => item.symptom))];
     } catch (cause) {
       if (disposed || mine !== token) return;
-      if (cause instanceof ActivityError && cause.status === 401) { disposed = true; token++; redirectToLogin('expired'); return; }
+      if (cause instanceof ActivityError && cause.status === 401) {
+        disposed = true;
+        token++;
+        if (onauthrequired) onauthrequired();
+        else redirectToLogin('expired');
+        return;
+      }
       message = cause instanceof Error ? cause.message : '读取失败，请稍后重试';
     } finally { if (!disposed && mine === token) loading = false; }
   }

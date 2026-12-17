@@ -12,7 +12,8 @@
   import WellbeingWakeups from './WellbeingWakeups.svelte';
   import WellbeingTile from './WellbeingTile.svelte';
   import { ActivityError } from '#lib/api/activities.ts';
-  import { redirectToLogin } from '#lib/api/auth.ts';
+  import { parseDoseDraft, updateRestoredDraft, type DoseForm } from './wellbeing-drafts.ts';
+  import { loginRedirectPending, redirectToLogin } from '#lib/api/auth.ts';
   import {
     clearSessionDraft,
     readSessionDraft,
@@ -52,12 +53,20 @@
     type EntryDraft,
     type Medication,
     type SymptomName,
-    type Regimen,
     type Symptom,
   } from '#lib/api/wellbeing.ts';
   // One day of the journal: state answers (saved together), plus the day's medication (one widget; each dose and its side effects are saved on their own).
-  let { day, onunsaved, onchanged }: { day: string; onunsaved?: (unsaved: boolean) => void; onchanged?: () => void } =
-    $props();
+  let {
+    day,
+    onunsaved,
+    onchanged,
+    onauthrequired,
+  }: {
+    day: string;
+    onunsaved?: (unsaved: boolean) => void;
+    onchanged?: () => void;
+    onauthrequired?: () => void;
+  } = $props();
   const id = $props.id();
   let data = $state<DayData | null>(null),
     loading = $state(true),
@@ -79,12 +88,19 @@
     answers: EntryDraft;
     basedOn: string | null;
   }
+  const doseKey = (date: string) => `wellbeing-dose:${date}`;
   function keepDraft() {
-    if (!data || !dirty) return false;
-    return saveSessionDraft<StoredDayDraft>(draftKey(data.date), page.data.user?.id, {
-      answers: { ...draft },
-      basedOn,
-    });
+    if (!data) return false;
+    const userId = page.data.user?.id;
+    const keptDay =
+      dirty &&
+      saveSessionDraft<StoredDayDraft>(draftKey(data.date), userId, {
+        answers: { ...draft },
+        basedOn,
+      });
+    // The day and the dose are saved independently, including after a partial side-effect write.
+    const keptDose = doseDirty && saveSessionDraft(doseKey(data.date), userId, doseForm);
+    return keptDay || keptDose;
   }
   function parseStoredDayDraft(value: unknown): StoredDayDraft | null {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
@@ -136,24 +152,6 @@
   let disposed = false,
     token = 0;
 
-  interface DoseForm {
-    id: string | null;
-    medicationId: string | null;
-    name: string;
-    pills: string;
-    custom: boolean;
-    /** Recorded as an amount and unit instead of a pill count. */
-    byAmount: boolean;
-    amount: string;
-    amountUnit: string;
-    /** A failed side-effect write left the day unread: read it before writing again. */
-    stale: boolean;
-    time: string;
-    regimen: Regimen;
-    note: string;
-    effects: string[];
-    other: string;
-  }
   let doseForm = $state<DoseForm | null>(null),
     doseSnapshot = '';
   // The dose editor is a modal dialog: open exactly while there is a form. Its content stays for the retract animation, then goes.
@@ -183,7 +181,8 @@
   const timezone = $derived(data?.timezone ?? 'Asia/Shanghai');
   const isToday = $derived(!!data && data.date === data.today);
   const dirty = $derived(draftChanged(draft, base));
-  const unsaved = $derived(dirty || (!!doseForm && JSON.stringify(doseForm) !== doseSnapshot));
+  const doseDirty = $derived(!!doseForm && JSON.stringify(doseForm) !== doseSnapshot);
+  const unsaved = $derived(dirty || doseDirty);
   $effect(() => {
     onunsaved?.(unsaved);
   });
@@ -210,31 +209,41 @@
       },
     );
   }
+  function shortcutFailure(cause: unknown) {
+    // Shortcuts are optional, but their requests can be the first to notice an expired session.
+    if (!disposed && cause instanceof ActivityError && cause.status === 401) fail401();
+  }
+  let medicationsLoaded = false;
+  let listToken = 0;
+  // The day and its shortcuts load independently. Only a successful list can confirm a deletion.
+  function reconcileMedicine() {
+    const form = doseForm;
+    if (!form?.medicationId || !medicationsLoaded) return;
+    form.custom = !medications.some((med) => med.id === form.medicationId);
+    if (form.custom) form.medicationId = null;
+  }
   const refreshLists = () => {
+    const mine = ++listToken;
     void readMedications()
       .then((list) => {
-        if (disposed) return;
+        if (disposed || mine !== listToken) return;
         medications = list;
-        // A medicine that was only in the typed field (added by name) now has its own choice: select that instead.
-        const form = doseForm;
-        if (form?.custom && form.medicationId && list.some((m) => m.id === form.medicationId)) form.custom = false;
+        medicationsLoaded = true;
+        reconcileMedicine();
       })
-      .catch(() => {
-        /* Shortcuts are optional. */
-      });
+      .catch(shortcutFailure);
     void readSymptomNames()
       .then((list) => {
-        if (!disposed) symptomNames = list;
+        if (!disposed && mine === listToken) symptomNames = list;
       })
-      .catch(() => {
-        /* Shortcuts are optional. */
-      });
+      .catch(shortcutFailure);
   };
 
   async function load(date: string) {
     const mine = ++token;
     loading = true;
     loadError = '';
+    eventError = '';
     saved = '';
     saveError = '';
     conflict = false;
@@ -248,6 +257,19 @@
       data = result;
       doses = result.doses;
       symptoms = result.symptoms;
+      const dose = readSessionDraft(doseKey(result.date), page.data.user?.id, parseDoseDraft);
+      if (dose) {
+        if (dose.id && !doses.some((item) => item.id === dose.id)) {
+          // A deleted dose must never be silently re-created.
+          clearSessionDraft(doseKey(result.date));
+          eventError = '原服药记录已删除，无法恢复修改。';
+        } else {
+          doseSnapshot = '';
+          doseForm = dose;
+          if (dose.name && !dose.medicationId) doseForm.custom = true;
+          reconcileMedicine();
+        }
+      }
       base = draftOf(result.entry);
       basedOn = result.entry?.updated_at ?? null;
       const restored = readSessionDraft(draftKey(result.date), page.data.user?.id, parseStoredDayDraft);
@@ -275,11 +297,15 @@
     }
   }
   function fail401() {
-    keepDraft();
     disposed = true;
     token++;
+    // The page calls our registered keeper synchronously, while the date is still available.
+    if (onauthrequired) onauthrequired();
+    else if (!loginRedirectPending()) {
+      keepDraft();
+      redirectToLogin('expired');
+    }
     data = null;
-    redirectToLogin('expired');
   }
   onMount(() => {
     refreshLists();
@@ -469,6 +495,11 @@
   const loose = $derived(symptoms.filter((s) => s.dose_id === null || !doses.some((d) => d.id === s.dose_id)));
   /** A dose is written for the day being edited, so only its time of day is asked for: now for today, 08:00 for another day. */
   const defaultTime = () => (data && data.date === data.today ? localInput(new Date(), timezone).slice(11) : '08:00');
+  function closeDose() {
+    if (data) clearSessionDraft(doseKey(data.date));
+    doseForm = null;
+    eventError = '';
+  }
   function openDose(dose?: Dose) {
     const trim = (n: number) => String(+n.toFixed(2));
     doseForm = dose
@@ -636,12 +667,14 @@
       doseSaved = true;
       // From here the form edits the saved dose: a retry must not log the intake again, and it keeps the medicine the
       // server linked the dose to.
+      const created = form.id === null;
       form.id = result.id;
       form.medicationId = result.medication_id;
       form.name = result.medication_name;
       // Same rule as opening a saved dose: a medicine the list does not show yet (it was just added by name and the list
       // has not been read again) stays in the typed "其他药物" field rather than leaving no choice selected.
       form.custom = !medications.some((m) => m.id === result.medication_id);
+      if (created) updateRestoredDraft(doseKey(data.date), page.data.user?.id, form);
       onchanged?.();
       refreshLists();
       // The side effects belong to this dose: the ones no longer ticked are removed, the new ones are added, each on its own.
@@ -666,7 +699,7 @@
         if (disposed || mine !== token) return;
         symptoms = [...symptoms, symptom];
       }
-      doseForm = null;
+      closeDose();
       if (plan.remove.length || plan.add.length) onchanged?.();
     } catch (cause) {
       if (disposed || mine !== token) return;
@@ -684,6 +717,7 @@
       try {
         await rereadEvents(data!.date, mine);
       } catch (again) {
+        if (disposed || mine !== token) return;
         if (again instanceof ActivityError && again.status === 401) {
           fail401();
           return;
@@ -1267,15 +1301,7 @@
           <div class="buttons foot">
             <button type="submit" class="button-primary" disabled={eventBusy}
               >{eventBusy ? '保存中…' : form.id ? '保存修改' : '保存服药'}</button
-            ><button
-              type="button"
-              class="button-secondary"
-              disabled={eventBusy}
-              onclick={() => {
-                doseForm = null;
-                eventError = '';
-              }}>取消</button
-            >
+            ><button type="button" class="button-secondary" disabled={eventBusy} onclick={closeDose}>取消</button>
           </div>
         </form>
       {/snippet}
@@ -1284,10 +1310,7 @@
         labelledby={`${id}-dose-title`}
         busy={eventBusy}
         onclose={() => {
-          if (doseForm) {
-            doseForm = null;
-            eventError = '';
-          }
+          if (doseForm) closeDose();
         }}
       >
         {#if dialogForm}
