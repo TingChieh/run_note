@@ -26,7 +26,7 @@
     type Report,
   } from '#lib/api/wellbeing.ts';
   // The summary of a range: charts and figures first (compared with the stretch just before); the print report is a separate, paper-only layout. It restates what was logged: no diagnosis, no dosing advice, and symptom/dose order is not a cause.
-  let { today, timezone }: { today: string; timezone: string } = $props();
+  let { today, timezone, onauthrequired }: { today: string; timezone: string; onauthrequired?: () => void } = $props();
   type Mode = 7 | 14 | 30 | 'custom';
   let mode = $state<Mode>(7),
     customFrom = $state(untrack(() => addDays(today, -29))),
@@ -78,7 +78,8 @@
       disposed = true;
       token++;
       report = null;
-      redirectToLogin('expired');
+      if (onauthrequired) onauthrequired();
+      else redirectToLogin('expired');
       return true;
     }
     return false;

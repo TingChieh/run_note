@@ -8,7 +8,13 @@
   import { redirectToLogin } from '#lib/api/auth.ts';
   import { dateLabel, monthBounds, monthLabel, readMarks, shiftMonth, type DayMark } from '#lib/api/wellbeing.ts';
   // History: a month calendar. Choosing a day opens the same editor as "today", so past days can be viewed, edited, deleted or back-filled.
-  let { today, timezone, onunsaved, onrequestswitch }: { today: string; timezone: string; onunsaved?: (unsaved: boolean) => void; onrequestswitch: () => boolean } = $props();
+  let { today, timezone, onunsaved, onrequestswitch, onauthrequired }: {
+    today: string;
+    timezone: string;
+    onunsaved?: (unsaved: boolean) => void;
+    onrequestswitch: () => boolean;
+    onauthrequired?: () => void;
+  } = $props();
   let month = $state(untrack(() => today.slice(0, 7)));
   let marks = $state<Record<string, DayMark>>({}), marksLoading = $state(true), marksError = $state('');
   let selected = $state<string | null>(null);
@@ -25,7 +31,13 @@
   const cells = $derived([...Array(bounds.first).fill(null), ...Array.from({ length: bounds.days }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`)] as (string | null)[]);
 
   function expired(cause: unknown) {
-    if (cause instanceof ActivityError && cause.status === 401) { disposed = true; marksToken++; redirectToLogin('expired'); return true; }
+    if (cause instanceof ActivityError && cause.status === 401) {
+      disposed = true;
+      marksToken++;
+      if (onauthrequired) onauthrequired();
+      else redirectToLogin('expired');
+      return true;
+    }
     return false;
   }
   async function loadMarks() {
@@ -107,7 +119,7 @@
       {#key selected}
         <div class="pane" in:fly={{ x: dayDirection * 48, duration: motionMs(320), easing: cubicOut }} out:fly={{ x: -dayDirection * 48, duration: motionMs(180), easing: cubicIn }}>
           {#if selected}
-            <WellbeingDayEditor day={selected} {onunsaved} onchanged={changed} />
+            <WellbeingDayEditor day={selected} {onunsaved} {onauthrequired} onchanged={changed} />
           {:else}
             <FeedbackState kind="empty" title="选择一个日期查看或补录"><p>点日历里的日期，查看或补录那一天。</p></FeedbackState>
           {/if}

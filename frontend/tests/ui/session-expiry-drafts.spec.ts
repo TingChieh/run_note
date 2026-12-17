@@ -363,6 +363,261 @@ test('layout focus check on a public page without edits reloads in place instead
   expect(await listDraftKeys(page)).toEqual([]);
 });
 
+async function resumeWellbeing(page: Page) {
+  await expect(page).toHaveURL(/\/admin\?reason=expired&next=%2Fwellbeing$/);
+  await page.context().clearCookies();
+  await page.reload();
+  await signInViaForm(page, OWNER_EMAIL, OWNER_PASSWORD);
+  await expect(page).toHaveURL(/\/wellbeing$/);
+  await expect(page.getByTestId('wellbeing-status')).toBeVisible();
+}
+
+for (const tab of ['DayEditor', 'History', 'Medications', 'Trends', 'SideEffects', 'Report']) {
+  test(`standalone ${tab} delegates 401 or redirects when no handler is supplied`, async ({ page }) => {
+    await page.goto('/admin');
+    await expect(page.locator('header[data-auth-ready]')).toHaveAttribute('data-auth-ready', 'true');
+    await page.route('**/api/v1/me/wellbeing/**', (route) => route.fulfill({ status: 401, json: {} }));
+    const mount = (withCallback: boolean) =>
+      page.evaluate(
+        async ({ tab, withCallback }) => {
+          // Mount against the dev server's active Svelte runtime so no production test route is needed.
+          const runtime = performance
+            .getEntriesByType('resource')
+            .find((r) => new URL(r.name).pathname.endsWith('/svelte.js'))!;
+          const { mount } = await import(runtime.name);
+          const { default: Component } = await import(`/src/lib/components/Wellbeing${tab}.svelte`);
+          const target = document.createElement('div');
+          document.body.append(target);
+          const today = '2026-11-28';
+          mount(Component, {
+            target,
+            props: {
+              today,
+              day: today,
+              timezone: 'Asia/Shanghai',
+              onrequestswitch: () => true,
+              series: [{ date: today, symptom_count: 0 }],
+              ...(withCallback ? { onauthrequired: () => (target.dataset.expired = 'true') } : {}),
+            },
+          });
+        },
+        { tab, withCallback },
+      );
+    await mount(true);
+    await expect(page.locator('[data-expired="true"]')).toHaveCount(1);
+    await expect(page).toHaveURL(/\/admin$/);
+    await mount(false);
+    await expect(page).toHaveURL(/\/admin\?reason=expired$/);
+  });
+}
+
+for (const path of ['days?*', 'symptom-names', 'medications']) {
+  test(`History preserves a dirty day when ${path} expires`, async ({ page }) => {
+    await loginRunner(page);
+    const held = Promise.withResolvers<void>();
+    await page.route(
+      `**/api/v1/me/wellbeing/${path}`,
+      async (route) => {
+        await held.promise;
+        await route.fulfill({ status: 401, json: {} });
+      },
+      { times: 1 },
+    );
+    await page.goto('/wellbeing?tab=history');
+    await expect(page).toHaveURL(/\/wellbeing$/);
+    const day = page.getByTestId('wellbeing-day').first();
+    await day.click();
+    const note = page.getByRole('textbox', { name: '当日备注', exact: true });
+    await note.fill('历史记录未保存');
+    held.resolve();
+    await resumeWellbeing(page);
+    await page.getByTestId('wellbeing-tab-history').click();
+    await day.click();
+    await expect(page.getByTestId('wellbeing-draft-restored')).toBeVisible();
+    await expect(note).toHaveValue('历史记录未保存');
+  });
+}
+
+test('overlapping calendar and editor 401s keep all mounted drafts once and redirect once', async ({ page }) => {
+  await loginRunner(page);
+  let redirects = 0;
+  page.on('request', (req) => {
+    if (req.isNavigationRequest() && req.url().includes('/admin?reason=expired')) redirects++;
+  });
+  // Complete both fetches in the same turn before either redirect can unload the document.
+  await page.addInitScript(() => {
+    const original = window.fetch;
+    if (location.search !== '?tab=history') return;
+    window.fetch = async (input, init) => {
+      if (/\/wellbeing\/(days\?|symptom-names$)/.test(String(input))) {
+        sessionStorage.heldRequests = String(Number(sessionStorage.heldRequests ?? 0) + 1);
+        await new Promise((resolve) => window.addEventListener('expire-both', resolve, { once: true }));
+        return new Response('{}', { status: 401 });
+      }
+      return original(input, init);
+    };
+  });
+  await page.goto('/wellbeing?tab=history');
+  await expect(page).toHaveURL(/\/wellbeing$/);
+  await page.getByTestId('wellbeing-day').first().click();
+  await page.getByRole('textbox', { name: '当日备注', exact: true }).fill('历史备注');
+  await page.getByTestId('wellbeing-add-dose').click();
+  const dose = page.getByTestId('wellbeing-dose-form');
+  await dose.getByLabel('药物名称').fill('过期前填写');
+  await dose.getByLabel('其他副作用（可选）').fill('未提交的反应');
+  await page.evaluate(async () => {
+    const path = '/src/lib/session-draft.ts';
+    const { registerSessionDraftKeeper } = await import(path);
+    registerSessionDraftKeeper(() => {
+      sessionStorage.keeperCalls = String(Number(sessionStorage.keeperCalls ?? 0) + 1);
+      return true;
+    });
+  });
+  expect(await page.evaluate(() => sessionStorage.heldRequests)).toBe('2');
+  await page.evaluate(() => window.dispatchEvent(new Event('expire-both')));
+  await expect(page).toHaveURL(/\/admin\?reason=expired&next=%2Fwellbeing$/);
+  expect(redirects).toBe(1);
+  expect(await page.evaluate(() => sessionStorage.keeperCalls)).toBe('1');
+  expect(await listDraftKeys(page)).toHaveLength(2);
+  await resumeWellbeing(page);
+  await page.getByTestId('wellbeing-tab-history').click();
+  await page.getByTestId('wellbeing-day').first().click();
+  await expect(dose.getByLabel('药物名称')).toHaveValue('过期前填写');
+  await expect(dose.getByLabel('其他副作用（可选）')).toHaveValue('未提交的反应');
+  await dose.getByRole('button', { name: '取消' }).click();
+  await expect(page.getByRole('textbox', { name: '当日备注', exact: true })).toHaveValue('历史备注');
+  expect(await listDraftKeys(page)).toHaveLength(1);
+});
+
+test('medication form survives a write 401 and clears after saving', async ({ page }) => {
+  await loginRunner(page);
+  await page.goto('/wellbeing?tab=medications');
+  await expect(page).toHaveURL(/\/wellbeing$/);
+  await page.getByTestId('wellbeing-add-medication').click();
+  const form = page.getByTestId('wellbeing-medication-form');
+  await form.getByLabel('药物名称').fill('未保存药物');
+  await form.getByLabel('添加副作用').fill('示例反应');
+  expect(await listDraftKeys(page)).toEqual([]);
+  await page.context().clearCookies();
+  await form.getByRole('button', { name: '保存药物' }).click();
+  await resumeWellbeing(page);
+  await page.getByTestId('wellbeing-tab-medications').click();
+  await expect(form.getByLabel('药物名称')).toHaveValue('未保存药物');
+  await expect(form.getByTestId('wellbeing-effect-tag')).toContainText('示例反应');
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toMatch(/未保存药物|示例反应/);
+  await form.getByRole('button', { name: '保存药物' }).click();
+  await expect(page.getByTestId('wellbeing-medication')).toHaveCount(1);
+  expect(await listDraftKeys(page)).toEqual([]);
+});
+
+for (const [tab, path] of [
+  ['medications', 'medications'],
+  ['trends', 'trends?*'],
+  ['trends', 'days/*'],
+  ['report', 'report?*'],
+  ['report', 'report.csv?*'],
+]) {
+  test(`an outgoing ${tab} 401 from ${path} preserves the active editor`, async ({ page }) => {
+    await loginRunner(page);
+    const held = Promise.withResolvers<void>();
+    const pending = page.waitForRequest(`**/api/v1/me/wellbeing/${path}`);
+    await page.route(
+      `**/api/v1/me/wellbeing/${path}`,
+      async (route) => {
+        await held.promise;
+        await route.fulfill({ status: 401, json: {} });
+      },
+      { times: 1 },
+    );
+    await page.goto(`/wellbeing?tab=${tab}`);
+    await expect(page).toHaveURL(/\/wellbeing$/);
+    if (path.startsWith('report.csv')) await page.getByRole('button', { name: '状态记录 CSV' }).click();
+    await pending;
+    if (path === 'days/*') {
+      await expect(page.locator('[data-testid^="wellbeing-chart-"] .chart[data-ready="true"]').first()).toBeAttached();
+    }
+    await page
+      .getByTestId('wellbeing-page')
+      .locator('.pane')
+      .first()
+      .evaluate((pane) => {
+        pane.addEventListener('outrostart', () => queueMicrotask(() => pane.getAnimations().forEach((a) => a.pause())));
+      });
+    await page.getByTestId('wellbeing-tab-today').click();
+    const note = page.getByRole('textbox', { name: '当日备注', exact: true });
+    await note.fill('切回后填写');
+    held.resolve();
+    await resumeWellbeing(page);
+    await expect(note).toHaveValue('切回后填写');
+  });
+}
+
+test('a side-effect 401 keeps the saved dose id and the independent day draft exactly once', async ({ page }) => {
+  await loginRunner(page);
+  await page.goto('/wellbeing');
+  const note = page.getByRole('textbox', { name: '当日备注', exact: true });
+  await note.fill('保留当日备注');
+  await page.getByTestId('wellbeing-add-dose').click();
+  const dose = page.getByTestId('wellbeing-dose-form');
+  await dose.getByLabel('药物名称').fill('合成药物');
+  await dose.getByLabel(/^吃了几/).fill('1.5');
+  await dose.getByLabel('其他副作用（可选）').fill('合成反应');
+  await page.route('**/api/v1/me/wellbeing/symptoms', (route) => route.fulfill({ status: 401, json: {} }), {
+    times: 1,
+  });
+  await page.evaluate(() => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith('runnote:session-draft:')) {
+        set.call(sessionStorage, 'draftWrites', String(Number(sessionStorage.draftWrites ?? 0) + 1));
+      }
+      set.call(this, key, value);
+    };
+  });
+  await dose.getByRole('button', { name: '保存服药' }).click();
+  await expect(page).toHaveURL(/\/admin\?reason=expired&next=%2Fwellbeing$/);
+  expect(await listDraftKeys(page)).toHaveLength(2);
+  expect(await page.evaluate(() => sessionStorage.draftWrites)).toBe('2');
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toMatch(/合成药物|合成反应|保留当日备注/);
+  // Only the symptom request expired. Reuse the session to retain the posted dose in the synthetic store.
+  await page.goto('/wellbeing');
+  await expect(dose.getByLabel('其他副作用（可选）')).toHaveValue('合成反应');
+  await expect(dose.getByLabel(/^吃了几/)).toHaveValue('1.5');
+  await dose.getByRole('button', { name: '保存修改' }).click();
+  await expect(dose).toHaveCount(0);
+  await expect(note).toHaveValue('保留当日备注');
+  expect(await listDraftKeys(page)).toHaveLength(1);
+  const date = await page.getByTestId('wellbeing-editor').getAttribute('data-day');
+  const day = (await (await page.request.get(`/api/v1/me/wellbeing/days/${date}`)).json()).data;
+  expect(day.doses).toHaveLength(1);
+  expect(day.symptoms).toMatchObject([{ dose_id: day.doses[0].id, symptom: '合成反应' }]);
+});
+
+test('expiry during the first stock count resumes only the count, never creates another medicine', async ({ page }) => {
+  await loginRunner(page);
+  await page.goto('/wellbeing?tab=medications');
+  await expect(page).toHaveURL(/\/wellbeing$/);
+  await page.getByTestId('wellbeing-add-medication').click();
+  const form = page.getByTestId('wellbeing-medication-form');
+  await form.getByLabel('药物名称').fill('盘点示例');
+  await form.getByLabel('每盒几颗').fill('20');
+  await form.getByLabel('现有几盒').fill('2');
+  await page.route(
+    '**/api/v1/me/wellbeing/medications/*/stock/count',
+    (route) => route.fulfill({ status: 401, json: {} }),
+    { times: 1 },
+  );
+  await form.getByRole('button', { name: '保存药物' }).click();
+  await expect(page).toHaveURL(/\/admin\?reason=expired&next=%2Fwellbeing$/);
+  await page.goto('/wellbeing?tab=medications');
+  const panel = page.getByTestId('wellbeing-panel-count');
+  await expect(panel.getByLabel('盒数')).toHaveValue('2');
+  await panel.getByRole('button', { name: '确认盘点' }).click();
+  await expect(page.getByTestId('wellbeing-med-notice')).toContainText('已盘点');
+  await expect(page.getByTestId('wellbeing-medication')).toHaveCount(1);
+  expect(await listDraftKeys(page)).toEqual([]);
+});
+
 test('a device summary 401 during the switch to today preserves the new wellbeing note', async ({ page }) => {
   await loginRunner(page);
   const held = Promise.withResolvers<void>();
