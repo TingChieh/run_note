@@ -136,19 +136,23 @@ test('a half-filled switch to an amount is stopped before anything is sent', asy
   await form.getByRole('button', { name: '保存修改' }).click();
   await expect(page.getByTestId('wellbeing-event-error')).toContainText('并填写单位');
   expect(sent).toBe(0);
-  // The server refuses the same half-finished change on its own, and the dose keeps its pills.
+  // The synthetic API also refuses half-finished and mixed changes without changing the dose.
   const [dose] = (await today(page)).doses;
-  const refusedPatch = await page.evaluate(async (id) => {
-    const csrf = (await (await fetch('/api/v1/auth/csrf')).json()).data.csrf_token;
-    const r = await fetch(`/api/v1/me/wellbeing/doses/${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
-      body: JSON.stringify({ pills: null, dose_amount: 5 }),
+  expect(dose.pills).toBe(2);
+  const csrf = (await (await page.request.get('/api/v1/auth/csrf')).json()).data.csrf_token;
+  for (const data of [
+    { pills: null, dose_amount: 5 },
+    { pills: 3, dose_amount: 5 },
+    { pills: 3, dose_unit: 'ml' },
+    { pills: 3, dose_amount: 5, dose_unit: 'ml' },
+  ]) {
+    const response = await page.request.patch(`/api/v1/me/wellbeing/doses/${dose.id}`, {
+      headers: { Origin: new URL(page.url()).origin, 'X-CSRF-Token': csrf },
+      data,
     });
-    return r.status;
-  }, dose.id);
-  expect(refusedPatch).toBe(422);
-  expect((await today(page)).doses).toMatchObject([{ pills: 2 }]);
+    expect(response.status(), JSON.stringify(data)).toBe(422);
+    expect((await today(page)).doses).toEqual([dose]);
+  }
 });
 
 test('restock and stock count say what was there before and what is there now', async ({ page }) => {

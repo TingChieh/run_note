@@ -219,7 +219,8 @@ export function createWellbeing(getUser) {
         // Like the real API (extra="forbid"): a field it does not know is refused, so a client that sends one fails here too.
         if (Object.keys(body).some(key => !DOSE_FIELDS.has(key))) return json(422, null, 'VALIDATION_ERROR', '请求参数不合法');
         // An amount and unit without a pill count make the dose amount-only (its pills are cleared); half of one is refused.
-        const byAmount = ('dose_amount' in body || 'dose_unit' in body) && body.pills == null;
+        const byAmount = 'dose_amount' in body || 'dose_unit' in body;
+        if (byAmount && body.pills != null) return json(422, null, 'VALIDATION_ERROR', '请求参数不合法');
         if ((('pills' in body && body.pills === null) || (byAmount && dose.pills !== null)) && !(body.dose_amount > 0 && body.dose_unit)) return json(422, null, 'VALIDATION_ERROR', '请求参数不合法');
         Object.assign(dose, body, byAmount ? { pills: null } : {});
         if (body.pills != null && body.dose_amount == null) { const med = meds.find(x => x.id === dose.medication_id); dose.dose_amount = med && med.strength_amount !== null ? Math.round(body.pills * med.strength_amount * 1000) / 1000 : null; dose.dose_unit = dose.dose_amount === null ? null : med.strength_unit; }
