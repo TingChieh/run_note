@@ -204,6 +204,11 @@ test('Receipt-first 纸面、票头分区、玻璃边界与隐私账目', async 
     await expect(rows.nth(0)).toContainText('可见范围');
     await expect(rows.nth(2)).toContainText('AI 助手与第三方');
     await expect(rows.nth(2)).toContainText('不发送');
+    await expect(rows.nth(3)).toContainText('登录过期时仅在当前标签页暂存');
+    await expect(rows.nth(3)).toContainText('同一账号可在 2 小时内恢复');
+    await colophon.scrollIntoViewIfNeeded();
+    await settle(page);
+    await capture(page, `state-wellbeing-privacy-1440-${theme}`);
     await expect(colophon.locator('.receipt-stamp')).toHaveText('仅本人可见');
     await colophon.locator('summary').click();
   }

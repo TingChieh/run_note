@@ -93,7 +93,13 @@
         <LedgerRow as="li" label="可见范围" value="仅登录后的本人" wrap />
         <LedgerRow as="li" label="公开主页、足迹墙、分享链接与跑步海报" value="不出现" wrap />
         <LedgerRow as="li" label="AI 助手与第三方" value="不发送" wrap />
-        <LedgerRow as="li" label="草稿" sublabel="登录过期时仅在当前标签页暂存" value="同一账号可在 2 小时内恢复" wrap />
+        <LedgerRow
+          as="li"
+          label="草稿"
+          sublabel="登录过期时仅在当前标签页暂存"
+          value="同一账号可在 2 小时内恢复"
+          wrap
+        />
       </ul>
     </details>
     <div class="colophon-meta">
