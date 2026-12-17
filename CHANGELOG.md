@@ -15,6 +15,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+- **Web wellbeing**. Editing a dose now rejects a pill count combined with a manual amount or unit, leaving the record and stock unchanged. If a device summary request detects an expired session while switching tabs, the journal keeps unsaved day answers for the same account in the current tab.
+
 ## [Web 2.10.1] - 2026-12-16
 
 ### Added

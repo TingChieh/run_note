@@ -176,8 +176,8 @@ class DoseInput(_Texts):
 
 class DosePatch(_Texts):
     """Changes to one dose. An amount and unit sent without a pill count turn the dose into an
-    amount-only one (its pills are cleared, so it no longer counts against stock); a pill count
-    sent without them recalculates the amount from the medicine's strength."""
+    amount-only one (its pills are cleared, so it no longer counts against stock). A pill count
+    must be sent without either field and recalculates the amount from the medicine's strength."""
 
     medication_name: Name = Field(default=None)
     medication_id: Ident | None = None
@@ -196,6 +196,8 @@ class DosePatch(_Texts):
         for name in required:
             if name in self.model_fields_set and getattr(self, name) is None:
                 raise ValueError("该字段不能为空")
+        if self.pills is not None and (self.dose_amount is not None or self.dose_unit is not None):
+            raise ValueError("按颗数记录时不能同时填写剂量或单位")
         if "pills" in self.model_fields_set and self.pills is None and not self.switches_to_amount:
             raise ValueError("清空颗数需要同时填写剂量和单位")
         return self

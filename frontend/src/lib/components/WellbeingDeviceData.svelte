@@ -17,7 +17,11 @@
   import { useViewContext } from '#lib/view-context.ts';
   // Read-only: the daily summaries the owner chose to upload from the Android app. The browser never reads device health data.
   // `embedded`: shown inside Settings → 目标与隐私, whose health panel already gives the title, upload state and controls.
-  let { timezone, embedded = false }: { timezone: string; embedded?: boolean } = $props();
+  let {
+    timezone,
+    embedded = false,
+    onauthrequired,
+  }: { timezone: string; embedded?: boolean; onauthrequired?: () => void } = $props();
   const view = useViewContext();
   const PAGE = 30;
   let settings = $state<HealthSyncSettings | null>(null);
@@ -46,7 +50,8 @@
       token++;
       days = [];
       settings = null;
-      redirectToLogin('expired');
+      if (onauthrequired) onauthrequired();
+      else redirectToLogin('expired');
       return null;
     }
     return cause instanceof Error ? cause.message : fallback;

@@ -1401,17 +1401,24 @@ def test_a_dose_switches_between_pills_and_amount_and_mixed_changes_are_refused(
         {"dose_amount": 5},
         {"dose_unit": "mg"},
         {"dose_amount": None, "dose_unit": "mg"},
-        {"pills": 0, "dose_amount": 5, "dose_unit": "mg"},
+        {"pills": 3, "dose_amount": 5},
+        {"pills": 3, "dose_unit": "ml"},
+        {"pills": 3, "dose_amount": 5, "dose_unit": "ml"},
+        {"pills": 0},
         {"pills": 1001},
         {"dose_amount": 100001, "dose_unit": "mg"},
     ):
         assert a.patch(path, headers=headers(a), json=bad).status_code == 422, bad
-    kept = rows(
-        engine,
-        "SELECT pills, dose_amount, dose_unit FROM wellbeing_dose_events WHERE id=:i",
-        i=UUID(dose["id"]),
-    )
-    assert [(float(p), float(m), u) for p, m, u in kept] == [(2.0, 25.0, "mg")]
+        kept = rows(
+            engine,
+            "SELECT pills, dose_amount, dose_unit FROM wellbeing_dose_events WHERE id=:i",
+            i=UUID(dose["id"]),
+        )
+        assert [(float(p), float(m), u) for p, m, u in kept] == [(2.0, 25.0, "mg")], bad
+        assert stock(a, med["id"])["pills"] == 8, bad
+    changed = a.patch(path, headers=headers(a), json={"pills": 3}).json()["data"]
+    assert (changed["pills"], changed["dose_amount"], changed["dose_unit"]) == (3.0, 37.5, "mg")
+    assert stock(a, med["id"])["pills"] == 7
     # Pills to amount: amount and unit without a pill count clear the pills, so stock is restored.
     by_amount = a.patch(path, headers=headers(a), json={"dose_amount": 7.5, "dose_unit": "ml"})
     assert by_amount.status_code == 200, by_amount.text
@@ -1427,9 +1434,12 @@ def test_a_dose_switches_between_pills_and_amount_and_mixed_changes_are_refused(
         path, headers=headers(a), json={"pills": None, "dose_amount": 3, "dose_unit": "mg"}
     ).json()["data"]
     assert (explicit["pills"], explicit["dose_amount"]) == (None, 3.0)
+    assert stock(a, med["id"])["pills"] == 10
     # An amount-only dose still takes a new amount (or unit) on its own.
     assert (
         a.patch(path, headers=headers(a), json={"dose_amount": 4}).json()["data"]["dose_amount"]
         == 4.0
     )
+    unit = a.patch(path, headers=headers(a), json={"dose_unit": "ml"}).json()["data"]
+    assert (unit["pills"], unit["dose_amount"], unit["dose_unit"]) == (None, 4.0, "ml")
     assert stock(a, med["id"])["pills"] == 10

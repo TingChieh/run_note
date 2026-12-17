@@ -127,6 +127,14 @@ def test_dose_requires_real_amount_unit_and_a_timezone_aware_time():
             DoseInput.model_validate({**DOSE, **override})
 
 
+@pytest.mark.parametrize(
+    "amount", [{"dose_amount": 5}, {"dose_unit": "ml"}, {"dose_amount": 5, "dose_unit": "ml"}]
+)
+def test_dose_patch_cannot_mix_pills_with_an_explicit_dose(amount):
+    with pytest.raises(ValidationError):
+        DosePatch.model_validate({"pills": 3, **amount})
+
+
 def test_patches_need_a_field_and_cannot_null_required_ones():
     assert DosePatch.model_validate({"note": None}).note is None
     assert DosePatch.model_validate({"dose_amount": 5}).model_fields_set == {"dose_amount"}
