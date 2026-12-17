@@ -436,15 +436,17 @@ for (const path of ['days?*', 'symptom-names', 'medications']) {
     );
     await page.goto('/wellbeing?tab=history');
     await expect(page).toHaveURL(/\/wellbeing$/);
-    const day = page.getByTestId('wellbeing-day').first();
+    // Today can still be sliding out while History already shows its own day editor.
+    const history = page.getByTestId('wellbeing-history');
+    const day = history.getByTestId('wellbeing-day').first();
     await day.click();
-    const note = page.getByRole('textbox', { name: '当日备注', exact: true });
+    const note = history.getByRole('textbox', { name: '当日备注', exact: true });
     await note.fill('历史记录未保存');
     held.resolve();
     await resumeWellbeing(page);
     await page.getByTestId('wellbeing-tab-history').click();
     await day.click();
-    await expect(page.getByTestId('wellbeing-draft-restored')).toBeVisible();
+    await expect(history.getByTestId('wellbeing-draft-restored')).toBeVisible();
     await expect(note).toHaveValue('历史记录未保存');
   });
 }
@@ -471,7 +473,8 @@ test('overlapping calendar and editor 401s keep all mounted drafts once and redi
   await page.goto('/wellbeing?tab=history');
   await expect(page).toHaveURL(/\/wellbeing$/);
   await page.getByTestId('wellbeing-day').first().click();
-  await page.getByRole('textbox', { name: '当日备注', exact: true }).fill('历史备注');
+  const note = page.getByTestId('wellbeing-history').getByRole('textbox', { name: '当日备注', exact: true });
+  await note.fill('历史备注');
   await page.getByTestId('wellbeing-add-dose').click();
   const dose = page.getByTestId('wellbeing-dose-form');
   await dose.getByLabel('药物名称').fill('过期前填写');
@@ -496,7 +499,7 @@ test('overlapping calendar and editor 401s keep all mounted drafts once and redi
   await expect(dose.getByLabel('药物名称')).toHaveValue('过期前填写');
   await expect(dose.getByLabel('其他副作用（可选）')).toHaveValue('未提交的反应');
   await dose.getByRole('button', { name: '取消' }).click();
-  await expect(page.getByRole('textbox', { name: '当日备注', exact: true })).toHaveValue('历史备注');
+  await expect(note).toHaveValue('历史备注');
   expect(await listDraftKeys(page)).toHaveLength(1);
 });
 
