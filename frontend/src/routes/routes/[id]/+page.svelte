@@ -120,8 +120,7 @@
       {#if data && route}
         <div data-testid="route-detail-ready" class="stack">
           <div class="detail-workspace">
-            <section class="route-stub section-rule" aria-label="路线指标">
-              <p class="section-eyebrow" aria-hidden="true">ROUTE LEDGER · 路线账目</p>
+            <section class="route-stub" aria-label="路线指标">
               <div class="stub-hero-row">
                 <p class="stub-distance">
                   <span class="stub-prefix">约</span>
@@ -171,7 +170,6 @@
           <PerforatedDivider variant="notched" />
 
           <section class="trend-section" aria-labelledby="trend-title">
-            <p class="section-eyebrow" aria-hidden="true">DURATION TREND · 历次用时</p>
             <div class="section-head">
               <h2 id="trend-title">历次用时</h2>
               <span class="section-meta">{data.runs.length} 次记录</span>
@@ -182,7 +180,6 @@
           <PerforatedDivider variant="notched" />
 
           <section class="runs-section" aria-labelledby="runs-title">
-            <p class="section-eyebrow" aria-hidden="true">RUN LOG · 历次成绩</p>
             <div class="section-head">
               <h2 id="runs-title">成绩列表</h2>
               <span class="section-meta">按日期倒序</span>
@@ -267,21 +264,12 @@
   @media (min-width: 1024px) {
     .route-stub {
       padding-right: var(--space-6);
-      border-right: 1px dashed var(--perforation-line);
+      border-right: 1px solid var(--border);
     }
   }
   .route-panel {
     min-width: 0;
     --route-map-height: 30rem;
-  }
-  .section-eyebrow {
-    margin: 0 0 var(--space-1);
-    color: var(--primary);
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    font-weight: var(--weight-bold);
-    letter-spacing: var(--tracking-caps);
-    line-height: var(--line-height-solid);
   }
   .stub-hero-row {
     display: flex;

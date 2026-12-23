@@ -41,6 +41,7 @@ export function recapTitle({ period, year, month }: Pick<PeriodReport, 'period' 
   return `${formatPeriodTitle(period, year, month)}跑步回顾`;
 }
 
+/** Printed on the share image only; the page itself names the period in Chinese. */
 export function recapIssueTag({ period, year, month }: Pick<PeriodReport, 'period' | 'year' | 'month'>): string {
   return period === 'month' && month !== null
     ? `MONTHLY RECAP · ${year}.${String(month).padStart(2, '0')}`

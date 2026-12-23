@@ -802,8 +802,6 @@ test('archive colophon only renders after records load, not on read failure', as
   await page.goto('/activities');
   await expect(page.getByRole('button', { name: '重新读取活动' })).toBeVisible();
   await expect(page.getByTestId('activities-colophon')).toHaveCount(0);
-  await expect(page.getByText('VERIFIED ARCHIVE')).toHaveCount(0);
-  await expect(page.locator('.receipt-kicker')).toHaveCount(0);
 
   failList = false;
   await page.getByRole('button', { name: '重新读取活动' }).click();

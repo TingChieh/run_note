@@ -116,7 +116,6 @@
     <article class="chapter-col" aria-labelledby="recap-attendance-title">
       <div class="chapter-head">
         <div>
-          <p class="chapter-num">03A · CONSISTENCY</p>
           <h2 id="recap-attendance-title">出勤节律矩阵</h2>
         </div>
         <span class="chapter-meta">
@@ -166,7 +165,6 @@
     <article class="chapter-col chapter-col-pace" aria-labelledby="recap-pace-title">
       <div class="chapter-head">
         <div>
-          <p class="chapter-num">03B · PACE PROFILE</p>
           <h2 id="recap-pace-title">均配速走势</h2>
         </div>
         <span class="chapter-meta chapter-meta-accent">{paceMeta}</span>
@@ -280,7 +278,7 @@
   }
   .chapter-col-pace {
     padding-top: var(--space-6);
-    border-top: 1px dashed var(--perforation-line);
+    border-top: 1px solid var(--border);
   }
   @container (min-width: 48rem) {
     .spread {
@@ -294,7 +292,7 @@
       padding-top: 0;
       padding-left: var(--space-6);
       border-top: 0;
-      border-left: 1px dashed var(--perforation-line);
+      border-left: 1px solid var(--border);
     }
   }
   .chapter-col {
@@ -307,14 +305,6 @@
     justify-content: space-between;
     gap: var(--space-2) var(--space-3);
     margin-bottom: var(--space-4);
-  }
-  .chapter-num {
-    margin: 0 0 var(--space-1);
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    font-weight: var(--weight-bold);
-    letter-spacing: var(--tracking-caps);
-    color: var(--primary);
   }
   h2 {
     margin: 0;

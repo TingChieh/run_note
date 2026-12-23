@@ -361,7 +361,7 @@
     font-variant-numeric: tabular-nums;
   }
   .sets li + li {
-    border-top: 1px dotted var(--leader-line);
+    border-top: 1px solid var(--border);
   }
   .set-index {
     color: var(--muted-foreground);

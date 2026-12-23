@@ -201,11 +201,10 @@
 </script>
 
 <ReceiptSection
-  code="PACE CURVE"
   title="配速曲线"
   headingId="pace-chart-title"
   meta={sectionMeta || undefined}
-  class="section-rule pace-section"
+  class="section-hairline pace-section"
   testId="activity-pace-section"
 >
   {#if !hasRoute}

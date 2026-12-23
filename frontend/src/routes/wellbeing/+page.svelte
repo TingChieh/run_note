@@ -90,7 +90,7 @@
     <PerforatedDivider variant="plain" class="colophon-rule" />
     <GuideLink section="wellbeing" />
     <div class="colophon-meta">
-      <span aria-hidden="true">PRIVATE JOURNAL · 身心健康</span>
+      <span aria-hidden="true">身心健康</span>
       <Stamp variant="badge" tone="muted" value="仅本人可见" />
     </div>
   </div>

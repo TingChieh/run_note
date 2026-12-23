@@ -366,7 +366,7 @@
           kind="empty"
           title="没有符合条件的用户。"
         />{:else if users}
-        <section class="section-rule users-table-section" aria-label="用户列表" aria-busy={loading}>
+        <section class="users-table-section" aria-label="用户列表" aria-busy={loading}>
           {#if chosen.length}<div
               transition:unfoldBar
               class="selection-toolbar"
@@ -783,7 +783,7 @@
   }
   thead th {
     padding-block: var(--space-2);
-    border-bottom: 1px dashed var(--perforation-line);
+    border-bottom: 1px solid var(--border);
     font-family: var(--font-mono);
     font-size: var(--text-caption);
     font-weight: var(--weight-semibold);
@@ -913,7 +913,7 @@
       display: flex;
       justify-content: flex-end;
       padding-block: 0;
-      border-bottom: 1px dashed var(--perforation-line);
+      border-bottom: 1px solid var(--border);
     }
     thead .select-cell {
       position: static;
@@ -962,7 +962,7 @@
     max-height: calc(100dvh - var(--space-8));
     overflow-y: auto;
     border: 1px solid var(--receipt-edge);
-    border-top: 2px solid var(--rule);
+    border-top: 1px solid var(--border);
     border-radius: var(--radius-card);
     padding: var(--space-6);
     color: var(--foreground);
@@ -1109,7 +1109,7 @@
   }
   .admin-users-page :global(.user-pager) {
     padding-top: var(--space-4);
-    border-top: 1px dashed var(--perforation-line);
+    border-top: 1px solid var(--border);
   }
   .admin-users-page :global(.users-note-divider) {
     margin-block: var(--space-6) var(--space-4);

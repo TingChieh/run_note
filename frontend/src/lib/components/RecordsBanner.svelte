@@ -47,7 +47,7 @@
 
 <section bind:this={root} class="records-banner" class:hero={variant === 'hero'} class:ledger={appearance === 'ledger'} class:receipt={appearance === 'receipt'} class:play={playing} aria-labelledby={`${uid}-title`} data-testid="records-banner">
   <div class="banner-head">
-    <div><p class="eyebrow">{appearance === 'receipt' ? (variant === 'hero' ? 'VERIFIED RECORDS · 全部历史' : '05 · VERIFIED RECORDS · 全部历史') : '全部历史 · 整次活动'}</p><h2 id={`${uid}-title`}>{variant === 'hero' ? '最佳成绩' : '个人记录'}</h2></div>
+    <div><p class="eyebrow">{appearance === 'receipt' ? '全部历史' : '全部历史 · 整次活动'}</p><h2 id={`${uid}-title`}>{variant === 'hero' ? '最佳成绩' : '个人记录'}</h2></div>
     {#if href}<a class="button-text banner-link" {href} aria-label="查看全部个人记录">查看全部<span aria-hidden="true">→</span></a>{/if}
   </div>
   <div class="banner-body">
@@ -104,12 +104,11 @@
      card until that page migrates. */
   .records-banner { --gap: var(--space-6); position: relative; container-type: inline-size; min-width: 0; padding: var(--space-4) 0 0; border-top: 1px solid var(--border); }
   .records-banner.hero { padding: var(--space-6); border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); }
-  .records-banner.hero.ledger { padding: var(--space-4) 0 0; border: 0; border-top: 2px solid var(--rule); border-radius: 0; background: transparent; }
+  .records-banner.hero.ledger { padding: var(--space-4) 0 0; border: 0; border-top: 1px solid var(--border); border-radius: 0; background: transparent; }
   .records-banner.receipt { padding: 0; border-top: 0; }
   .records-banner.hero.receipt { padding: 0; border: 0; border-radius: 0; background: transparent; }
   .records-banner.receipt .eyebrow { color: var(--primary); font-weight: var(--weight-bold); letter-spacing: var(--tracking-caps); }
-  .records-banner.receipt .banner-body { padding-block: var(--space-3); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
-  .records-banner.receipt .panel + .panel { border-left-style: dashed; border-left-color: var(--perforation-line); }
+  .records-banner.receipt .banner-body { padding-top: var(--space-3); border-top: 1px solid var(--border); }
   .records-banner.receipt .dot.first { background: var(--paper); }
   .banner-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-4); margin-bottom: var(--space-6); }
   .eyebrow { margin-bottom: .25rem; color: var(--muted-foreground); font-family: var(--font-mono); font-size: var(--text-caption); }

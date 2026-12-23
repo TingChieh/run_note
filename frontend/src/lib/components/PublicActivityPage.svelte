@@ -73,7 +73,7 @@
     <button type="button" onclick={() => void load()} class="button-secondary mt-4">重新读取分享</button>
   {:else if activity}
     <PageHeader title={activity.title || '未命名活动'} meta={`${activity.author.display_name} · ${activity.activity_date}`} />
-    <div class="section-rule mt-6">
+    <div class="section-hairline mt-6">
       <MetricSummary
         appearance="receipt"
         items={[

@@ -6,14 +6,14 @@
 
 适用：个人跑步总览（Receipt-first 数据汇总页，以年度回顾存根海报 `recap-render.ts` 为视觉母版重构）。参考 [dashboard](../../frontend/src/routes/dashboard/+page.svelte)。
 
-结构：桌面底色（`--desk`，通过 `:has(.receipt-dashboard)` 局部生效）→ 单张连续纸面 `ReceiptSurface serrated punched`（顶部 `PageHeader` 充当黄/暖炭黑票头，`meta` 写 `ANNUAL RECEIPT · YYYY · 截至 MM.DD`，右侧连体年份步进器）→ 6 组按章节编号的票据区块，主区块间由带两侧桌面缺口的 `PerforatedDivider` 分隔：
+结构：桌面底色（`--desk`，通过 `:has(.receipt-dashboard)` 局部生效）→ 单张连续纸面 `ReceiptSurface serrated punched`（顶部 `PageHeader` 充当黄/暖炭黑票头，`meta` 写“截至 MM.DD”，年份由右侧步进器显示，右侧连体年份步进器）→ 6 组票据区块，主区块间由带两侧桌面缺口的 `PerforatedDivider` 分隔：
 
-1. **01 · TOTAL MILEAGE · 核销里程**：宽屏与平板（≥768px）左右两栏平衡排布——左栏年度距离特大主数字（`--text-period-hero`）+ 副事实行（等效全马/单次均距），右栏经虚线竖隔开并基线对齐的 3 条点线引导 `LedgerRow`（运动次数/活动天数/可靠平均配速），下方通栏下凹 `ALL-TIME` 累计汇总条（左总里程、右活动与天数计数）；手机（<768px）自然纵排。本章节不放圆形大印章，方框状态章保留在 02/03A/05。
-2. **02 · TARGET LEDGER 运动目标**：`GoalOverview`，≥1024px 四栏等宽（`YTD/MTD/WTD/STRK` 等宽代号、`Stamp variant="badge"` 完成度章、4px 直条 + 应到位置竖线、虚线竖分栏）；<800px 切为周目标 → 连续记录（手机端 7 天打卡块）→ 月度目标 → 年度目标。
-3. **03A · PUNCH-CARD RHYTHM & 03B · FOOTPRINT ATLAS**：≥1024px 7:5 并排；左列 `PunchChart`（月/周打卡分格柱状图 + 配速倒置折线 + `<details>` 数据表），右列 `ProvinceMap appearance="receipt"`（下凹地图票井、保留 `[data-glass-overlay]` 地图控件、点线引导焦点行）。
-4. **04 · ACTIVITY CALENDAR**：`CalendarGrid` 置于 `ReceiptSurface variant="well"` 内（<768px 隐藏），选中日期展开点线引导活动抽屉。
-5. **05 · VERIFIED RECORDS · 全部历史**：`RecordsBannerLoader appearance="receipt"`（5K / 10K / 累计三栏，印章标签 + 虚线分栏）。
-6. **06 · ROUTE ARCHIVE**：`ActivityExplorer`（地图路线框内锚定 `[data-glass-overlay]` 上/下一条箭头 + 右侧点线引导 7 项指标 + 底部横滑迷你票根记录条，日期、标题、分类各占一行、超出省略，全部等高）。
+1. **年度距离**：宽屏与平板（≥768px）左右两栏平衡排布——左栏年度距离特大主数字（`--text-period-hero`）+ 副事实行（等效全马/单次均距），右栏经竖发丝线隔开并基线对齐的 3 条点线引导 `LedgerRow`（运动次数/活动天数/可靠平均配速），下方通栏下凹累计汇总条（左总里程、右活动与天数计数）；手机（<768px）自然纵排。本章节不放圆形大印章，方框状态章用在目标与个人记录。
+2. **运动目标**：`GoalOverview`，≥1024px 四栏等宽（`Stamp variant="badge"` 完成度章、4px 直条 + 应到位置竖线、竖发丝线分栏）；<800px 顺序为周、月、年目标，最后是连续记录。手机（<640px）上三个目标是一张表：名称、已跑、目标、操作同在一行，各行的数字右对齐，下面是进度条与同期对比；编辑时已跑与目标另起一行。连续记录在手机上显示 7 天打卡块。
+3. **运动趋势与足迹地图**：≥1024px 7:5 并排；左列 `PunchChart`（月/周打卡分格柱状图 + 配速倒置折线 + `<details>` 数据表），右列 `ProvinceMap appearance="receipt"`（下凹地图票井、保留 `[data-glass-overlay]` 地图控件、点线引导焦点行）。
+4. **运动日历**：`CalendarGrid` 置于 `ReceiptSurface variant="well"` 内（<768px 隐藏），选中日期展开点线引导活动抽屉。
+5. **个人记录**：`RecordsBannerLoader appearance="receipt"`（5K / 10K / 累计三栏，印章标签 + 发丝线分栏）。
+6. **运动足迹**：`ActivityExplorer`（地图路线框内锚定 `[data-glass-overlay]` 上/下一条箭头 + 右侧点线引导 7 项指标 + 底部横滑迷你票根记录条，日期、标题、分类各占一行、超出省略，全部等高）。
 7. **页尾落款与锯齿底边**：`<details>` 数据覆盖 + `GuideLink` + 由真实月/日数据驱动的 36 条 `mileage-fingerprint` 里程条码 + 18×10px 锯齿撕裂底边。
 
 液态玻璃严格限定在桌面与手机的悬浮顶部条、弹层菜单与地图浮层控件（`[data-glass-overlay]`）；票据纸面正文不使用液态玻璃。每区独立 loading/error/retry，保留已成功内容与预留高度（加载占位保持可见弱化形态，数据到达不跳动）；年份只影响对应统计，不重置累计省份；保留 URL 选中项、缓存离线态与 401 清理跳转。

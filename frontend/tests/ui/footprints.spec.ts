@@ -1372,12 +1372,6 @@ test('Receipt-first 结构、非玻璃控件隔离、错误态收尾与强制高
     await expect(receipt.locator('.serrated-edge')).toBeVisible();
     await expect(page.getByTestId('footprints-colophon')).toContainText('个人足迹档案');
 
-    const trackEyebrows = await page.locator('.receipt-footprints .section-eyebrow').allTextContents();
-    expect(trackEyebrows.length).toBeGreaterThanOrEqual(1);
-    for (const label of trackEyebrows) {
-      expect(label.trim()).not.toMatch(/^\d{2}\s*·/);
-    }
-
     const trackSummary = page.locator('details.record-list > summary');
     const trackMetrics = await trackSummary.evaluate((el) => ({
       display: getComputedStyle(el).display,
@@ -1387,13 +1381,7 @@ test('Receipt-first 结构、非玻璃控件隔离、错误态收尾与强制高
     expect(trackMetrics.height).toBeGreaterThanOrEqual(44);
 
     await page.getByRole('button', { name: '运动热力图', exact: true }).click();
-    await expect(page.getByText('HEATMAP GRID · 热力网格')).toBeVisible();
-    await expect(page.getByText('HEATMAP SCALE · 色阶说明')).toBeVisible();
-    const heatEyebrows = await page.locator('.receipt-footprints .section-eyebrow').allTextContents();
-    expect(heatEyebrows.length).toBeGreaterThanOrEqual(2);
-    for (const label of heatEyebrows) {
-      expect(label.trim()).not.toMatch(/^\d{2}\s*·/);
-    }
+    await expect(page.getByTestId('heat-legend')).toBeVisible();
 
     const surfaces = await page.evaluate(() => {
       const shell = document.querySelector('.sport-theme.app-shell, .public-shell');

@@ -562,13 +562,6 @@
         <div class="columns">
           <section class="map-stage" aria-labelledby="exploration-scope-heading">
             <div class="stage-heading-block">
-              <p class="section-eyebrow" aria-hidden="true">
-                {scope === 'city'
-                  ? 'SELECTED CITY · 城市档案'
-                  : scope === 'region'
-                    ? 'REGION ATLAS · 区域总览'
-                    : 'EXPLORATION ATLAS · 探索总览'}
-              </p>
               <div class="scope-heading">
                 {#if scope !== 'global'}
                   <nav class="breadcrumb" aria-label="探索层级">
@@ -701,7 +694,6 @@
             <PerforatedDivider variant="plain" class="side-divider" />
 
             <section class="atlas-section" aria-label="城市图鉴">
-              <p class="section-eyebrow" aria-hidden="true">CITY CATALOG · 城市图鉴</p>
               <div class="section-head atlas-head">
                 <h2>城市图鉴（{filteredCities.length}）</h2>
                 <select class="text-field sort-select" aria-label="城市排序" bind:value={sortKey}>
@@ -785,7 +777,6 @@
             <PerforatedDivider variant="plain" class="side-divider" />
 
             <section class="trend">
-              <p class="section-eyebrow" aria-hidden="true">MONTHLY COVERAGE · 覆盖趋势</p>
               <div class="section-head">
                 <h2>覆盖趋势</h2>
                 <span class="section-meta">{isAllYears ? '逐月 · 全部年份' : `${numericYear} 年`}</span>
@@ -854,7 +845,7 @@
         {#if catalog}
           <PerforatedDivider variant="notched" class="quality-divider" />
           <section class="quality-section" aria-label="数据归属质量">
-            <p class="section-eyebrow" aria-hidden="true">DATA QUALITY · 归属与口径</p>
+            <h2 class="quality-title">数据归属</h2>
             <div class="quality-ledger">
               <LedgerRow
                 label="未分配跑量"
@@ -951,18 +942,9 @@
     gap: var(--space-1);
     min-width: 0;
   }
-  .section-eyebrow {
-    margin: 0;
-    color: var(--primary);
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    font-weight: var(--weight-bold);
-    letter-spacing: var(--tracking-caps);
-    line-height: var(--line-height-solid);
-  }
   .side-column {
     display: grid;
-    gap: var(--space-5);
+    gap: var(--space-4);
     min-width: 0;
   }
   .side-column :global(.side-divider) {
@@ -1042,7 +1024,7 @@
   .fp-sum {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    border-top: 2px solid var(--rule);
+    border-top: 1px solid var(--border);
   }
   .fp-sum > div {
     display: flex;
@@ -1050,7 +1032,7 @@
     justify-content: flex-end;
     min-width: 0;
     padding: var(--space-3) var(--space-1) var(--space-3) var(--space-3);
-    border-left: 1px dashed var(--perforation-line);
+    border-left: 1px solid var(--border);
   }
   .fp-sum > div:first-child {
     padding-left: 0;

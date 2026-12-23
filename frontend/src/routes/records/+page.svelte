@@ -187,7 +187,6 @@
           <section class="records-section" aria-labelledby="monthly-title" data-testid="records-monthly">
             <div class="section-head section-head-align">
               <div>
-                <p class="eyebrow">MONTHLY LEDGER · 每个月</p>
                 <h2 id="monthly-title">月度里程与配速</h2>
               </div>
               <div class="underline-tabs metric-switch" role="group" aria-label="月度指标">
@@ -221,7 +220,6 @@
               <section class="pair-col" aria-labelledby="years-title" data-testid="records-years">
                 <div class="section-head">
                   <div>
-                    <p class="eyebrow">YEARLY ARCHIVE · 一年一年看</p>
                     <h2 id="years-title">逐年回顾</h2>
                   </div>
                 </div>
@@ -283,7 +281,6 @@
               <section class="pair-col" aria-labelledby="rhythm-title" data-testid="records-rhythm">
                 <div class="section-head">
                   <div>
-                    <p class="eyebrow">TRAINING RHYTHM · 跑得有多勤</p>
                     <h2 id="rhythm-title">训练规律</h2>
                   </div>
                 </div>
@@ -407,15 +404,6 @@
   .section-head-align {
     align-items: flex-end;
   }
-  .eyebrow {
-    margin-bottom: var(--space-1);
-    color: var(--primary);
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    font-weight: var(--weight-bold);
-    letter-spacing: var(--tracking-caps);
-    line-height: var(--line-height-solid);
-  }
   h2 {
     font-size: var(--text-section);
     font-weight: var(--weight-semibold);
@@ -461,7 +449,7 @@
     }
     .pair-col + .pair-col {
       padding-left: var(--space-8);
-      border-left: 1px dashed var(--perforation-line);
+      border-left: 1px solid var(--border);
     }
   }
 
@@ -727,11 +715,6 @@
     font-weight: var(--weight-medium);
   }
 
-  @media (max-width: 767px) {
-    .records-page {
-      gap: var(--space-8);
-    }
-  }
   @media (max-width: 639px) {
     .weeks {
       grid-template-columns: repeat(13, minmax(0, 1fr));

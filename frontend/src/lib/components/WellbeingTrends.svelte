@@ -52,7 +52,7 @@
 </script>
 
 <div class="trends" data-testid="wellbeing-trends">
-  <section class="editorial-page section-rule trends-head" aria-labelledby="trend-title">
+  <section class="editorial-page section-hairline trends-head" aria-labelledby="trend-title">
     <div class="head">
       <h2 id="trend-title">趋势分析</h2>
       <div class="underline-tabs" role="group" aria-label="趋势范围">

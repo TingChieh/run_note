@@ -109,7 +109,7 @@
     gap: var(--space-4);
     min-width: 0;
     padding-top: var(--space-4);
-    border-top: 2px solid var(--rule);
+    border-top: 1px solid var(--border);
   }
   .consent-head {
     display: flex;
@@ -148,13 +148,13 @@
   }
   .consent-never {
     padding-left: var(--space-6);
-    border-left: 1px dashed var(--leader-line);
+    border-left: 1px solid var(--border);
   }
   @media (max-width: 767px) {
     .consent-never {
       padding: var(--space-4) 0 0;
       border-left: 0;
-      border-top: 1px dashed var(--leader-line);
+      border-top: 1px solid var(--border);
     }
   }
   ul {

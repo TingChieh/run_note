@@ -1200,7 +1200,7 @@
     padding-right: 0;
   }
   .prologue-metric + .prologue-metric {
-    border-left: 1px dashed var(--perforation-line);
+    border-left: 1px solid var(--border);
   }
   .prologue-metric dt {
     font-size: var(--text-caption);
@@ -1251,8 +1251,8 @@
     min-width: 0;
   }
   .chapter-card {
-    border-top: 1px dashed var(--perforation-line);
-    padding: var(--space-5) 0 0 var(--space-4);
+    border-top: 1px solid var(--border);
+    padding: var(--space-4) 0 0 var(--space-4);
     border-left: 3px solid transparent;
     display: grid;
     gap: var(--space-3);
@@ -1551,7 +1551,7 @@
     padding-left: 0;
   }
   .live-chip + .live-chip {
-    border-left: 1px dashed var(--perforation-line);
+    border-left: 1px solid var(--border);
   }
   .live-chip span {
     font-size: var(--text-caption);
@@ -1693,7 +1693,7 @@
     }
     .prologue-metric:nth-child(n + 3) {
       padding-top: var(--space-3);
-      border-top: 1px dashed var(--perforation-line);
+      border-top: 1px solid var(--border);
     }
   }
   @media (max-width: 639px) {
@@ -1715,7 +1715,7 @@
     }
     .prologue-metric + .prologue-metric {
       border-left: 0;
-      border-top: 1px dashed var(--perforation-line);
+      border-top: 1px solid var(--border);
     }
     .chapter-card {
       padding-left: var(--space-3);
@@ -1736,7 +1736,7 @@
       border-left: 0;
     }
     .live-chip:nth-child(n + 3) {
-      border-top: 1px dashed var(--perforation-line);
+      border-top: 1px solid var(--border);
     }
   }
 </style>

@@ -161,9 +161,6 @@
               </FeedbackState>
             </div>
           {:else if data.items.length > 0}
-            <div class="routes-ledger-head">
-              <p class="section-eyebrow" aria-hidden="true">FREQUENT ROUTES · 常跑路线</p>
-            </div>
             <div class="grid" data-testid="route-list">
               {#each data.items as group (group.id)}
                 <RouteGroupCard {group} href={view.href(`/routes/${group.id}`)} />
@@ -198,23 +195,6 @@
     display: grid;
     gap: var(--space-4);
     min-width: 0;
-  }
-  .routes-ledger-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: var(--space-2);
-    min-width: 0;
-  }
-  .section-eyebrow {
-    margin: 0;
-    color: var(--primary);
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    font-weight: var(--weight-bold);
-    letter-spacing: var(--tracking-caps);
-    line-height: var(--line-height-solid);
   }
   .grid {
     display: grid;

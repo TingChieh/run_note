@@ -40,7 +40,7 @@
   });
 </script>
 {#if loadingShares || sharesError || links.length}
-<ReceiptSection code="LEGACY SHARES" title="旧版分享链接" headingId="share-title" {busy} class="share-section section-hairline">
+<ReceiptSection title="旧版分享链接" headingId="share-title" {busy} class="share-section section-hairline">
   <p class="text-sm text-muted-foreground">旧版摘要分享已停用，不能再创建新链接；此前创建的链接仍可在这里撤销。已被他人保存的摘要无法收回。</p>
   {#if loadingShares}<div class="mt-4"><FeedbackState kind="loading" title="正在读取分享链接…" /></div>{:else if sharesError}<button type="button" onclick={() => void reloadShares()} class="button-secondary mt-4">重试读取分享链接</button>{:else}<ul class="share-links hairline-rows mt-4">{#each links as link}<li class="flex flex-wrap items-center justify-between gap-3 py-2 text-sm"><span>{new Date(link.created_at).toLocaleString()} · {link.status==='active'?'有效':link.status==='revoked'?'已撤销':'已到期'} · {link.expires_at?`到期：${new Date(link.expires_at).toLocaleDateString()}`:'永久'}</span>{#if link.status==='active'}<button type="button" onclick={() => revoke(link.link_id)} disabled={busy} class="button-text revoke-link">撤销链接</button>{/if}</li>{/each}</ul>{/if}
   {#if busy}<div class="mt-4"><FeedbackState kind="loading" title="正在处理分享操作，请勿重复提交。" /></div>{/if}

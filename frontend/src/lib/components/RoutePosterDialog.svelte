@@ -13,6 +13,8 @@
 
   // Only a signed-in viewer looking at their own records may create a share image:
   // their workspace, the root showcase as site owner, or their own named showcase.
+  // onclosed: a page that opens the dialog from its own menu puts focus back there.
+  let { onclosed }: { onclosed?: () => void } = $props();
   const subject = $derived(viewContext(page.url.pathname, page.data.user?.is_admin === true));
   const allowed = $derived(!!page.data.user && (subject.kind === 'workspace' ||
     (subject.kind === 'root' && page.data.user.is_admin) || (subject.kind === 'public' && subject.username === page.data.user.username)));
@@ -72,7 +74,11 @@
   function resetRange() { stop(); cache = { key: rangeKey(), summary: null, routes: null }; }
   // Leaving one's own view (e.g. logout or navigating to another subject) drops cached data and images.
   $effect(() => { if (!allowed) untrack(() => { resetRange(); visible = false; }); });
+  let returnFocus = () => trigger?.focus();
+  /** Opens from the page's own menu: the trigger button is hidden there, so focus goes back through `onclosed`. */
+  export function openFromMenu() { if (!mounted) return; open(); returnFocus = () => onclosed?.(); }
   function open() {
+    returnFocus = () => trigger?.focus();
     if (cache.key !== rangeKey()) resetRange(); else stop();
     visible = true; dialog.showModal(); void render(); ensureData();
   }
@@ -187,11 +193,11 @@
 {#if allowed}
 <!-- Hidden token probe: resolves the chosen fixed appearance without switching the site theme. It is present only for a fixed appearance, so the records page keeps its single `.sport-theme` shell (same as the single-record dialog). -->
 {#if theme !== 'auto'}<div hidden data-poster-theme={theme}><div class="sport-theme" bind:this={themeProbe}></div></div>{/if}
-<button bind:this={trigger} type="button" class="button-secondary" disabled={!mounted} onclick={open}>生成分享图</button>
+<button bind:this={trigger} type="button" class="button-secondary poster-trigger" disabled={!mounted} onclick={open}>生成分享图</button>
 <dialog bind:this={dialog} class="poster-dialog" data-glass-overlay aria-labelledby="poster-title" aria-describedby="poster-description"
   oncancel={(event) => { event.preventDefault(); close(); }}
   onclose={() => { // A close event queued before a quick reopen must not stop the new session.
-    if (dialog.open) return; stop(); visible = false; trigger?.focus(); }}>
+    if (dialog.open) return; stop(); visible = false; returnFocus(); }}>
   <div class="poster-heading"><h2 id="poster-title">生成分享图</h2><button type="button" class="button-secondary" onclick={close}>关闭</button></div>
   <p id="poster-description" class="poster-description">把跑过的路线，变成一张可以珍藏的图片。</p>
   <div class="poster-workspace">

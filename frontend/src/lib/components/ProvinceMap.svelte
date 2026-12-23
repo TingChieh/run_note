@@ -1752,13 +1752,13 @@
   class="province-map-card"
   class:ledger={appearance === 'ledger'}
   class:receipt={appearance === 'receipt'}
-  class:section-rule={appearance === 'ledger'}
+  class:section-hairline={appearance === 'ledger'}
   aria-label="足迹地图"
   aria-busy={loading}
 >
   <div class="map-heading">
     <div>
-      {#if appearance === 'card'}<p class="eyebrow">用脚步点亮地图</p>{:else if appearance === 'receipt'}<p class="receipt-kicker">03B · FOOTPRINT ATLAS</p>{/if}
+      {#if appearance === 'card'}<p class="eyebrow">用脚步点亮地图</p>{/if}
       <h2>足迹地图</h2>
     </div>
     <div class="map-totals">
@@ -2237,7 +2237,7 @@
   .ledger {
     padding: var(--space-4) 0 0;
     border: 0;
-    border-top: 2px solid var(--rule);
+    border-top: 1px solid var(--border);
     border-radius: 0;
     background: none;
   }
@@ -2267,15 +2267,6 @@
     border: 0;
     border-radius: 0;
     background: none;
-  }
-  .receipt-kicker {
-    margin: 0 0 var(--space-1);
-    color: var(--primary);
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    font-weight: var(--weight-bold);
-    letter-spacing: var(--tracking-caps);
-    line-height: var(--line-height-solid);
   }
   .receipt .map-heading {
     align-items: flex-end;
@@ -2307,7 +2298,7 @@
     color: var(--primary);
   }
   .receipt .region-detail {
-    border-top: 1px dashed var(--perforation-line);
+    border-top: 1px solid var(--border);
   }
   .receipt .focus-line {
     display: grid;

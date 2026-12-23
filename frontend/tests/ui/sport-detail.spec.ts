@@ -509,14 +509,6 @@ test('receipt-first surface keeps desk/paper contrast, zero glass on body, 44px 
   await expect(receipt.locator('.serrated-edge')).toBeVisible();
   await expect(receipt.locator('.perforated-divider.is-notched').first()).toBeVisible();
   await expect(receipt.locator('.receipt-colophon')).toContainText('跑步档案');
-  await expect(receipt.locator('.stub-eyebrow')).toContainText('RUN SUMMARY');
-
-  // Section eyebrows must not use fake chapter numbers (01 ·, 02 ·, ...).
-  const eyebrows = await receipt
-    .locator('.receipt-kicker, .stub-eyebrow, .shoe-eyebrow, .diary-eyebrow')
-    .allInnerTexts();
-  expect(eyebrows.length).toBeGreaterThanOrEqual(4);
-  for (const label of eyebrows) expect(label.trim()).not.toMatch(/^\d{2}\s*·/);
 
   // Restrained stamps inside the stub (no pill spam).
   const stampCount = await receipt.locator('.stub .receipt-stamp').count();
@@ -614,8 +606,8 @@ test('receipt detail supports inline edit, workspace controls, and public read-o
   await expect(page.getByRole('heading', { name: sampleActivity.title, level: 1 })).toBeVisible();
   await expect(page.getByRole('button', { name: '编辑记录', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '更多', exact: true })).toHaveCount(0);
-  await expect(page.getByText('SHOE BINDING')).toHaveCount(0);
-  await expect(page.getByText('RUNNING DIARY')).toHaveCount(0);
+  await expect(page.locator('.shoe-title')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: '跑步日记', exact: true })).toHaveCount(0);
   for (const [width, height] of [
     [1440, 900],
     [390, 844],
@@ -630,10 +622,10 @@ test('receipt detail supports inline edit, workspace controls, and public read-o
   await page.goto(`/workspace/activities/${sampleActivity.id}`);
   await ready(page);
   await expect(page.getByTestId('detail-receipt')).toBeVisible();
-  await expect(page.getByText('SHOE BINDING')).toBeVisible();
-  await expect(page.getByText('RUNNING DIARY')).toBeVisible();
+  await expect(page.locator('.shoe-title')).toBeVisible();
+  await expect(page.getByRole('heading', { name: '跑步日记', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '编辑记录', exact: true }).click();
-  await expect(page.getByText('EDIT RECORD')).toBeVisible();
+  await expect(page.getByRole('heading', { name: '编辑跑步记录', exact: true })).toBeVisible();
   for (const [width, height] of [
     [1440, 900],
     [390, 844],
@@ -642,7 +634,7 @@ test('receipt detail supports inline edit, workspace controls, and public read-o
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
   await page.getByRole('button', { name: '取消编辑', exact: true }).click();
-  await expect(page.getByText('EDIT RECORD')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: '编辑跑步记录', exact: true })).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 

@@ -183,7 +183,7 @@
 </script>
 
 <div class="report-page" data-testid="wellbeing-report-page">
-  <section class="editorial-page section-rule report-head no-print" aria-labelledby="report-form-title">
+  <section class="editorial-page section-hairline report-head no-print" aria-labelledby="report-form-title">
     <div class="head">
       <h2 id="report-form-title">总结</h2>
       <div class="underline-tabs" role="group" aria-label="总结范围">

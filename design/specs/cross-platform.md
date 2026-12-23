@@ -16,7 +16,7 @@
 | 无障碍原则 | WCAG AA 对比度、颜色不是唯一信息、缺失值有朗读说明、图表有结论描述与数据表兜底 | 实现方式各端原生，底线一致 |
 | 产品术语与文案语气 | 「Do not narrate the interface」，中文简洁、可操作，同一概念同一叫法 | 同一产品声音 |
 
-> 注：Web 端的 Editorial Receipt 页面骨架（字阶 28/20/18/16/14/12、票头色带、2px 墨色节线、打孔虚线、点线引导）继续由 Web（`docs/design-system/` 与 `foundations.md`）维护，**不再作为 Android 原生页面的跨端强制一致项**；Android 端的颜色角色、字阶、间距、形状、组件与自适应布局见 [`android/design-system.md`](android/design-system.md)。
+> 注：Web 端的 Editorial Receipt 页面骨架（字阶 28/20/18/16/14/12、票头色带、打孔虚线、发丝线、点线引导）继续由 Web（`docs/design-system/` 与 `foundations.md`）维护，**不再作为 Android 原生页面的跨端强制一致项**；Android 端的颜色角色、字阶、间距、形状、组件与自适应布局见 [`android/design-system.md`](android/design-system.md)。
 
 ### 1.2 Android 原生重设计（Android 层）
 

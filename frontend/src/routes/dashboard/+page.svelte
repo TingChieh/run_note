@@ -299,10 +299,9 @@
   const isCurrentYear = $derived(year === currentYearNum);
   const isFutureYear = $derived(year > currentYearNum);
 
-  // Header meta: issue code, period/cutoff, and offline cache state.
+  // Header meta: cutoff, and offline cache state.
   const headerMeta = $derived(
     [
-      `ANNUAL RECEIPT · ${year}`,
       isCurrentYear ? `截至 ${today.slice(5, 7)}.${today.slice(8, 10)}` : isFutureYear ? '未开始' : '全年',
       showingCachedData ? '离线缓存' : '',
     ]
@@ -477,7 +476,6 @@
             {@const paceVal = figure(formatPace(annual.avg_pace_seconds_per_km))}
             <div class="hero-masthead content-reveal" aria-label={`${year} 年运动摘要`}>
               <div class="annual-primary">
-                <p class="hero-kicker">01 · TOTAL MILEAGE · 核销里程</p>
                 <p class="hero-label">{year} 年度距离</p>
                 <p class="hero-figure" data-testid="annual-distance">
                   {distance.number}{#if distance.unit}{' '}<span class="figure-unit">{distance.unit}</span
@@ -497,7 +495,6 @@
             <!-- Reserved placeholder preserving exact geometry so goals below never shift when summary arrives. -->
             <div class="hero-masthead loading-stub" aria-hidden="true">
               <div class="annual-primary">
-                <p class="hero-kicker">01 · TOTAL MILEAGE · 核销里程</p>
                 <p class="hero-label">{year} 年度距离</p>
                 <p class="hero-figure">— <span class="figure-unit">km</span></p>
                 <p class="hero-subfacts">正在读取年度核销数据…</p>
@@ -512,7 +509,6 @@
 
           {#if cumulative}
             <p class="cumulative">
-              <span class="cumulative-code" aria-hidden="true">ALL-TIME</span>
               <span>累计 <strong>{dashboardDistance(cumulative.distance_m)}</strong></span>
               <span class="cumulative-counts"
                 >{cumulative.activity_count.toLocaleString('zh-CN')} 次活动 · {cumulative.activity_days.toLocaleString(
@@ -523,7 +519,6 @@
           {:else if !cumulativeMessage}
             <!-- Holds the line's height until the totals arrive, so the blocks below do not jump. -->
             <p class="cumulative loading-stub" aria-hidden="true">
-              <span class="cumulative-code">ALL-TIME</span>
               <span>累计 <strong>—</strong></span>
               <span class="cumulative-counts">正在读取累计账目…</span>
             </p>
@@ -537,8 +532,6 @@
       <!-- Stub 03: Punch-Card Rhythm (7fr) + Global Footprint Atlas (5fr) side-by-side on wide sheets. -->
       <div class="analysis-row">
         <ReceiptSection
-          chapter="03A"
-          code="PUNCH-CARD RHYTHM"
           title="运动趋势"
           headingId="trend-title"
           busy={trendLoading}
@@ -598,8 +591,6 @@
 
       <!-- Stub 04: Annual Activity Calendar -->
       <ReceiptSection
-        chapter="04"
-        code="ACTIVITY CALENDAR"
         title={`${year} 年运动日历`}
         headingId="calendar-title"
         busy={loading}
@@ -759,12 +750,10 @@
           {/each}
         </div>
         <div class="colophon-meta">
-          <span>MILEAGE FINGERPRINT · {year} LEDGER</span>
+          <span>{year} 年度账目</span>
           <span>
             {#if annual}
-              {annual.activity_count.toLocaleString('zh-CN')} RUNS · {annual.activity_days.toLocaleString('zh-CN')} DAYS
-            {:else}
-              VERIFIED LEDGER
+              {annual.activity_count.toLocaleString('zh-CN')} 次 · {annual.activity_days.toLocaleString('zh-CN')} 天
             {/if}
           </span>
         </div>
@@ -867,15 +856,6 @@
   .annual-primary {
     min-width: 0;
   }
-  .hero-kicker {
-    margin: 0 0 var(--space-1);
-    color: var(--primary);
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    font-weight: var(--weight-bold);
-    letter-spacing: var(--tracking-caps);
-    line-height: var(--line-height-solid);
-  }
   .hero-label {
     margin: 0;
     color: var(--muted-foreground);
@@ -909,7 +889,7 @@
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-1);
     padding-left: var(--space-8);
-    border-left: 1px dashed var(--perforation-line);
+    border-left: 1px solid var(--border);
     min-width: 0;
   }
   .cumulative {
@@ -928,14 +908,6 @@
   .cumulative-counts {
     margin-left: auto;
     overflow-wrap: anywhere;
-  }
-  .cumulative-code {
-    margin-right: 0.25rem;
-    color: var(--primary);
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    font-weight: var(--weight-bold);
-    letter-spacing: var(--tracking-caps);
   }
   .cumulative strong {
     color: var(--foreground);
@@ -1006,7 +978,7 @@
     font-weight: var(--weight-semibold);
   }
   .day-list > li + li {
-    border-top: 1px dashed var(--perforation-line);
+    border-top: 1px solid var(--border);
   }
   .day-activity {
     display: block;

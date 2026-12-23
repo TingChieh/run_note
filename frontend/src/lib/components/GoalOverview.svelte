@@ -74,7 +74,7 @@
 
   type OverviewSlot = GoalPeriod | 'streak';
   const slotOrder = $derived<readonly OverviewSlot[]>(
-    isCompactOrder ? ['week', 'streak', 'month', 'year'] : ['year', 'month', 'week', 'streak'],
+    isCompactOrder ? ['week', 'month', 'year', 'streak'] : ['year', 'month', 'week', 'streak'],
   );
   function cardForPeriod(period: GoalPeriod): Card {
     return cards.find((card) => card.period === period)!;
@@ -92,7 +92,6 @@
   const weekPunch = $derived(streaks ? buildWeekPunch(streaks, weekDistanceMap) : null);
 
   const comparisons = { year: '去年同期', month: '上月同期', week: '上周同期' };
-  const periodCodes: Record<GoalPeriod, string> = { year: 'YTD', month: 'MTD', week: 'WTD' };
   const number = (value: number) => value.toLocaleString('zh-CN', { maximumFractionDigits: 1 });
   const distanceNumber = (value: number) =>
     value.toLocaleString('zh-CN', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -267,11 +266,10 @@
 </script>
 
 <!-- One ledger table (brand.md §6.6): DOM, keyboard, and screen-reader order match visual order at every breakpoint
-     (<800px: week -> streak -> month -> year; >=800px: year -> month -> week -> streak). -->
+     (<800px: week -> month -> year -> streak; >=800px: year -> month -> week -> streak). -->
 <section aria-label="运动目标" class="goal-overview" class:even={!goalError}>
   <div class="section-head goal-head">
     <div class="goal-title-group">
-      <p class="goal-kicker">02 · TARGET LEDGER</p>
       <h2>运动目标</h2>
     </div>
     <span class="section-meta">竖线 = 按日期此刻应到的位置</span>
@@ -285,7 +283,7 @@
     <article class="goal-card" data-period={card.period} aria-busy={card.loading || goalLoading || !!card.saving}>
       <form onsubmit={(event) => save(card, event)}>
         <div class="goal-heading">
-          <h3><span class="goal-code" aria-hidden="true">{periodCodes[card.period]}</span>{card.title}</h3>
+          <h3>{card.title}</h3>
           {#if !readonly}
             <div class="goal-actions rn-goal-actions">
               <div class="goal-save-reveal" class:is-open={card.editing} inert={!card.editing} aria-hidden={!card.editing}>
@@ -376,7 +374,7 @@
   {/snippet}
   {#snippet streakCard()}
     <section class="goal-card streak-card" data-period="streak" aria-label="连续记录" aria-busy={streakLoading}>
-      <div class="goal-heading"><h3><span class="goal-code" aria-hidden="true">STRK</span>连续记录</h3></div>
+      <div class="goal-heading"><h3>连续记录</h3></div>
       {#if streakLoading}
         <FeedbackState kind="loading" title="正在读取连续记录…" />
       {:else if streakError}
@@ -456,7 +454,7 @@
      wide screens so the table reads as a grid of equal lines (the streak row included). */
   .goal-overview {
     padding-top: var(--space-4);
-    border-top: 1px dashed var(--perforation-line);
+    border-top: 1px solid var(--border);
     min-width: 0;
   }
   .goal-head {
@@ -465,24 +463,6 @@
   }
   .goal-title-group {
     min-width: 0;
-  }
-  .goal-kicker {
-    margin: 0 0 var(--space-1);
-    color: var(--primary);
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    font-weight: var(--weight-bold);
-    letter-spacing: var(--tracking-caps);
-    line-height: var(--line-height-solid);
-  }
-  .goal-code {
-    display: inline-block;
-    margin-right: 0.375rem;
-    color: var(--primary);
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    font-weight: var(--weight-bold);
-    letter-spacing: var(--tracking-caps);
   }
   .goal-stamp-wrap {
     margin-left: auto;
@@ -493,7 +473,6 @@
     grid-template-columns: minmax(0, 1fr);
     min-width: 0;
     border-top: 1px solid var(--border);
-    border-bottom: 1px solid var(--border);
   }
   .goal-overview.even .goal-rows {
     grid-auto-rows: 1fr;
@@ -506,7 +485,7 @@
     padding: var(--space-3) 0;
   }
   .goal-card + .goal-card {
-    border-top: 1px dashed var(--perforation-line);
+    border-top: 1px solid var(--border);
   }
   form {
     display: grid;
@@ -744,7 +723,7 @@
     }
     .goal-card + .goal-card {
       border-top: 0;
-      border-left: 1px dashed var(--perforation-line);
+      border-left: 1px solid var(--border);
     }
     form {
       grid-template-columns: minmax(0, 1fr) auto;
@@ -775,14 +754,63 @@
       grid-column: 1 / -1;
     }
   }
-  /* Phones (<640px): stacked punch-block rhythm replaces the compact date strip, and goal editors get full row width. */
+  /* Phones (<640px): the three goals read as one table (name | figure | target | action, then the bar), and the streak shows its week as stacked punch blocks. */
   @media (max-width: 639px) {
     .goal-overview.even .goal-rows {
       grid-auto-rows: auto;
     }
+    .goal-rows {
+      grid-template-columns: auto minmax(0, 1fr) auto auto;
+    }
+    .goal-card {
+      grid-column: 1 / -1;
+      padding: var(--space-2) 0;
+    }
+    .goal-card:not(.streak-card) {
+      display: grid;
+      grid-template-columns: subgrid;
+    }
     form {
-      grid-template-columns: minmax(0, 1fr) auto;
-      grid-template-areas: 'title actions' 'value value' 'progress progress' 'facts facts';
+      grid-column: 1 / -1;
+      grid-template-columns: subgrid;
+      grid-template-areas: 'title figure target actions' 'progress progress progress stamp' 'facts facts facts facts';
+      grid-template-rows: 2.75rem auto auto;
+      align-content: start;
+      column-gap: var(--space-2);
+      /* One height for reading and editing, so the rows below stay put. */
+      min-height: 5.5rem;
+    }
+    /* The figure, target and stamp join the form's own columns, so the three rows line up. */
+    form .goal-value {
+      display: contents;
+    }
+    form .goal-value strong {
+      grid-area: figure;
+      justify-self: end;
+      font-size: var(--text-card);
+    }
+    form .goal-value > :is(.goal-readonly, .goal-target) {
+      grid-area: target;
+    }
+    form .goal-stamp-wrap {
+      grid-area: stamp;
+      justify-self: end;
+    }
+    /* Editing needs room for the field and two buttons: the figure and target take the line of the facts. */
+    form:not(:has(.goal-stamp-wrap)) .goal-progress {
+      grid-column-end: -1;
+    }
+    form:has(.goal-target) {
+      grid-template-areas: 'title title actions actions' 'figure figure target target' 'progress progress progress progress';
+    }
+    form:has(.goal-target) .goal-facts {
+      display: none;
+    }
+    form:has(.goal-target) .goal-value strong {
+      justify-self: start;
+    }
+    .goal-facts {
+      margin-top: var(--space-1);
     }
     .streak-card {
       grid-template-columns: minmax(0, 1fr) auto;
@@ -793,7 +821,7 @@
       align-self: center;
     }
     .goal-progress {
-      margin-top: var(--space-1);
+      margin-top: 0;
     }
     .week-strip {
       display: none;

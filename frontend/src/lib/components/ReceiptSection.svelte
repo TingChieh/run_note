@@ -2,8 +2,6 @@
   import type { Snippet } from 'svelte';
 
   let {
-    chapter,
-    code,
     title,
     headingId,
     headingLevel = 2,
@@ -15,8 +13,6 @@
     class: className = '',
     testId,
   }: {
-    chapter?: string;
-    code?: string;
     title: string;
     headingId?: string;
     headingLevel?: 2 | 3;
@@ -31,7 +27,6 @@
 
   const fallbackId = $props.id();
   const titleId = $derived(headingId ?? `${fallbackId}-title`);
-  const kicker = $derived([chapter, code].filter(Boolean).join(' · '));
 </script>
 
 <section
@@ -43,7 +38,6 @@
 >
   <div class="receipt-section-head">
     <div class="receipt-section-title-group">
-      {#if kicker}<p class="receipt-kicker">{kicker}</p>{/if}
       {#if headingLevel === 3}
         <h3 id={titleId}>{title}</h3>
       {:else}
@@ -74,15 +68,6 @@
   }
   .receipt-section-title-group {
     min-width: 0;
-  }
-  .receipt-kicker {
-    margin: 0 0 var(--space-1);
-    color: var(--primary);
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    font-weight: var(--weight-bold);
-    letter-spacing: var(--tracking-caps);
-    line-height: var(--line-height-solid);
   }
   h2 {
     margin: 0;

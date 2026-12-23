@@ -9,6 +9,7 @@
   const uploadTcx = view.bind(scoped_uploadTcx, 1);
   const deleteActivities = view.bind(scoped_deleteActivities, 1);
 
+  import MoreMenu from '#lib/components/MoreMenu.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import ReceiptSurface from '#lib/components/ReceiptSurface.svelte';
   import PerforatedDivider from '#lib/components/PerforatedDivider.svelte';
@@ -88,6 +89,9 @@
     editActivity = $state<Activity | null>(null),
     deleteIds = $state<string[]>([]);
   let editMode = $state(false);
+  let editButton = $state<HTMLButtonElement>();
+  let moreMenu = $state<ReturnType<typeof MoreMenu>>();
+  let posterDialog = $state<ReturnType<typeof RoutePosterDialog>>();
   // Desktop shows a second pane with the chosen record's map and details; narrower screens keep the timeline alone and open the detail page.
   let wide = $state(false),
     importOpen = $state(false),
@@ -176,6 +180,15 @@
     if (!view.manage || controlsBusy || loading) return;
     selected = [];
     editMode = !editMode;
+  }
+  // On phones 编辑 sits in the "⋯" menu and 完成 takes its place in the header, so focus moves between the two.
+  async function switchEditMode() {
+    moreMenu?.close();
+    toggleEditMode();
+    await tick();
+    if (disposed) return;
+    if (editButton?.offsetParent) editButton.focus();
+    else moreMenu?.focus();
   }
   function select(id: string, checked: boolean) {
     if (controlsBusy || !editMode) return;
@@ -545,7 +558,7 @@
               class="button-primary"
               href={view.href('/activities/record')}
               data-testid="activities-record-link">记录跑步</a
-            ><a class="button-secondary" href={view.href('/activities/strength')} data-testid="activities-strength-link"
+            ><a class="button-secondary wide-action" href={view.href('/activities/strength')} data-testid="activities-strength-link"
               >力量训练</a
             ><button
               type="button"
@@ -570,10 +583,29 @@
             ><button
               type="button"
               class="button-secondary"
+              class:wide-action={!editMode}
               aria-pressed={editMode}
               disabled={controlsBusy || loading || !records?.items.length}
-              onclick={toggleEditMode}>{editMode ? '完成' : '编辑'}</button
-            >{/if}<RoutePosterDialog />
+              bind:this={editButton}
+              onclick={switchEditMode}>{editMode ? '完成' : '编辑'}</button
+            >{/if}<RoutePosterDialog bind:this={posterDialog} onclosed={() => moreMenu?.focus()} />
+          {#if view.manage}<MoreMenu bind:this={moreMenu} class={editMode ? 'phone-more is-editing' : 'phone-more'}>
+              <a class="rn-menu-option" href={view.href('/activities/strength')}>力量训练</a>
+              <button
+                type="button"
+                class="rn-menu-option"
+                disabled={controlsBusy || loading || !records?.items.length}
+                onclick={switchEditMode}>编辑记录</button
+              >
+              <button
+                type="button"
+                class="rn-menu-option"
+                onclick={() => {
+                  moreMenu?.close();
+                  posterDialog?.openFromMenu();
+                }}>生成分享图</button
+              >
+            </MoreMenu>{/if}
         {/snippet}
       </PageHeader>
     {/snippet}
@@ -1169,6 +1201,27 @@
   }
   .import-toggle {
     gap: var(--space-2);
+  }
+  /* Phones keep 记录跑步 and 导入轨迹 in the header; the rest moves into the "⋯" menu so the row stays one line. */
+  .activities-page :global(.phone-more) {
+    display: none;
+  }
+  @media (max-width: 639px) {
+    /* 320px: the two buttons and the menu still share one line. */
+    .activities-page :global(.page-actions) {
+      gap: 0.375rem;
+    }
+    .activities-page :global(.page-actions > :is(.button-primary, .button-secondary)) {
+      padding-inline: var(--space-3);
+    }
+    .activities-page :global(.phone-more) {
+      display: inline-flex;
+    }
+    .wide-action,
+    .activities-page :global(.phone-more.is-editing),
+    .activities-page :global(.page-actions:has(.phone-more) > .poster-trigger) {
+      display: none;
+    }
   }
   .import-chevron {
     flex: none;

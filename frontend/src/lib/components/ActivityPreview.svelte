@@ -45,9 +45,8 @@
   });
   onMount(() => () => { disposed = true; ++token; });
 </script>
-<article class="preview" class:ledger class:section-rule={ledger} aria-labelledby="preview-title" data-testid="activity-preview">
+<article class="preview" class:ledger class:section-hairline={ledger} aria-labelledby="preview-title" data-testid="activity-preview">
   {#if ledger}
-    <p class="preview-kicker" aria-hidden="true">SELECTED RUN · 选中记录</p>
     <header class="preview-head">
       <p id="preview-title" class="preview-title">{activity.title || '未命名活动'}</p>
       <a class="preview-open button-text" href={href ?? view.href(`/activities/${activity.id}`)}>查看完整详情 →</a>
@@ -194,19 +193,10 @@
   .preview.ledger {
     background: transparent;
     border: 0;
-    border-top: 2px solid var(--rule);
+    border-top: 1px solid var(--border);
     border-radius: 0;
     overflow: visible;
     padding-top: var(--space-3);
-  }
-  .preview-kicker {
-    margin: 0 0 var(--space-1);
-    color: var(--primary);
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    font-weight: var(--weight-bold);
-    letter-spacing: var(--tracking-caps);
-    line-height: var(--line-height-solid);
   }
   .preview.ledger .preview-head {
     align-items: baseline;
@@ -271,14 +261,14 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
     margin-top: var(--space-4);
     border-top: 1px solid var(--border);
-    border-bottom: 1px dashed var(--perforation-line);
+    border-bottom: 1px solid var(--border);
   }
   .preview-trio > div {
     display: flex;
     flex-direction: column-reverse;
     min-width: 0;
     padding: var(--space-3) var(--space-2) var(--space-2) var(--space-3);
-    border-left: 1px dashed var(--perforation-line);
+    border-left: 1px solid var(--border);
   }
   .preview-trio > div:first-child {
     padding-left: 0;
@@ -315,7 +305,7 @@
     align-items: center;
     margin-top: var(--space-3);
     padding: var(--space-3) 0 0;
-    border-top: 1px dashed var(--perforation-line);
+    border-top: 1px solid var(--border);
   }
   .preview.ledger .preview-actions .delete {
     margin-left: auto;

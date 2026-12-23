@@ -451,7 +451,7 @@
     min-width: 0;
     padding: var(--space-6);
     border: 1px solid var(--receipt-edge);
-    border-top: 2px solid var(--rule);
+    border-top: 1px solid var(--border);
     border-radius: 0 0 var(--radius-sheet) var(--radius-sheet);
     background: transparent;
   }

@@ -67,7 +67,7 @@
 
 | Token | light | dark | 用途 |
 | --- | --- | --- | --- |
-| `--rule` | = `--foreground` | = `--foreground` | 区块开头的 2px 节线（`.section-rule`） |
+| `--rule` | = `--foreground` | = `--foreground` | 当前标签的下划线、今天与选中项的描边、目标的应到刻度；不用作分隔线 |
 | `--control-border` | #7c8e82 | #827d77 | 已迁移页面的输入框、次级按钮描边（对纸色 ≥3:1）；`--border` 只作结构发丝线 |
 | `--paper` / `--desk` / `--receipt` | = `--recap-paper` / `--recap-desk` / `--recap-gold` | 同左（随主题） | 票据纸面、票据背后的桌面、黄票头 |
 | `--receipt-ink` | #1e2c22 | #1c1b19 | 黄票头文字；深色票头底色（文字用 `--primary`） |
@@ -91,7 +91,7 @@
 | Token | light | dark | 用途 |
 | --- | --- | --- | --- |
 | `--receipt-edge` | #d6dccf | #3f3c38 | 票据纸张外边线、装订孔描边与底部锯齿轮廓 |
-| `--perforation-line` | #b8c2b3 | #55504a | 虚线撕裂线与账目分栏虚线 |
+| `--perforation-line` | #b8c2b3 | #55504a | 大区块之间的撕裂线，以及图表的空槽 |
 | `--leader-line` | #c7cec0 | #55504a | 点线引导行（`LedgerRow`、足迹摘要、日历抽屉、路线指标） |
 | `--receipt-well` | = `--recap-well` (#f2f4ec) | = `--recap-well` (#272523) | 纸面内的下凹票井（`ReceiptSurface variant="well"`、图表槽、地图槽、累计条） |
 | `--receipt-cap-bg` / `--receipt-cap-border` | #f5c519 / #e1b617 | #1c1b19 / #3f3c38 | 票据顶头色带背景与底边线（浅色品牌黄，深色暖炭黑） |

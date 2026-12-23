@@ -31,6 +31,7 @@
   import AssistantMarkdown from './AssistantMarkdown.svelte';
   import AssistantBlocks from './AssistantBlocks.svelte';
   import ConversationActionMenu from './ConversationActionMenu.svelte';
+  import MoreMenu from '../MoreMenu.svelte';
 
   const view = useViewContext();
   const fetcher = view.fetch;
@@ -125,6 +126,11 @@
   let sidebarEl = $state<HTMLElement | undefined>();
   let historyDialog = $state<HTMLDialogElement | undefined>();
   let consentDialog = $state<HTMLDialogElement | undefined>();
+  let moreMenu = $state<ReturnType<typeof MoreMenu>>();
+  function openConsent() {
+    consentDialogOpen = true;
+    consentDialog?.showModal();
+  }
   let composerInput = $state<HTMLTextAreaElement | undefined>();
   let threadBottom = $state<HTMLDivElement | undefined>();
   let composerHeight = $state(0);
@@ -998,7 +1004,6 @@
     <aside bind:this={sidebarEl} class="history-sidebar" aria-label="历史会话">
       <div class="sidebar-header">
         <div class="heading-stack">
-          <p class="section-eyebrow" aria-hidden="true">HISTORY · 会话账簿</p>
           <h2>历史会话</h2>
         </div>
         <button
@@ -1018,7 +1023,6 @@
     <section class="chat-shell" aria-label="AI 跑步助手对话">
       <div class="chat-toolbar">
         <div class="heading-stack chat-heading">
-          <p class="section-eyebrow" aria-hidden="true">CONVERSATION · 当前会话</p>
           <h2 class="chat-title">{activeConversation?.title || '新会话'}</h2>
           <p class="quota-line" data-testid="ai-quota-pill">
             今日剩余 {context.quota.remaining_messages_today}/{context.quota.daily_message_limit} 次 · 额度 {formatTokens(
@@ -1056,18 +1060,26 @@
           >
             新建会话
           </button>
-          <a class="button-secondary button-compact" href={view.href('/ai/memory')} data-testid="ai-memory-link">记忆</a
+          <a class="button-secondary button-compact wide-action" href={view.href('/ai/memory')} data-testid="ai-memory-link">记忆</a
           >
           <button
             type="button"
-            class="button-secondary button-compact consent-btn"
-            onclick={() => {
-              consentDialogOpen = true;
-              consentDialog?.showModal();
-            }}
+            class="button-secondary button-compact consent-btn wide-action"
+            onclick={openConsent}
           >
             隐私与同意
           </button>
+          <MoreMenu bind:this={moreMenu} class="phone-more">
+            <a class="rn-menu-option" href={view.href('/ai/memory')}>记忆</a>
+            <button
+              type="button"
+              class="rn-menu-option"
+              onclick={() => {
+                moreMenu?.close();
+                openConsent();
+              }}>隐私与同意</button
+            >
+          </MoreMenu>
         </div>
       </div>
 
@@ -1451,14 +1463,6 @@
   .assistant-layout.sidebar-collapsed .history-sidebar {
     display: none;
   }
-  .section-eyebrow {
-    margin: 0;
-    color: var(--primary);
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    font-weight: var(--weight-bold);
-    letter-spacing: var(--tracking-caps);
-  }
   .heading-stack {
     display: grid;
     gap: var(--space-1);
@@ -1469,7 +1473,7 @@
     gap: var(--space-3);
     min-width: 0;
     padding-right: var(--space-6);
-    border-right: 1px dashed var(--leader-line);
+    border-right: 1px solid var(--border);
     max-height: calc(100dvh - 8rem);
     overflow-y: auto;
     position: sticky;
@@ -1481,7 +1485,7 @@
     justify-content: space-between;
     gap: var(--space-2);
     padding-bottom: var(--space-3);
-    border-bottom: 2px solid var(--rule);
+    border-bottom: 1px solid var(--border);
   }
   .sidebar-header h2,
   .chat-title {
@@ -1604,7 +1608,7 @@
     display: flex;
     justify-content: center;
     padding-bottom: var(--space-3);
-    border-bottom: 1px dashed var(--leader-line);
+    border-bottom: 1px solid var(--border);
   }
 
   .chat-shell {
@@ -1620,7 +1624,7 @@
     justify-content: space-between;
     gap: var(--space-3);
     padding-bottom: var(--space-3);
-    border-bottom: 2px solid var(--rule);
+    border-bottom: 1px solid var(--border);
   }
   .chat-heading {
     flex: 1 1 14rem;
@@ -1647,7 +1651,8 @@
     max-width: 100%;
   }
   .mobile-history-btn,
-  .mobile-new-btn {
+  .mobile-new-btn,
+  .toolbar-actions :global(.phone-more) {
     display: none;
   }
   .unavailable-banner {
@@ -1712,7 +1717,7 @@
     text-align: left;
     padding: var(--space-3) var(--space-2);
     border: 0;
-    border-bottom: 1px dashed var(--leader-line);
+    border-bottom: 1px solid var(--border);
     border-radius: 0;
     background: transparent;
     color: var(--foreground);
@@ -1794,7 +1799,7 @@
     gap: var(--space-3);
     min-width: 0;
     padding-left: var(--space-4);
-    border-left: 1px dashed var(--leader-line);
+    border-left: 1px solid var(--border);
   }
   .progress-strip {
     display: grid;
@@ -1895,7 +1900,7 @@
     gap: var(--space-2);
     padding-top: var(--space-3);
     padding-bottom: var(--space-2);
-    border-top: 2px solid var(--rule);
+    border-top: 1px solid var(--border);
     background: var(--paper);
   }
   .composer.docked {
@@ -2000,6 +2005,12 @@
     }
   }
   @media (max-width: 639px) {
+    .wide-action {
+      display: none;
+    }
+    .toolbar-actions :global(.phone-more) {
+      display: inline-flex;
+    }
     .prompt-grid {
       grid-template-columns: minmax(0, 1fr);
     }

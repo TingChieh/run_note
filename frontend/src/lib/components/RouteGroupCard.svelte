@@ -128,7 +128,7 @@
     list-style: none;
     margin: var(--space-1) 0 0;
     padding: var(--space-2) 0 0;
-    border-top: 1px dashed var(--perforation-line);
+    border-top: 1px solid var(--border);
     min-width: 0;
   }
   @media (forced-colors: active) {

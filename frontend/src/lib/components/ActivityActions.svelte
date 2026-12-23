@@ -136,7 +136,7 @@
 {#if editing}
   <div class="edit-panel-wrap">
     <ReceiptSurface variant="well" class="edit-well">
-      <ReceiptSection code="EDIT RECORD" title="编辑跑步记录" ariaLabel="管理跑步记录" {busy}>
+      <ReceiptSection title="编辑跑步记录" ariaLabel="管理跑步记录" {busy}>
         <ActivityEditor
           {activity}
           initialFocus={focusField}

@@ -2840,13 +2840,7 @@
     padding-block: clamp(1rem, 1.6vw, 1.375rem);
     border-radius: var(--radius-header);
   }
-  /* Primary sections (the year's milestone, trend, geography) open with a 2px ink rule; secondary groups
-     (goals, records, calendar, browsing) with a 1px hairline, so the page does not give every block equal weight. */
-  .section-rule {
-    min-width: 0;
-    padding-top: var(--space-4);
-    border-top: 2px solid var(--rule);
-  }
+  /* Sections are separated by the sheet's perforation (PerforatedDivider); groups inside a section open with this hairline. */
   .section-hairline {
     min-width: 0;
     padding-top: var(--space-4);
@@ -3132,6 +3126,16 @@
   .sport-theme :is(.receipt-dashboard, .receipt-activities, .receipt-footprints, .receipt-exploration, .receipt-records, .receipt-settings, .receipt-routes, .receipt-route-detail, .receipt-record, .receipt-together, .receipt-ai, .receipt-wellbeing, .receipt-admin, .receipt-privacy, .receipt-guide) .page-header :is(.page-meta, .page-description) {
     color: var(--receipt-cap-muted);
   }
+  /* Phones: the yellow cap keeps its colour but takes less of the first screen. */
+  @media (max-width: 639px) {
+    .sport-theme .editorial-page .page-header {
+      gap: var(--space-2) var(--space-3);
+      padding-block: 0.625rem;
+    }
+    .page-header .page-meta {
+      margin-top: 0;
+    }
+  }
   .sport-theme .receipt-settings .page-header {
     --header-ink: var(--receipt-cap-ink);
     --header-ink-muted: var(--receipt-cap-muted);
@@ -3333,10 +3337,6 @@
     padding-block: var(--space-6);
     border-top: 1px solid var(--border);
     min-width: 0;
-  }
-  .settings-editorial-group.section-rule {
-    padding-top: var(--space-6);
-    border-top: 2px solid var(--rule);
   }
   .settings-editorial-lead {
     display: grid;

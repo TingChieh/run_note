@@ -142,7 +142,6 @@
 
 <div class="terrain-head">
   <div>
-    <p class="chapter-num">02 · RHYTHM TERRAIN</p>
     <h2 id="recap-distribution">里程地形与累计轨迹</h2>
   </div>
   <p class="chart-note">
@@ -390,14 +389,6 @@
     justify-content: space-between;
     gap: var(--space-2) var(--space-4);
     margin-bottom: var(--space-3);
-  }
-  .chapter-num {
-    margin: 0 0 var(--space-1);
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    font-weight: var(--weight-bold);
-    letter-spacing: var(--tracking-caps);
-    color: var(--primary);
   }
   h2 {
     margin: 0;

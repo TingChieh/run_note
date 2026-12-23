@@ -40,7 +40,7 @@
     {/snippet}
 
     <div class="privacy-stack">
-      <section class="section-rule privacy-section" aria-labelledby="privacy-overview-title">
+      <section class="privacy-section" aria-labelledby="privacy-overview-title">
         <div class="privacy-section-head">
           <h2 id="privacy-overview-title">基本信息与联系方式</h2>
           <Stamp variant="badge" tone="muted" value={`生效日期：${EFFECTIVE_DATE}`} />
@@ -474,7 +474,7 @@
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-2);
     padding-top: var(--space-3);
-    border-top: 1px dashed var(--perforation-line);
+    border-top: 1px solid var(--border);
     min-width: 0;
     scroll-margin-top: calc(var(--top-navigation-height) + var(--top-navigation-offset) + var(--space-4));
   }

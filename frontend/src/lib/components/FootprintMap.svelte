@@ -1522,7 +1522,7 @@
   }
   /* Receipt-first archive styling for /footprints and /together (appearance="sheet" callers stay unchanged). */
   .receipt .city-buttons {
-    border-left: 1px dashed var(--perforation-line);
+    border-left: 1px solid var(--border);
   }
   .receipt .city-panel {
     padding: var(--space-3);
@@ -1553,7 +1553,7 @@
   }
   .receipt .record-list,
   .receipt .heat-data {
-    border-top: 1px dashed var(--perforation-line);
+    border-top: 1px solid var(--border);
     padding-top: var(--space-3);
   }
   .receipt .record-list ul {

@@ -952,7 +952,7 @@ test('Receipt-first sheet primitives, desk/paper contrast, zero body glass, extr
     await expect(receipt.locator('.binder-holes')).toBeVisible();
     await expect(receipt.locator('.serrated-edge')).toBeVisible();
     await expect(receipt.locator('.perforated-divider.is-notched').first()).toBeVisible();
-    await expect(page.getByTestId('recap-colophon')).toContainText('ANNUAL RECAP · 2025');
+    await expect(page.getByTestId('recap-colophon')).toContainText('2025 年跑步回顾');
 
     const surfaces = await page.evaluate(() => {
       const shell = document.querySelector('.sport-theme.app-shell');

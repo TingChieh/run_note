@@ -174,7 +174,7 @@
   h2 {
     margin: 0;
     padding-bottom: var(--space-2);
-    border-bottom: 2px solid var(--rule);
+    border-bottom: 1px solid var(--border);
     font-size: var(--text-section);
     font-weight: var(--weight-semibold);
     line-height: var(--line-height-heading);

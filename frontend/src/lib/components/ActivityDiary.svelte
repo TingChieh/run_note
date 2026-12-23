@@ -169,7 +169,6 @@
 <section class="diary section-hairline" aria-labelledby={heading} aria-busy={busy}>
   <header class="diary-head">
     <div class="min-w-0">
-      <p class="diary-eyebrow" aria-hidden="true">RUNNING DIARY</p>
       <h2 id={heading}>跑步日记</h2>
     </div>
     {#if loaded && !editing && !confirming}
@@ -330,15 +329,6 @@
     align-items: flex-end;
     justify-content: space-between;
     gap: var(--space-2) var(--space-4);
-  }
-  .diary-eyebrow {
-    margin: 0 0 var(--space-1);
-    color: var(--primary);
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    font-weight: var(--weight-bold);
-    letter-spacing: var(--tracking-caps);
-    line-height: var(--line-height-solid);
   }
   h2 {
     font-size: var(--text-section);

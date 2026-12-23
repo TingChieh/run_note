@@ -321,20 +321,25 @@ test('goal editors replace the target in place without growing cards and Escape 
     ]) {
       const card = goals.locator('.goal-card').filter({ has: page.getByRole('heading', { name: title, exact: true }) });
       const before = (await card.boundingBox())!;
-      const valueBefore = (await card.locator('.goal-value').boundingBox())!;
+      const valueBefore = await card.locator('.goal-value').boundingBox();
       await card.getByRole('button', { name: `设置${title}`, exact: true }).click();
       const input = card.getByLabel(`${title}距离（km）`, { exact: true });
       await expect(input).toBeFocused();
       await input.fill('100000');
       expect((await card.boundingBox())!.height).toBeCloseTo(before.height, 0);
       // Sample both rectangles in one frame; focus/scroll anchoring can move the viewport.
-      const { inputBox, valueNow } = await input.evaluate((element) => ({
-        inputBox: element.getBoundingClientRect().toJSON(),
-        valueNow: element.closest('.goal-value')!.getBoundingClientRect().toJSON(),
-      }));
+      // Phones lay the figure and target out on the row's own grid (.goal-value has no box there), so the row bounds the field.
+      const phone = width < 640;
+      const { inputBox, valueNow } = await input.evaluate(
+        (element, host) => ({
+          inputBox: element.getBoundingClientRect().toJSON(),
+          valueNow: element.closest(host)!.getBoundingClientRect().toJSON(),
+        }),
+        phone ? '.goal-card' : '.goal-value',
+      );
       expect(inputBox.y).toBeGreaterThanOrEqual(valueNow.y - 1);
       expect(inputBox.y + inputBox.height).toBeLessThanOrEqual(valueNow.y + valueNow.height + 1);
-      expect(valueNow.height).toBeCloseTo(valueBefore.height, 0);
+      if (!phone) expect(valueNow.height).toBeCloseTo(valueBefore!.height, 0);
       if (width === 1440 || width === 390) {
         await input.press('Tab');
         await card.screenshot({ path: `test-results/inline-${period}-${width}.png` });

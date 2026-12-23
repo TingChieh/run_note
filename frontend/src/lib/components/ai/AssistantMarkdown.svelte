@@ -146,8 +146,8 @@
     max-width: 100%;
     overflow-x: auto;
     padding: var(--space-3) var(--space-4);
-    border-top: 1px dashed var(--leader-line);
-    border-bottom: 1px dashed var(--leader-line);
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
     border-radius: 0;
     background: var(--receipt-well);
     font-size: var(--text-small);
@@ -166,7 +166,7 @@
   .md-table-wrap {
     max-width: 100%;
     overflow-x: auto;
-    border-top: 2px solid var(--rule);
+    border-top: 1px solid var(--border);
     border-radius: 0;
   }
   .md-table-wrap table {
@@ -196,7 +196,7 @@
   }
   .md-hr {
     border: 0;
-    border-top: 1px dashed var(--leader-line);
+    border-top: 1px solid var(--border);
     margin: var(--space-1) 0;
   }
   @media (forced-colors: active) {

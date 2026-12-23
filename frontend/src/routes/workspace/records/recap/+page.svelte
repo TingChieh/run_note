@@ -6,6 +6,7 @@
   import { redirectToLogin } from '#lib/api/auth.ts';
   import {
     currentMonthValue,
+    formatPeriodTitle,
     formatReportRange,
     readPeriodReport,
     shiftMonthValue,
@@ -31,7 +32,6 @@
     monthDay,
     recapCoverage,
     recapHref,
-    recapIssueTag,
     recapMetrics,
     recapSelection,
     recapTitle,
@@ -299,8 +299,8 @@
     <div class="receipt-colophon" data-testid="recap-colophon">
       <PerforatedDivider variant="plain" class="colophon-rule" />
       <div class="colophon-meta">
-        <span>{recapIssueTag(report)}</span>
-        <span>{report.activity_count.toLocaleString('zh-CN')} RUNS · {exactDistanceText} KM</span>
+        <span>{recapTitle(report)}</span>
+        <span>{report.activity_count.toLocaleString('zh-CN')} 次 · {exactDistanceText} km</span>
       </div>
     </div>
   {/if}
@@ -429,7 +429,7 @@
         {#snippet header()}
           {#if report}
             <div class="receipt-header recap-cap">
-              <span>{recapIssueTag(report)}</span>
+              <span>{formatPeriodTitle(report.period, report.year, report.month)}</span>
               <span class="receipt-header-meta">{formatReportRange(report)}</span>
             </div>
           {/if}
@@ -458,7 +458,7 @@
             {#snippet header()}
               {#if report}
                 <div class="receipt-header recap-cap">
-                  <span>{recapIssueTag(report)}</span>
+                  <span>{formatPeriodTitle(report.period, report.year, report.month)}</span>
                   <span class="receipt-header-meta">
                     <span>{formatReportRange(report)}</span>
                     <Stamp
@@ -472,13 +472,7 @@
               {/if}
             {/snippet}
 
-            <ReceiptSection
-              chapter="01"
-              code={report.period === 'year' ? 'ANNUAL LEDGER' : 'MONTHLY LEDGER'}
-              title="总里程"
-              headingId="recap-total"
-              meta={distribution?.derived.activeRatioText}
-            >
+            <ReceiptSection title="总里程" headingId="recap-total" meta={distribution?.derived.activeRatioText}>
               <p class="giant-distance">
                 <strong>{heroDistanceText}</strong>
                 <span class="figure-unit giant-unit">km</span>
@@ -519,7 +513,6 @@
 
               <!-- Punch-Card Rhythm inside Receipt Well -->
               <ReceiptSection
-                code="PUNCH-CARD RHYTHM"
                 title={distribution.period === 'year' ? '逐月节律' : '逐周节律'}
                 headingId="recap-punch-title"
                 meta={distribution.max > 0 && distribution.derived.peakLabelCompact
@@ -594,7 +587,6 @@
                 <ReceiptSurface variant="well" class="story-entry-well">
                   <section class="story-entry" aria-label="跑步年度故事入口" data-testid="recap-story-entry">
                     <div class="story-entry-head">
-                      <p class="story-entry-kicker">ANNUAL STORY</p>
                       <h2>{distribution.year} 跑步年度故事</h2>
                     </div>
                     <p class="story-entry-meta">
@@ -989,14 +981,6 @@
   .story-entry-head {
     display: grid;
     gap: var(--space-1);
-  }
-  .story-entry-kicker {
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    font-weight: var(--weight-bold);
-    letter-spacing: var(--tracking-caps);
-    color: var(--primary);
-    line-height: var(--line-height-solid);
   }
   .story-entry h2 {
     font-size: var(--text-section);

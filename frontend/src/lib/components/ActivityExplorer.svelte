@@ -315,7 +315,6 @@
 <section class="activity-explorer" aria-label="运动足迹">
   <div class="explorer-heading">
     <div>
-      <p class="explorer-kicker">06 · ROUTE ARCHIVE</p>
       <h2>运动足迹</h2>
     </div>
     <div class="explorer-filters">
@@ -493,15 +492,6 @@
 <style>
   .activity-explorer {
     --route-map-height: clamp(14rem, 34svh, 22rem);
-  }
-  .explorer-kicker {
-    margin: 0 0 var(--space-1);
-    color: var(--primary);
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    font-weight: var(--weight-bold);
-    letter-spacing: var(--tracking-caps);
-    line-height: var(--line-height-solid);
   }
   .explorer-heading,
   .selected-heading,

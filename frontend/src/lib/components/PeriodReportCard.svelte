@@ -186,7 +186,6 @@
 >
   <div class="section-head report-head">
     <div>
-      <p class="eyebrow">PERIOD REPORT · 按月或按年</p>
       <h2 id={`${uid}-title`}>月度与年度报告</h2>
     </div>
     <div class="underline-tabs period-switch" role="group" aria-label="报告周期" data-testid="period-report-mode">
@@ -373,15 +372,6 @@
   .report-head {
     align-items: flex-end;
   }
-  .eyebrow {
-    margin-bottom: var(--space-1);
-    color: var(--primary);
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    font-weight: var(--weight-bold);
-    letter-spacing: var(--tracking-caps);
-    line-height: var(--line-height-solid);
-  }
   h2 {
     font-size: var(--text-section);
     font-weight: var(--weight-semibold);
@@ -495,7 +485,7 @@
     padding-right: 0;
   }
   .metric-cell + .metric-cell {
-    border-left: 1px dashed var(--perforation-line);
+    border-left: 1px solid var(--border);
   }
   .metric-cell dt {
     color: var(--muted-foreground);
@@ -538,7 +528,7 @@
     }
     .metric-cell:nth-child(n + 3) {
       padding-top: var(--space-4);
-      border-top: 1px dashed var(--perforation-line);
+      border-top: 1px solid var(--border);
     }
   }
   @container (max-width: 30rem) {
@@ -555,7 +545,7 @@
     .metric-cell + .metric-cell {
       padding-top: var(--space-4);
       margin-top: var(--space-4);
-      border-top: 1px dashed var(--perforation-line);
+      border-top: 1px solid var(--border);
     }
     .picker-group {
       width: 100%;

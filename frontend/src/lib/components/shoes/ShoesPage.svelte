@@ -419,7 +419,7 @@
           {/if}
           {#if freshShoe}
             {@const record = freshShoe}
-            <div class="detail-card section-rule">
+            <div class="detail-card section-hairline">
               <header class="flex items-start justify-between gap-3">
                 <div class="min-w-0">
                   <div class="detail-title-row">
@@ -632,7 +632,7 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--space-2);
-    border-top: 2px solid var(--rule);
+    border-top: 1px solid var(--border);
     border-bottom: 1px solid var(--border);
   }
   .filter-row .underline-tabs {
@@ -718,7 +718,7 @@
   .breakdown {
     display: grid;
     gap: 0;
-    border-top: 1px dashed var(--perforation-line);
+    border-top: 1px solid var(--border);
     margin-top: var(--space-2);
     padding-top: var(--space-2);
   }

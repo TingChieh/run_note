@@ -307,7 +307,7 @@ test('home: week-punch stays independent of browsed year, handles cross-year/mis
     const domOrder = await page
       .locator('.goal-overview .goal-card')
       .evaluateAll((cards) => cards.map((card) => card.getAttribute('data-period')));
-    expect(domOrder, `${label}: DOM order`).toEqual(['week', 'streak', 'month', 'year']);
+    expect(domOrder, `${label}: DOM order`).toEqual(['week', 'month', 'year', 'streak']);
 
     const audit = await page.locator('.goal-overview').evaluate((root) => {
       const ids = [...root.querySelectorAll('[id]')].map((el) => el.id);
@@ -329,9 +329,9 @@ test('home: week-punch stays independent of browsed year, handles cross-year/mis
     const streakBox = (await page.locator('.goal-card[data-period="streak"]').boundingBox())!;
     const monthBox = (await page.locator('.goal-card[data-period="month"]').boundingBox())!;
     const yearBox = (await page.locator('.goal-card[data-period="year"]').boundingBox())!;
-    expect(weekBox.y, `${label}: week above streak`).toBeLessThan(streakBox.y);
-    expect(streakBox.y, `${label}: streak above month`).toBeLessThan(monthBox.y);
+    expect(weekBox.y, `${label}: week above month`).toBeLessThan(monthBox.y);
     expect(monthBox.y, `${label}: month above year`).toBeLessThan(yearBox.y);
+    expect(yearBox.y, `${label}: year above streak`).toBeLessThan(streakBox.y);
 
     const weekEdit = page.locator('#overview-edit-week');
     const monthEdit = page.locator('#overview-edit-month');
@@ -345,7 +345,7 @@ test('home: week-punch stays independent of browsed year, handles cross-year/mis
     await expect(yearEdit, `${label}: Tab moves month -> year`).toBeFocused();
   }
 
-  // 390x844: Week -> Streak -> Month -> Year in DOM, visual geometry, and keyboard Tab order.
+  // 390x844: Week -> Month -> Year -> Streak in DOM, visual geometry, and keyboard Tab order.
   await assertCompactGoalOrder('home-390');
 
   // Proportional blocks on Mon (3.9km -> 5) & Wed (2.8km -> 4).
@@ -917,7 +917,7 @@ test('share: StoryShareDialog keeps #168 styles, readable contrast without white
   ] as const) {
     await page.setViewportSize({ width: w, height: h });
     await page.goto('/workspace/records/story?year=2025');
-    await expect(page.getByTestId('story-poster-dock')).toHaveClass(/section-rule/);
+    await expect(page.getByTestId('story-poster-dock')).toHaveClass(/section-hairline/);
 
     for (const theme of ['light', 'dark'] as const) {
       await setTheme(page, theme);
