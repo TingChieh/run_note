@@ -412,7 +412,9 @@ def test_hc_activity_fill_never_leaks_to_showcase_sharing_together_or_ai(
     clients, keep_sync_enabled_after_fill
 ):
     client, anon_client, _, app = clients
+    # Both apps share the clock: share links last 30 days and the anonymous side opens them.
     app.state.clock = lambda: datetime(2026, 11, 23, 12, 0, tzinfo=UTC)
+    anon_client.app.state.clock = app.state.clock
     owner_id = UUID(register(client))
 
     # Make user the site owner on both app instances, with public profile, showcase, and together.
