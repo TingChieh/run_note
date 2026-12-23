@@ -158,7 +158,7 @@
     >
   {:else}<div class="thumbnail-empty">
       <span aria-hidden="true">{activity.has_route ? '↗' : '◷'}</span>
-      <p>{loading ? '正在描绘足迹…' : error || '没有路线'}</p>
+      <p>{loading ? (compact ? '加载中…' : '正在描绘足迹…') : error || '没有路线'}</p>
     </div>{/if}
 </div>
 

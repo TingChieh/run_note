@@ -5,6 +5,7 @@
   import { readSession, redirectToLogin } from '#lib/api/auth.ts';
   import { HealthSyncError, readHealthSyncSettings } from '#lib/api/health-sync.ts';
   import { formatReceiptDate, formatReceiptTimeRange, splitFigure } from '#lib/api/activity-splits.ts';
+  import GuideLink from '#lib/components/GuideLink.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import ReceiptSurface from '#lib/components/ReceiptSurface.svelte';
   import PerforatedDivider from '#lib/components/PerforatedDivider.svelte';
@@ -3561,21 +3562,7 @@
             </ul>
           {/if}
 
-          <details class="block-details mt-3">
-            <summary>后台定位、隐私与指标说明</summary>
-            <p>
-              实时显示的距离与运动段用时仅供跑步过程参考；上传后由服务端 PostGIS GPX
-              管线权威计算里程、总用时（按首尾轨迹点间隔计算，包含暂停时长）与平均配速（里程不跨越暂停断点）。
-            </p>
-            <p>
-              每次记录生成唯一幂等键（Idempotency-Key）并与当前账号绑定，断网或瞬时失败后按退避计时自动重试，服务端去重且校验账号一致，不会产生重复或错归活动。
-            </p>
-            <p>
-              Android
-              端仅在主动记录且授予精确位置权限时运行位置前台服务（锁屏通知隐藏具体里程/时长），不申请后台常驻定位权限；上传活动默认标记为
-              private，若当前站点/账号启用了完整展示模式则会自动进入公开展示；退出登录或切换账号会自动中止在途上传并清理本机未上传轨迹。
-            </p>
-          </details>
+          <GuideLink section="recording" />
         </section>
       </div>
     </ReceiptSurface>
@@ -4348,17 +4335,6 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-2);
-  }
-  .block-details > summary {
-    min-height: 2.75rem;
-    padding-block: var(--space-2);
-    cursor: pointer;
-    font-size: var(--text-small);
-    font-weight: var(--weight-semibold);
-  }
-  .block-details > summary:focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: 2px;
   }
 
   .receipt-colophon {

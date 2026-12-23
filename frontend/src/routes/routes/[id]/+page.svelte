@@ -102,13 +102,10 @@
   >
     {#snippet header()}
       <PageHeader
+        back={{ href: view.href('/routes'), label: '常跑路线' }}
         title={data ? `约 ${formatDistance(data.median_distance_m)} 路线` : '常跑路线'}
         meta={data ? `${data.first_date} – ${data.last_date} · 共 ${data.run_count} 次` : undefined}
-      >
-        {#snippet actions()}
-          <a class="button-secondary" href={view.href('/routes')}>返回常跑路线</a>
-        {/snippet}
-      </PageHeader>
+      />
     {/snippet}
 
     <div class="detail">
@@ -276,13 +273,6 @@
   .route-panel {
     min-width: 0;
     --route-map-height: 30rem;
-  }
-  .route-panel :global(.route-privacy-details > summary) {
-    display: list-item;
-    box-sizing: border-box;
-    min-height: 2.75rem;
-    padding-block: var(--space-3);
-    cursor: pointer;
   }
   .section-eyebrow {
     margin: 0 0 var(--space-1);

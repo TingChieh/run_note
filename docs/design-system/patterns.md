@@ -13,10 +13,10 @@
 3. **03A · PUNCH-CARD RHYTHM & 03B · FOOTPRINT ATLAS**：≥1024px 7:5 并排；左列 `PunchChart`（月/周打卡分格柱状图 + 配速倒置折线 + `<details>` 数据表），右列 `ProvinceMap appearance="receipt"`（下凹地图票井、保留 `[data-glass-overlay]` 地图控件、点线引导焦点行）。
 4. **04 · ACTIVITY CALENDAR**：`CalendarGrid` 置于 `ReceiptSurface variant="well"` 内（<768px 隐藏），选中日期展开点线引导活动抽屉。
 5. **05 · VERIFIED RECORDS · 全部历史**：`RecordsBannerLoader appearance="receipt"`（5K / 10K / 累计三栏，印章标签 + 虚线分栏）。
-6. **06 · ROUTE ARCHIVE**：`ActivityExplorer`（地图路线框内锚定 `[data-glass-overlay]` 上/下一条箭头 + 右侧点线引导 7 项指标 + 底部横滑迷你票根记录条）。
-7. **页尾落款与锯齿底边**：`<details>` 统计口径与数据质量 + 由真实月/日数据驱动的 36 条 `mileage-fingerprint` 里程条码 + 18×10px 锯齿撕裂底边。
+6. **06 · ROUTE ARCHIVE**：`ActivityExplorer`（地图路线框内锚定 `[data-glass-overlay]` 上/下一条箭头 + 右侧点线引导 7 项指标 + 底部横滑迷你票根记录条，日期、标题、分类各占一行、超出省略，全部等高）。
+7. **页尾落款与锯齿底边**：`<details>` 数据覆盖 + `GuideLink` + 由真实月/日数据驱动的 36 条 `mileage-fingerprint` 里程条码 + 18×10px 锯齿撕裂底边。
 
-液态玻璃严格限定在桌面悬浮顶部条、手机底部标签栏、弹层菜单与地图浮层控件（`[data-glass-overlay]`）；票据纸面正文不使用液态玻璃。每区独立 loading/error/retry，保留已成功内容与预留高度（加载占位保持可见弱化形态，数据到达不跳动）；年份只影响对应统计，不重置累计省份；保留 URL 选中项、缓存离线态与 401 清理跳转。
+液态玻璃严格限定在桌面与手机的悬浮顶部条、弹层菜单与地图浮层控件（`[data-glass-overlay]`）；票据纸面正文不使用液态玻璃。每区独立 loading/error/retry，保留已成功内容与预留高度（加载占位保持可见弱化形态，数据到达不跳动）；年份只影响对应统计，不重置累计省份；保留 URL 选中项、缓存离线态与 401 清理跳转。
 
 反例：把数据汇总做成圆角卡片网格仪表盘；把锯齿/缺口贴到每个小组件上；让玻璃与纸张在同一内容层级竞争；一个接口失败隐藏整页；筛选年份时丢失目标草稿；伪造无数据源的装饰指标。
 
@@ -46,7 +46,7 @@ busy 时防重复提交，失败保留草稿，字段错误与输入关联。写
 
 ## 5. 设置分组
 
-适用：账户资料、跑鞋、目标与隐私、站点与用户管理。参考 [settings](../../frontend/src/routes/settings/+page.svelte)、[shoes](../../frontend/src/routes/settings/shoes/+page.svelte)、[preferences](../../frontend/src/routes/settings/preferences/+page.svelte)、[site](../../frontend/src/routes/settings/site/+page.svelte)、[用户管理](../../frontend/src/routes/admin/users/+page.svelte)。结构：根布局渲染的 PageHeader（黄色页头，底部为下划线分区标签 `.underline-tabs.settings-tabs-sections`）→ 页面内容。
+适用：账户资料、跑鞋、目标与隐私、站点与用户管理。参考 [settings](../../frontend/src/routes/settings/+page.svelte)、[shoes](../../frontend/src/routes/settings/shoes/+page.svelte)、[preferences](../../frontend/src/routes/settings/preferences/+page.svelte)、[site](../../frontend/src/routes/settings/site/+page.svelte)、[用户管理](../../frontend/src/routes/admin/users/+page.svelte)。结构：根布局渲染的 PageHeader（黄色页头，不写页面说明，底部为下划线分区标签 `.underline-tabs.settings-tabs-sections`）→ 页面内容。用户管理在内容宽度不足 60rem 时不横向滚动表格：每个用户自成一块，依次是账号信息、四个带名称的开关、操作按钮。
 
 页面级模式/排序切换（`/footprints` 的地图模式、`/routes` 的排序、跑鞋与用户状态）采用 Editorial Receipt 下划线标签：`.underline-tabs` 容器（`role="group"`、中文 `aria-label`），子项为 `type="button"` + `aria-pressed`，当前项 600 + 2px `--rule` 下划线、≥44×44、不挂玻璃透镜，放在页面自己的 `PageHeader` 或标签栏内。`.settings-tabs` 玻璃分段仅保留在尚未迁移的局部控件（探索分区、身心健康、记录月视图、分享图版式），按钮版标签由 `liquid-glass.css` 的 `:where(:not(.settings-tabs > button))` 排除，增强器不可用时选中项回落为主色填充；表格工具栏内尚未迁移的列表筛选仍可用 `.compact-switch`。
 
@@ -70,7 +70,7 @@ busy 时防重复提交，失败保留草稿，字段错误与输入关联。写
 跑步记录页 [/activities](../../frontend/src/routes/activities/+page.svelte)：PageHeader（右侧是整段时间的“生成分享图”，没有视图切换）→ 标题行（“我的活动（N）”，右侧“导入轨迹”与“编辑”）→ 折叠的导入区（GPX/TCX 与 Mi Fitness，高度动画展开/收起，收起时 `inert` 且不可见但仍挂载，所以选好的文件不丢；记录为空、导入进行中或有结果提示时自动展开）→ 列表。桌面（≥1024px）是左右两栏：左栏固定 26rem 的 `ActivityTimeline`，右栏 `ActivityPreview`；选中项写进地址 `?id=`（`replaceState`），上下方向键换选中项，Ctrl/Cmd/中键点击照常打开详情页；窄屏只有时间线，点击进入详情页。见 [82](../82-activity-timeline-preview.md)。
 
 AI 记忆 [/ai/memory](../../frontend/src/lib/components/ai/AgentMemoryPage.svelte) 是操作页，入口是 AI 助手工具栏的“记忆”，导航高亮“AI 助手”。页面结构：
-- 外壳与 AI 助手页相同：根元素加 `receipt-ai`，`ReceiptSurface` 纸面以 `PageHeader` 作黄色票头，页脚一行说明两份文档的发送范围。`PageHeader` 只放“返回 AI 助手”。
+- 外壳与 AI 助手页相同：根元素加 `receipt-ai`，`ReceiptSurface` 纸面以 `PageHeader` 作黄色票头，页脚一行说明两份文档的发送范围。`PageHeader` 只有标题和上方的返回入口“‹ AI 助手”。
 - 每份文档一个 `settings-editorial-group wide-body`：左栏是标题、等宽文件名和版本/作者/时间，右栏是编辑区；第一份文档紧贴票头，不画分节线。
 - 编辑区是等宽原生 `textarea`，下面一行依次是字数、保存、放弃修改、导出和导入。
 - 修订历史放在 `<details>` 里，点开后按需加载。
@@ -80,7 +80,7 @@ AI 记忆 [/ai/memory](../../frontend/src/lib/components/ai/AgentMemoryPage.svel
 力量训练 [/activities/strength](../../frontend/src/lib/components/strength/StrengthPage.svelte) 是私人页面，公开展示中不出现。入口是跑步记录页头的“力量训练”按钮，进入后导航仍高亮“跑步记录”。各页结构：
 - **外壳**：三页都用 `StrengthSheet`，与跑步记录页相同：根元素加 `receipt-activities`（黄色票头与桌面底色），`ReceiptSurface` 纸面带打孔与锯齿底边，页脚落款左写“力量训练档案”，右写次数或“仅本人可见”。单次训练的录入/编辑与详情用 `narrow`：纸面最宽 46rem、在桌面上居中，像一张小票；列表仍占满内容宽度。
 - **列表**：`PageHeader`（`meta` 写本月的次数、组数和训练量）作票头 → “训练记录（N）”标题与其下发丝线 → 发丝线分隔的账簿行，每行依次是日期、标题与动作名、组数与训练量。
-- **详情**：按动作分节，每组是一条点线分隔的等宽行，写法如“45 kg × 12”，热身组弱化显示。新纪录用 `Stamp variant="badge"` 标出，指标口径放在 `<details>` 里。
+- **详情**：按动作分节，每组是一条点线分隔的等宽行，写法如“45 kg × 12”，热身组弱化显示。新纪录用 `Stamp variant="badge"` 标出，指标口径见 `/guide#strength`。
 - **录入与编辑**：一列写完，按保存后的记录顺序：模板 → 日期与标题 → 各动作 → 主观强度与备注 → 合计与保存。新建时最上方是训练模板按钮（`aria-pressed`，写模板名与“N 个动作 · M 组”，超过 6 个时先显示前 6 个并提供展开按钮），点一下按模板列出动作和计划组，全部未打勾；已有填写或打勾进度时再点模板会先弹原生 dialog 确认替换；模板列表加载完成前不占位闪烁，确认无模板后才写一行提示。日期用通用 `DatePicker`（传入账号/本机时区），与标题框同为 44px 高。动作之间只用发丝线分隔，不加卡片、编号或章节眉题。每个动作是动作名（原生 `datalist` 补全，右侧 × 删除）和组列表；组的列为组号、重量 kg、次数（或秒）、完成 ✓：数字输入框是无边框的浅色票井；未完成时显示虚线空圈、计划数值变浅，完成后显示主色实心圆和对勾，只有打勾的组保存（点击热区扩至 44×44px）；新建模式中新加的组、模板和“照上次”填入的组都是未打勾的计划，编辑已有训练时载入及新加的组默认已打勾。**数字可上下拖动调整**（`SetNumberField.svelte` + `scrub.ts`：每 14px 一档，重量 2.5 kg、次数 1、时长 5 秒；空格子从上一组的值起算；桌面鼠标在未聚焦时按住直接拖动，聚焦后正常定位光标与选字，悬停显示 `ns-resize`；触屏设 `touch-action: pan-y` 保留正常滚屏，停顿约 200ms 轻震后进入拖动微调，轻点仍进入输入；键盘 ↑/↓ 加减一档，数字框内回车结束当前输入，不提交整次训练）。拖动时当前值浮起成主色描边的卡片，±1、±2 两档作为不透明、逐层缩小变浅的卡片叠在上下，卡片叠层在拖动开始时从当前值背后展开、松手时收回，前卡带轻微回弹浮起，换档时每张卡的数字朝拖动方向滚入。打勾时 ✓ 弹一下并一笔画出对勾；加组、减组的行展开或收起；选模板后各动作错开 50ms 淡入（手动添加动作不延迟）。以上在减少动效时全部直接到位。组列表下是“+ 加一组”和多于一组时的“− 减一组”（删最后一组）。减组或删除动作涉及已完成组时，原生对话框显示动作名称和影响组数，取消后焦点返回原按钮。**组号兼作热身开关**（`aria-pressed`，开启时显示“热”）。已在动作库里的动作，名称下一行写“上次 11.20 · 45 kg × 12，50 kg × 10”（若上次全为热身组也展示热身记录，跨年带年份），组还都是空的时旁边有“照上次”（不带入旧 RPE）。主观强度（`EffortSlider.svelte`）照 Android 跑步机调速控件：两侧 − / + 圆钮（按下缩到 0.94），中间是透镜滑块（见 components.md“透镜滑块”）；按住时透镜胀开，把手上方的“7 · 很吃力”读数气泡随按压进度淡入放大（此时标题行读数淡出）。标题行右端是“7 / 10 · 很吃力”与“清除”（清除后焦点回到滑块），未选时写“未填写”、无填充（原生回退态同样变淡）、保留全部刻度点，不保存；从代码改值后派发 `change` 让玻璃层跟随。合计行在未全部打勾时写“已完成 X/Y 组”。校验失败时把焦点移到出错的字段（日期聚焦 `DatePicker` 的输入框，一组都没打勾时聚焦第一个 ✓）。
 - **模板**：详情页页头“存为模板”打开原生 dialog 填名称（默认训练标题按码点截断至 60 字，附已有模板名补全）；同名时先提示，再点“覆盖模板”。列表页底部“训练模板（N）”是发丝线行，点模板名直接带着 `?template=` 进入新建页，右侧“删除”确认后将焦点移至相邻项。
 
@@ -98,11 +98,11 @@ error 为 alert，其他状态 polite；文本与图形共同表意。缺失 `�
 
 ## 8. 桌面与移动适配
 
-适用：所有私人/公开页面。参考 [app.css](../../frontend/src/app.css)、[AppNavigation](../../frontend/src/lib/components/AppNavigation.svelte)。桌面（800px 起）为悬浮顶部条，800px 以下没有顶部条，页面从顶部安全区直接开始（第一屏是页头），导航只有底部标签栏 `今天 | 记录 | 开跑 | 探索 | 我的`，主题切换在“我的”页（未登录时在页脚）（见 [components](components.md) 的“手机底部标签栏”）；公开页面独立顶部导航。外壳模式见下。内容和栅格项 min-width:0，动作可换行，表格只在局部滚动。
+适用：所有私人/公开页面。参考 [app.css](../../frontend/src/app.css)、[AppNavigation](../../frontend/src/lib/components/AppNavigation.svelte)。桌面（800px 起）为悬浮顶部条，800px 以下是手机顶部条加菜单（见 [components](components.md) 的“手机顶部条与菜单”）；公开页面独立顶部导航。外壳模式见下。内容和栅格项 min-width:0，动作可换行，表格只在局部滚动。
 
 验证 320/390/768/1024/1440px、关键断点两侧与桌面低高度；长中文、长数值不溢出。保留 DOM 阅读顺序、skip link、Escape/焦点恢复及常用 44px 目标；密集日历按间距和适用例外评估。按容器查询的组件（如活动详情页的足迹卡片）不能仅看 viewport。
 
-外壳模式（私人页面）：整页是“顶部条 + 内容区”，没有左侧栏，内容区宽度只受 `--content-width` 与页面水平 padding 限制，`.content-column` 的 `padding-top: 5rem` 为顶部条留位，`navigation-progress` 整宽。顶部条从左到右是 Logo 加站点名、导航项、账户区；账户区顺序固定为**进度环 → 主题切换（图标）→ 头像菜单**（进度环弹层放跑量目标，头像菜单放姓名与模式、设置、退出登录）。三档：≥1360px 图标加文字，800–1359px 只有图标，入口达到 9 个时所有桌面宽度都是图标版（`data-dense`）；每个图标项必须保留 `title` 与 `aria-label`，页面名称由页头标题呈现。页面滚动到内容经过条的下方时条进入 floating 玻璃态，其余时候是不透明卡片（见 [components](components.md) 的“顶部导航与锚定弹层”）。<800px 顶部只有手机栏（Logo、主题切换），一级导航在底部标签栏；进度环不在手机外壳里（目标在今天页与“目标与隐私”），身心健康、AI 助手与退出登录在“我的”（账户总览）底部的“更多”分组，个人足迹/常跑路线/个人记录/一起跑步由“探索”的分区标签切换。需要固定在底部的操作栏用 `--bottom-chrome` 避让标签栏与安全区。新增页面不要自带导航或固定在顶部的第二条栏；需要悬浮提示或操作栏时避开 `--top-navigation-height` 加上下间距，并确认 floating 态下文字不被条遮住。页面切换动画：≥800px 左右滑，方向由顶部条顺序决定；手机标签切换使用默认淡入。
+外壳模式（私人页面）：整页是“顶部条 + 内容区”，没有左侧栏，内容区宽度只受 `--content-width` 与页面水平 padding 限制，`.content-column` 的 `padding-top: 5rem` 为顶部条留位，`navigation-progress` 整宽。顶部条从左到右是 Logo 加站点名、导航项、账户区；账户区顺序固定为**进度环 → 主题切换（图标）→ 头像菜单**（进度环弹层放跑量目标，头像菜单放姓名与模式、设置、退出登录）。三档：≥1360px 图标加文字，800–1359px 只有图标，入口达到 9 个时所有桌面宽度都是图标版（`data-dense`）；每个图标项必须保留 `title` 与 `aria-label`，页面名称由页头标题呈现。页面滚动到内容经过条的下方时条进入 floating 玻璃态，其余时候是不透明卡片（见 [components](components.md) 的“顶部导航与锚定弹层”）。<800px 是手机顶部条（品牌、主题切换、登录或菜单按钮），菜单里依次是开跑、导航列表、设置与退出登录；进度环不在手机外壳里（目标在数据汇总与“目标与隐私”）。需要固定在底部的操作栏用 `--bottom-chrome` 避让安全区。新增页面不要自带导航或固定在顶部的第二条栏；需要悬浮提示或操作栏时避开 `--top-navigation-height` 加上下间距，并确认 floating 态下文字不被条遮住。页面切换动画：淡入加 1.5rem 位移，320ms；≥800px 左右、<800px 上下，方向由导航顺序决定。
 
 滚动条：全站只有一套细滚动条（令牌 `--scrollbar-thumb`，见 [Tokens](tokens.md)），由 `app.css` 的 `@layer base` 统一提供，组件不要自己设置滚动条颜色或宽度；只有已有的内部横滑/滚轮控件（`.settings-tabs` 窄屏、`WellbeingReportTimeline` 月份翻页、`TimePicker` 滚轮）用 `scrollbar-width: none` 自行隐藏。内部滚动只在内容可能很长且容器高度确实要固定时才允许：数据表、地图/历史记录列表、批量导入失败清单、对话框与弹层（按视口限高）、固定尺寸的日详情面板。内容天然只有几条的列表（如“今天吃的药”）不设 `max-height` + `overflow` 做高度保护，让卡片随内容变高。不要把滚动容器当防御性上限；`overflow-y: auto` 会让 `overflow-x` 一并变成 auto，几像素的装饰溢出（液态玻璃按钮的玻璃层会超出按钮约 6px，最多 12px）就会冒出横向或纵向滚动条，需要让滚动容器自己留出内边距（用等量负外边距抵回）或约束宽度，而不是靠隐藏滚动条。需要横向滚动的表格与条带保留滚动，并用 `role="region"` 加中文 `aria-label`；不需要横向滚动的卡片及其所有祖先不得出现横向可滑动（触控板左右滑不能移动内容或带动页面）。
 

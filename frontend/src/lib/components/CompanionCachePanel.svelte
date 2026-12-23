@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import GuideLink from '#lib/components/GuideLink.svelte';
   import FeedbackState from '#lib/components/FeedbackState.svelte';
   import LedgerRow from '#lib/components/LedgerRow.svelte';
   import ReceiptSurface from '#lib/components/ReceiptSurface.svelte';
@@ -199,14 +200,7 @@
       <p class="block-hint" role="status" data-testid="cache-status-message">{statusMessage}</p>
     {/if}
 
-    <details class="block-details">
-      <summary>缓存安全与隔离说明</summary>
-      <p>
-        离线缓存仅保存只读展示所需的汇总、活动记录与足迹元数据；不会缓存明文令牌、Cookie、原始 GPX/TCX
-        文件、离线底图瓦片或私人身心健康日记。
-      </p>
-      <p>退出登录、会话失效（401）或切换账号时，系统会自动清空上一个账号的全部私有离线缓存。</p>
-    </details>
+    <GuideLink section="offline" label="缓存了哪些内容" />
   </div>
 </section>
 

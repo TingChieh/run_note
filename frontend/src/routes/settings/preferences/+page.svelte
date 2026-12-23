@@ -4,6 +4,7 @@
   import { invalidateAll } from '$app/navigation';
   import { pageTitle } from '#lib/site.ts';
   import { useViewContext } from '#lib/view-context.ts';
+  import GuideLink from '#lib/components/GuideLink.svelte';
   import FeedbackState from '#lib/components/FeedbackState.svelte';
   import PerforatedDivider from '#lib/components/PerforatedDivider.svelte';
   import ReceiptSurface from '#lib/components/ReceiptSurface.svelte';
@@ -448,15 +449,7 @@
               value={baseline.enabled ? '已开启' : '已关闭'}
             />
           </div>
-          <details class="block-details">
-            <summary>展示与隐私说明</summary>
-            <p>
-              开启完整展示后，个人展示页将展示全部记录和完整路线；这里的公开主页设置仅影响旧版摘要主页。私人备注和原始文件不公开。
-            </p>
-            <p>
-              关闭主页会立即关闭主页及其资料、统计、日历和列表接口。关闭主页不会撤销独立分享链接或单条公开记录；独立记录需到详情单独撤销链接或设为私人，已被他人保存的摘要无法收回。
-            </p>
-          </details>
+          <GuideLink section="visibility" label="各种展示方式公开什么" />
         </div>
 
         <div class="toggle-item">

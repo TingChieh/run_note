@@ -195,15 +195,6 @@
     font-size: var(--text-small);
     overflow-wrap: anywhere;
   }
-  .preceding summary {
-    min-height: 2.75rem;
-    padding-block: var(--space-3);
-    cursor: pointer;
-  }
-  .preceding summary:focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: 2px;
-  }
   .preceding ul {
     margin: 0 0 var(--space-3);
     padding: 0;

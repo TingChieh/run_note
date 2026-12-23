@@ -23,7 +23,7 @@
 | 项 | Android 做法 | Web 做法 | 理由 |
 | --- | --- | --- | --- |
 | 导航与返回 | Navigation Compose；系统返回 + **predictive back**（Android 14+ 返回预览动画） | 浏览器历史 / 返回链接 | 系统手势是 Android 用户的肌肉记忆 |
-| 底部导航 | M3 `NavigationBar`（≥48dp 项）；Medium/Expanded 宽度改 `NavigationRail` | 玻璃浮动标签栏 | 平台组件自带无障碍、窗口尺寸适配；玻璃浮动栏在 Android 上性能与可读性差 |
+| 底部导航 | M3 `NavigationBar`（≥48dp 项）；Medium/Expanded 宽度改 `NavigationRail` | 顶部条加菜单 | 平台组件自带无障碍、窗口尺寸适配；玻璃浮动栏在 Android 上性能与可读性差 |
 | 「开跑」入口 | 标签栏中间的强调项（或 FAB），点击进入全屏记录 | 中间动作链接 | 保持「拇指区唯一主入口」，形式用原生 |
 | 弹窗 / 底部抽屉 | M3 `AlertDialog`（确认）、`ModalBottomSheet`（选项、详情、海报设置）、全屏 Dialog（长流程） | 原生 `<dialog>`、Popover | 手机上底部抽屉更好够到；系统返回关闭 |
 | 菜单 | `DropdownMenu` | 玻璃弹出菜单 | 平台一致 |
@@ -33,7 +33,7 @@
 | 通知 / Widget | 记录中前台服务通知（必须）；Glance Widget 展示本周里程（可选） | 无 | 后台记录需要前台服务；Widget 是原生独有 |
 | 系统栏 / edge-to-edge | `enableEdgeToEdge()`；内容画到状态栏/导航栏下，用 WindowInsets 留白；状态栏图标深浅随主题 | `viewport-fit=cover` + `env(safe-area-*)` | Android 15 强制 edge-to-edge |
 | 触控目标 | ≥48dp | 44px | Material 无障碍下限 |
-| 键盘 / IME | `imePadding()`，`KeyboardOptions`（数字键盘、下一项/完成）；键盘弹出时底部导航隐藏 | `:has(:focus)` 隐藏标签栏 | 平台 IME 行为 |
+| 键盘 / IME | `imePadding()`，`KeyboardOptions`（数字键盘、下一项/完成）；键盘弹出时底部导航隐藏 | 无底部栏，不需要处理 | 平台 IME 行为 |
 | 地图 SDK 控件 | MapLibre Native Android；缩放用手势 + 可选按钮；定位按钮、图层按钮用 M3 `SmallFloatingActionButton` 或 IconButton（实底/半透明，不做 SVG 折射玻璃） | MapLibre GL JS + 玻璃控件 | 原生 SDK 的控件与手势 |
 | 图表交互 | 触摸拖动显示读数（`pointerInput`），长按锁定；无悬停态 | 悬停/聚焦读数条 | 触屏没有 hover |
 | 滚动 / 列表 | `LazyColumn`（`key` 稳定）、粘性月份头 `stickyHeader`、下拉刷新 `PullToRefreshBox` | 分页按钮 | 原生列表惯例；分页用无限加载 + limit/offset |
@@ -57,7 +57,7 @@
 | Web 组件 / 模式 | Compose 实现 | 关键 token | 行为差异 | 验收点 |
 | --- | --- | --- | --- | --- |
 | `AppNavigation` 顶部条（≥800） | 不移植；Expanded 宽度用 `NavigationRail` + 顶部 `TopAppBar` | `nav.active`、`nav.on-active`、`icon.size.nav` | 无玻璃浮动条 | 当前项可辨（颜色 + 字重），TalkBack 读出选中 |
-| `MobileTabBar` | M3 `NavigationBar` + 4 个 `NavigationBarItem` + 中间强调项 | `surface.default`、`nav.active`（indicator）、`brand.primary`（开跑） | 记录中隐藏；键盘弹出隐藏 | 每项 ≥48dp；开跑项永不是选中态 |
+| 底部导航（仅 App；Web 为 `.mobile-bar` 顶部条加菜单） | M3 `NavigationBar` + 4 个 `NavigationBarItem` + 中间强调项 | `surface.default`、`nav.active`（indicator）、`brand.primary`（开跑） | 记录中隐藏；键盘弹出隐藏 | 每项 ≥48dp；开跑项永不是选中态 |
 | 公开页头 | 不移植（App 只服务已登录账户；未登录只有登录页） | — | — | — |
 | `PageHeader` / 票头 | 自定义 `ReceiptCap` Composable（色带 + h1 + 等宽 meta + 动作）；滚动时折叠进 `TopAppBar` 标题 | `receipt.cap-*`、`typography.role.page-title`、`meta-mono`、`radius.header` | 动作超过 1 个时收进溢出菜单 | 色值与 Web 一致；h1 28sp/700；meta 等宽 |
 | `.underline-tabs` 视图切换 | M3 `SecondaryTabRow`（指示器 2dp、`border.rule` 色）或 `SingleChoiceSegmentedButtonRow` | `border.rule`、`text.muted`、`typography.role.label` | 可横滑 | 选中 600 + 下划线；≥48dp |

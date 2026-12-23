@@ -1109,18 +1109,6 @@
     font-size: var(--text-caption);
     color: var(--muted-foreground);
   }
-  .pace-details summary {
-    display: inline-block;
-    padding: var(--space-1) var(--space-2);
-    border-radius: var(--radius-pill);
-    color: var(--primary);
-    font-weight: var(--weight-medium);
-    cursor: pointer;
-  }
-  .pace-details summary:focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: 2px;
-  }
   .pace-body {
     display: grid;
     gap: var(--space-2);

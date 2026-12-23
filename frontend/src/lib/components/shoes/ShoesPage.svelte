@@ -2,6 +2,7 @@
   import { onMount, tick, untrack } from 'svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
+  import BackLink from '#lib/components/BackLink.svelte';
   import PageSkeleton from '#lib/components/PageSkeleton.svelte';
   import FeedbackState from '#lib/components/FeedbackState.svelte';
   import LedgerRow from '#lib/components/LedgerRow.svelte';
@@ -409,7 +410,7 @@
       {#if selected}
         <section class="detail min-w-0" aria-label="跑鞋详情" aria-busy={detailBusy}>
           {#if id}
-            <a class="detail-back button-secondary min-h-11" href={href(status)} onclick={backToList}>← 跑鞋列表</a>
+            <div class="detail-back"><BackLink href={href(status)} label="跑鞋列表" onclick={backToList} /></div>
           {/if}
           {#if detailError}
             <FeedbackState kind="error" title={detailError}>
@@ -514,7 +515,7 @@
                 {/if}
               </section>
               <details class="border-t border-border">
-                <summary class="cursor-pointer py-3 font-medium">跑鞋资料</summary>
+                <summary>跑鞋资料</summary>
                 <div class="shoe-meta-ledger">
                   <LedgerRow label="购入日期" value={record.purchased_on ?? '—'} />
                   {#if record.retired_on}

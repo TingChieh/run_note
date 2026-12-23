@@ -1034,12 +1034,6 @@
   .totals-line strong {
     color: var(--foreground);
   }
-  .block-details summary {
-    cursor: pointer;
-    color: var(--primary);
-    font-size: var(--text-small);
-    font-weight: var(--weight-medium);
-  }
   .mini-table-wrap {
     margin-top: var(--space-2);
     max-width: 100%;

@@ -152,7 +152,7 @@
   transform-origin: center;
   transition:
     background-color var(--transition-control),
-    transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    transform 180ms var(--ease-standard);
 }
 /* Round each half to match the outer capsule so hover fills and focus rings cannot leak square corners over WebGL/backdrop-filter layers. */
 .sport-theme .maplibregl-ctrl-group:has(> .maplibregl-ctrl-zoom-in) > button.maplibregl-ctrl-zoom-in {

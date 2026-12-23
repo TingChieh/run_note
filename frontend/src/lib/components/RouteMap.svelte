@@ -335,13 +335,6 @@
     </div>
   {:else if basemapStatus === 'loading'}<p role="status" class="mt-3 text-sm">正在加载底图…</p>{/if}
 {/if}
-<details class="route-privacy-details mt-3 text-sm text-muted-foreground">
-  <summary class="w-fit font-medium">地图与隐私说明</summary>
-  <p class="mt-2">
-    底图由 OpenFreeMap 提供，使用 OpenMapTiles 与 OpenStreetMap 数据；会请求样式、字体、图标和当前视口瓦片；完整 GPX
-    与轨迹点不会发送给底图服务，路径在本地绘制。不同轨迹段不会连线，起终点重合时两个标记分别显示。公共底图为尽力服务，可能暂不可用。
-  </p>
-</details>
 
 <style>
   .map-top-controls {
@@ -430,14 +423,6 @@
     cursor: pointer;
     white-space: nowrap;
     text-underline-offset: 0.2em;
-  }
-  .route-privacy-details > summary {
-    display: list-item;
-    box-sizing: border-box;
-    min-width: 2.75rem;
-    min-height: 2.75rem;
-    padding-block: var(--space-3);
-    cursor: pointer;
   }
   .spacious .route-map {
     height: 32.5rem;

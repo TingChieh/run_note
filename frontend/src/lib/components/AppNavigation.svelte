@@ -7,15 +7,15 @@
   import { afterNavigate } from '$app/navigation';
   import { page } from '$app/state';
   import { SITE_DEFAULTS, brandInitial } from '#lib/site.ts';
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import type { ShowcaseProfile } from '#lib/api/showcase.ts';
   import type { User } from '#lib/api/auth.ts';
   import RunningGoal from './RunningGoal.svelte';
   import ThemeToggle from './ThemeToggle.svelte';
   import AnchoredPanel from './AnchoredPanel.svelte';
   import GoalRing from './GoalRing.svelte';
-  import { attachFloatingGlass } from '#lib/styles/menu-glass.ts';
-  import { canSeeAssistant, canSeeWellbeing } from '#lib/navigation.ts';
+  import { attachFloatingGlass, PHONE_BAR_GLASS } from '#lib/styles/menu-glass.ts';
+  import { canSeeAssistant, canSeeWellbeing, recordHref } from '#lib/navigation.ts';
   let {
     pathname,
     user,
@@ -27,6 +27,7 @@
     onnav,
     sports = false,
     identityBlocked = false,
+    immersive = false,
   }: {
     pathname: string;
     user: User | null;
@@ -38,6 +39,8 @@
     onnav: (direction: 1 | -1) => void;
     sports?: boolean;
     identityBlocked?: boolean;
+    /** The live recorder: no phone bar, so nothing competes with pause and stop. */
+    immersive?: boolean;
   } = $props();
   const site = $derived(page.data.site ?? SITE_DEFAULTS);
   let logoFailed = $state(false);
@@ -51,7 +54,12 @@
     avatarFailed = false;
   });
   const context = $derived(viewContext(pathname, user?.is_admin === true));
-  let mobile = $state(false);
+  let open = $state(false),
+    mobile = $state(false);
+  let toggle = $state<HTMLButtonElement | undefined>(),
+    bar = $state<HTMLElement | undefined>(),
+    hidden = $state(false),
+    raised = $state(false);
   let accountMenu = $state<ReturnType<typeof AnchoredPanel>>();
   let sidebar = $state<HTMLElement | undefined>(),
     floating = $state(false);
@@ -92,10 +100,60 @@
       window.removeEventListener('resize', onResize);
     };
   });
-  // The bar keeps its glass attached (CSS turns backdrop-filter off until data-floating): building the wide lens map and filter on the first scrolled frame, and tearing them down at the top, stalled the start of every scroll.
+  // Both bars keep their glass attached (CSS turns backdrop-filter off until data-floating): building the wide lens map and filter on the first scrolled frame, and tearing them down at the top, stalled the start of every scroll.
   $effect(() => {
     if (mobile || !sidebar) return;
     return attachFloatingGlass(sidebar);
+  });
+  $effect(() => {
+    if (!mobile || !bar) return;
+    return attachFloatingGlass(bar, PHONE_BAR_GLASS);
+  });
+  // Phone bar: scrolling down tucks it away, scrolling back up a little brings it straight back (no need to reach the top of the page). It stays while the menu is open.
+  $effect(() => {
+    if (open) hidden = false;
+  });
+  $effect(() => {
+    if (!mobile || !bar) {
+      open = false;
+      hidden = false;
+      raised = false;
+      return;
+    }
+    let last = Math.max(0, window.scrollY),
+      direction = 0,
+      travelled = 0,
+      frame = 0;
+    const update = () => {
+      frame = 0;
+      const y = Math.max(0, window.scrollY),
+        delta = y - last;
+      last = y;
+      raised = y > 0;
+      if (open || y <= (bar?.offsetHeight ?? 0)) {
+        hidden = false;
+        direction = 0;
+        return;
+      }
+      if (delta === 0) return;
+      const next = delta > 0 ? 1 : -1;
+      if (next !== direction) {
+        direction = next;
+        travelled = 0;
+      }
+      travelled += Math.abs(delta);
+      if (direction > 0 && travelled >= 12) hidden = true;
+      else if (direction < 0 && travelled >= 4) hidden = false;
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    window.addEventListener('scroll', schedule, { passive: true });
+    untrack(update);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('scroll', schedule);
+    };
   });
   let goal = $state<{ progress: number | null; period: 'week' | 'month' | 'year'; loading: boolean }>({
     progress: null,
@@ -177,13 +235,32 @@
         : navigation.findIndex((entry) => active(view.href(entry.href)));
       if (currentIndex !== index) onnav(index > currentIndex ? 1 : -1);
     }
-    if (pathname === view.href(href) && plain) event.preventDefault();
+    open = false;
+    if (pathname === view.href(href) && plain) {
+      event.preventDefault();
+      if (mobile) toggle?.focus({ preventScroll: true });
+    }
   }
-  afterNavigate(() => {
+  afterNavigate(({ type }) => {
+    const root = document.documentElement;
+    // app.html keeps a tap on the menu button that came before this component could handle it.
+    open = type === 'enter' && root.hasAttribute('data-early-menu');
+    root.removeAttribute('data-early-menu');
+    root.dispatchEvent(new Event('runnote:navigation-ready'));
     accountMenu?.close();
   });
+  function closeOnEscape(event: KeyboardEvent) {
+    if (event.key !== 'Escape' || !open) return;
+    open = false;
+    toggle?.focus();
+  }
+  function closeOutside(event: PointerEvent) {
+    const target = event.target as Node;
+    if (open && !sidebar?.contains(target) && !bar?.contains(target)) open = false;
+  }
 </script>
 
+<svelte:window onkeydown={closeOnEscape} onpointerdown={closeOutside} />
 {#snippet avatarFace(alt: string)}{#if checking}…{:else if profile?.avatar_url && !avatarFailed}<img
       src={profile.avatar_url}
       {alt}
@@ -191,31 +268,73 @@
         avatarFailed = true;
       }}
     />{:else}{Array.from(profile?.display_name || '跑者')[0]}{/if}{/snippet}
-<!-- Below 800px there is no top bar: the bottom MobileTabBar is the navigation (item 49 方案 B) and the page header is the first thing on screen; theme and sign-in sit in the footer (routes/+layout.svelte). The aside stays in the DOM, hidden and inert. -->
+{#snippet brandLink(extra: string)}
+  <a href={view.href('/dashboard')} class={['brand', extra]} aria-label={`${site.title} 数据汇总`}
+    >{#if site.logo_url && !logoFailed}<img
+        class="brand-mark brand-logo"
+        src={site.logo_url}
+        alt=""
+        width="32"
+        height="32"
+        onerror={() => {
+          logoFailed = true;
+        }}
+      />{:else}<span class="brand-mark" aria-hidden="true">{brandInitial(site.title)}</span>{/if}<span
+      class="brand-name">{site.title}</span
+    ></a
+  >
+{/snippet}
+<!-- Below 800px this bar is the navigation: it opens the same <aside> list as a menu that hangs under it. -->
+{#if !immersive}<div
+    bind:this={bar}
+    class="mobile-bar"
+    data-testid="mobile-bar"
+    data-hidden={hidden ? '' : undefined}
+    data-floating={raised && !open ? '' : undefined}
+  >
+    {@render brandLink('')}
+    <div class="mobile-actions">
+      <ThemeToggle compact />
+      {#if !user && !checking}<a href="/admin" class="button-secondary mobile-login-link">登录</a>{/if}
+      <button
+        bind:this={toggle}
+        type="button"
+        class="nav-toggle"
+        aria-expanded={open}
+        aria-controls="app-navigation"
+        aria-label={open ? '关闭导航' : '打开导航'}
+        onclick={() => {
+          open = !open;
+        }}
+      >
+        <svg
+          viewBox="0 0 24 24"
+          width="20"
+          height="20"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.7"
+          aria-hidden="true"><path d={open ? 'm6 6 12 12 M6 18 18 6' : 'M4 6h16 M4 12h16 M4 18h16'} /></svg
+        ><span>导航</span>
+      </button>
+    </div>
+  </div>{/if}
 <aside
   bind:this={sidebar}
   id="app-navigation"
   class="app-sidebar"
   data-floating={floating ? '' : undefined}
-  inert={mobile}
+  class:nav-open={open}
+  inert={mobile && !open}
 >
   <div class="sidebar-brand">
-    <a href={view.href('/dashboard')} class="brand desktop-brand" aria-label={`${site.title} 数据汇总`}
-      >{#if site.logo_url && !logoFailed}<img
-          class="brand-mark brand-logo"
-          src={site.logo_url}
-          alt=""
-          width="32"
-          height="32"
-          onerror={() => {
-            logoFailed = true;
-          }}
-        />{:else}<span class="brand-mark" aria-hidden="true">{brandInitial(site.title)}</span>{/if}<span
-        class="brand-name">{site.title}</span
-      ></a
-    >
-    {#if site.subtitle}<p class="nav-caption">{site.subtitle}</p>{/if}
+    {@render brandLink('desktop-brand')}
   </div>
+  {#if user}<a href={recordHref(user)} class="mobile-record"
+      ><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"
+        ><path d="M8 5.5v13l10.5-6.5z" /></svg
+      >开跑</a
+    >{/if}
   <nav aria-label="主要导航">
     {#each navigation as item, index}
       <a
@@ -308,14 +427,9 @@
         </div>
       </div>
       {#if user && !checking}<div class="account-actions">
-          <button type="button" onclick={onlogout} disabled={busy || !mounted} class="button-secondary account-logout"
-            >{busy ? '退出中…' : '退出登录'}</button
-          >
           {#if view.manage}<a
               href={view.href(settings.href)}
               class="button-secondary settings-link"
-              aria-label={settings.label}
-              title={settings.label}
               aria-current={settingsActive ? 'page' : undefined}
               onclick={(event) => visit(event, settings.href, navigation.length)}
               ><svg
@@ -328,8 +442,11 @@
                 stroke-linecap="round"
                 stroke-linejoin="round"
                 aria-hidden="true"><path d={settings.path} /></svg
-              ></a
+              >{settings.label}</a
             >{/if}
+          <button type="button" onclick={onlogout} disabled={busy || !mounted} class="button-secondary account-logout"
+            >{busy ? '退出中…' : '退出登录'}</button
+          >
         </div>{/if}
     </div>
   </div>
@@ -341,6 +458,12 @@
       padding-inline: 0.65rem;
     }
   }
+  .mobile-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .mobile-login-link,
   .account-login {
     flex-shrink: 0;
     white-space: nowrap;
@@ -359,13 +482,11 @@
     align-items: center;
     gap: var(--space-2);
   }
-  .account-logout {
+  .account-actions > * {
     flex: 1;
     min-width: 0;
   }
   .settings-link {
-    flex-shrink: 0;
-    width: 2.75rem;
-    padding: 0;
+    gap: var(--space-2);
   }
 </style>

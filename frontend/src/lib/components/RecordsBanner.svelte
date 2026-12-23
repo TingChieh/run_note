@@ -109,7 +109,7 @@
   .records-banner.hero.receipt { padding: 0; border: 0; border-radius: 0; background: transparent; }
   .records-banner.receipt .eyebrow { color: var(--primary); font-weight: var(--weight-bold); letter-spacing: var(--tracking-caps); }
   .records-banner.receipt .banner-body { padding-block: var(--space-3); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
-  .records-banner.receipt .panel + .panel { border-left: 1px dashed var(--perforation-line); }
+  .records-banner.receipt .panel + .panel { border-left-style: dashed; border-left-color: var(--perforation-line); }
   .records-banner.receipt .dot.first { background: var(--paper); }
   .banner-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-4); margin-bottom: var(--space-6); }
   .eyebrow { margin-bottom: .25rem; color: var(--muted-foreground); font-family: var(--font-mono); font-size: var(--text-caption); }
@@ -151,8 +151,8 @@
   .dot.first { background: var(--surface); }
   .dot.best { background: var(--primary); box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 18%, transparent); }
   /* Only while playing; the resting state is always the finished track. */
-  .play .segment { animation: draw-track 1100ms cubic-bezier(.22, .61, .36, 1) both; }
-  .play .dot.best { animation: pop-best 320ms cubic-bezier(.22, .61, .36, 1) 900ms both; }
+  .play .segment { animation: draw-track var(--motion-draw) both; }
+  .play .dot.best { animation: pop-best var(--motion-enter) 600ms both; }
   @keyframes draw-track { from { transform: scaleX(0); } }
   @keyframes pop-best { from { opacity: 0; transform: scale(.4); } }
   @media print { .play .segment, .play .dot.best { animation: none; } }

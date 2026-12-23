@@ -131,7 +131,7 @@
 | `radius.well` | 12 | 纸面内凹槽 |
 | `radius.header` | 16 | 页头色带 |
 | `radius.card` | 24 | 弹层与对话框（内容区不再用） |
-| `radius.pill` | 9999 | 顶部条、底部标签栏、地图浮层控件、开关 |
+| `radius.pill` | 9999 | 顶部条（桌面与手机）、地图浮层控件、开关 |
 
 - 线：`border.rule` 2px 墨色节线只在主区块开头；`border.hairline` 1px 发丝线用于行、列、次级分组；`border.perforation` 2px 虚线 + 两侧半圆缺口只在票据页；点线引导 2px dotted。
 - 焦点：2px `border.focus` + 3px 外偏移；字段聚焦外加 3px 光晕（control.accent 20%）。
@@ -181,7 +181,7 @@
 | `breakpoint.xs` | 480 | 公开页导航只留图标、设置分区两列 | — |
 | `breakpoint.sm` | 640 | 页头动作换行、指标纵排、票据纸圆角收紧 | Compact 宽度内的局部判断 |
 | `breakpoint.md` | 768 | 数据汇总两栏、日历显示、DatePicker | Medium（600–839dp）开始双栏 |
-| `breakpoint.shell` | 800 | ≥800 悬浮顶部条，<800 底部标签栏 | 原生不按此切换：手机/竖屏平板底部导航，展开宽度用 NavigationRail |
+| `breakpoint.shell` | 800 | ≥800 桌面悬浮顶部条，<800 手机顶部条加菜单 | 原生不按此切换：手机/竖屏平板底部导航，展开宽度用 NavigationRail |
 | `breakpoint.lg` | 1024 | 跑步记录双栏、12 栏并排 | Expanded（≥840dp） |
 | `breakpoint.nav-labels` | 1360 | 顶部条图标 + 文字 | — |
 

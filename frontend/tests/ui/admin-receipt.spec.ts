@@ -687,7 +687,7 @@ test('角色权限隔离、403 无权访问、强制色、键盘焦点、44px �
   await page.emulateMedia({ forcedColors: 'none', colorScheme: 'light', reducedMotion: 'reduce' });
   await page.route('https://tiles.openfreemap.org/**', (route) => route.abort());
 
-  // 3a. /admin hub: primary links (first link + 用户管理) visible in initial viewport above mobile tab bar at 320x568 & 390x844
+  // 3a. /admin hub: primary links (first link + 用户管理) visible in initial viewport at 320x568 & 390x844
   for (const [w, h] of [
     [320, 568],
     [390, 844],
@@ -697,14 +697,10 @@ test('角色权限隔离、403 无权访问、强制色、键盘焦点、44px �
     await page.goto('/admin');
     await expect(page.getByTestId('admin-hub-receipt')).toBeVisible();
     await settle(page);
-    const tabBarBox = (await page.getByRole('navigation', { name: '底部导航', exact: true }).boundingBox())!;
     for (const linkName of ['导入与管理记录', '用户管理']) {
       const box = (await page.getByRole('link', { name: linkName, exact: true }).boundingBox())!;
       expect(box.y, `${linkName} top inside viewport at ${w}x${h}`).toBeGreaterThanOrEqual(0);
-      expect(
-        box.y + box.height,
-        `${linkName} bottom above mobile tab bar (${tabBarBox.y}px) at ${w}x${h}`,
-      ).toBeLessThanOrEqual(tabBarBox.y);
+      expect(box.y + box.height, `${linkName} bottom inside viewport at ${w}x${h}`).toBeLessThanOrEqual(h);
     }
     await assertAllInteractiveTargets(page, '[data-testid="admin-hub-receipt"]', `/admin hub ${w}x${h}`);
   }
@@ -765,16 +761,9 @@ test('角色权限隔离、403 无权访问、强制色、键盘焦点、44px �
   expect(await firstTab.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('solid');
   expect(await firstTab.evaluate((el) => parseFloat(getComputedStyle(el).outlineWidth))).toBeGreaterThanOrEqual(2);
 
-  const noteDetails = page.locator('details.user-note');
-  const noteSummary = noteDetails.locator('> summary');
-  expect(await noteSummary.evaluate((el) => getComputedStyle(el).display)).toBe('list-item');
-  await noteSummary.focus();
-  await page.keyboard.press('Enter');
-  await expect(noteDetails).toHaveAttribute('open', '');
-  await page.keyboard.press('Space');
-  await expect(noteDetails).not.toHaveAttribute('open', '');
+  await expect(page.getByTestId('guide-link-accounts')).toHaveAttribute('href', '/guide#accounts');
 
-  // 3d. /admin/users/[id]/activities list & detail targets (including RouteMap retry/privacy and disclosure summaries) at 390x844 and 320x568
+  // 3d. /admin/users/[id]/activities list & detail targets (including RouteMap retry and disclosure summaries) at 390x844 and 320x568
   const readonlySubject = await provision(page, {
     username: `readonly_targets_${suffix}`,
     display_name: '触控核对用户',
@@ -800,7 +789,7 @@ test('角色权限隔离、403 无权访问、强制色、键盘焦点、44px �
       '[data-testid="admin-readonly-receipt"]',
       `/admin readonly detail ${w}x${h}`,
     );
-    for (const label of ['地图与隐私说明', '数据质量与指标说明', '心率数据表']) {
+    for (const label of ['查看数据质量', '查看心率数据']) {
       const summary = page.locator('summary', { hasText: label });
       expect(await summary.evaluate((el) => getComputedStyle(el).display)).toBe('list-item');
       const box = (await summary.boundingBox())!;
@@ -813,26 +802,13 @@ test('角色权限隔离、403 无权访问、强制色、键盘焦点、44px �
       [
         { name: 'recenter', selector: 'button[aria-label="回到路线"]', require44: true, hitTest: true },
         { name: 'retry', selector: 'button.basemap-retry', require44: true, hitTest: true },
-        { name: 'privacy', selector: 'details.route-privacy-details > summary', require44: true, hitTest: true },
       ],
-      [
-        ['recenter', 'retry'],
-        ['recenter', 'privacy'],
-        ['retry', 'privacy'],
-      ],
+      [['recenter', 'retry']],
       `/admin readonly detail RouteMap ${w}x${h}`,
     );
   }
   await retryBasemap.focus();
   await expect(retryBasemap).toBeFocused();
-  const privacyDetails = page.locator('details.route-privacy-details');
-  const privacySummary = privacyDetails.locator('> summary');
-  await privacySummary.focus();
-  await expect(privacySummary).toBeFocused();
-  await page.keyboard.press('Enter');
-  await expect(privacyDetails).toHaveAttribute('open', '');
-  await page.keyboard.press('Space');
-  await expect(privacyDetails).not.toHaveAttribute('open', '');
 
   // 4. Extreme long values at 320x568 with zero document overflow
   const extremeUsername = `ext_${suffix}`;
@@ -887,7 +863,6 @@ test('共享嵌入态 RouteMap 在 320px 与 390px 底图失败时无重叠且�
           { name: 'notice', selector: '.map-basemap', hitTest: false },
           { name: 'noticeCopy', selector: '.map-basemap-copy', hitTest: true },
           { name: 'retry', selector: 'button.basemap-retry', require44: true, hitTest: true },
-          { name: 'privacy', selector: 'details.route-privacy-details > summary', require44: true, hitTest: true },
           { name: 'prevArrow', selector: 'button.record-previous', require44: true, hitTest: false },
           { name: 'nextArrow', selector: 'button.record-next', require44: true, hitTest: false },
           { name: 'attrib', selector: '.maplibregl-ctrl-attrib', hitTest: false },
@@ -899,8 +874,6 @@ test('共享嵌入态 RouteMap 在 320px 与 390px 底图失败时无重叠且�
           ['notice', 'prevArrow'],
           ['notice', 'nextArrow'],
           ['notice', 'attrib'],
-          ['recenter', 'privacy'],
-          ['notice', 'privacy'],
         ],
         `/workspace/dashboard embedded RouteMap ${w}x${h} ${theme}`,
       );

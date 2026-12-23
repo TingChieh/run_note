@@ -287,8 +287,7 @@ test('Receipt-first 纸面、票头、玻璃边界、轮次区分、工具账目
   await page.evaluate(() => window.scrollTo(0, 400));
   await settle(page);
   dock = (await page.getByTestId('ai-composer').boundingBox())!;
-  const tabbar = (await page.getByRole('navigation', { name: '底部导航' }).boundingBox())!;
-  expect(dock.y + dock.height).toBeLessThanOrEqual(tabbar.y + 1);
+  expect(dock.y + dock.height).toBeLessThanOrEqual(844);
   expect(dock.height).toBeLessThan(150);
   expect(errors).toEqual([]);
 });
@@ -724,7 +723,6 @@ test('Receipt-first 键盘 Tab 聚焦消息区元素时不被吸底输入区或�
       const state = await page.evaluate(() => {
         const el = document.activeElement as HTMLElement | null;
         const dock = document.querySelector('[data-testid="ai-composer"]')!.getBoundingClientRect();
-        const tabbar = document.querySelector('nav[aria-label="底部导航"]')?.getBoundingClientRect();
         if (!el || !el.closest('[role="log"]')) return null;
         const box = el.getBoundingClientRect();
         const probe = document.elementFromPoint(
@@ -736,7 +734,6 @@ test('Receipt-first 键盘 Tab 聚焦消息区元素时不被吸底输入区或�
           bottom: box.bottom,
           top: box.top,
           dockTop: dock.top,
-          tabbarTop: tabbar?.top ?? Infinity,
           hit: !!probe && (el === probe || el.contains(probe)),
           isCode: el.matches('[role="region"][aria-label*="代码块"]'),
         };
@@ -745,7 +742,6 @@ test('Receipt-first 键盘 Tab 聚焦消息区元素时不被吸底输入区或�
       expect(state.bottom, `${state.name} at ${width}x${height} hides under the composer`).toBeLessThanOrEqual(
         state.dockTop - 2,
       );
-      expect(state.bottom).toBeLessThanOrEqual(state.tabbarTop);
       expect(state.top).toBeGreaterThanOrEqual(0);
       expect(state.hit, `${state.name} is covered at ${width}x${height}`).toBe(true);
       reachedCode = state.isCode;

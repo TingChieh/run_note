@@ -15,17 +15,17 @@
   import { brandInitial, pageTitle, type Site, type SiteTheme } from '#lib/site.ts';
 
   let site = $state<Site | null>(null), loading = $state(true), loadError = $state('');
-  let title = $state(''), subtitle = $state(''), tagline = $state(''), description = $state(''), theme = $state<SiteTheme>('system');
+  let title = $state(''), tagline = $state(''), description = $state(''), theme = $state<SiteTheme>('system');
   let slow = $state(false), saving = $state(false), notice = $state(''), error = $state('');
   let imageBusy = $state<'favicon' | 'logo' | null>(null), imageError = $state<Record<string, string>>({});
   let version = $state<VersionInfo | null>(null), versionError = $state(false);
   let disposed = false, token = 0, noticeTimer: ReturnType<typeof setTimeout> | undefined;
-  const dirty = $derived(!!site && (title !== site.title || subtitle !== site.subtitle || tagline !== site.footer_tagline || description !== site.description || theme !== site.default_theme));
+  const dirty = $derived(!!site && (title !== site.title || tagline !== site.footer_tagline || description !== site.description || theme !== site.default_theme));
   $effect(() => { if (dirty) notice = ''; });
   function discard() { if (site) { fill(site); error = ''; } }
   const themes: { value: SiteTheme; label: string }[] = [{ value: 'system', label: '跟随系统' }, { value: 'light', label: '浅色' }, { value: 'dark', label: '深色' }];
 
-  function fill(value: Site) { site = value; title = value.title; subtitle = value.subtitle; tagline = value.footer_tagline; description = value.description; theme = value.default_theme; }
+  function fill(value: Site) { site = value; title = value.title; tagline = value.footer_tagline; description = value.description; theme = value.default_theme; }
   function expired(cause: unknown) { if ((cause instanceof SiteError || cause instanceof VersionError) && cause.status === 401) { redirectToLogin('expired'); return true; } return false; }
   async function load() {
     const request = ++token; loading = true; loadError = '';
@@ -40,7 +40,7 @@
   onMount(() => { const wait = setTimeout(() => { slow = true; }, 250); void load(); void loadVersion(); return () => { disposed = true; token++; clearTimeout(noticeTimer); clearTimeout(wait); }; });
   async function save(event: SubmitEvent) {
     event.preventDefault(); if (saving) return; saving = true; notice = ''; error = ''; clearTimeout(noticeTimer);
-    try { const value = await updateSite({ title, subtitle, footer_tagline: tagline, description, default_theme: theme }); if (disposed) return; fill(value); applySiteDefaultTheme(value.default_theme); notice = '站点设置已保存。'; await invalidateAll(); }
+    try { const value = await updateSite({ title, subtitle: site!.subtitle, footer_tagline: tagline, description, default_theme: theme }); if (disposed) return; fill(value); applySiteDefaultTheme(value.default_theme); notice = '站点设置已保存。'; await invalidateAll(); }
     catch (cause) { if (disposed || expired(cause)) return; error = cause instanceof Error ? cause.message : '保存失败，请重试'; }
     finally { if (!disposed) { saving = false; if (notice) noticeTimer = setTimeout(() => { notice = ''; }, 6000); } }
   }
@@ -60,11 +60,8 @@
     <form id="site-form" onsubmit={save} class="site-column" aria-busy={saving}>
       <section class="site-section section-rule" aria-labelledby="site-text-title">
         <h2 id="site-text-title">站点文字</h2>
-        <p class="block-hint">显示在侧栏、页脚、浏览器标签和分享图中。</p>
-        <div class="block-pair">
-          <label class="block-field">站点标题<input class="text-field" required maxlength="40" bind:value={title} disabled={saving} /></label>
-          <label class="block-field">侧栏副标题<input class="text-field" maxlength="40" bind:value={subtitle} disabled={saving} /></label>
-        </div>
+        <p class="block-hint">显示在顶栏、页脚、浏览器标签和分享图中。</p>
+        <label class="block-field">站点标题<input class="text-field" required maxlength="40" bind:value={title} disabled={saving} /></label>
         <label class="block-field">页脚标语<input class="text-field" maxlength="80" bind:value={tagline} disabled={saving} /></label>
         <label class="block-field">站点描述<textarea class="text-field" maxlength="200" rows="3" bind:value={description} disabled={saving}></textarea></label>
       </section>
@@ -110,7 +107,7 @@
           <div class="site-preview">
             <div class="preview-side">
               <span class="preview-mark">{#if site.logo_url}<img src={site.logo_url} alt="" />{:else}{brandInitial(title)}{/if}</span>
-              <span class="min-w-0"><span class="preview-title">{title || '站点标题'}</span>{#if subtitle}<span class="preview-sub">{subtitle}</span>{/if}</span>
+              <span class="min-w-0"><span class="preview-title">{title || '站点标题'}</span></span>
             </div>
             <p class="preview-foot"><strong>{title || '站点标题'}</strong> {tagline}</p>
           </div>
@@ -120,7 +117,7 @@
       <section class="site-section" aria-labelledby="images-title">
         <h2 id="images-title">图标</h2>
         <p class="block-hint">支持 PNG、JPEG、WebP，不超过 5 MiB；自动居中裁成正方形并移除元数据。</p>
-        <ImageUpload label="站内标志" src={site.logo_url} fallback={brandInitial(site.title)} busy={imageBusy === 'logo'} error={imageError.logo} hint="显示在侧栏、顶栏和分享图。" onselect={file => void change('logo', () => uploadSiteImage('logo', file))} onremove={() => void change('logo', () => removeSiteImage('logo'))} />
+        <ImageUpload label="站内标志" src={site.logo_url} fallback={brandInitial(site.title)} busy={imageBusy === 'logo'} error={imageError.logo} hint="显示在顶栏和分享图。" onselect={file => void change('logo', () => uploadSiteImage('logo', file))} onremove={() => void change('logo', () => removeSiteImage('logo'))} />
         <ImageUpload label="浏览器图标" src={site.favicon_url} fallback={brandInitial(site.title)} busy={imageBusy === 'favicon'} error={imageError.favicon} hint="显示在浏览器标签页。" onselect={file => void change('favicon', () => uploadSiteImage('favicon', file))} onremove={() => void change('favicon', () => removeSiteImage('favicon'))} />
       </section>
     </aside>

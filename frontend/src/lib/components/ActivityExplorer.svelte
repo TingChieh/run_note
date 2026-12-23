@@ -791,16 +791,20 @@
     gap: 0.375rem;
     min-width: 0;
   }
+  /* One line each: a wrapping title would make its card taller than the rest of the strip. */
+  .history-copy > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .history-copy strong {
     font-size: var(--text-card);
-    overflow-wrap: anywhere;
     font-weight: var(--weight-semibold);
   }
   .history-copy time,
   .history-copy > span {
     font-size: var(--text-caption);
     color: var(--muted-foreground);
-    overflow-wrap: anywhere;
   }
   .history-card :global(.route-thumbnail) {
     flex-shrink: 0;

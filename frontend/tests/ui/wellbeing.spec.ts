@@ -1101,7 +1101,7 @@ test('trends: six charts say which way is better, missing days stay empty, and e
   await expect(page.getByTestId('wellbeing-chart-anxiety-empty')).toBeVisible();
   await expect(page.getByTestId('wellbeing-chart-sleep-empty')).toBeVisible();
   const chart = page.getByTestId('wellbeing-chart-mood');
-  await chart.getByText('查看开心程度数据表').click();
+  await chart.getByText('查看开心程度数据').click();
   await expect(chart.getByRole('row')).toHaveCount(31);
   await expect(chart.getByRole('cell', { name: '6' })).toHaveCount(1);
   await expect(chart.getByText('—').first()).toBeAttached();
@@ -1293,7 +1293,7 @@ test('summary: a month-long range is a calendar of rings like the history page, 
   await settled(page);
   await expect(detail).toContainText('这天没有状态记录');
   // Every chart has its data table.
-  await chart.getByText('查看这张图的逐日数据表').click();
+  await chart.getByText('查看逐日数据').click();
   await expect(chart.locator('tbody tr')).toHaveCount(30);
 });
 
@@ -1984,12 +1984,11 @@ for (const scheme of ['light', 'dark'] as const) {
     expect(box!.x + box!.width).toBeLessThanOrEqual(361);
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    const dial = await scale(page, '焦虑').locator('.dial').boundingBox();
-    expect(dial!.height).toBeGreaterThanOrEqual(88);
-    // On a phone each widget has the full width, so the dial is large enough to turn with a thumb.
-    const first = await page.locator('[data-metric="mood"]').boundingBox();
-    expect(first!.width).toBeGreaterThanOrEqual(300);
-    expect(dial!.width).toBeGreaterThanOrEqual(130);
+    // On a phone each widget has the full width and is set on a bar, long and tall enough for a thumb.
+    await expect(page.locator('.tiles .dial')).toHaveCount(0);
+    const bar = await scale(page, '焦虑').locator('.rn-slider').boundingBox();
+    expect(bar!.height).toBeGreaterThanOrEqual(44);
+    expect(bar!.width).toBeGreaterThanOrEqual(260);
     for (const tab of ['medications', 'history', 'trends', 'report'] as const) {
       await page.getByTestId(`wellbeing-tab-${tab}`).click();
       await noOverflow(page);
@@ -2369,7 +2368,7 @@ test('night wake-ups use the round slider, zero is a real answer and the report 
   await expect(chart).toContainText('向下越长醒得越多');
   await expect(chart.locator('.chart[data-ready="true"]')).toHaveCount(1);
   await expect(page.getByTestId('wellbeing-trends').getByTestId('wellbeing-chart-wakeups')).toHaveCount(0);
-  await chart.getByText('查看睡眠数据表').click();
+  await chart.getByText('查看睡眠数据').click();
   await expect(chart.getByRole('cell', { name: '3 次' })).toBeVisible();
 });
 
@@ -2459,4 +2458,91 @@ test('glass on a rigid backdrop pauses its filter while the page scrolls and com
   await expect.poll(() => page.evaluate(() => (window as unknown as { __rigidPaused?: string }).__rigidPaused ?? 'not scrolling yet'), 'scrolling: paused').toBe('none');
   await expect.poll(() => page.locator('.sport-theme').evaluate(el => el.classList.contains('rn-scrolling'))).toBe(false);
   expect(await filter(), 'settled: back on').not.toBe('none');
+});
+
+test.describe('phones set the day on bars', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page);
+  });
+  const bar = (page: Page, name: string) => scale(page, name).locator('.rn-slider');
+  const value = (page: Page, name: string) => scale(page, name).getByTestId('scale-value');
+
+  test('a tap answers, a drag changes it, × empties it, and what is saved comes back', async ({ page }) => {
+    await expect(bar(page, '焦虑')).toHaveClass(/unset/);
+    await expect(bar(page, '焦虑')).toHaveClass(/rn-slider-ready/);
+    const box = (await bar(page, '焦虑').boundingBox())!, y = box.y + box.height / 2;
+    // The middle is the value an empty bar already holds: tapping it must still count as an answer.
+    await page.mouse.click(box.x + box.width / 2, y);
+    await expect(value(page, '焦虑')).toHaveText('5');
+    await expect(bar(page, '焦虑')).not.toHaveClass(/unset/);
+    await page.mouse.move(box.x + box.width / 2, y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.7, y, { steps: 4 });
+    await page.mouse.move(box.x + box.width - 2, y, { steps: 4 });
+    await page.mouse.up();
+    await expect(value(page, '焦虑')).toHaveText('10');
+    await page.getByRole('button', { name: '清除焦虑' }).click();
+    await expect(value(page, '焦虑')).toHaveText('');
+    await expect(bar(page, '焦虑')).toHaveClass(/unset/);
+    await pick(page, '焦虑', 3);
+    await pick(page, '夜间醒来', 0);
+    await sleep(page, 7, 25);
+    await expect(page.getByTestId('wellbeing-sleep').getByRole('button', { name: '直接输入睡眠时长' })).toHaveText('7:25');
+    await page.getByRole('button', { name: '保存今日状态' }).click();
+    await expect(page.getByRole('status').filter({ hasText: '已保存' })).toBeVisible();
+    await page.reload();
+    await expect(value(page, '焦虑')).toHaveText('3');
+    await expect(value(page, '夜间醒来')).toHaveText('0');
+    await expect(bar(page, '夜间醒来')).not.toHaveClass(/unset/);
+    await expect(page.getByRole('slider', { name: '睡眠小时' })).toHaveValue('7');
+    await expect(page.getByRole('slider', { name: '睡眠分钟' })).toHaveValue('25');
+  });
+
+  test('the value can be typed, and the first arrow key starts in the middle', async ({ page }) => {
+    await slider(page, '精力').focus();
+    await expect(slider(page, '精力')).toHaveAttribute('aria-valuetext', '未填写');
+    await page.keyboard.press('ArrowRight');
+    await expect(value(page, '精力')).toHaveText('5');
+    await page.keyboard.press('ArrowRight');
+    await expect(value(page, '精力')).toHaveText('6');
+    const typed = scale(page, '精力').getByRole('button', { name: '直接输入精力' });
+    await typed.click();
+    await page.keyboard.type('8');
+    await page.keyboard.press('Enter');
+    await expect(value(page, '精力')).toHaveText('8');
+    await expect(slider(page, '精力')).toHaveValue('8');
+    await expect(typed).toBeFocused();
+    await typed.click();
+    await page.keyboard.type('2');
+    await page.keyboard.press('Escape');
+    await expect(value(page, '精力')).toHaveText('8');
+    const time = page.getByTestId('wellbeing-sleep');
+    await time.getByRole('button', { name: '直接输入睡眠时长' }).click();
+    await page.keyboard.type('25:00');
+    await page.keyboard.press('Enter');
+    await expect(time.getByLabel(/输入睡眠时长，如/)).toHaveAttribute('aria-invalid', 'true');
+    await time.getByLabel(/输入睡眠时长，如/).fill('6:40');
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('slider', { name: '睡眠分钟' })).toHaveValue('40');
+  });
+
+  test('a vertical swipe over a bar scrolls the page, and the widgets are low enough to see several at once', async ({ page }) => {
+    expect(await slider(page, '焦虑').evaluate(el => getComputedStyle(el).touchAction)).toBe('pan-y');
+    for (const name of ['焦虑', '精力', '夜间醒来']) expect((await scale(page, name).boundingBox())!.height, name).toBeLessThanOrEqual(150);
+    await noOverflow(page);
+  });
+
+  test('turning the phone sideways swaps bars for dials and keeps the answers', async ({ page }) => {
+    await pick(page, '焦虑', 7);
+    await sleep(page, 6, 30);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect(scale(page, '焦虑').locator('.dial')).toBeVisible();
+    await expect(value(page, '焦虑')).toHaveText('7');
+    await expect(page.getByTestId('wellbeing-sleep').locator('.dial')).toHaveAttribute('data-hours', '6');
+    await expect(page.locator('.tiles .rn-slider-loupe')).toHaveCount(0);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(bar(page, '焦虑')).toBeVisible();
+    await expect(slider(page, '焦虑')).toHaveValue('7');
+  });
 });

@@ -845,12 +845,7 @@
   }
 
   function handleQuickPrompt(prompt: string) {
-    if (streaming) return;
-    if (!context?.consent.consented) {
-      draft = prompt;
-      return;
-    }
-    if (!canSend) return;
+    if (streaming || !canSend) return;
     void sendMessage(prompt);
   }
 
@@ -1111,7 +1106,9 @@
         </FeedbackState>
       {:else}
         <div class="thread" role="log" aria-live="polite" aria-relevant="additions" aria-label="对话消息记录">
-          {#if messages.length === 0}
+          {#if messages.length === 0 && !context.consent.consented}
+            <!-- Nothing to ask before consent: the notice below comes first, the prompts appear once it is accepted. -->
+          {:else if messages.length === 0}
             <div class="empty-stage" data-testid="ai-empty-stage">
               <h2>问问你的训练</h2>
               <div class="prompt-grid" role="group" aria-label="快捷提问">
@@ -1674,8 +1671,19 @@
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-6);
     min-width: 0;
-    min-height: 16rem;
     align-content: start;
+  }
+  /* Room for the first answer; before consent there is no conversation to hold room for. */
+  .thread:has(.empty-stage, .msg) {
+    min-height: 16rem;
+  }
+  /* Before consent the empty log takes no room, and the notice follows the head's own rule instead of drawing a second one. */
+  .thread:not(:has(.empty-stage, .msg)) {
+    display: none;
+  }
+  .thread:not(:has(.empty-stage, .msg)) + :global(.consent-card) {
+    padding-top: 0;
+    border-top: 0;
   }
   .empty-stage {
     display: grid;
@@ -1881,7 +1889,7 @@
   }
 
   /* The composer stays reachable while long histories scroll: it docks to the viewport bottom
-     (above the phone tab bar via --bottom-chrome) on the paper colour, never on glass. */
+     (above the gesture bar via --bottom-chrome) on the paper colour, never on glass. */
   .composer {
     display: grid;
     gap: var(--space-2);
@@ -1896,18 +1904,10 @@
     z-index: 2;
     padding-bottom: var(--space-3);
   }
-  /* Tab focus, auto-scroll and scrollIntoView stop above the docked composer (and the phone tab bar), never under it.
-     These extend the shell's own root scroll-padding-bottom rules in app.css by the measured composer height. */
+  /* Tab focus, auto-scroll and scrollIntoView stop above the docked composer , never under it.
+     This extends the shell's own root scroll-padding-bottom rule in app.css by the measured composer height. */
   :global(html:has(.receipt-ai .composer.docked)) {
     scroll-padding-bottom: calc(var(--ai-composer-dock, 0px) + var(--space-4) + var(--safe-bottom));
-  }
-  @media (max-width: 799px) {
-    :global(html:has(.app-shell[data-tabbar]):has(.receipt-ai .composer.docked)) {
-      scroll-padding-bottom: calc(
-        var(--ai-composer-dock, 0px) + var(--mobile-tabbar-height) + var(--space-2) * 2 + var(--space-4) +
-          var(--safe-bottom)
-      );
-    }
   }
   .composer-input {
     width: 100%;

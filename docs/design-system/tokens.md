@@ -159,12 +159,16 @@
 | --- | --- | --- |
 | `--transition-control` | 150ms ease | 已有，控件颜色/边框 |
 | `--motion-reveal` | 180ms ease-out | 新增，原淡入等值引用 |
-| `--motion-page-enter` | 420ms cubic-bezier(.22,.61,.36,1) | 新增，原页面进入等值引用 |
+| `--ease-standard` | cubic-bezier(.22,.61,.36,1) | 位移、展开、绘出的默认减速曲线；组件不再写裸的 cubic-bezier |
+| `--ease-spring` | cubic-bezier(.34,1.56,.64,1) | 只用于小控件确认选择时的轻微回弹 |
+| `--motion-page-enter` | 320ms `--ease-standard` | 页面进入，淡入加位移 |
+| `--motion-fold` | 320ms `--ease-standard` | 区块按高度展开与收起、箭头旋转 |
+| `--motion-draw` | 720ms `--ease-standard` | 图表线条、柱、进度条首次绘出，全站同一时长 |
 | `--motion-popover-enter-duration/ease` | 380ms / cubic-bezier(.2,1.22,.32,1) | 菜单、日期从触发控件展开，轻微回弹 |
 | `--motion-popover-exit-duration/ease` | 220ms / cubic-bezier(.4,0,.7,1) | 收回触发控件，保留原生 top layer 退场 |
-| `--motion-enter` | 320ms cubic-bezier(.22,.61,.36,1) | 反馈条、工具栏、认证卡、`.stagger` 子项进场（淡入加上移） |
+| `--motion-enter` | 320ms `--ease-standard` | 反馈条、工具栏、认证卡、`.stagger` 子项进场（淡入加上移） |
 | `--motion-stagger` | 45ms | `.stagger` 子项错峰间隔，最多 12 档 |
-| `--motion-hover` | 200ms cubic-bezier(.22,.61,.36,1) | 卡片抬升、日期格等悬停过渡 |
+| `--motion-hover` | 200ms `--ease-standard` | 卡片抬升、日期格等悬停过渡 |
 | 其他 Svelte transition | 按源码 easing | 保留，不强制并轨 |
 | 引擎 spring | JS 物理参数 | 保留，不复制为 CSS duration |
 
@@ -180,7 +184,7 @@
 | 480px | 骨架与局部密度 |
 | 640px | 表单/页头动作换行、指标纵排、公开导航收敛 |
 | 768px | DatePicker 全宽及局部布局 |
-| 800px | 壳层断点 B：≥800px 为私人悬浮顶部条，<800px 无顶部条、只有底部标签栏（2026-11-27 起）（见 [top-navigation 设计文档](../superpowers/specs/2026-10-30-top-navigation-design.md)；`app.css`、`liquid-glass-controls.css`、`enhanceNavigation` 与 `AppNavigation.svelte` 的 `matchMedia` 各写一份，注释互相指向，要改一起改）；`.site-layout` 等页面内布局仍以 1024px 为界 |
+| 800px | 壳层断点 B：≥800px 为私人悬浮顶部条，<800px 为手机顶部条加菜单（2026-12-24 起）（见 [top-navigation 设计文档](../superpowers/specs/2026-10-30-top-navigation-design.md)；`app.css`、`liquid-glass-controls.css`、`enhanceNavigation` 与 `AppNavigation.svelte` 的 `matchMedia` 各写一份，注释互相指向，要改一起改）；`.site-layout` 等页面内布局仍以 1024px 为界 |
 | 1200px | 指标图标横排恢复 |
 | 1360px | 顶部条图标加文字的下限：800–1359px 只有图标，≥1360px 带文字；普通账户 9 个入口（含末尾最长的“本人工作区”）使用紧凑内边距，避免压到账户区 |
 

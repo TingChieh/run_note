@@ -97,21 +97,20 @@ test.describe('goal ring', () => {
   });
 });
 
-test('on a phone the bottom tab bar replaces the menu, so the shell has no ring or menu button', async ({ page }) => {
+test('the phone menu leaves the goal out: it is on the data summary and in settings', async ({ page }) => {
   await installActivities(page);
   await loginRunner(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/dashboard');
   await expect(page.locator('.goal-container')).toBeAttached();
   await expect(page.locator('.goal-container .anchored-trigger')).toBeHidden();
-  await expect(page.getByRole('button', { name: '打开导航' })).toHaveCount(0);
-  await expect(page.getByRole('navigation', { name: '底部导航' })).toBeVisible();
-  await expect(page.getByRole('region', { name: '跑量目标' })).toBeHidden();
+  await page.getByRole('button', { name: '打开导航' }).click();
+  await expect(bar(page)).toBeVisible();
+  await expect(page.locator('.goal-container')).toBeHidden();
+  await expect(page.getByRole('region', { name: '运动目标' })).toBeVisible();
 });
 
-test('phones expose one theme switch and one automatic control, in the 我的 panel instead of a top bar', async ({
-  page,
-}) => {
+test('phones expose one theme switch and one automatic control, in the top bar', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
   await installActivities(page);
   await loginRunner(page);
@@ -120,13 +119,7 @@ test('phones expose one theme switch and one automatic control, in the 我的 pa
   await expect(page.locator('header[data-auth-ready="true"]')).toHaveCount(1);
   const themeSwitch = page.getByRole('button', { name: /^切换到(浅|深)色模式$/ });
   const automatic = page.getByRole('button', { name: '跟随系统外观', exact: true });
-  // No top bar on phones, so the dashboard itself carries no theme control.
-  await expect(themeSwitch).toHaveCount(0);
-  await page.getByTestId('mobile-tabbar').getByRole('link', { name: '我的', exact: true }).click();
-  await expect(page).toHaveURL(/\/settings$/);
-  const panel = page.getByTestId('mobile-account-links');
   await expect(themeSwitch).toHaveCount(1);
-  await expect(panel.getByRole('button', { name: /^切换到(浅|深)色模式$/ })).toHaveCount(1);
   await themeSwitch.click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   for (const width of [320, 799, 390]) {
@@ -139,10 +132,10 @@ test('phones expose one theme switch and one automatic control, in the 我的 pa
   await automatic.click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await expect(automatic).toHaveCount(0);
-  // From 800px the desktop bar's control takes over and the phone panel is gone: still exactly one switch.
+  // From 800px the desktop bar's control takes over and the phone bar is gone: still exactly one switch.
   await page.setViewportSize({ width: 800, height: 844 });
   await expect(page.locator('.nav-account .appearance-row')).toBeVisible();
-  await expect(panel).toBeHidden();
+  await expect(page.locator('.mobile-bar')).toBeHidden();
   await expect(themeSwitch).toHaveCount(1);
 });
 
@@ -213,17 +206,15 @@ test.describe('horizontal lens', () => {
     await expect(page.getByRole('navigation', { name: '主要导航' })).toHaveAttribute('data-idle', '');
   });
 
-  test('crossing the desktop breakpoint hands navigation to the tab bar and back to the lens', async ({ page }) => {
+  test('crossing the desktop breakpoint rebuilds the lens on the other axis', async ({ page }) => {
     const nav = page.getByRole('navigation', { name: '主要导航' });
-    const tabs = page.getByRole('navigation', { name: '底部导航' });
+    // Hydration gate: a click before the page has hydrated does nothing, the menu stays closed (inert) and the navigation can never be found.
     await expect(page.locator('header')).toHaveAttribute('data-auth-ready', 'true');
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(nav).toBeHidden();
-    await expect(tabs).toBeVisible();
+    await page.getByRole('button', { name: '打开导航' }).click();
+    await expect(nav).toHaveAttribute('data-axis', 'y');
     await page.setViewportSize({ width: 1440, height: 900 });
-    await expect(tabs).toBeHidden();
     await expect(nav).toHaveAttribute('data-axis', 'x');
-    await expect(nav.getByRole('link', { name: '数据汇总', exact: true })).toHaveAttribute('aria-current', 'page');
   });
 
   // The current link keeps its real colour whenever the lens has moved off it (hover elsewhere), so it must read on the bar in both themes.
@@ -551,68 +542,65 @@ test.describe('shell breakpoint', () => {
   });
   for (const width of [SHELL_BREAKPOINT - 1, SHELL_BREAKPOINT, SHELL_BREAKPOINT + 1, 1023, 1024]) {
     const top = width >= SHELL_BREAKPOINT;
-    test(`${width}px: ${top ? 'floating top bar, no tab bar, lens on x' : 'no top bar at all, bottom tab bar, top-bar list hidden'}`, async ({
+    test(`${width}px: ${top ? 'floating top bar, no mobile bar, lens on x' : 'mobile bar and closed menu, lens on y'}`, async ({
       page,
     }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto('/dashboard');
       await page.locator('.app-sidebar .goal-container:not([hidden])').waitFor({ state: 'attached' });
       const nav = page.getByRole('navigation', { name: '主要导航' });
-      await expect(page.locator('.mobile-bar')).toHaveCount(0);
       if (top) {
+        await expect(page.locator('.mobile-bar')).toBeHidden();
         await expect(bar(page)).toBeVisible();
         expect(await bar(page).evaluate((el) => getComputedStyle(el).position)).toBe('fixed');
         await expect(nav).toHaveAttribute('data-axis', 'x');
         await expect(page.locator('.goal-container .anchored-trigger')).toBeVisible();
-        await expect(page.getByTestId('mobile-tabbar')).toBeHidden();
       } else {
-        // Phones: the header holds only the hidden desktop list, so it takes no room above the page.
-        expect(await page.locator('.app-shell > header').evaluate((el) => el.getBoundingClientRect().height)).toBe(0);
+        await expect(page.locator('.mobile-bar')).toBeVisible();
         await expect(bar(page)).toBeHidden();
-        await expect(page.getByTestId('mobile-tabbar')).toBeVisible();
-        expect(await page.getByTestId('mobile-tabbar').evaluate((el) => getComputedStyle(el).position)).toBe('fixed');
+        await page.getByRole('button', { name: '打开导航' }).click();
+        await expect(bar(page)).toBeVisible();
+        expect(await bar(page).evaluate((el) => getComputedStyle(el).position)).not.toBe('fixed');
+        await expect(nav).toHaveAttribute('data-axis', 'y');
         await expect(page.locator('.goal-container .anchored-trigger')).toBeHidden();
       }
       await noOverflow(page);
     });
   }
 
-  test('resizing across the breakpoint switches the bars together', async ({ page }) => {
+  test('resizing across the breakpoint switches the bar and the lens axis together', async ({ page }) => {
     const nav = page.getByRole('navigation', { name: '主要导航' });
-    const tabs = page.getByTestId('mobile-tabbar');
     await page.setViewportSize({ width: SHELL_BREAKPOINT, height: 900 });
     await page.goto('/dashboard');
     await expect(nav).toHaveAttribute('data-axis', 'x');
-    await expect(tabs).toBeHidden();
     await page.setViewportSize({ width: SHELL_BREAKPOINT - 1, height: 900 });
-    await expect(tabs).toBeVisible();
-    await expect(nav).toBeHidden();
+    await expect(page.locator('.mobile-bar')).toBeVisible();
+    await page.getByRole('button', { name: '打开导航' }).click();
+    await expect(nav).toHaveAttribute('data-axis', 'y');
     await page.setViewportSize({ width: SHELL_BREAKPOINT, height: 900 });
     await expect(nav).toHaveAttribute('data-axis', 'x');
-    await expect(tabs).toBeHidden();
   });
 });
 
-// The bottom tab bar uses the same foreground and current-item tokens as the desktop bar: no solid green block (Oppo Find X8s is ~361px wide). Phones have no top bar.
-test.describe('tab bar colours', () => {
+// The phone bar and its menu use the same surface, border and foreground tokens as the desktop bar: no solid green block (Oppo Find X8s is ~361px wide).
+test.describe('phone bar and menu colours', () => {
   for (const scheme of ['light', 'dark'] as const) {
-    test(`361px ${scheme}: no top bar, tabs legible`, async ({ page }) => {
+    test(`361px ${scheme}: bar and menu sit on the card surface with legible text`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: scheme });
       await installActivities(page);
       await loginRunner(page);
       await page.setViewportSize({ width: 361, height: 800 });
       await page.goto('/dashboard');
-      await page.locator('.app-sidebar .goal-container:not([hidden])').waitFor({ state: 'attached' });
-      await expect(page.getByTestId('mobile-tabbar')).toBeVisible();
-      await expect(page.locator('.mobile-bar')).toHaveCount(0);
-      await page.evaluate(() =>
-        Promise.all(
-          document
-            .getAnimations()
-            .filter((animation) => animation.effect?.getTiming().iterations !== Infinity)
-            .map((animation) => animation.finished.catch(() => undefined)),
-        ),
-      );
+      await expect(page.locator('.mobile-bar')).toBeVisible();
+      await page.locator('.app-sidebar .goal-container:not([hidden])').waitFor({ state: 'attached' }); // hydrated: an earlier click is not handled
+      await page.getByRole('button', { name: '打开导航' }).click();
+      await expect(bar(page)).toBeVisible();
+      await expect(page.getByRole('navigation', { name: '主要导航' })).toHaveAttribute('data-axis', 'y');
+      await page
+        .locator('.app-sidebar')
+        .evaluate((el) =>
+          Promise.all(el.getAnimations().map((animation) => animation.finished.catch(() => undefined))),
+        );
       const probe = await page.evaluate(() => {
         const rgb = (value: string) => {
           const canvas = document.createElement('canvas');
@@ -626,31 +614,45 @@ test.describe('tab bar colours', () => {
         const token = (name: string) => {
           const i = document.createElement('i');
           i.style.color = `var(${name})`;
-          document.querySelector('.mobile-tabbar')!.append(i);
+          document.querySelector('.mobile-bar')!.append(i);
           const value = rgb(getComputedStyle(i).color);
           i.remove();
           return value;
         };
         const style = (selector: string) => getComputedStyle(document.querySelector(selector)!);
+        const link = document.querySelector('.app-sidebar nav > .nav-link:not([aria-current="page"])')!;
+        const mark = style('.mobile-bar .brand-mark');
         return {
           surface: token('--surface'),
+          border: token('--border'),
           foreground: token('--foreground'),
+          muted: token('--muted-foreground'),
+          brand: token('--sport-brand'),
+          brandInk: token('--brand-foreground'),
           active: token('--sport-nav-active'),
           ink: token('--sport-nav-active-ink'),
-          primary: token('--primary'),
-          primaryInk: token('--primary-foreground'),
-          tabLink: rgb(style('.mobile-tabbar .mobile-tab:not([aria-current])').color),
-          currentTab: rgb(style('.mobile-tabbar .mobile-tab[aria-current]').color),
-          currentPlate: rgb(style('.mobile-tabbar .mobile-tab[aria-current]').backgroundColor),
-          recordBackground: rgb(style('.mobile-tab-record').backgroundColor),
-          recordText: rgb(style('.mobile-tab-record').color),
+          barBackground: rgb(style('.mobile-bar').backgroundColor),
+          barBorder: rgb(style('.mobile-bar').borderBottomColor),
+          barText: rgb(style('.mobile-bar .brand-name').color),
+          markBackground: rgb(mark.backgroundColor),
+          markText: rgb(mark.color),
+          menuBackground: rgb(style('.app-sidebar').backgroundColor),
+          menuBorder: rgb(style('.app-sidebar').borderBottomColor),
+          menuLink: rgb(getComputedStyle(link).color),
+          currentLink: rgb(style('.app-sidebar nav > .nav-link[aria-current="page"]').color),
+          accountBorder: rgb(style('.app-sidebar .nav-account').borderTopColor),
         };
       });
-      expect(probe.tabLink, 'tab label').toEqual(probe.foreground);
-      expect(probe.currentTab, 'current tab').toEqual(probe.ink);
-      expect(probe.currentPlate, 'current tab plate').toEqual(probe.active);
-      expect(probe.recordBackground, '开跑 fill').toEqual(probe.primary);
-      expect(probe.recordText, '开跑 label').toEqual(probe.primaryInk);
+      expect(probe.barBackground, 'bar background').toEqual(probe.surface);
+      expect(probe.barBorder, 'bar bottom border').toEqual(probe.border);
+      expect(probe.barText, 'bar text').toEqual(probe.foreground);
+      expect(probe.markBackground, 'logo square').toEqual(probe.brand);
+      expect(probe.markText, 'logo letter').toEqual(probe.brandInk);
+      expect(probe.menuBackground, 'menu background').toEqual(probe.surface);
+      expect(probe.menuBorder, 'menu bottom border').toEqual(probe.border);
+      expect(probe.menuLink, 'menu link').toEqual(probe.muted);
+      expect(probe.currentLink, 'current menu link').toEqual(probe.ink);
+      expect(probe.accountBorder, 'account divider').toEqual(probe.border);
       const luminance = (c: number[]) => {
         const [r, g, b] = c.map((v) => {
           const s = v / 255;
@@ -662,11 +664,10 @@ test.describe('tab bar colours', () => {
         const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
         return (hi + 0.05) / (lo + 0.05);
       };
-      expect(contrast(probe.tabLink, probe.surface), 'tab label contrast').toBeGreaterThanOrEqual(4.5);
-      expect(contrast(probe.currentTab, probe.currentPlate), 'current tab on the active plate').toBeGreaterThanOrEqual(
-        4.5,
-      );
-      expect(contrast(probe.recordText, probe.recordBackground), '开跑 label contrast').toBeGreaterThanOrEqual(4.5);
+      expect(contrast(probe.barText, probe.barBackground), 'bar text contrast').toBeGreaterThanOrEqual(4.5);
+      expect(contrast(probe.menuLink, probe.menuBackground), 'menu link contrast').toBeGreaterThanOrEqual(4.5);
+      expect(contrast(probe.currentLink, probe.active), 'current link on the active plate').toBeGreaterThanOrEqual(4.5);
+      expect(contrast(probe.markText, probe.markBackground), 'logo letter contrast').toBeGreaterThanOrEqual(4.5);
     });
   }
 });
@@ -804,16 +805,13 @@ test.describe('account menu', () => {
     await expect(trigger).toBeFocused();
   });
 
-  test('on a phone there is no avatar menu: 我的 leads to settings, which ends with sign-out', async ({ page }) => {
+  test('on a phone the inline account block is used and there is no avatar menu', async ({ page }) => {
     await page.setViewportSize({ width: 361, height: 740 });
+    await page.getByRole('button', { name: '打开导航' }).click();
     await expect(page.locator('.account-menu-host')).toBeHidden();
     await expect(page.getByTestId('current-user')).toContainText('管理员模式');
-    await page.getByRole('navigation', { name: '底部导航' }).getByRole('link', { name: '我的', exact: true }).click();
-    await expect(page).toHaveURL(/\/settings$/);
     await expect(page.getByRole('button', { name: '退出登录', exact: true })).toHaveCount(1);
-    await expect(
-      page.getByTestId('mobile-account-links').getByRole('button', { name: '退出登录', exact: true }),
-    ).toBeVisible();
+    await expect(page.locator('.account-inline').getByRole('link', { name: '设置', exact: true })).toBeVisible();
   });
 });
 
@@ -885,9 +883,7 @@ test.describe('content below the fixed bar', () => {
     return box.y + box.height;
   };
 
-  test('scroll-padding-top keeps focus and anchors below the bar on desktop and is untouched on a phone', async ({
-    page,
-  }) => {
+  test('scroll-padding-top keeps focus and anchors below the bar on desktop and on a phone', async ({ page }) => {
     await installActivities(page);
     await loginRunner(page);
     const padding = () => page.evaluate(() => getComputedStyle(document.documentElement).scrollPaddingTop);
@@ -897,7 +893,8 @@ test.describe('content below the fixed bar', () => {
     // 14px offset + 4rem (64px) bar + --space-2 (0.5rem, 8px).
     expect(await padding()).toBe('86px');
     await page.setViewportSize({ width: 390, height: 844 });
-    expect(await padding()).toBe('auto');
+    // 3.875rem (62px) phone bar + --space-2 (8px) above and below it.
+    expect(await padding()).toBe('78px');
   });
 
   test('the wellbeing history calendar sticks below the bar, and is not sticky on a phone', async ({ page }) => {
@@ -976,7 +973,7 @@ test('the goal ring draws no arc at 0% (a round cap on a zero-length dash would 
   await expect(ring.locator('.goal-arc')).toHaveCount(1);
 });
 
-test.describe('phones have no top bar: the page header opens the page and the tab bar stays in reach', () => {
+test.describe('the phone top bar while scrolling', () => {
   const mobileBar = (page: Page) => page.locator('.mobile-bar');
   const scrollBy = async (page: Page, dy: number) => {
     await page.mouse.wheel(0, dy);
@@ -987,7 +984,7 @@ test.describe('phones have no top bar: the page header opens the page and the ta
     await loginRunner(page);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/dashboard');
-    await expect(page.getByTestId('mobile-tabbar')).toBeVisible();
+    await expect(page.getByTestId('mobile-bar')).toBeVisible();
     await expect(page.getByTestId('annual-distance')).toBeVisible();
     expect(
       await page.evaluate(() => document.documentElement.scrollHeight),
@@ -995,37 +992,21 @@ test.describe('phones have no top bar: the page header opens the page and the ta
     ).toBeGreaterThan(1500);
   });
 
-  test('the page header is the first thing on screen and nothing covers the top while scrolling', async ({ page }) => {
-    await expect(mobileBar(page)).toHaveCount(0);
-    const headerTop = await page.locator('.page-header').evaluate((el) => el.getBoundingClientRect().top);
-    expect(headerTop, 'starts right below the top safe area, no dead strip').toBeLessThanOrEqual(24);
-    expect(headerTop).toBeGreaterThanOrEqual(0);
-    for (const dy of [700, 300, -40]) {
-      await scrollBy(page, dy);
-      const covered = await page.evaluate(() =>
-        [20, 195, 370].some((x) => !!document.elementFromPoint(x, 12)?.closest('header, nav, .mobile-tabbar')),
-      );
-      expect(covered, `nothing floats over the top edge after scrolling ${dy}px`).toBe(false);
-    }
-  });
-
-  test('the bottom tab bar stays in reach deep in the page', async ({ page }) => {
+  test('the menu can be opened from deep in the page and stays visible while open', async ({ page }) => {
     await scrollBy(page, 900);
-    const tabs = page.getByRole('navigation', { name: '底部导航' });
-    await expect(tabs).toBeVisible();
-    const box = (await tabs.boundingBox())!;
-    expect(box.y + box.height, 'the tab bar sits inside the viewport, above its bottom edge').toBeLessThanOrEqual(
-      844 - 8 + 0.5,
-    );
-    await tabs.getByRole('link', { name: '探索', exact: true }).click();
-    await expect(page).toHaveURL(/\/footprints$/);
-    await page
-      .getByRole('navigation', { name: '探索分区' })
-      .getByRole('link', { name: '个人记录', exact: true })
-      .click();
+    await scrollBy(page, -40);
+    await page.getByRole('button', { name: '打开导航' }).click();
+    await expect(bar(page)).toBeVisible();
+    await scrollBy(page, 120);
+    await expect(mobileBar(page)).toBeVisible();
+    await expect(page.getByRole('button', { name: '关闭导航' })).toBeVisible();
+    const menu = (await bar(page).boundingBox())!,
+      header = (await mobileBar(page).boundingBox())!;
+    expect(menu.y, 'the menu hangs a small gap below the bar').toBeCloseTo(header.y + header.height + 8, 0);
+    expect(menu.y + menu.height, 'and fits the viewport').toBeLessThanOrEqual(844);
+    await page.getByRole('navigation', { name: '主要导航' }).getByRole('link', { name: '个人记录' }).click();
     await expect(page).toHaveURL(/\/records/);
-    await expect(mobileBar(page)).toHaveCount(0);
-    await expect(tabs.getByRole('link', { name: '探索', exact: true })).toHaveAttribute('aria-current', 'true');
+    await expect(mobileBar(page)).toBeVisible();
     await noOverflow(page);
   });
 
@@ -1035,7 +1016,7 @@ test.describe('phones have no top bar: the page header opens the page and the ta
     await expect(bar(page)).toBeVisible();
     await scrollBy(page, 900);
     await expect(bar(page)).toBeVisible();
-    await expect(mobileBar(page)).toHaveCount(0);
+    await expect(mobileBar(page)).toBeHidden();
   });
 });
 
@@ -1193,36 +1174,84 @@ test.describe('settings section tabs', () => {
   }
 });
 
-test.describe('the bottom tab bar on phones', () => {
+test.describe('the phone top bar material', () => {
   test.beforeEach(async ({ page }) => {
     await installActivities(page);
     await loginRunner(page);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/dashboard');
-    await expect(page.getByTestId('mobile-tabbar')).toBeVisible();
+    await expect(page.getByTestId('mobile-bar')).toBeVisible();
     await page.locator('.app-sidebar .goal-container:not([hidden])').waitFor({ state: 'attached' }); // hydrated: an earlier click is not handled
   });
-  test('the bottom tab bar is a pill: inset, full border and refracting glass over the page', async ({
+  test('a rounded pill inset from the edges, solid at the top and clear glass once the page scrolls under it', async ({
+    page,
+  }) => {
+    const barBox = async () => (await page.locator('.mobile-bar').boundingBox())!;
+    const box = await barBox();
+    expect(box.x, 'inset from the left edge').toBeGreaterThanOrEqual(10);
+    expect(box.x + box.width, 'inset from the right edge').toBeLessThanOrEqual(390 - 10);
+    const look = () =>
+      page.locator('.mobile-bar').evaluate((el) => {
+        const cs = getComputedStyle(el);
+        return {
+          radius: parseFloat(cs.borderTopLeftRadius),
+          height: el.getBoundingClientRect().height,
+          floating: el.hasAttribute('data-floating'),
+          background: cs.backgroundColor,
+        };
+      });
+    const docked = await look();
+    expect(docked.radius, 'pill radius').toBeGreaterThanOrEqual(docked.height / 2 - 1);
+    expect(docked.floating).toBe(false);
+    await page.mouse.wheel(0, 300);
+    await page.waitForTimeout(500);
+    await page.mouse.wheel(0, -40);
+    await page.waitForTimeout(500);
+    const floating = await look();
+    expect(floating.floating, 'floating once scrolled').toBe(true);
+    const alpha = (value: string) => {
+      const m = value.match(/\/\s*([\d.]+)\s*\)|rgba\([^)]*,\s*([\d.]+)\)/);
+      return m ? Number(m[1] ?? m[2]) : 1;
+    };
+    expect(alpha(docked.background), 'docked is solid').toBe(1);
+    expect(alpha(floating.background), 'floating is clear glass').toBeLessThan(0.5);
+  });
+  test('the phone bar keeps its refraction prepared but only applies it once the page scrolls under it', async ({
     page,
     browserName,
   }) => {
-    const tabs = page.getByTestId('mobile-tabbar');
-    const card = await tabs.evaluate((el) => {
+    test.skip(browserName !== 'chromium', 'only Chromium refracts through backdrop-filter: url()');
+    const filter = () => page.locator('.mobile-bar').evaluate((el) => getComputedStyle(el).backdropFilter);
+    await expect
+      .poll(() => page.locator('.mobile-bar').evaluate((el) => el.style.backdropFilter), 'prepared before any scroll')
+      .toContain('url(');
+    expect(await filter(), 'docked bar applies no backdrop filter').toBe('none');
+    await page.mouse.wheel(0, 300);
+    await expect(page.locator('.mobile-bar')).toHaveAttribute('data-floating', '');
+    expect(await filter(), 'floating bar refracts the page').toContain('url(');
+    await page.mouse.wheel(0, -300);
+    await expect(page.locator('.mobile-bar')).not.toHaveAttribute('data-floating');
+    expect(await filter(), 'back at the top it is released again').toBe('none');
+  });
+  test('the menu is a rounded card with a full border', async ({ page }) => {
+    await page.getByRole('button', { name: '打开导航' }).click();
+    await expect(bar(page)).toBeVisible();
+    await page
+      .locator('.app-sidebar')
+      .evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished.catch(() => undefined))));
+    const card = await bar(page).evaluate((el) => {
       const cs = getComputedStyle(el);
-      const box = el.getBoundingClientRect();
       return {
         radius: parseFloat(cs.borderTopLeftRadius),
-        height: box.height,
-        left: box.left,
-        right: box.right,
-        borders: [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth],
+        top: cs.borderTopWidth,
+        right: cs.borderRightWidth,
+        left: cs.borderLeftWidth,
+        bottom: cs.borderBottomWidth,
+        overflowX: cs.overflowX,
       };
     });
-    expect(card.radius, 'pill radius').toBeGreaterThanOrEqual(card.height / 2 - 1);
-    expect(card.left, 'inset from the left edge').toBeGreaterThanOrEqual(10);
-    expect(card.right, 'inset from the right edge').toBeLessThanOrEqual(390 - 10);
-    expect(card.borders).toEqual(['1px', '1px', '1px', '1px']);
-    if (browserName === 'chromium')
-      await expect.poll(() => tabs.evaluate((el) => getComputedStyle(el).backdropFilter)).toContain('url(');
+    expect(card.overflowX, 'mobile menu never scrolls horizontally').toBe('hidden');
+    expect(card.radius).toBeGreaterThanOrEqual(16);
+    expect([card.top, card.right, card.bottom, card.left]).toEqual(['1px', '1px', '1px', '1px']);
   });
 });

@@ -1886,7 +1886,7 @@
     color: var(--foreground);
     font-size: var(--text-small);
     transition:
-      width 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+      width 0.26s var(--ease-standard),
       border-color 0.2s ease;
   }
   .effect-other::placeholder {
@@ -1962,7 +1962,7 @@
     background: var(--primary);
     --chip-reach: 0%;
     clip-path: circle(var(--chip-reach) at var(--wx, 50%) var(--wy, 50%));
-    transition: --chip-reach 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+    transition: --chip-reach 0.4s var(--ease-standard);
   }
   /* The global sheen on every button[data-date] (a gradient and inset highlights) is switched off: the chips are flat. */
   .chip-button[data-date] {
@@ -1992,10 +1992,10 @@
     transform: scale(0.3) rotate(-30deg);
     font-weight: var(--weight-bold);
     transition:
-      width 0.3s cubic-bezier(0.22, 1, 0.36, 1),
-      margin-right 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+      width 0.3s var(--ease-standard),
+      margin-right 0.3s var(--ease-standard),
       opacity 0.2s ease,
-      transform 0.38s cubic-bezier(0.34, 1.56, 0.64, 1);
+      transform 0.38s var(--ease-spring);
   }
   .chip-button[aria-pressed='true']::before {
     width: 1em;
@@ -2004,7 +2004,7 @@
     transform: none;
   }
   .chip-button:global(.pop) {
-    animation: chip-pop 0.42s cubic-bezier(0.34, 1.56, 0.64, 1);
+    animation: chip-pop 0.42s var(--ease-spring);
   }
   @keyframes chip-pop {
     0% {

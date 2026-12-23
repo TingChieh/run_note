@@ -1428,12 +1428,6 @@
     border-radius: var(--radius-control);
     background: var(--primary-soft);
   }
-  summary {
-    cursor: pointer;
-    color: var(--primary);
-    font-weight: var(--weight-semibold);
-    font-size: var(--text-small);
-  }
   .record-list,
   .heat-data {
     padding-top: 0.5rem;
@@ -1561,12 +1555,6 @@
   .receipt .heat-data {
     border-top: 1px dashed var(--perforation-line);
     padding-top: var(--space-3);
-  }
-  .receipt summary {
-    display: list-item;
-    box-sizing: border-box;
-    min-height: 2.75rem;
-    padding-block: var(--space-3);
   }
   .receipt .record-list ul {
     gap: 0;

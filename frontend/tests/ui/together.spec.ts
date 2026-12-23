@@ -37,7 +37,7 @@ test('访客可切换排行和地图参与者', async ({page}) => {
   await page.route('**/api/v1/together?*', route=>route.fulfill({json:{data:{next_cursor:null,tracks_truncated:false,distance_m:7000,count:2,participants:runners,recent:[],tracks:[{username:'runner_one',activity_id:'00000000-0000-4000-8000-000000000001',title:'合成路线',activity_date:'2026-10-01',segment_index:0,geometry:{type:'LineString',coordinates:[[10,10],[10.01,10.01]]}}]},error:null,meta:{request_id:'test'}}}));
   await page.goto('/together');
   await expect(page.getByRole('heading',{name:'一起跑步'})).toBeVisible();
-  await expect(page.getByText('本周我们一起跑了 7.00 公里')).toBeVisible();
+  await expect(page.getByText('本周我们一起跑了 7 公里')).toBeVisible();
   const ranking=page.locator('section').filter({has:page.getByRole('heading',{name:'里程排行榜'})});
   await expect(ranking.locator('li').first()).toContainText('合成甲');
   await expect(ranking.getByRole('link',{name:'合成甲'})).toHaveAttribute('href','/p/runner_one/dashboard');
@@ -125,10 +125,9 @@ test('手机深色模式可从导航进入', async ({page}) => {
   await page.addInitScript(() => localStorage.setItem('runnote-theme','dark'));
   await page.goto('/dashboard');
   await expect(page.locator('header')).toHaveAttribute('data-auth-ready','true');
-  await page.getByRole('navigation',{name:'底部导航'}).getByRole('link',{name:'探索',exact:true}).click();
-  await page.getByRole('navigation',{name:'探索分区'}).getByRole('link',{name:'一起跑步'}).click();
+  await page.getByRole('button',{name:'打开导航'}).click();
+  await page.getByRole('link',{name:'一起跑步'}).click();
   await expect(page).toHaveURL(/\/together$/);
-  await expect(page.getByRole('navigation',{name:'底部导航'}).getByRole('link',{name:'探索',exact:true})).toHaveAttribute('aria-current','true');
   await expect(page.getByRole('heading',{name:'一起跑步'})).toBeVisible();
 });
 
@@ -185,14 +184,13 @@ test('已登录用户在无人加入时看到设置指引', async ({page}) => {
   await expect(page.locator('.together-stack').getByRole('link',{name:'去设置里加入'})).toHaveAttribute('href','/settings/preferences');
 });
 
-test('从桌面切到手机时设置页改用底部导航', async ({page}) => {
+test('从桌面切到手机时设置页菜单保持关闭', async ({page}) => {
   await loginRunner(page);
   await page.setViewportSize({width:1280,height:800});
   await page.goto('/settings');
   await page.setViewportSize({width:390,height:844});
   await expect(page.locator('#app-navigation')).toBeHidden();
-  await expect(page.getByRole('button',{name:'打开导航'})).toHaveCount(0);
-  await expect(page.getByRole('navigation',{name:'底部导航'}).getByRole('link',{name:'我的',exact:true})).toHaveAttribute('aria-current','page');
+  await expect(page.getByRole('button',{name:'打开导航'})).toHaveAttribute('aria-expanded','false');
 });
 
 
@@ -209,11 +207,11 @@ test('单人单条记录的摘要、排行、地图和动态完整显示', async
   const coordinates = Array.from({length:49}, (_, i) => [10 + Math.sin(i * Math.PI / 24) * .001, 10 + Math.cos(i * Math.PI / 24) * .001]);
   await page.route('**/api/v1/together?*', route=>route.fulfill({json:{data:{next_cursor:null,tracks_truncated:false,distance_m:3000,count:1,participants:[runners[0]],recent:[{id:runners[0].user_id,username:'runner_one',display_name:'合成甲',title:'合成路线',activity_date:'2026-10-01',distance_m:3000,category:'',tags:[],temporal_quality:'complete',avg_pace_seconds_per_km:330,elapsed_seconds:1800,timer_seconds:null,avg_heart_rate_bpm:null,geometry:[]}],tracks:[{username:'runner_one',activity_id:runners[0].user_id,title:'合成路线',activity_date:'2026-10-01',segment_index:0,geometry:{type:'LineString',coordinates}}]},error:null,meta:{request_id:'test'}}}));
   await page.goto('/together');
-  await expect(page.getByText('本周我们一起跑了 3.00 公里')).toBeVisible();
+  await expect(page.getByText('本周我们一起跑了 3 公里')).toBeVisible();
   await expect(page.getByText('1 人 · 1 次')).toBeVisible();
   const ranking=page.locator('section').filter({has:page.getByRole('heading',{name:'里程排行榜'})});
   await expect(ranking.locator('li')).toHaveCount(1);
-  await expect(ranking.locator('li')).toContainText('3.00 km');
+  await expect(ranking.locator('li')).toContainText('3 km');
   await expect(ranking.locator('.runner-avatar')).toHaveText('合');
   await expect(ranking.locator('progress')).toHaveAttribute('value','100');
   const legend=page.getByRole('region',{name:'选择参与者'});
@@ -255,13 +253,13 @@ test('周期更新摘要且地址栏保持干净，动态不变', async ({page})
   });
   await page.goto('/together');
   const recent = page.locator('#together-feed');
-  await expect(page.getByText('本周我们一起跑了 4.00 公里')).toBeVisible();
+  await expect(page.getByText('本周我们一起跑了 4 公里')).toBeVisible();
   await page.getByRole('button',{name:'本月'}).click();
   await expect(page).toHaveURL(/\/together$/);
-  await expect(page.getByText('本月我们一起跑了 7.00 公里')).toBeVisible();
+  await expect(page.getByText('本月我们一起跑了 7 公里')).toBeVisible();
   await page.getByRole('button',{name:'今年'}).click();
   await expect(page).toHaveURL(/\/together$/);
-  await expect(page.getByText('今年我们一起跑了 13.00 公里')).toBeVisible();
+  await expect(page.getByText('今年我们一起跑了 13 公里')).toBeVisible();
   await expect(recent.locator('.activity-card')).toContainText('合成甲');
 });
 

@@ -26,7 +26,7 @@ test('annual story requires auth and links from personal records and annual reca
   await expect(recapEntry).toHaveAttribute('href', '/workspace/records/story?year=2025');
   await recapEntry.click();
   await expect(page).toHaveURL(/\/workspace\/records\/story\?year=2025$/);
-  await expect(page.getByTestId('story-prologue')).toContainText('1,042.68');
+  await expect(page.getByTestId('story-prologue')).toContainText('1,042.7');
 });
 
 test('all six story beats, sticky stage sync, city focus, animation controls and reduced motion work cleanly', async ({
@@ -36,7 +36,7 @@ test('all six story beats, sticky stage sync, city focus, animation controls and
   await page.goto(`${storyUrl}?year=2025`);
 
   await expect(page.getByTestId('story-chapter-first')).toContainText('青岬海湾迎新慢跑');
-  await expect(page.getByTestId('story-chapter-longest')).toContainText('21.42');
+  await expect(page.getByTestId('story-chapter-longest')).toContainText('21.4');
   await expect(page.getByTestId('story-chapter-best')).toContainText('刷新历史 PB');
   await expect(page.getByTestId('story-chapter-cities')).toContainText('桐溪市');
   await expect(page.getByTestId('story-chapter-frequent')).toContainText('29');
@@ -72,7 +72,7 @@ test('all six story beats, sticky stage sync, city focus, animation controls and
   await page.getByRole('button', { name: '2x', exact: true }).click();
   await expect(page.getByRole('button', { name: '2x', exact: true })).toHaveAttribute('aria-pressed', 'true');
 
-  await page.getByText('查看全年各月足迹数据表').click();
+  await page.getByText('查看各月数据').click();
   const tableRegion = page.getByRole('region', { name: '2025 年各月跑步次数与里程数据表' });
   await expect(tableRegion).toBeVisible();
   const table = tableRegion.getByRole('table');
@@ -83,7 +83,7 @@ test('all six story beats, sticky stage sync, city focus, animation controls and
   // Reduced motion settles immediately at full completion.
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.getByRole('button', { name: '重头开始' }).click();
-  await expect(page.getByTestId('story-film-km')).toContainText('1,042.68 km');
+  await expect(page.getByTestId('story-film-km')).toContainText('1,042.7 km');
 });
 
 test('poster dialog generates 9:16 PNG, toggles privacy options, and restores focus on close', async ({ page }) => {
@@ -369,7 +369,7 @@ test('Receipt-first story sheet keeps desk/paper contrast, zero body glass, 44px
     expect(surfaces.bodyGlassCount).toBe(0);
 
     for (const loc of [
-      receipt.locator('.story-cap .back-crumb'),
+      receipt.locator('.story-cap .back-link'),
       receipt.locator('.story-cap').getByRole('button', { name: '生成海报' }),
       receipt.locator('.chapter-focus-btn').first(),
       receipt.locator('.story-table-details > summary'),

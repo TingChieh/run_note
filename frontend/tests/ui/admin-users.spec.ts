@@ -254,3 +254,31 @@ test('owner selects accounts on the current page and permanently deletes them', 
   await expect(page.getByText('没有符合条件的用户。', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '新增用户', exact: true })).toBeFocused();
 });
+
+for (const [width, height] of [[390, 844], [320, 568], [768, 1024]] as const)
+  test(`${width}px: every user is a block with its switches named and its actions on screen`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await loginRunner(page); await page.goto('/admin/users');
+    const row = await create(page, `ui_block_${width}`, true);
+    await row.scrollIntoViewIfNeeded();
+    for (const name of ['查看记录', '编辑', '重置密码', '查看展示', '复制链接']) {
+      const box = (await row.getByRole(/查看/.test(name) ? 'link' : 'button', { name: new RegExp(`^${name}`) }).boundingBox())!;
+      expect(box.x, name).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width, name).toBeLessThanOrEqual(width);
+    }
+    const labels = await row.locator('td[data-label]').evaluateAll((cells) => cells.map((cell) => getComputedStyle(cell, '::before').content));
+    expect(labels.map((label) => label.split('"')[1])).toEqual(['登录', '公开展示', '身心健康', '一起跑步']);
+    const edges = await page.getByRole('region', { name: '用户表格' }).evaluate((el) => {
+      const limit = el.getBoundingClientRect().right + 0.5;
+      return [...el.querySelectorAll('button, a, input, label')].filter((node) => node.getBoundingClientRect().right > limit).length;
+    });
+    expect(edges, 'no control sticks out to the side').toBe(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    // Still a table to assistive technology, with its column names.
+    await expect(page.getByRole('columnheader', { name: '身心健康' })).toHaveCount(1);
+    await expect(row.getByRole('rowheader')).toContainText(`@ui_block_${width}`);
+    // Selecting works from the block's corner and the page-wide box is named.
+    await row.getByRole('checkbox').check();
+    await expect(page.getByText('已选 1 个')).toBeVisible();
+    await expect(page.getByRole('checkbox', { name: '全选本页' })).toBeVisible();
+  });

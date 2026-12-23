@@ -192,7 +192,7 @@
     transform: translateY(1rem) scale(0.97);
     transition:
       opacity 220ms ease,
-      transform 320ms cubic-bezier(0.22, 0.61, 0.36, 1),
+      transform 320ms var(--ease-standard),
       overlay 320ms allow-discrete,
       display 320ms allow-discrete;
   }

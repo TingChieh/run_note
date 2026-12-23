@@ -11,14 +11,13 @@ test.afterEach(async ({ page }) => {
   await page.request.delete('/api/v1/me/avatar', { headers: csrf });
 });
 
-test('site title, subtitle, footer, tab title and logo follow settings', async ({ page }) => {
+test('site title, footer, tab title and logo follow settings', async ({ page }) => {
   await loginRunner(page);
-  expect((await page.request.patch('/api/v1/site', { headers: csrf, data: { title: '晨跑站', subtitle: '每日训练', footer_tagline: '坚持就是胜利' } })).status()).toBe(200);
+  expect((await page.request.patch('/api/v1/site', { headers: csrf, data: { title: '晨跑站', footer_tagline: '坚持就是胜利' } })).status()).toBe(200);
   await page.goto('/dashboard');
   const sidebar = page.locator('.app-sidebar');
   await expect(sidebar.locator('.desktop-brand')).toContainText('晨跑站');
   await expect(sidebar.locator('.brand-mark')).toHaveText('晨');
-  await expect(sidebar.locator('.nav-caption')).toHaveText('每日训练');
   await expect(page.locator('.app-footer')).toContainText('坚持就是胜利');
   const projectLink = page.locator('.app-footer').getByRole('link', { name: /GitHub/ });
   await expect(projectLink).toHaveAttribute('href', 'https://github.com/TingChieh/run_note');
@@ -98,12 +97,13 @@ test('owner edits site settings from the site settings page', async ({ page }) =
   await expect(page).toHaveURL(/\/settings\/site$/);
   await expect(page.getByRole('heading', { level: 1, name: '站点设置' })).toBeVisible();
   await page.getByLabel('站点标题', { exact: true }).fill('晨跑站');
-  await page.getByLabel('侧栏副标题', { exact: true }).fill('');
+  // The stored subtitle is printed nowhere, so there is no field for it; saving the rest leaves it as it was.
+  await expect(page.getByLabel(/副标题/)).toHaveCount(0);
   await page.getByRole('radio', { name: '深色', exact: true }).check();
   await page.getByRole('button', { name: '保存站点设置', exact: true }).click();
   await expect(page.getByText('站点设置已保存。', { exact: true })).toBeVisible();
   await expect(page.locator('.app-sidebar .desktop-brand')).toContainText('晨跑站');
-  await expect(page.locator('.app-sidebar .nav-caption')).toHaveCount(0);
+  expect((await (await page.request.get('/api/v1/site')).json()).data.subtitle).toBe('跑步与足迹');
   await page.getByLabel('上传站内标志').setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: png });
   await expect(page.locator('.app-sidebar .desktop-brand img')).toBeVisible();
   await page.getByRole('button', { name: '恢复默认站内标志', exact: true }).click();

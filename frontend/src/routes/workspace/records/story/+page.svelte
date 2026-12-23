@@ -6,6 +6,7 @@
   import { redirectToLogin } from '#lib/api/auth.ts';
   import { readAnnualStory, type AnnualStory } from '#lib/api/annual-story.ts';
   import { currentYear } from '#lib/api/statistics.ts';
+  import BackLink from '#lib/components/BackLink.svelte';
   import FeedbackState from '#lib/components/FeedbackState.svelte';
   import PageSkeleton from '#lib/components/PageSkeleton.svelte';
   import PerforatedDivider from '#lib/components/PerforatedDivider.svelte';
@@ -119,7 +120,7 @@
                 : '无户外定位记录',
         pill: ec.status === 'pending' && ec.total_cities === 0 ? '待计算' : '城市拓扑',
         caption: city
-          ? `${city.activity_count} 次 · ${storyKm(city.distance_m, 1)} km · 首跑 ${storyShortDate(city.first_date)}`
+          ? `${city.activity_count} 次 · ${storyKm(city.distance_m)} km · 首跑 ${storyShortDate(city.first_date)}`
           : ec.total_cities > 0
             ? ec.status === 'pending'
               ? ec.pending_activity_count > 0
@@ -345,20 +346,7 @@
     {#snippet header()}
       <header class="receipt-header story-cap" data-testid="story-toolbar">
         <div class="story-cap-lead">
-          <a class="back-crumb" href="/workspace/records">
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg
-            >个人记录
-          </a>
-          <span class="cap-sep" aria-hidden="true"></span>
+          <BackLink href="/workspace/records" label="个人记录" />
           <div class="cap-title-group">
             <div class="title-row">
               <h1>{storyTitle(shownYear)}</h1>
@@ -645,7 +633,7 @@
                 {#if longest.same_as_first}
                   本次同时是今年开年第一跑。
                 {:else if ratio && Number(ratio) > 1.1}
-                  单次里程达到全年均距（{storyKm(avgDistM, 1)} km）的 {ratio} 倍。
+                  单次里程达到全年均距（{storyKm(avgDistM)} km）的 {ratio} 倍。
                 {/if}
                 {#if !longest.has_track}
                   该记录无户外 GPS 轨迹，舞台以里程标尺呈现。
@@ -832,7 +820,7 @@
                       {#if city.is_new}<Stamp variant="badge" tone="warning" value="新点亮" />{/if}
                     </span>
                     <span class="city-row-stats tabular">
-                      {city.activity_count} 次 · {storyKm(city.distance_m, 1)} km
+                      {city.activity_count} 次 · {storyKm(city.distance_m)} km
                     </span>
                   </button>
                 {/each}
@@ -1029,7 +1017,7 @@
         </div>
 
         <details class="story-table-details">
-          <summary>查看全年各月足迹数据表</summary>
+          <summary>查看各月数据</summary>
           <div class="table-scroll" role="region" aria-label={`${story.year} 年各月跑步次数与里程数据表`}>
             <table class="tabular">
               <caption class="sr-only">{story.year} 年各月跑步次数与里程汇总</caption>
@@ -1077,38 +1065,11 @@
     font-weight: var(--weight-regular);
   }
   .story-cap-lead {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2) var(--space-3);
+    display: grid;
+    justify-items: start;
+    gap: var(--space-1);
     min-width: 0;
     flex: 1 1 18rem;
-  }
-  .back-crumb {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.25rem;
-    min-height: 2.75rem;
-    padding-inline: 0.25rem;
-    color: var(--receipt-cap-ink);
-    font-size: var(--text-small);
-    font-weight: var(--weight-semibold);
-    white-space: nowrap;
-  }
-  .back-crumb:hover {
-    text-decoration: underline;
-    text-underline-offset: 0.2em;
-  }
-  .back-crumb:focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: 2px;
-    border-radius: var(--radius-sheet);
-  }
-  .cap-sep {
-    width: 1px;
-    height: 1.25rem;
-    background: color-mix(in srgb, var(--receipt-cap-ink) 28%, transparent);
-    flex: none;
   }
   .cap-title-group {
     min-width: 0;
@@ -1657,16 +1618,6 @@
     font-size: var(--text-caption);
     color: var(--muted-foreground);
   }
-  .story-table-details summary {
-    display: list-item;
-    box-sizing: border-box;
-    min-height: 2.75rem;
-    padding-block: var(--space-3);
-    font-size: var(--text-small);
-    font-weight: var(--weight-semibold);
-    color: var(--primary);
-    cursor: pointer;
-  }
   .receipt-colophon {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -1786,16 +1737,6 @@
     }
     .live-chip:nth-child(n + 3) {
       border-top: 1px dashed var(--perforation-line);
-    }
-  }
-  @media (max-width: 479px) {
-    .cap-sep {
-      display: none;
-    }
-    .story-cap-lead {
-      flex-direction: column;
-      align-items: flex-start;
-      gap: var(--space-1);
     }
   }
 </style>

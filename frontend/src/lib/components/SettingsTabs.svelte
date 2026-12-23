@@ -11,6 +11,14 @@
   const header = useSettingsHeader();
   const reminderCount = $derived(header.shoeReminderCount ?? 0);
 
+  let bar: HTMLElement;
+  // On phones the row scrolls sideways: keep the current section in sight without moving the page.
+  $effect(() => {
+    void current;
+    const tab = bar.querySelector<HTMLElement>('[aria-current="page"]');
+    if (tab) bar.scrollLeft = tab.offsetLeft - bar.offsetLeft - (bar.clientWidth - tab.offsetWidth) / 2;
+  });
+
   onMount(() => {
     let disposed = false;
     let request = 0;
@@ -39,7 +47,7 @@
   });
 </script>
 
-<nav aria-label="设置分区" class="underline-tabs settings-tabs-sections">
+<nav bind:this={bar} aria-label="设置分区" class="underline-tabs settings-tabs-sections">
   <a href={view.href('/settings')} aria-current={current === 'account' ? 'page' : undefined}>账户总览</a>
   <a href={view.href('/settings/shoes')} aria-current={current === 'shoes' ? 'page' : undefined}>
     跑鞋{#if reminderCount > 0}<span class="settings-tab-badge" aria-label={`${reminderCount} 双需要替换关注`}

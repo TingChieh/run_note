@@ -12,7 +12,7 @@ export function contextPath(context: ViewContext, path: string): string {
     return rest ? `/${rest}` : '/';
   }
   if (context.kind === 'public' && /^\/ai(\/|\?|#|$)/.test(path)) return path;
-  return /^\/(dashboard|activities|footprints|records|routes|ai|settings|wellbeing)(\/|\?|#|$)/.test(path) ? context.prefix + path : path;
+  return /^\/(dashboard|activities|footprints|records|routes|ai|settings|wellbeing|guide)(\/|\?|#|$)/.test(path) ? context.prefix + path : path;
 }
 export function contextAPI(context: ViewContext, path: string): string {
   if (!path.startsWith('/api/v1/showcase/')) return path;

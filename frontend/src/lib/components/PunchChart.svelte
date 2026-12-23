@@ -795,11 +795,6 @@
     margin-top: var(--space-3);
     font-size: var(--text-small);
   }
-  .data-table summary {
-    cursor: pointer;
-    color: var(--primary);
-    font-weight: var(--weight-medium);
-  }
   .table-scroll {
     position: relative;
     max-height: 20rem;

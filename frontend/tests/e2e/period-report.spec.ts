@@ -130,16 +130,16 @@ test('signed-in member period reports keep period consistency during delays, iso
 
   await card.getByRole('link', { name: '查看跑步回顾' }).click();
   await expect(page).toHaveURL(/\/workspace\/records\/recap\?period=year&year=2024$/);
-  await expect(page.getByTestId('recap-overview')).toContainText('7.00 km');
-  await page.getByText('查看完整数据表').click();
+  await expect(page.getByTestId('recap-overview')).toContainText('7 km');
+  await page.getByText('查看分段数据').click();
   const yearly = page.getByRole('table', { name: '2024 年跑步回顾里程分布' });
-  await expect(yearly.getByRole('row').nth(1)).toContainText('5.00');
-  await expect(yearly.getByRole('row').nth(2)).toContainText('2.00');
+  await expect(yearly.getByRole('row').nth(1).getByRole('cell', { name: '5', exact: true }).first()).toBeVisible();
+  await expect(yearly.getByRole('row').nth(2).getByRole('cell', { name: '2', exact: true }).first()).toBeVisible();
 
   await page.goto('/workspace/records/recap?period=month&year=2024&month=2');
-  await page.getByText('查看完整数据表').click();
+  await page.getByText('查看分段数据').click();
   const february = page.getByRole('table', { name: '2024 年 2 月跑步回顾里程分布' });
   const leapWeek = february.getByRole('row').last();
   await expect(leapWeek).toContainText('2024-02-26 至 2024-02-29');
-  await expect(leapWeek).toContainText('2.00');
+  await expect(leapWeek.getByRole('cell', { name: '2', exact: true }).first()).toBeVisible();
 });

@@ -1,8 +1,10 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  // meta: one mono line under the title (period · as-of date · counts); description stays optional and is omitted by default.
+  import BackLink from './BackLink.svelte';
+  // back: the parent page, above the title. meta: one mono line under the title (period · as-of date · counts); description stays optional and is omitted by default.
   let {
     title,
+    back,
     meta,
     metaLive = false,
     description,
@@ -10,6 +12,7 @@
     footer,
   }: {
     title: string;
+    back?: { href: string; label: string };
     meta?: string;
     metaLive?: boolean;
     description?: string;
@@ -20,6 +23,7 @@
 
 <div class="page-header">
   <div class="min-w-0">
+    {#if back}<BackLink {...back} />{/if}
     <h1>{title}</h1>
     {#if metaLive}
       <p class="page-meta" data-testid="page-meta" aria-live="polite" aria-atomic="true">{meta ?? ''}</p>

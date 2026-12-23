@@ -35,9 +35,9 @@ for (const width of [1440, 390]) {
     await expect(page.getByLabel('运动指标')).toContainText('120 kcal');
     await expect(page.getByLabel('运动指标')).toContainText('1800 步');
     await expect(page.getByLabel('运动指标')).toContainText('08:00:00');
-    await page.getByText('数据质量与指标说明').click();
+    await page.getByText('查看数据质量').click();
     await expect(page.getByText('有效轨迹点')).toBeVisible();
-    await page.getByText('心率数据表').click();
+    await page.getByText('查看心率数据').click();
     await expect(page.getByRole('table', { name: '本次活动心率（bpm）' })).toContainText('148');
     await expect(page.getByTestId('route-map-ready')).toBeVisible({ timeout: 20000 });
     for (const name of ['编辑', '删除', '分享', '生成分享图'])

@@ -1,17 +1,14 @@
 <script lang="ts">
   import { setContext } from 'svelte';
   import { VIEW_CONTEXT } from '#lib/view-context.ts';
-  import { viewContext } from '#lib/api/view-context.ts';
+  import { contextPath, viewContext } from '#lib/api/view-context.ts';
   import '../app.css';
   import type { Component, Snippet } from 'svelte';
   import { onMount } from 'svelte';
   import { beforeNavigate } from '$app/navigation';
   import { navigating, page } from '$app/state';
   import AppNavigation from '#lib/components/AppNavigation.svelte';
-  import MobileTabBar from '#lib/components/MobileTabBar.svelte';
-  import ExploreTabs from '#lib/components/ExploreTabs.svelte';
-  import MobileAccountLinks from '#lib/components/MobileAccountLinks.svelte';
-  import { exploreSectionFor, isRecordingRoute } from '#lib/navigation.ts';
+  import { isRecordingRoute } from '#lib/navigation.ts';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import PerforatedDivider from '#lib/components/PerforatedDivider.svelte';
   import ReceiptSurface from '#lib/components/ReceiptSurface.svelte';
@@ -87,15 +84,12 @@
               : null;
   });
   const receiptSettings = $derived(settingsKind !== null);
-  const settingsMeta: Record<
-    'account' | 'shoes' | 'preferences' | 'site' | 'users',
-    { title: string; description?: string }
-  > = {
+  const settingsMeta: Record<'account' | 'shoes' | 'preferences' | 'site' | 'users', { title: string }> = {
     account: { title: '设置' },
     shoes: { title: '跑鞋' },
     preferences: { title: '目标与隐私' },
-    site: { title: '站点设置', description: '管理站点名称、标语、默认外观和图标。' },
-    users: { title: '用户管理', description: '管理账号、登录权限和独立个人展示链接。' },
+    site: { title: '站点设置' },
+    users: { title: '用户管理' },
   };
   const settingsHeaderMeta = $derived.by(() => {
     if (!receiptSettings || !settingsKind) return undefined;
@@ -349,21 +343,21 @@
   const authPage = $derived(/^\/admin\/?$/.test(page.url.pathname) && !page.data.user);
   const appLayout = $derived(
     !authPage &&
-      (/^\/(dashboard|activities|footprints|together|records|routes|ai|settings|wellbeing|admin|p|workspace)(\/|$)/.test(
+      (/^\/(dashboard|activities|footprints|together|records|routes|ai|settings|wellbeing|guide|admin|p|workspace)(\/|$)/.test(
         page.url.pathname,
       ) ||
         page.url.pathname === '/' ||
         page.status >= 400),
   );
   const privateView = $derived(!!page.data.user || isProtected(page.url.pathname));
-  const tabBar = $derived(appLayout && !isRecordingRoute(page.url.pathname));
-  const exploreSection = $derived(appLayout ? exploreSectionFor(page.url.pathname) : null);
-  setContext(VIEW_CONTEXT, () => {
+  const immersive = $derived(isRecordingRoute(page.url.pathname));
+  const currentView = $derived.by(() => {
     const context = viewContext(page.url.pathname, page.data.user?.is_admin === true);
     // A missing personal showcase 404 keeps the shell, but must not advertise that user's links.
     if (context.kind === 'public' && !page.data.showcase) return viewContext('/', page.data.user?.is_admin === true);
     return context;
   });
+  setContext(VIEW_CONTEXT, () => currentView);
   const description = $derived(pageDescription(page.url.pathname, page.status, site.description));
   const noindex = $derived(pageNoindex(page.url.pathname, page.status));
   const routeLoading = $derived(
@@ -654,7 +648,7 @@
   class:app-shell={appLayout}
   class:public-shell={!appLayout}
   class="sport-theme"
-  data-tabbar={tabBar ? '' : undefined}
+  data-mobile-bar={appLayout && !immersive ? '' : undefined}
 >
   <header data-auth-ready={mounted}>
     {#if appLayout}
@@ -666,6 +660,7 @@
         {busy}
         {mounted}
         {identityBlocked}
+        {immersive}
         sports
         onlogout={logout}
         onnav={(direction) => {
@@ -805,7 +800,6 @@
                 <PageHeader
                   title={settingsMeta[settingsKind].title}
                   meta={settingsHeaderMeta}
-                  description={settingsMeta[settingsKind].description}
                   actions={settingsHeader.action ? settingsAction : undefined}
                 >
                   {#snippet footer()}<SettingsTabs current={settingsKind} />{/snippet}
@@ -820,18 +814,9 @@
                 >
                   {@render children()}
                 </div>{/key}
-              {#if settingsKind === 'account' && page.data.user && !checking}
-                <div class="mobile-account-slot">
-                  <PerforatedDivider variant="notched" />
-                  <MobileAccountLinks user={page.data.user} {busy} {mounted} onlogout={logout} />
-                </div>
-              {/if}
             </ReceiptSurface>
           </div>
         {:else}
-          {#if exploreSection}<div hidden={routeLoading} inert={routeLoading}>
-              <ExploreTabs current={exploreSection} />
-            </div>{/if}
           <!-- Preserve file inputs and drafts across successful focus/session checks. -->
           {#key page.url.pathname}<div
               class="page-reveal"
@@ -847,11 +832,9 @@
       {/if}
     </main>
     <footer class="app-footer">
-      {#if appLayout && !page.data.user && !checking}<div class="app-footer-controls" data-testid="footer-controls">
-          <ThemeToggle compact /><a href="/admin" class="button-secondary">登录</a>
-        </div>{/if}
       <span>{site.title}</span>{#if site.footer_tagline}<span>{site.footer_tagline}</span>{/if}
       <div class="app-footer-links">
+        <a class="app-footer-link" href={contextPath(currentView, '/guide')}>数据说明</a>
         <a class="app-footer-link" href="/privacy">隐私政策</a>
         <a
           class="app-footer-link"
@@ -868,7 +851,5 @@
       </div>
     </footer>
   </div>
-  <!-- Outside the sticky header: its scroll-away transform would otherwise carry this fixed bar with it. -->
-  {#if tabBar}<MobileTabBar pathname={page.url.pathname} user={page.data.user} />{/if}
   {#if GlassTuner}<GlassTuner />{/if}
 </div>

@@ -15,7 +15,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+- **Web 数据说明 page** at `/guide` (also under `/workspace` and `/p/{username}`). How figures are counted, how maps work, and who sees what now live in one place; pages link to the matching section.
+
+### Changed
+- **Web phone navigation**. Below 800 px the bottom tab bar is gone; a floating top bar with a menu replaces it. The bar hides when scrolling down and returns when scrolling up. The menu holds 开跑, every section, settings and sign-out. A tap on the menu button while the page is still loading opens the menu as soon as it can.
+- **Web motion**. Page changes fade in as they slide, and chart draw-ins, folding sections and easing curves share one set of tokens.
+- **Web disclosures** share one style, and data tables are titled 查看…. The dashboard's coverage figures are a table.
+- **Web wellbeing on phones** sets each answer on a horizontal bar instead of a dial; the value sits beside the name and can be typed. Tablets and desktops keep the dials.
+- **Web user management** lays every user out as a block when the table does not fit, so all switches and actions are on screen.
+- **Web settings tabs on phones** stay on one row that scrolls sideways.
+- **Web back links** sit above the title on every child page, named after the parent page.
+- **Web distances** in the recap, annual story, 一起跑步 and their share images show at most one decimal, like the rest of the site.
+- **Web AI assistant** shows the data-use notice first; quick prompts appear once it is accepted.
+- **Web site settings** no longer offer 侧栏副标题, which was shown nowhere. The stored value and the API field are unchanged.
+- **Web activity detail on phones** no longer shows the footprint card deck, nor loads the list behind it.
+
 ### Fixed
+- **Web wellbeing and device-health notes** no longer claim nothing is sent to the AI assistant; the guide states what is sent after consent.
+- **Web privacy policy** now says that, after consent, assistant questions may use daily health totals, strength training and wellbeing ratings, sleep, symptoms and medicine counts. It previously said wellbeing and health data were never sent. Effective 2026-12-24.
+- **Web records on phones** no longer show a stray dashed line down the left edge of the 10K and total panels.
+- **Web dashboard recent records** are all the same size; long titles are cut with an ellipsis instead of making their card taller.
+- **Web login and privacy pages on phones** start at the same height as every other page, and an empty dashboard trend no longer leaves a chart-sized gap.
 - **Web wellbeing drafts**. When a session expires in any wellbeing tab, signing back in with the same account in the same browser tab restores unfinished journal, dose, side-effect and medication forms when reopened. Drafts expire after two hours.
 - **Web wellbeing**. Editing a dose now rejects a pill count combined with a manual amount or unit, leaving the record and stock unchanged. If a device summary request detects an expired session while switching tabs, the journal keeps unsaved day answers for the same account in the current tab.
 

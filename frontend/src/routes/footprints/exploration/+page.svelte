@@ -3,6 +3,7 @@
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import ExplorationMap, { type FocusTarget } from '#lib/components/ExplorationMap.svelte';
+  import GuideLink from '#lib/components/GuideLink.svelte';
   import FeedbackState from '#lib/components/FeedbackState.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import PageSkeleton from '#lib/components/PageSkeleton.svelte';
@@ -483,11 +484,11 @@
 <div class="editorial-page exploration-page receipt-exploration">
   <ReceiptSurface variant="sheet" serrated punched testId="exploration-receipt">
     {#snippet header()}
-      <PageHeader title="城市探索" meta={headerMeta}>
-        {#snippet actions()}
-          <a class="button-secondary" href={view.href('/footprints')}>返回运动足迹</a>
-        {/snippet}
-      </PageHeader>
+      <PageHeader
+        title="城市探索"
+        back={{ href: view.href('/footprints'), label: '运动足迹' }}
+        meta={headerMeta}
+      />
     {/snippet}
 
     <div class="exploration">
@@ -877,12 +878,7 @@
       {#if showMainExploration}
         <div class="exploration-footer">
           <PerforatedDivider variant="plain" class="method-divider" />
-          <details class="method">
-            <summary>统计口径</summary>
-            <p>
-              按轨迹在城市边界内的长度比例分摊活动里程。跨城活动可计入多个城市。首次跑步和新增格网以现存活动的最早运动日期为准。本地默认轮廓仅在浏览器内渲染，不向外部地图发送轨迹。
-            </p>
-          </details>
+          <GuideLink section="exploration" />
           {#if catalog}
             <div class="receipt-colophon" data-testid="exploration-colophon">
               <PerforatedDivider variant="plain" class="colophon-rule" />
@@ -1243,18 +1239,6 @@
   .receipt-colophon :global(.colophon-rule) {
     margin-block: 0;
   }
-  .method {
-    font-size: var(--text-small);
-    color: var(--muted-foreground);
-  }
-  .method summary {
-    color: var(--primary);
-    font-weight: var(--weight-semibold);
-  }
-  .method p {
-    margin-top: var(--space-2);
-    line-height: var(--line-height-body);
-  }
   .receipt-colophon {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -1341,15 +1325,6 @@
   }
   .trend details {
     border-top: 1px solid var(--border);
-  }
-  summary {
-    display: list-item;
-    box-sizing: border-box;
-    min-height: 2.75rem;
-    padding-block: var(--space-3);
-    cursor: pointer;
-    font-size: var(--text-small);
-    font-weight: var(--weight-semibold);
   }
   table {
     width: 100%;

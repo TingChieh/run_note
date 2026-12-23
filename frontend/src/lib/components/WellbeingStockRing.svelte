@@ -18,7 +18,7 @@
   svg { display: block; width: 100%; height: 100%; transform: rotate(-90deg); box-shadow: none; }
   circle { fill: none; stroke-width: 9; }
   .track { stroke: color-mix(in srgb, var(--tone) 22%, var(--surface)); }
-  .arc { stroke: var(--arc); stroke-linecap: round; transition: stroke-dashoffset 600ms cubic-bezier(.22, .61, .36, 1); }
+  .arc { stroke: var(--arc); stroke-linecap: round; transition: stroke-dashoffset var(--motion-draw); }
   .center { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; text-align: center; font-variant-numeric: tabular-nums; }
   .center strong { font-size: var(--text-title); font-weight: var(--weight-bold); line-height: var(--line-height-solid); }
   .center span { color: var(--muted-foreground); font-size: var(--text-small); }

@@ -3,7 +3,7 @@
 Logo、图标与地图样式的跨端源文件。全部由 [`tools/build_assets.py`](tools/build_assets.py) 从仓库现有实现**原样提取**（Android 矢量、Svelte 内联 SVG、MapLibre 代码），每个资产都记录来源 `file:line`。不要手改生成物；改源实现后重新生成：
 
 ```bash
-python3 design/assets/tools/build_assets.py           # 写出 logo/、icons/、maps/（37 个文件）
+python3 design/assets/tools/build_assets.py           # 写出 logo/、icons/、maps/（36 个文件）
 python3 design/assets/tools/build_assets.py --check   # 源码与生成物不一致时退出 1
 ```
 
@@ -41,7 +41,7 @@ python3 design/assets/tools/build_assets.py --check   # 源码与生成物不一
 | metric | metric-distance、metric-duration、metric-elapsed、metric-pace、metric-heart、metric-calories、metric-steps、metric-count、metric-days |
 | control | calendar、clock、chevron-left、chevron-right、sun、moon、layers |
 
-规范化规则：`viewBox="0 0 24 24"`、`stroke-width="1.7"`、`stroke-linecap/linejoin="round"`、`fill="none"`、颜色 `currentColor`；路径数据不变。**例外**：`play.svg`（底部标签栏「开跑」）在 Web 就是填充三角形，保持 `fill="currentColor"`、无描边（`icons.json` 中 `paint: "fill"`）。Web 原始描边（1.6 / 1.7 / 1.8 / 2.4）记录在 `icons.json` 的 `web` 字段，供对照（见 tokens README「现状差异」）。
+规范化规则：`viewBox="0 0 24 24"`、`stroke-width="1.7"`、`stroke-linecap/linejoin="round"`、`fill="none"`、颜色 `currentColor`；路径数据不变。**例外**：`play.svg`（手机菜单「开跑」）在 Web 就是填充三角形，保持 `fill="currentColor"`、无描边（`icons.json` 中 `paint: "fill"`）。Web 原始描边（1.6 / 1.7 / 1.8 / 2.4）记录在 `icons.json` 的 `web` 字段，供对照（见 tokens README「现状差异」）。
 
 新图标：先在 Web 落地（线性、24 网格、圆头），再在 `build_assets.py` 的 `ICONS` 表加一行（名称、组、来源文件、路径、Web 尺寸、描边、用途），重新生成。
 
