@@ -547,10 +547,6 @@ test('Receipt-first structure, desk/paper contrast, glass boundary, disclosures,
     expect(listSurfaces.paperBlur).toBe('none');
     expect(listSurfaces.glassCount).toBe(0);
 
-    const listEyebrows = await page.locator('.routes-shell .section-eyebrow').allInnerTexts();
-    expect(listEyebrows.length).toBeGreaterThanOrEqual(1);
-    for (const label of listEyebrows) expect(label.trim()).not.toMatch(/^\d{2}\s*·/);
-
     await page.goto(`/routes/${id}`);
     await expect(page.getByTestId('route-detail-ready')).toBeVisible();
     await expect(page.getByTestId('route-map-ready')).toBeVisible();
@@ -578,10 +574,6 @@ test('Receipt-first structure, desk/paper contrast, glass boundary, disclosures,
     expect(detailSurfaces.paperBlur).toBe('none');
     expect(detailSurfaces.nonMapGlassCount).toBe(0);
     await expect(page.locator('[data-glass-overlay] .basemap-picker > button')).toHaveClass(/rn-glass-control/);
-
-    const detailEyebrows = await page.locator('.route-detail-shell .section-eyebrow').allInnerTexts();
-    expect(detailEyebrows.length).toBeGreaterThanOrEqual(3);
-    for (const label of detailEyebrows) expect(label.trim()).not.toMatch(/^\d{2}\s*·/);
 
     // Disclosures preserve native list-item arrow, >= 44px hit height, and Enter/Space toggle.
     for (const sel of ['details.trend-details']) {

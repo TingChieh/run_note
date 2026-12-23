@@ -77,7 +77,7 @@
   <div bind:this={anchor} class="anchored-anchor">
     <button type="button" popovertarget={mounted ? id : undefined} aria-label={label} aria-expanded={expanded} aria-controls={id} class="button-secondary anchored-trigger" class:text title={label} onclick={toggle}>{@render trigger()}</button>
   </div>
-  <div bind:this={panel} use:glass {id} popover={inline ? undefined : 'auto'} class="anchored-panel" class:rn-glass-menu={!inline}
+  <div bind:this={panel} use:glass {id} popover={inline ? undefined : 'auto'} data-glass-overlay={inline ? undefined : ''} class="anchored-panel" class:rn-glass-menu={!inline}
     role={inline ? undefined : 'group'} aria-label={inline ? undefined : panelLabel} style:top={inline ? undefined : `${top}px`} style:right={inline ? undefined : `${right}px`}>
     {@render children()}
   </div>

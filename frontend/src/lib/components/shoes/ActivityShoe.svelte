@@ -98,7 +98,6 @@
   {#if ready}
     <div class="shoe-head">
       <div class="min-w-0">
-        <p class="shoe-eyebrow" aria-hidden="true">SHOE BINDING</p>
         <div class="shoe-title-row">
           <span class="shoe-title">跑鞋</span>
           <span class="shoe-current">
@@ -163,15 +162,6 @@
     justify-content: space-between;
     gap: var(--space-2) var(--space-4);
     margin-bottom: var(--space-3);
-  }
-  .shoe-eyebrow {
-    margin: 0 0 var(--space-1);
-    color: var(--primary);
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    font-weight: var(--weight-bold);
-    letter-spacing: var(--tracking-caps);
-    line-height: var(--line-height-solid);
   }
   .shoe-title-row {
     display: flex;

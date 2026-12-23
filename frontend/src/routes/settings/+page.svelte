@@ -759,7 +759,7 @@
     transition: background-color var(--transition-control);
   }
   .hub-cell + .hub-cell {
-    border-top: 1px dashed var(--perforation-line);
+    border-top: 1px solid var(--border);
   }
   @media (min-width: 900px) {
     .hub-cell {
@@ -767,7 +767,7 @@
     }
     .hub-cell + .hub-cell {
       border-top: 0;
-      border-left: 1px dashed var(--perforation-line);
+      border-left: 1px solid var(--border);
     }
   }
   @media (hover: hover) {

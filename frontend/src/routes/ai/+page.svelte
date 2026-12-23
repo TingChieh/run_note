@@ -34,7 +34,6 @@
       <AssistantWorkbench />
     {:else}
       <section class="readonly-wrap" aria-label="AI 助手访问说明">
-        <p class="section-eyebrow" aria-hidden="true">ASSISTANT · AI 助手</p>
         <p class="status-strip readonly-notice" role="note" data-testid="ai-anonymous-notice">
           AI 助手仅面向已登录用户开放，发起对话需要登录本人账号。
         </p>
@@ -63,14 +62,6 @@
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-4);
     min-width: 0;
-  }
-  .section-eyebrow {
-    margin: 0;
-    color: var(--primary);
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    font-weight: var(--weight-bold);
-    letter-spacing: var(--tracking-caps);
   }
   .readonly-notice {
     margin: 0;

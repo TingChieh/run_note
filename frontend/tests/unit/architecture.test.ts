@@ -76,4 +76,32 @@ describe('frontend architecture rules', () => {
       violations(/location\.(replace|assign)\([^)]*\/admin\?reason=expired/, (path) => path === 'src/lib/api/auth.ts'),
     ).toEqual([]);
   });
+
+  it('names sections in Chinese: English display lines belong to share images and the annual story', () => {
+    expect(
+      violations(/>[^<{]*\b[A-Z]{4,} [A-Z]{3,}\b[^<]*</, (path) => /StoryShareDialog|records\/story\//.test(path)),
+    ).toEqual([]);
+  });
+
+  it('draws one kind of line inside a section: a hairline (dashes mean empty slots or a perforation)', () => {
+    const shared = /PunchChart|PerforatedDivider/;
+    expect(
+      violations(
+        /border-(top|bottom|left|right): *(1px (dashed|dotted)|2px solid) var\(--(rule|border|leader-line|perforation-line)\)/,
+        (path) => shared.test(path),
+      ),
+    ).toEqual([]);
+  });
+
+  it('uses only spacing tokens that exist (an unknown one silently computes to 0)', () => {
+    const css = readFileSync(join(ROOT, 'src/app.css'), 'utf8');
+    const defined = new Set([...css.matchAll(/^\s*(--space-\d+):/gm)].map((match) => match[1]));
+    expect(defined.size).toBeGreaterThan(5);
+    const unknown = sources.flatMap(({ path, text }) =>
+      [...text.matchAll(/var\((--space-\d+)\)/g)]
+        .filter((match) => !defined.has(match[1]))
+        .map((match) => `${path}: ${match[1]}`),
+    );
+    expect(unknown).toEqual([]);
+  });
 });

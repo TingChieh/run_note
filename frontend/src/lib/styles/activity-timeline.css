@@ -41,11 +41,10 @@
   gap: var(--space-1) var(--space-4);
   margin-bottom: 0;
   padding: 0;
-  border-top: 2px solid var(--rule);
   border-bottom: 1px solid var(--border);
 }
 .activity-timeline.ledger .timeline-month + .timeline-month .timeline-header {
-  border-top: 2px dashed var(--perforation-line);
+  border-top: 1px solid var(--border);
 }
 .activity-timeline.ledger .timeline-month-pill {
   height: auto;

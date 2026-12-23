@@ -471,12 +471,6 @@ test('Receipt-first 档案布局、克制印章、玻璃边界与错误/高对�
     await expect(receipt.locator('.quality-ledger')).toBeVisible();
     await expect(page.getByTestId('exploration-colophon')).toContainText('城市探索档案');
 
-    const eyebrows = await page.locator('.receipt-exploration .section-eyebrow').allTextContents();
-    expect(eyebrows.length).toBeGreaterThanOrEqual(4);
-    for (const label of eyebrows) {
-      expect(label.trim()).not.toMatch(/^\d{2}\s*·/);
-    }
-
     // Restrained stamp policy: no stamps on global summary or individual catalog rows.
     await expect(page.getByTestId('exploration-scope-stamp')).toHaveCount(0);
     await expect(page.locator('.city-catalog .receipt-stamp')).toHaveCount(0);

@@ -41,6 +41,10 @@
     border-top: 2px dashed var(--perforation-line);
     transform: translateY(-50%);
   }
+  /* Between sections the sheet tears; inside one, `plain` is the ordinary hairline. */
+  .perforated-divider:not(.is-notched) .perforated-line {
+    border-top: 1px solid var(--border);
+  }
   .perforated-label {
     position: relative;
     z-index: 1;

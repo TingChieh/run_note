@@ -376,3 +376,91 @@ test('the way back is one link above the title, top left, on every child page', 
     expect(link!.y, path).toBeLessThan(title!.y);
   }
 });
+
+test('phone headers keep the main actions on one line and put the rest in the ⋯ menu', async ({ page }) => {
+  await installActivities(page);
+  await loginRunner(page);
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/activities');
+    await ready(page);
+    const header = page.locator('.page-header');
+    const actions = header.locator('.page-actions');
+    await expect(actions.getByRole('link', { name: '记录跑步' })).toBeVisible();
+    await expect(actions.getByRole('button', { name: '导入轨迹' })).toBeVisible();
+    for (const name of ['编辑', '生成分享图'])
+      await expect(actions.getByRole('button', { name, exact: true })).toBeHidden();
+    expect((await actions.boundingBox())!.height, `${width}px`).toBeLessThanOrEqual(48);
+    await noOverflow(page);
+  }
+
+  const more = page.locator('.page-actions').getByRole('button', { name: '更多' });
+  await more.click();
+  const panel = page.getByRole('group', { name: '更多操作' });
+  await expect(panel.getByRole('link', { name: '力量训练' })).toHaveAttribute('href', '/activities/strength');
+
+  // 编辑 hands its place to 完成, and focus follows.
+  await panel.getByRole('button', { name: '编辑记录' }).click();
+  const done = page.locator('.page-actions').getByRole('button', { name: '完成', exact: true });
+  await expect(done).toBeFocused();
+  await expect(more).toBeHidden();
+  await done.click();
+  await expect(more).toBeFocused();
+
+  // The share dialog opens from the menu and gives focus back to it.
+  await more.click();
+  await panel.getByRole('button', { name: '生成分享图' }).click();
+  const dialog = page.getByRole('dialog', { name: '生成分享图' });
+  await expect(dialog).toBeVisible();
+  await expect(panel).toBeHidden();
+  await dialog.getByRole('button', { name: '关闭' }).click();
+  await expect(more).toBeFocused();
+
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await expect(more).toBeHidden();
+  await expect(page.locator('.page-actions').getByRole('button', { name: '生成分享图' })).toBeVisible();
+});
+
+test('the AI page keeps 记忆 and 隐私与同意 in the ⋯ menu on phones', async ({ page }) => {
+  await loginRunner(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/ai');
+  const toolbar = page.locator('.toolbar-actions');
+  await expect(toolbar).toBeVisible();
+  expect((await toolbar.boundingBox())!.height).toBeLessThanOrEqual(48);
+  await toolbar.getByRole('button', { name: '更多' }).click();
+  const panel = page.getByRole('group', { name: '更多操作' });
+  await expect(panel.getByRole('link', { name: '记忆' })).toHaveAttribute('href', '/ai/memory');
+  await panel.getByRole('button', { name: '隐私与同意' }).click();
+  await expect(page.getByRole('dialog', { name: '隐私与数据使用同意' })).toBeVisible();
+});
+
+test('phone goals read as one table: week, month, year, with figures on shared columns', async ({ page }) => {
+  await installActivities(page);
+  await loginRunner(page);
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/dashboard');
+    const rows = page.locator('.goal-card:not(.streak-card)');
+    await expect(rows.locator('.goal-value strong')).toHaveCount(3);
+    expect(
+      await page.locator('.goal-card').evaluateAll((all) => all.map((el) => (el as HTMLElement).dataset.period)),
+    ).toEqual(['week', 'month', 'year', 'streak']);
+    const boxes = await rows.evaluateAll((all) =>
+      all.map((el) => ({
+        height: el.getBoundingClientRect().height,
+        right: Math.round(el.querySelector('.goal-value strong')!.getBoundingClientRect().right),
+      })),
+    );
+    for (const box of boxes) expect(box.height, `${width}px`).toBeLessThanOrEqual(112);
+    expect(new Set(boxes.map((box) => box.right)).size, `${width}px`).toBe(1);
+    await noOverflow(page);
+
+    // Editing gives the field and both buttons their own room.
+    await page.getByRole('button', { name: /(设置|调整)周目标/ }).click();
+    const field = page.getByLabel('周目标距离（km）');
+    await expect(field).toBeFocused();
+    await expect(page.getByRole('button', { name: '保存周目标' })).toBeVisible();
+    await noOverflow(page);
+  }
+});

@@ -506,7 +506,7 @@
     justify-content: space-between;
     gap: var(--space-1) var(--space-3);
     padding-block: var(--space-2);
-    border-bottom: 1px dotted var(--border);
+    border-bottom: 1px solid var(--border);
     font-size: var(--text-small);
   }
   .history-label {

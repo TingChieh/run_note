@@ -213,7 +213,7 @@
   }
 </script>
 
-<section class="section-rule keepsake-dock" aria-labelledby={`${uid}-dock-title`} data-testid="story-poster-dock">
+<section class="section-hairline keepsake-dock" aria-labelledby={`${uid}-dock-title`} data-testid="story-poster-dock">
   <div class="dock-copy" bind:this={probe}>
     <p class="dock-kicker">KEEPSAKE · 9:16 MEMOIR FOLIO</p>
     <h2 id={`${uid}-dock-title`}>封存这一年的长卷海报</h2>

@@ -65,7 +65,6 @@ test('the monthly card switches between distance and pace and keeps a full data 
 test('the yearly review lists the latest year first with honest change labels', async ({ page }) => {
   await page.goto('/records');
   const years = page.getByTestId('records-years');
-  await expect(years.getByText('一年一年看')).toBeVisible();
   const rows = years.locator('[data-testid^="records-year-"]');
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(0)).toHaveAttribute('data-testid', 'records-year-2026');
@@ -82,7 +81,6 @@ test('the yearly review lists the latest year first with honest change labels', 
 test('the training rhythm shows 26 weekly dots and 7 weekday bars', async ({ page }) => {
   await page.goto('/records');
   const rhythm = page.getByTestId('records-rhythm');
-  await expect(rhythm.getByText('跑得有多勤')).toBeVisible();
   const dots = rhythm.getByTestId('records-week-dot'), bars = rhythm.getByTestId('records-weekday-bar');
   await expect(dots).toHaveCount(26);
   await expect(bars).toHaveCount(7);
@@ -410,12 +408,6 @@ test('Receipt-first structure, desk/paper contrast, zero glass, public /p/runner
     await page.goto('/workspace/records');
     await expect(page.getByTestId('records-ready')).toBeVisible();
     await expect(page.getByTestId('period-report-ready')).toBeVisible();
-
-    const eyebrows = await page.locator('.records-shell .eyebrow').allInnerTexts();
-    expect(eyebrows.length).toBeGreaterThanOrEqual(4);
-    for (const label of eyebrows) {
-      expect(label.trim()).not.toMatch(/^\d{2}\s*·/);
-    }
 
     const surfaces = await page.evaluate(() => {
       const shell = document.querySelector('.sport-theme.app-shell, .public-shell');

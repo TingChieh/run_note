@@ -861,7 +861,7 @@
     overflow-x: clip;
     padding: var(--space-4);
     border: 0;
-    border-top: 2px solid var(--rule);
+    border-top: 1px solid var(--border);
     border-radius: 0 0 var(--radius-sheet) var(--radius-sheet);
     background: var(--receipt-well);
   }
@@ -877,7 +877,7 @@
     justify-content: space-between;
     gap: var(--space-2);
     padding-bottom: var(--space-2);
-    border-bottom: 1px dashed var(--leader-line);
+    border-bottom: 1px solid var(--border);
   }
   .block-head h4 {
     margin: 0;
@@ -905,7 +905,7 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: var(--space-3);
     padding-top: var(--space-3);
-    border-top: 1px dashed var(--leader-line);
+    border-top: 1px solid var(--border);
   }
   .device-strip > div {
     display: grid;

@@ -29,6 +29,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Web distances** in the recap, annual story, 一起跑步 and their share images show at most one decimal, like the rest of the site.
 - **Web AI assistant** shows the data-use notice first; quick prompts appear once it is accepted.
 - **Web site settings** no longer offer 侧栏副标题, which was shown nowhere. The stored value and the API field are unchanged.
+- **Web section headings** are Chinese only. English numbered labels stay on share images and the annual story.
+- **Web dividers**: perforations separate sections; hairlines separate everything inside one.
+- **Web phone headers** are shorter. Secondary actions of 跑步记录 and AI 助手 move into a ⋯ menu.
+- **Web dashboard on phones** lists the week, month and year goals as one table, followed by the streak.
 - **Web activity detail on phones** no longer shows the footprint card deck, nor loads the list behind it.
 
 ### Fixed
@@ -36,6 +40,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Web privacy policy** now says that, after consent, assistant questions may use daily health totals, strength training and wellbeing ratings, sleep, symptoms and medicine counts. It previously said wellbeing and health data were never sent. Effective 2026-12-24.
 - **Web records on phones** no longer show a stray dashed line down the left edge of the 10K and total panels.
 - **Web dashboard recent records** are all the same size; long titles are cut with an ellipsis instead of making their card taller.
+- **Web spacing**. Run details, the finished-run receipt, recording dialogs, city exploration and the annual story regain gaps that had collapsed to zero.
 - **Web login and privacy pages on phones** start at the same height as every other page, and an empty dashboard trend no longer leaves a chart-sized gap.
 - **Web wellbeing drafts**. When a session expires in any wellbeing tab, signing back in with the same account in the same browser tab restores unfinished journal, dose, side-effect and medication forms when reopened. Drafts expire after two hours.
 - **Web wellbeing**. Editing a dose now rejects a pill count combined with a manual amount or unit, leaving the record and stock unchanged. If a device summary request detects an expired session while switching tabs, the journal keeps unsaved day answers for the same account in the current tab.

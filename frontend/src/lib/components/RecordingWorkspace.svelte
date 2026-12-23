@@ -2916,7 +2916,6 @@
           >
             <div class="ledger-head-row" data-testid="recording-status-row">
               <div class="ledger-head-title">
-                <p class="section-eyebrow" aria-hidden="true">LIVE TELEMETRY · 实时遥测</p>
                 <h2 id="recording-heading">
                   {runTitle.trim() || (status === 'paused' ? '实时记录（已暂停）' : '实时记录中')}
                 </h2>
@@ -3086,7 +3085,7 @@
             <div class="done-grid">
               <article class="done-stub" aria-label="本次跑步小票" data-testid="recording-done-receipt">
                 <div class="done-stub-head">
-                  <p class="section-eyebrow" aria-hidden="true">RUN RECEIPT · 本次跑步小票</p>
+                  <p class="done-stub-label">本次跑步</p>
                   <div class="done-stub-badges">
                     <span class="rec-status-item" data-testid="recording-status-badge">{statusBadgeText}</span>
                     <Stamp
@@ -3345,7 +3344,6 @@
           >
             <div class="ledger-head-row">
               <div class="ledger-head-title">
-                <p class="section-eyebrow" aria-hidden="true">PRE-RUN CHECK · 准备开跑</p>
                 <h2 id="recording-heading">当前会话</h2>
               </div>
               <div class="recording-badges">
@@ -3473,7 +3471,6 @@
         >
           <div class="ledger-head-row">
             <div class="ledger-head-title">
-              <p class="section-eyebrow" aria-hidden="true">UPLOAD LEDGER · 本地上传队列</p>
               <h2 id="upload-queue-heading">本地上传队列</h2>
             </div>
             {#if pendingUploadCount > 0}
@@ -3576,7 +3573,7 @@
     data-testid="recording-finish-dialog"
   >
     <div class="receipt-dialog-cap">
-      <span class="receipt-dialog-eyebrow">FINISH RECEIPT · 结束核对</span>
+      <span class="receipt-dialog-eyebrow">结束核对</span>
       <Stamp variant="badge" tone="primary" value="待保存" />
     </div>
     <div class="receipt-dialog-body">
@@ -3612,7 +3609,7 @@
     data-testid="recording-discard-dialog"
   >
     <div class="receipt-dialog-cap">
-      <span class="receipt-dialog-eyebrow">DISCARD CONFIRM · 清除确认</span>
+      <span class="receipt-dialog-eyebrow">清除确认</span>
       <Stamp variant="badge" tone="error" value="不可撤销" />
     </div>
     <div class="receipt-dialog-body">
@@ -3659,7 +3656,7 @@
     data-testid="recording-leave-dialog"
   >
     <div class="receipt-dialog-cap">
-      <span class="receipt-dialog-eyebrow">ACTIVE SESSION · 进行中</span>
+      <span class="receipt-dialog-eyebrow">进行中</span>
       <Stamp variant="badge" tone="warning" value={statusBadgeText} />
     </div>
     <div class="receipt-dialog-body">
@@ -3730,19 +3727,16 @@
     justify-content: space-between;
     gap: var(--space-3);
     padding-bottom: var(--space-3);
-    border-bottom: 2px solid var(--rule);
+    border-bottom: 1px solid var(--border);
   }
   .ledger-head-title {
     min-width: 0;
   }
-  .section-eyebrow {
-    margin: 0 0 var(--space-1);
-    color: var(--primary);
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    font-weight: var(--weight-bold);
-    letter-spacing: var(--tracking-caps);
-    line-height: var(--line-height-solid);
+  .done-stub-label {
+    margin: 0;
+    color: var(--muted-foreground);
+    font-size: var(--text-small);
+    font-weight: var(--weight-semibold);
   }
   .ledger-head-title h2 {
     margin: 0;
@@ -4211,7 +4205,7 @@
     padding-block: var(--space-1);
   }
   .done-stub :global(.done-inner-divider) {
-    margin-block: var(--space-5);
+    margin-block: var(--space-4);
   }
   .done-kicker {
     margin-bottom: var(--space-2);
@@ -4382,7 +4376,7 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--space-2);
-    padding: var(--space-3) var(--space-5);
+    padding: var(--space-3) var(--space-4);
     border-bottom: 1px solid var(--receipt-cap-border);
     background: var(--receipt-cap-bg);
     color: var(--receipt-cap-ink);
@@ -4397,7 +4391,7 @@
     letter-spacing: var(--tracking-caps);
   }
   .receipt-dialog-body {
-    padding: var(--space-5);
+    padding: var(--space-4);
   }
   .recording-dialog h3 {
     margin: 0;
@@ -4475,7 +4469,7 @@
   @media (min-width: 1024px) {
     .done-stub {
       padding-right: var(--space-6);
-      border-right: 1px dashed var(--perforation-line);
+      border-right: 1px solid var(--border);
     }
   }
 

@@ -19,7 +19,7 @@
   import { afterNavigate, goto } from '$app/navigation';
   import SharePanel from '#lib/components/SharePanel.svelte';
   import RouteMap from '#lib/components/RouteMap.svelte';
-  import AnchoredPanel from '#lib/components/AnchoredPanel.svelte';
+  import MoreMenu from '#lib/components/MoreMenu.svelte';
   import ActivityWallPreview from '#lib/components/ActivityWallPreview.svelte';
   import ActivityActions from '#lib/components/ActivityActions.svelte';
   import ActivityPosterDialog from '#lib/components/ActivityPosterDialog.svelte';
@@ -171,7 +171,7 @@
   let poster = $state<ReturnType<typeof ActivityPosterDialog>>(),
     replay = $state<ReturnType<typeof ActivityReplayDialog>>(),
     actions = $state<ReturnType<typeof ActivityActions>>(),
-    moreMenu = $state<ReturnType<typeof AnchoredPanel>>(),
+    moreMenu = $state<ReturnType<typeof MoreMenu>>(),
     editButton = $state<HTMLButtonElement | null>(null),
     addNoteButton = $state<HTMLButtonElement | null>(null);
   let mounted = $state(false),
@@ -412,32 +412,17 @@
           aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg
         >编辑记录
       </button>
-      <AnchoredPanel bind:this={moreMenu} label="更多" panelLabel="更多操作">
-        {#snippet trigger()}
-          <svg
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></svg
-          >
-        {/snippet}
-        <div class="more-menu">
-          <button
-            type="button"
-            class="rn-menu-option danger-option"
-            data-tone="danger"
-            disabled={manageBusy}
-            onclick={chooseDelete}
-          >
-            删除记录
-          </button>
-        </div>
-      </AnchoredPanel>
+      <MoreMenu bind:this={moreMenu}>
+        <button
+          type="button"
+          class="rn-menu-option danger-option"
+          data-tone="danger"
+          disabled={manageBusy}
+          onclick={chooseDelete}
+        >
+          删除记录
+        </button>
+      </MoreMenu>
     {/if}
   </div>
 {/snippet}
@@ -579,8 +564,7 @@
             </div>
           {/if}
 
-          <section class="stub section-rule" aria-label="运动指标">
-            <p class="stub-eyebrow" aria-hidden="true">RUN SUMMARY · 运动账目</p>
+          <section class="stub" aria-label="运动指标">
             <h1 id="activity-title" class="stub-title">{activity.title || '未命名活动'}</h1>
             <p class="stub-sub">
               <span>{activity.timezone}</span>
@@ -825,14 +809,6 @@
   .detail-actions :global(.anchored-trigger) {
     border-radius: var(--radius-control);
   }
-  .more-menu {
-    display: grid;
-    gap: var(--space-1);
-  }
-  .more-menu :global(.rn-menu-option.danger-option),
-  .more-menu :global(.rn-menu-option.danger-option:hover) {
-    color: var(--error);
-  }
   .detail-workspace {
     display: grid;
     grid-template-columns: 25rem minmax(0, 1fr);
@@ -854,21 +830,12 @@
   @media (min-width: 1024px) {
     .stub {
       padding-right: var(--space-6);
-      border-right: 1px dashed var(--perforation-line);
+      border-right: 1px solid var(--border);
     }
   }
   .detail-pace {
     grid-area: pace;
     min-width: 0;
-  }
-  .stub-eyebrow {
-    margin: 0 0 var(--space-1);
-    color: var(--primary);
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    font-weight: var(--weight-bold);
-    letter-spacing: var(--tracking-caps);
-    line-height: var(--line-height-solid);
   }
   .stub-title {
     font-size: var(--text-stat);
@@ -957,7 +924,7 @@
     line-height: var(--line-height-body);
   }
   .stub :global(.stub-divider) {
-    margin-block: var(--space-5);
+    margin-block: var(--space-4);
   }
   .stub-kicker-row {
     display: flex;

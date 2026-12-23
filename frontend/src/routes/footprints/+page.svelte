@@ -269,9 +269,6 @@
             <strong>自动更新暂未完成，当前显示上次生成的足迹。</strong>后台会继续尝试更新，也可稍后重新读取。
           </div>{/if}
         <div class="footprints-ledger-head">
-          <p class="section-eyebrow" aria-hidden="true">
-            {data.mode === 'heatmap' ? 'HEATMAP GRID · 热力网格' : 'ROUTE OVERLAY · 轨迹档案'}
-          </p>
           <div class="result-summary" aria-live="polite">
             <p data-testid="footprint-summary">
               全部 <strong>{data.activity_count}</strong> 条运动记录，地图显示 <strong>{data.visible_activity_count}</strong> 条。
@@ -299,7 +296,6 @@
           {#if data.mode === 'heatmap'}
             <PerforatedDivider variant="plain" class="legend-divider" />
             <section class="heat-legend" data-testid="heat-legend" aria-label="热度图例">
-              <p class="section-eyebrow" aria-hidden="true">HEATMAP SCALE · 色阶说明</p>
               <div class="section-head legend-heading">
                 <h2>每格经过的不同运动记录数</h2>
                 <span class="section-meta legend-peak">当前最高 {data.max_count} 次</span>
@@ -430,15 +426,6 @@
     gap: var(--space-1);
     min-width: 0;
   }
-  .section-eyebrow {
-    margin: 0;
-    color: var(--primary);
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    font-weight: var(--weight-bold);
-    letter-spacing: var(--tracking-caps);
-    line-height: var(--line-height-solid);
-  }
   .result-summary {
     display: flex;
     flex-wrap: wrap;
@@ -486,10 +473,6 @@
     height: 0.875rem;
     border: 1px solid var(--receipt-edge);
     border-radius: 0.125rem;
-  }
-  .heat-legend p {
-    color: var(--muted-foreground);
-    font-size: var(--text-small);
   }
   .footprints-footer {
     display: grid;

@@ -147,14 +147,7 @@
       {:else if loading && !activity}
         <FeedbackState kind="loading" title="正在读取记录…" />
       {:else if records}
-        <ReceiptSection
-          chapter="01"
-          code="ACTIVITY LEDGER"
-          title="记录列表"
-          meta={`共 ${records.total} 条`}
-          ariaLabel="记录列表"
-          class="readonly-section"
-        >
+        <ReceiptSection title="记录列表" meta={`共 ${records.total} 条`} ariaLabel="记录列表" class="readonly-section">
           {#if records.items.length}
             <ul class="hairline-rows readonly-list">
               {#each records.items as item (item.id)}
@@ -192,7 +185,7 @@
           {/if}
         </ReceiptSection>
       {:else if activity}
-        <ReceiptSection chapter="01" code="METRICS" title="运动指标" ariaLabel="运动指标" class="readonly-section">
+        <ReceiptSection title="运动指标" ariaLabel="运动指标" class="readonly-section">
           <MetricSummary
             appearance="receipt"
             items={[
@@ -226,7 +219,7 @@
 
         <PerforatedDivider variant="notched" />
 
-        <ReceiptSection chapter="02" code="ROUTE" title="路线" ariaLabel="路线" class="readonly-section">
+        <ReceiptSection title="路线" ariaLabel="路线" class="readonly-section">
           {#if route}
             <ReceiptSurface variant="well" class="readonly-map-well">
               <RouteMap {route} appearance="sheet" spacious />
@@ -264,7 +257,7 @@
 
         <PerforatedDivider variant="plain" />
 
-        <ReceiptSection chapter="03" code="HEART RATE" title="心率图表" ariaLabel="心率图表" class="readonly-section">
+        <ReceiptSection title="心率图表" ariaLabel="心率图表" class="readonly-section">
           {#if activity.min_heart_rate_bpm != null || activity.avg_heart_rate_bpm != null || activity.max_heart_rate_bpm != null}
             <ReceiptSurface variant="well" class="hr-well">
               <div class="hr-meters">
@@ -303,7 +296,7 @@
 
         <PerforatedDivider variant="plain" />
 
-        <ReceiptSection chapter="04" code="NOTES" title="备注" ariaLabel="备注" class="readonly-section">
+        <ReceiptSection title="备注" ariaLabel="备注" class="readonly-section">
           <ReceiptSurface variant="well" class="readonly-notes-well">
             <p class="readonly-notes-body">{activity.notes || '无备注'}</p>
           </ReceiptSurface>
@@ -388,7 +381,7 @@
     align-items: center;
     gap: var(--space-3);
     padding-top: var(--space-3);
-    border-top: 1px dashed var(--perforation-line);
+    border-top: 1px solid var(--border);
   }
   .readonly-note {
     margin: 0;

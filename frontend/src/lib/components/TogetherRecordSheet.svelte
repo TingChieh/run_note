@@ -20,7 +20,7 @@
   /* Receipt-first slip: paper sheet with a perforated tear line under the grip; content, not a floating control, so no Liquid Glass. */
   .record-sheet { margin: auto 0 0; width: 100%; max-width: 100%; max-height: min(78dvh, 40rem); padding: 0; border: 0; border-radius: var(--radius-receipt-sheet) var(--radius-receipt-sheet) 0 0; background: var(--paper); color: var(--foreground); box-shadow: 0 0 0 1px var(--receipt-edge), var(--shadow-sheet); overflow-y: auto; overscroll-behavior: contain; padding-bottom: env(safe-area-inset-bottom); }
   .record-sheet::backdrop { background: var(--surface-backdrop); }
-  .sheet-bar { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; min-height: 3.5rem; padding: var(--space-2) var(--space-4); border-bottom: 1px dashed var(--perforation-line); background: var(--paper); }
+  .sheet-bar { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; min-height: 3.5rem; padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--border); background: var(--paper); }
   .sheet-grip { width: 2.5rem; height: .25rem; border-radius: 999px; background: var(--receipt-edge); }
   .sheet-bar .button-secondary { min-height: 2.75rem; }
   .record-sheet :global(.preview) { padding: var(--space-3) var(--space-4) var(--space-4); border: 0; border-radius: 0; background: var(--paper); }

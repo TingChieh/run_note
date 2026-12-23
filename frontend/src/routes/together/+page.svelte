@@ -310,7 +310,6 @@
               </FeedbackState>{:else}<FeedbackState title="还没有人加入" />{/if}
           </div>{:else}
           <section class="section together-milestone content-reveal" aria-labelledby="together-milestone-heading">
-            <p class="section-eyebrow" aria-hidden="true">TOGETHER LEDGER · 一起跑步</p>
             <h2 class="milestone-heading" id="together-milestone-heading">
               <span class="milestone-label">{periodCopy(period)}我们一起跑了</span>{' '}
               <span class="milestone-figure"
@@ -322,7 +321,6 @@
           </section>
           <PerforatedDivider class="together-divider" />
           <section class="section" aria-labelledby="together-ranking-heading">
-            <p class="section-eyebrow" aria-hidden="true">LEADERBOARD · 里程排行</p>
             <div class="section-head ranking-head">
               <h2 id="together-ranking-heading">里程排行榜</h2>
               <div class="underline-tabs period-tabs" role="group" aria-label="排行榜时间">
@@ -365,7 +363,6 @@
           </section>
           <PerforatedDivider class="together-divider" />
           <section id="together-feed" class="section" aria-labelledby="together-feed-heading">
-            <p class="section-eyebrow" aria-hidden="true">SHARED ROUTES · 足迹与动态</p>
             <div class="section-head">
               <h2 id="together-feed-heading">一起跑过的地方 · 最近动态</h2>
             </div>
@@ -518,19 +515,6 @@
     gap: var(--space-4);
     min-width: 0;
   }
-  .section-eyebrow {
-    margin: 0;
-    color: var(--primary);
-    font-family: var(--font-mono);
-    font-size: var(--text-caption);
-    font-weight: var(--weight-bold);
-    letter-spacing: var(--tracking-caps);
-    line-height: var(--line-height-solid);
-  }
-  .section-eyebrow + .section-head,
-  .section-eyebrow + .milestone-heading {
-    margin-top: calc(-1 * var(--space-2));
-  }
   h2 {
     font-size: var(--text-section);
     font-weight: var(--weight-semibold);
@@ -582,7 +566,7 @@
     margin: 0;
     padding: 0;
     list-style: none;
-    border-top: 2px solid var(--rule);
+    border-top: 1px solid var(--border);
   }
   .rank-row {
     display: flex;
@@ -760,7 +744,7 @@
     gap: var(--space-1);
     min-width: 0;
     padding-bottom: var(--space-2);
-    border-bottom: 1px dashed var(--perforation-line);
+    border-bottom: 1px solid var(--border);
   }
   .map-info-title {
     font-size: var(--text-body);

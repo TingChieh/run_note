@@ -201,9 +201,9 @@
 
     <section id="receipt-primitives" class="example-stack receipt-desk-preview" aria-labelledby="receipt-primitives-title">
       <h2 id="receipt-primitives-title">Receipt Primitives（数据汇总票据原语）</h2>
-      <p class="description">ReceiptSurface、PerforatedDivider、ReceiptSection、Stamp、LedgerRow 与 PunchChart 构成票据纸面、打孔撕裂线、章节眉题、印章、点线账目与打孔节律图。</p>
+      <p class="description">ReceiptSurface、PerforatedDivider、ReceiptSection、Stamp、LedgerRow 与 PunchChart 构成票据纸面、打孔撕裂线、印章、点线账目与打孔节律图。</p>
       <ReceiptSurface variant="sheet" serrated>
-        <ReceiptSection chapter="01" code="VERIFIED LEDGER" title="年度摘要与印章" meta="2026 · 截至 11.27">
+        <ReceiptSection title="年度摘要与印章" meta="2026 · 截至 11.27">
           {#snippet actions()}
             <div class="control-row" style="margin-top:0">
               <Stamp variant="badge" tone="primary" value="VERIFIED" />
@@ -216,7 +216,7 @@
           <LedgerRow label="缺失指标示例" value="—" />
         </ReceiptSection>
         <PerforatedDivider />
-        <ReceiptSection chapter="02" code="PUNCH-CARD RHYTHM" title="月度打孔节律">
+        <ReceiptSection title="月度打孔节律">
           <PunchChart trends={sampleTrends} metric="distance" today="2026-11-27" year={2026} />
         </ReceiptSection>
       </ReceiptSurface>

@@ -36,7 +36,7 @@
       {#snippet header()}
         <PageHeader title={hubTitle} meta={hubMeta} />
       {/snippet}
-      <section class="section-rule admin-hub-section" aria-labelledby="admin-title">
+      <section class="admin-hub-section" aria-labelledby="admin-title">
         <div class="admin-hub-head">
           <h2 id="admin-title">{hubTitle}</h2>
           <Stamp variant="badge" tone={isAdmin ? 'primary' : 'muted'} value={isAdmin ? '站主' : '个人账号'} />

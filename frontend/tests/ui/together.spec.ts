@@ -551,7 +551,6 @@ test('Receipt-first 桌面纸面、票头、玻璃边界与键盘焦点', async 
     expect(surfaces.contentGlass).toBe(0);
     // Liquid Glass stays on the map's floating controls only.
     await expect(page.locator('#together-map [data-glass-overlay] .basemap-picker > button')).toHaveClass(/rn-glass-control/);
-    for (const label of await page.locator('.receipt-together .section-eyebrow').allInnerTexts()) expect(label.trim()).not.toMatch(/^\d{2}\s*·/);
 
     await page.locator('#together-feed .card-link').first().click();
     const info = page.getByTestId('together-map-info');

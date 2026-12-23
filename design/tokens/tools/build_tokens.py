@@ -357,7 +357,7 @@ CSS_COLORS: list[tuple[str, str, str]] = [
     ("border.default", "--border", "结构发丝线（1px），不用于控件描边"),
     ("border.control", "--control-border", "输入框、次级按钮描边（对纸 ≥3:1）"),
     ("border.control-hover", "--control-hover-border", "字段悬停描边"),
-    ("border.rule", "--rule", "主区块 2px 墨色节线（= --foreground）"),
+    ("border.rule", "--rule", "当前标签下划线与选中描边（= --foreground）"),
     ("border.hero", "--hero-border", "详情 hero 描边（浅：透明；深：--border）"),
     ("border.focus", "--ring", "可见焦点环（2px，offset 3px）"),
     ("control.accent", "--control-accent", "表单控件强调：聚焦边框、字段图标、步进器（深色不用薄荷绿）"),
@@ -838,7 +838,7 @@ def build() -> dict[str, str]:
     }
     border = {
         "hairline": dim_token("1px", src(APP_CSS, find_line(APP_CSS, r"border-top: 1px solid var\(--border\)", find_line(APP_CSS, r"\.hairline-rows > \* \+ \*"))), "结构发丝线（行/列/次级分组），颜色 border.default"),
-        "rule": lit("2px", APP_CSS, r"border-top: 2px solid var\(--rule\)", "主区块开头节线，颜色 border.rule"),
+        "rule": lit("2px", APP_CSS, r"border-bottom: 2px solid transparent", "当前标签下划线，颜色 border.rule"),
         "perforation": lit("2px", APP_CSS, r"border-top: 2px dashed var\(--border\)", "票据打孔虚线（dashed）"),
         "status-strip": lit("3px", APP_CSS, r"border-left: 3px solid var\(--warning\)", "状态条左边线"),
         "focus-width": lit("2px", APP_CSS, r"outline: 2px solid var\(--ring\)", "焦点环宽度"),

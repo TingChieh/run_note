@@ -185,8 +185,6 @@ test('Receipt-first 纸面、票头、玻璃边界、轮次区分、工具账目
     expect(surface.paperBlur).toBe('none');
     expect(surface.contentGlass).toBe(0);
     expect(surface.strayGlass).toEqual([]);
-    for (const label of await receipt.locator('.section-eyebrow').allInnerTexts())
-      expect(label.trim()).not.toMatch(/^\d{2}\s*·/);
 
     // User and assistant turns are distinct: right-aligned tinted slip vs flush-left printout with a role/time line.
     const userTurn = page.locator('article[data-role="user"]').first();
@@ -701,8 +699,8 @@ test('Receipt-first 键盘 Tab 聚焦消息区元素时不被吸底输入区或�
     await page.goto('/ai');
     await openRichConversation(page);
     await page.evaluate(() => window.scrollTo(0, 0));
-    // Walk the real Tab order from 隐私与同意 into the thread; every focused thread element must clear the dock.
-    await page.getByRole('button', { name: '隐私与同意', exact: true }).focus();
+    // Walk the real Tab order from the ⋯ menu into the thread; every focused thread element must clear the dock.
+    await page.locator('.toolbar-actions').getByRole('button', { name: '更多' }).focus();
     const code = page.getByRole('region', { name: /代码块/ });
     let reachedCode = false;
     const visited: string[] = [];

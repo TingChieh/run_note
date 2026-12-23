@@ -58,7 +58,7 @@
   {:else if site}
   <div class="site-layout">
     <form id="site-form" onsubmit={save} class="site-column" aria-busy={saving}>
-      <section class="site-section section-rule" aria-labelledby="site-text-title">
+      <section class="site-section" aria-labelledby="site-text-title">
         <h2 id="site-text-title">站点文字</h2>
         <p class="block-hint">显示在顶栏、页脚、浏览器标签和分享图中。</p>
         <label class="block-field">站点标题<input class="text-field" required maxlength="40" bind:value={title} disabled={saving} /></label>
@@ -101,7 +101,7 @@
       </section>
     </form>
     <aside class="site-column" aria-label="预览与图标">
-      <section class="site-section section-rule" aria-labelledby="site-preview-title">
+      <section class="site-section section-hairline" aria-labelledby="site-preview-title">
         <h2 id="site-preview-title">预览</h2>
         <ReceiptSurface variant="well" class="site-preview-well">
           <div class="site-preview">

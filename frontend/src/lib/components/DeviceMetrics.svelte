@@ -16,7 +16,7 @@
 </script>
 {#if items.length}
   {#if appearance === 'ledger'}
-    <ReceiptSection code="DEVICE METRICS" title="设备指标" ariaLabel="设备指标" class="device-metrics device-metrics-ledger">
+    <ReceiptSection title="设备指标" ariaLabel="设备指标" class="device-metrics device-metrics-ledger">
       <dl class="device-ledger-grid">
         {#each items as item}
           <div class="device-ledger-item">

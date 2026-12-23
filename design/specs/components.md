@@ -110,7 +110,7 @@ Editorial Receipt 用「线 + 对齐」代替卡片。卡片只给真实的分�
 | --- | --- | --- |
 | 票据纸 ReceiptSurface `sheet` | `surface.paper` 底、1px `receipt.edge`、`elevation.sheet`、顶部圆角 `radius.receipt-sheet`；可选锯齿底边（18×10）与左侧装订孔（≥1280）；内边距 `spacing.receipt-sheet-pad` | [数据汇总](../reference/screenshots/dashboard-1440x900-light.jpg) |
 | 票井 ReceiptSurface `well` | `surface.well` 底、`radius.well`，用于图表槽、地图槽、累计条 | 同上（ALL-TIME 累计条） |
-| 章节头 ReceiptSection | 等宽大写双语眉题（`01 · TOTAL MILEAGE · 核销里程`，`eyebrow-mono` + `brand.primary`）+ 中文 h2/h3 + 右侧元信息或动作 | 同上 |
+| 章节头 ReceiptSection | 中文 h2/h3（英文眉题只在分享图与年度故事） + 右侧元信息或动作 | 同上 |
 | 撕裂线 PerforatedDivider | 2px 虚线 `receipt.perforation` + 两侧半圆缺口（`--perforation-notch` 24，<640 18，缺口色 = 桌面色） | [跑步记录](../reference/screenshots/activities-768x1024-light.jpg) |
 | 点线引导 LedgerRow | 左中文项名 + 中间 2px dotted `receipt.leader` + 右等宽数值与单位；缺失值 `—` + 读屏说明 | [跑步详情](../reference/screenshots/activity-detail-1440x900-light.jpg) |
 | 印章 Stamp | `badge` 方框等宽状态章（`64%`、`DONE`、`2026 进行中 · 截至 10.20`）；`seal` 倾斜双环圆印仅分享图 | [趋势图右上](../reference/screenshots/components/punch-chart-1440-light.jpg) |
@@ -197,7 +197,7 @@ Editorial Receipt 用「线 + 对齐」代替卡片。卡片只给真实的分�
 - 数据只来自服务端聚合；客户端不重算距离/配速。
 - Don't：彩色渐变柱；多个峰值标记；只靠颜色区分序列。
 
-目标账目（GoalOverview）：≥1024 四栏（YTD/MTD/WTD/STRK 等宽代号、完成度章、4px 直条 + 应到位置竖线、虚线竖分栏），手机按周 → 连续 → 月 → 年纵排：
+目标账目（GoalOverview）：≥1024 四栏（完成度章、4px 直条 + 应到位置竖线、竖发丝线分栏），手机上周、月、年三行成表，连续记录在后：
 
 ![目标](../reference/screenshots/components/goal-overview-1440-light.jpg)
 ![目标 手机](../reference/screenshots/components/goal-overview-390-light.jpg)
@@ -253,7 +253,7 @@ Editorial Receipt 用「线 + 对齐」代替卡片。卡片只给真实的分�
 | 画布 | 9:16（1080×1920），像素坐标排版；字重仍只用 400/500/600/700 |
 | 版式 | 带足迹：经典足迹（黄色页头 + 规整网格）、极简画廊；不含轨迹：大字里程、跑步票根（存根 + 条码）、半马勋章。年度回顾的 C 款存根是品牌母版（`lib/share/recap-render.ts`） |
 | 外观 | 跟随网站 / 日间 / 夜间；海报用固定主题令牌（`[data-poster-theme]`），不跟随页面切换 |
-| 票据元素 | 全部允许（黄票头、打孔、点线、锯齿、印章、英文编号眉题） |
+| 票据元素 | 全部允许（黄票头、打孔、点线、锯齿、印章；英文编号眉题只在分享图与年度故事） |
 | 隐私 | 不含精确坐标与起终点；身心健康数据永不出现 |
 | 输出 | PNG 下载 + 可选系统分享 |
 
