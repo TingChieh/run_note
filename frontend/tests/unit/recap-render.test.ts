@@ -253,7 +253,7 @@ describe('recap 9:16 Canvas 2D renderer (A/B/C styles & whitelist)', () => {
       const joined = captured.texts.map((entry) => entry.text).join('\n');
       expect(joined).toContain('RunNote');
       expect(joined).toContain('2025 年跑步回顾');
-      expect(joined).toContain('956.24');
+      expect(joined).toContain('956.2');
       expect(joined).toContain('跑步次数');
       expect(joined).toContain('平均配速');
 
@@ -312,10 +312,10 @@ describe('recap 9:16 Canvas 2D renderer (A/B/C styles & whitelist)', () => {
       expect(captured.hasNaN).toBe(false);
       const joined = captured.texts.map((entry) => entry.text).join('\n');
       expect(joined).toContain('进行中 · 截至 01.02');
-      expect(joined).toContain('123,456.79');
+      expect(joined).toContain('123,456.8');
       expect(joined).not.toMatch(/\bNaN\b|\bundefined\b|\bnull\b/);
       // Verify dynamic shrinking kept the giant number font valid and smaller than base size.
-      const distanceEntry = captured.texts.find((entry) => entry.text === '123,456.79');
+      const distanceEntry = captured.texts.find((entry) => entry.text === '123,456.8');
       expect(distanceEntry).toBeDefined();
       const px = Number(distanceEntry!.font.match(/(\d+)px/)?.[1]);
       expect(px).toBeGreaterThanOrEqual(12);

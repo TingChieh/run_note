@@ -495,6 +495,35 @@ test('record details fade in without replacing the map and respect reduced motio
   expect(await page.evaluate(() => (window as unknown as { detailFades: number }).detailFades)).toBe(fades);
 });
 
+test('history cards keep one size whatever the title or category length', async ({ page }) => {
+  const state = await explorer(page);
+  const titles = [
+    '跑',
+    '缺少时间的长标题记录，用于检查手机布局和桌面布局会不会被标题撑高',
+    'Riverside-long-run-without-any-break-point',
+  ];
+  const categories = ['', '一个特别长的自定义分类名称用于检查单行省略', '轻松跑'];
+  state.records = state.records.map((record, i) => ({
+    ...record,
+    title: titles[i % 3],
+    category: categories[(i + 1) % 3],
+    has_route: i % 2 === 0,
+  }));
+  await page.reload();
+  const cards = page.getByRole('region', { name: '运动足迹', exact: true }).locator('.history-card');
+  await expect(cards).toHaveCount(20);
+  for (const width of [320, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const sizes = await cards.evaluateAll((els) =>
+      els.map((el) => {
+        const { width: w, height: h } = el.getBoundingClientRect();
+        return `${Math.round(w)}x${Math.round(h)}`;
+      }),
+    );
+    expect([...new Set(sizes)], `${width}px`).toHaveLength(1);
+  }
+});
+
 test('history strip starts flush left and parks paging arrows beside the cards', async ({ page }, testInfo) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await explorer(page);

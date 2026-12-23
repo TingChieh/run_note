@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 
-/** Desktop: opens the goal popover from the progress ring. Phones have no ring (the bottom tab bar replaced the menu), so this is desktop only. */
+/** Desktop: opens the goal popover from the progress ring. The phone menu leaves the ring out, so this is desktop only. */
 export async function openGoalPanel(page: Page): Promise<Locator> {
   // The goal container renders only after hydration and identity check; isVisible() below does not wait.
   await page.locator('.app-sidebar .goal-container:not([hidden])').waitFor({ state: 'attached' });

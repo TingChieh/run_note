@@ -235,10 +235,7 @@
     </ReceiptSurface>
     {#if splits.length > 0}
       <details class="splits-table" data-testid="activity-splits-details">
-        <summary>查看分段数据表</summary>
-        <p class="splits-note">
-          每公里分段由前端按回放轨迹的距离与移动时间采样推导，可能与服务端统计的总平均配速略有差异。
-        </p>
+        <summary>查看分段数据</summary>
         <div class="table-scroll" role="region" aria-label="每公里分段数据表">
           <table>
             <caption class="sr-only">本次跑步每公里配速与累计用时（按轨迹采样）</caption>
@@ -297,22 +294,6 @@
   .splits-table {
     margin-top: var(--space-3);
     font-size: var(--text-small);
-  }
-  .splits-table summary {
-    display: inline-flex;
-    align-items: center;
-    min-height: 2.75rem;
-    padding-block: 0.375rem;
-    font-size: var(--text-small);
-    font-weight: var(--weight-semibold);
-    color: var(--foreground);
-    cursor: pointer;
-  }
-  .splits-note {
-    margin-top: var(--space-1);
-    color: var(--muted-foreground);
-    font-size: var(--text-caption);
-    line-height: var(--line-height-body);
   }
   .table-scroll {
     margin-top: var(--space-2);

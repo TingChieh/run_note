@@ -23,14 +23,11 @@ export function storyFilename(year: number, theme: 'light' | 'dark'): string {
   return `runnote-annual-story-${year}-${theme}.png`;
 }
 
-export function storyKm(metres: Metric, digits = 2): string {
+export function storyKm(metres: Metric): string {
   if (metres === null || metres === undefined) return '—';
   const val = Number(metres);
   if (!Number.isFinite(val)) return '—';
-  return (val / 1000).toLocaleString('zh-CN', {
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  });
+  return (val / 1000).toLocaleString('zh-CN', { maximumFractionDigits: 1 });
 }
 
 export function storyShortDate(iso: string): string {

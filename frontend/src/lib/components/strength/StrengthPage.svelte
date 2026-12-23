@@ -132,7 +132,7 @@
 
 <StrengthSheet testId="strength-receipt" meta={total ? `${total.toLocaleString('zh-CN')} 次` : undefined}>
   {#snippet header()}
-    <PageHeader title="力量训练" {meta}>
+    <PageHeader title="力量训练" back={{ href: view.href('/activities'), label: '跑步记录' }} {meta}>
       {#snippet actions()}
         <a class="button-primary" href={view.href('/activities/strength/new')} data-testid="strength-new-link"
           >记录训练</a

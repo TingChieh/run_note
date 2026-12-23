@@ -18,43 +18,43 @@
     "border.default": {
       "value": "#e0e6da",
       "ref": "{color.sage.083}",
-      "source": "frontend/src/app.css:1543"
+      "source": "frontend/src/app.css:1479"
     },
     "border.focus": {
       "value": "#17745c",
       "ref": "{color.green.499}",
-      "source": "frontend/src/app.css:1544"
+      "source": "frontend/src/app.css:1480"
     },
     "border.hero": {
       "value": "#00000000",
       "ref": "{color.alpha.black-a00}",
-      "source": "frontend/src/app.css:1532"
+      "source": "frontend/src/app.css:1468"
     },
     "border.rule": {
       "value": "#202d23",
       "ref": "{color.sage.718}",
-      "source": "frontend/src/app.css:2085",
+      "source": "frontend/src/app.css:2075",
       "web": "var(--foreground)"
     },
     "brand.action": {
       "value": "#218538",
       "ref": "{color.green.457}",
-      "source": "frontend/src/app.css:1519"
+      "source": "frontend/src/app.css:1455"
     },
     "brand.action-hover": {
       "value": "#176a2c",
       "ref": "{color.green.539}",
-      "source": "frontend/src/app.css:1520"
+      "source": "frontend/src/app.css:1456"
     },
     "brand.logo": {
       "value": "#218538",
       "ref": "{color.green.457}",
-      "source": "frontend/src/app.css:1514"
+      "source": "frontend/src/app.css:1450"
     },
     "brand.on-logo": {
       "value": "#ffffff",
       "ref": "{color.neutral.white}",
-      "source": "frontend/src/app.css:1515"
+      "source": "frontend/src/app.css:1451"
     },
     "brand.on-primary": {
       "value": "#ffffff",
@@ -64,17 +64,17 @@
     "brand.primary": {
       "value": "#17745c",
       "ref": "{color.green.499}",
-      "source": "frontend/src/app.css:1538"
+      "source": "frontend/src/app.css:1474"
     },
     "brand.primary-hover": {
       "value": "#105d49",
       "ref": "{color.green.572}",
-      "source": "frontend/src/app.css:1539"
+      "source": "frontend/src/app.css:1475"
     },
     "brand.primary-soft": {
       "value": "#e8f6df",
       "ref": "{color.sage.043}",
-      "source": "frontend/src/app.css:1540"
+      "source": "frontend/src/app.css:1476"
     },
     "chart.calendar-0": {
       "value": "#edf0ed",
@@ -139,94 +139,94 @@
     "control.accent": {
       "value": "#17745c",
       "ref": "{color.green.499}",
-      "source": "frontend/src/app.css:1524",
+      "source": "frontend/src/app.css:1460",
       "web": "var(--primary)"
     },
     "control.accent-soft": {
       "value": "#e8f6df",
       "ref": "{color.sage.043}",
-      "source": "frontend/src/app.css:1525",
+      "source": "frontend/src/app.css:1461",
       "web": "var(--primary-soft)"
     },
     "decorative.blue": {
       "value": "#4bb6df",
       "ref": "{color.blue.269}",
-      "source": "frontend/src/app.css:1509"
+      "source": "frontend/src/app.css:1445"
     },
     "decorative.coral": {
       "value": "#f06373",
       "ref": "{color.red.319}",
-      "source": "frontend/src/app.css:1510"
+      "source": "frontend/src/app.css:1446"
     },
     "decorative.green": {
       "value": "#86a912",
       "ref": "{color.lime.316}",
-      "source": "frontend/src/app.css:1506"
+      "source": "frontend/src/app.css:1442"
     },
     "decorative.heading-border": {
       "value": "#b5a43d",
       "ref": "{color.yellow.286}",
-      "source": "frontend/src/app.css:1535"
+      "source": "frontend/src/app.css:1471"
     },
     "decorative.ink": {
       "value": "#20332b",
       "ref": "{color.sage.698}",
-      "source": "frontend/src/app.css:1511"
+      "source": "frontend/src/app.css:1447"
     },
     "decorative.poster-heading-ink": {
       "value": "#20332b",
       "ref": "{color.sage.698}",
-      "source": "frontend/src/app.css:1533"
+      "source": "frontend/src/app.css:1469"
     },
     "decorative.poster-yellow": {
       "value": "#f5c519",
       "ref": "{color.yellow.158}",
-      "source": "frontend/src/app.css:1507"
+      "source": "frontend/src/app.css:1443"
     },
     "decorative.yellow": {
       "value": "#f5c519",
       "ref": "{color.yellow.158}",
-      "source": "frontend/src/app.css:1508"
+      "source": "frontend/src/app.css:1444"
     },
     "glass.action-foreground": {
       "value": "#10251b",
       "ref": "{color.sage.757}",
-      "source": "frontend/src/app.css:234"
+      "source": "frontend/src/app.css:239"
     },
     "glass.danger-foreground": {
       "value": "#ffffff",
       "ref": "{color.neutral.white}",
-      "source": "frontend/src/app.css:228"
+      "source": "frontend/src/app.css:233"
     },
     "glass.edge": {
       "value": "#ffffffc2",
       "ref": "{color.alpha.white-a76}",
-      "source": "frontend/src/app.css:222"
+      "source": "frontend/src/app.css:227"
     },
     "glass.fill-base": {
       "value": "#ffffff",
       "ref": "{color.neutral.white}",
-      "source": "frontend/src/app.css:230"
+      "source": "frontend/src/app.css:235"
     },
     "glass.reflection": {
       "value": "#ffffff1a",
       "ref": "{color.alpha.white-a10}",
-      "source": "frontend/src/app.css:224"
+      "source": "frontend/src/app.css:229"
     },
     "glass.rim": {
       "value": "#45665524",
       "ref": "{color.alpha.green-521-a14}",
-      "source": "frontend/src/app.css:225"
+      "source": "frontend/src/app.css:230"
     },
     "glass.shadow": {
       "value": "#182b2424",
       "ref": "{color.alpha.sage-730-a14}",
-      "source": "frontend/src/app.css:226"
+      "source": "frontend/src/app.css:231"
     },
     "glass.sheen": {
       "value": "#ffffff99",
       "ref": "{color.alpha.white-a60}",
-      "source": "frontend/src/app.css:223"
+      "source": "frontend/src/app.css:228"
     },
     "glass.surface": {
       "value": "#ffffff1f",
@@ -473,37 +473,37 @@
     "nav.active": {
       "value": "#e3f3d9",
       "ref": "{color.lime.055}",
-      "source": "frontend/src/app.css:1517"
+      "source": "frontend/src/app.css:1453"
     },
     "nav.header-tab-track": {
       "value": "#ffffff99",
       "ref": "{color.alpha.white-a60}",
-      "source": "frontend/src/app.css:1530"
+      "source": "frontend/src/app.css:1466"
     },
     "nav.hover": {
       "value": "#0000000a",
       "ref": "{color.alpha.black-a04}",
-      "source": "frontend/src/app.css:1516"
+      "source": "frontend/src/app.css:1452"
     },
     "nav.on-active": {
       "value": "#14532d",
       "ref": "{color.green.607}",
-      "source": "frontend/src/app.css:1518"
+      "source": "frontend/src/app.css:1454"
     },
     "nav.on-segment-lens": {
       "value": "#14532d",
       "ref": "{color.green.607}",
-      "source": "frontend/src/app.css:1522"
+      "source": "frontend/src/app.css:1458"
     },
     "nav.segment-lens": {
       "value": "#cfeacd",
       "ref": "{color.green.091}",
-      "source": "frontend/src/app.css:1521"
+      "source": "frontend/src/app.css:1457"
     },
     "nav.segment-track": {
       "value": "#ecebe7",
       "ref": "{color.neutral.060}",
-      "source": "frontend/src/app.css:1523"
+      "source": "frontend/src/app.css:1459"
     },
     "overlay.scrim": {
       "value": "#00000080",
@@ -604,7 +604,7 @@
     "receipt.yellow": {
       "value": "#f5c519",
       "ref": "{color.yellow.158}",
-      "source": "frontend/src/app.css:2088",
+      "source": "frontend/src/app.css:2078",
       "web": "var(--recap-gold)"
     },
     "status.error": {
@@ -655,7 +655,7 @@
     "surface.background": {
       "value": "#f6f7f4",
       "ref": "{color.neutral.025}",
-      "source": "frontend/src/app.css:1536"
+      "source": "frontend/src/app.css:1472"
     },
     "surface.default": {
       "value": "#ffffff",
@@ -665,28 +665,28 @@
     "surface.desk": {
       "value": "#eaece4",
       "ref": "{color.neutral.061}",
-      "source": "frontend/src/app.css:2087",
+      "source": "frontend/src/app.css:2077",
       "web": "var(--recap-desk)"
     },
     "surface.header": {
       "value": "#fbf0bd",
       "ref": "{color.yellow.049}",
-      "source": "frontend/src/app.css:1526"
+      "source": "frontend/src/app.css:1462"
     },
     "surface.hero": {
       "value": "#fbf0bd",
       "ref": "{color.yellow.049}",
-      "source": "frontend/src/app.css:1527"
+      "source": "frontend/src/app.css:1463"
     },
     "surface.muted": {
       "value": "#eff2e9",
       "ref": "{color.sage.044}",
-      "source": "frontend/src/app.css:1541"
+      "source": "frontend/src/app.css:1477"
     },
     "surface.paper": {
       "value": "#fcfcf7",
       "ref": "{color.neutral.010}",
-      "source": "frontend/src/app.css:2086",
+      "source": "frontend/src/app.css:2076",
       "web": "var(--recap-paper)"
     },
     "surface.recording": {
@@ -697,7 +697,7 @@
     "surface.well": {
       "value": "#f2f4ec",
       "ref": "{color.neutral.037}",
-      "source": "frontend/src/app.css:2089",
+      "source": "frontend/src/app.css:2079",
       "web": "var(--recap-well)"
     },
     "swatch.dark-bg": {
@@ -723,27 +723,27 @@
     "text.default": {
       "value": "#202d23",
       "ref": "{color.sage.718}",
-      "source": "frontend/src/app.css:1537"
+      "source": "frontend/src/app.css:1473"
     },
     "text.detail": {
       "value": "#263120",
       "ref": "{color.sage.703}",
-      "source": "frontend/src/app.css:1534"
+      "source": "frontend/src/app.css:1470"
     },
     "text.header": {
       "value": "#2a2a12",
       "ref": "{color.yellow.722}",
-      "source": "frontend/src/app.css:1528"
+      "source": "frontend/src/app.css:1464"
     },
     "text.header-muted": {
       "value": "#5a5628",
       "ref": "{color.yellow.554}",
-      "source": "frontend/src/app.css:1529"
+      "source": "frontend/src/app.css:1465"
     },
     "text.muted": {
       "value": "#5c695e",
       "ref": "{color.sage.494}",
-      "source": "frontend/src/app.css:1542"
+      "source": "frontend/src/app.css:1478"
     },
     "text.recording": {
       "value": "#10251b",

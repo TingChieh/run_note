@@ -282,7 +282,7 @@
             style:top={`${Math.max(0, geometry.badgePoint.y - 24)}px`}
             aria-hidden="true"
           >
-            {km(geometry.badgePoint.bucket.distance, 1)}
+            {km(geometry.badgePoint.bucket.distance)}
           </span>
         {/if}
       </div>
@@ -339,7 +339,7 @@
 </div>
 
 <details class="data-details">
-  <summary>查看完整数据表</summary>
+  <summary>查看分段数据</summary>
   <div class="table-wrap" role="region" aria-label="周期分桶明细数据表">
     <table>
       <caption class="sr-only">{recap.title}里程分布</caption>
@@ -526,7 +526,7 @@
     stroke-linecap: round;
     stroke-dasharray: 2400;
     stroke-dashoffset: 2400;
-    animation: terrain-draw 760ms cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
+    animation: terrain-draw var(--motion-draw) forwards;
   }
   .hit-col {
     cursor: pointer;
@@ -667,16 +667,6 @@
   .data-details {
     margin-top: var(--space-4);
     border-top: 1px solid var(--border);
-  }
-  summary {
-    display: list-item;
-    box-sizing: border-box;
-    cursor: pointer;
-    padding-block: var(--space-3);
-    min-height: 2.75rem;
-    font-size: var(--text-small);
-    font-weight: var(--weight-semibold);
-    color: var(--primary);
   }
   .table-wrap {
     overflow-x: auto;

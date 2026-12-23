@@ -16,7 +16,7 @@
       "file": "svg/home.svg",
       "usage": "数据汇总 / 今天",
       "source": [
-        "frontend/src/lib/components/AppNavigation.svelte:125"
+        "frontend/src/lib/components/AppNavigation.svelte:183"
       ],
       "web": {
         "size": 20,
@@ -34,7 +34,7 @@
       "file": "svg/bar-chart.svg",
       "usage": "个人记录",
       "source": [
-        "frontend/src/lib/components/AppNavigation.svelte:126"
+        "frontend/src/lib/components/AppNavigation.svelte:184"
       ],
       "web": {
         "size": 20,
@@ -52,7 +52,7 @@
       "file": "svg/calendar-list.svg",
       "usage": "跑步记录 / 记录",
       "source": [
-        "frontend/src/lib/components/AppNavigation.svelte:127"
+        "frontend/src/lib/components/AppNavigation.svelte:185"
       ],
       "web": {
         "size": 20,
@@ -70,7 +70,7 @@
       "file": "svg/together.svg",
       "usage": "一起跑步",
       "source": [
-        "frontend/src/lib/components/AppNavigation.svelte:131"
+        "frontend/src/lib/components/AppNavigation.svelte:189"
       ],
       "web": {
         "size": 20,
@@ -88,7 +88,7 @@
       "file": "svg/map.svg",
       "usage": "个人足迹 / 探索",
       "source": [
-        "frontend/src/lib/components/AppNavigation.svelte:133"
+        "frontend/src/lib/components/AppNavigation.svelte:191"
       ],
       "web": {
         "size": 20,
@@ -106,7 +106,7 @@
       "file": "svg/route.svg",
       "usage": "常跑路线",
       "source": [
-        "frontend/src/lib/components/AppNavigation.svelte:137"
+        "frontend/src/lib/components/AppNavigation.svelte:195"
       ],
       "web": {
         "size": 20,
@@ -124,7 +124,7 @@
       "file": "svg/sparkle.svg",
       "usage": "AI 助手",
       "source": [
-        "frontend/src/lib/components/AppNavigation.svelte:139"
+        "frontend/src/lib/components/AppNavigation.svelte:197"
       ],
       "web": {
         "size": 20,
@@ -142,7 +142,7 @@
       "file": "svg/heart-pulse.svg",
       "usage": "身心健康",
       "source": [
-        "frontend/src/lib/components/AppNavigation.svelte:143"
+        "frontend/src/lib/components/AppNavigation.svelte:201"
       ],
       "web": {
         "size": 20,
@@ -160,7 +160,7 @@
       "file": "svg/home-outline.svg",
       "usage": "本人工作区",
       "source": [
-        "frontend/src/lib/components/AppNavigation.svelte:146"
+        "frontend/src/lib/components/AppNavigation.svelte:204"
       ],
       "web": {
         "size": 20,
@@ -178,7 +178,7 @@
       "file": "svg/sliders.svg",
       "usage": "设置",
       "source": [
-        "frontend/src/lib/components/AppNavigation.svelte:163"
+        "frontend/src/lib/components/AppNavigation.svelte:221"
       ],
       "web": {
         "size": 20,
@@ -191,33 +191,15 @@
       }
     },
     {
-      "name": "user",
-      "group": "navigation",
-      "file": "svg/user.svg",
-      "usage": "底部标签：我的",
-      "source": [
-        "frontend/src/lib/navigation.ts:30"
-      ],
-      "web": {
-        "size": 22,
-        "strokeWidth": 1.7
-      },
-      "normalized": {
-        "viewBox": "0 0 24 24",
-        "strokeWidth": 1.7,
-        "paint": "stroke"
-      }
-    },
-    {
       "name": "play",
       "group": "navigation",
       "file": "svg/play.svg",
-      "usage": "底部标签：开跑（实心）",
+      "usage": "手机菜单：开跑（实心）",
       "source": [
-        "frontend/src/lib/components/MobileTabBar.svelte:37"
+        "frontend/src/lib/components/AppNavigation.svelte:335"
       ],
       "web": {
-        "size": 22,
+        "size": 20,
         "strokeWidth": null
       },
       "normalized": {

@@ -67,11 +67,8 @@ export function recapSlots({ period, year, month }: RecapPeriod) {
   return slots;
 }
 
-export const km = (metres: number, digits = 2) =>
-  (metres / 1000).toLocaleString('zh-CN', {
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  });
+/** Kilometres with at most one decimal, as everywhere else on the site (dashboard-format.ts). */
+export const km = (metres: number) => (metres / 1000).toLocaleString('zh-CN', { maximumFractionDigits: 1 });
 
 export function recapMetrics(report: PeriodReport) {
   return [
@@ -258,7 +255,7 @@ export function buildRecap(report: PeriodReport, trends: Trends) {
     fastestTied: fastestLabels.length > 1,
     fastestPaceText: fastestPace !== null ? formatPace(fastestPace) : '—',
     avgRunDistanceM,
-    avgRunKmText: avgRunDistanceM !== null ? `${km(avgRunDistanceM, 1)} km` : '—',
+    avgRunKmText: avgRunDistanceM !== null ? `${km(avgRunDistanceM)} km` : '—',
     marathons,
     marathonsText:
       marathons > 0

@@ -26,7 +26,7 @@ test('switching period keeps the loaded heading until both reads finish and pres
   await loginRunner(page);
   await page.goto(recap + '?period=month&year=2024&month=2');
   await expect(page.getByRole('button', { name: '生成分享图' })).toBeEnabled();
-  await page.getByText('查看完整数据表').click();
+  await page.getByText('查看分段数据').click();
   const table = page.getByRole('table');
   await expect(table.getByRole('row')).toHaveCount(6);
   await expect(table.getByRole('row').last()).toContainText('2024-02-26 至 2024-02-29');
@@ -97,7 +97,7 @@ test('interactive terrain keyboard navigation syncs with attendance matrix and r
   await loginRunner(page);
   await page.goto(recap + '?period=year&year=2025');
 
-  await expect(page.getByTestId('recap-overview')).toContainText('186.00');
+  await expect(page.getByTestId('recap-overview')).toContainText('186');
   const inspector = page.getByTestId('recap-terrain-inspector');
   await expect(inspector).toContainText('10月 · 峰值');
 
@@ -154,7 +154,7 @@ for (const viewport of [
       await page.goto(recap + '?period=year&year=2025');
       const launch = page.getByRole('button', { name: '生成分享图' });
       await expect(launch).toBeEnabled();
-      await expect(page.getByTestId('recap-overview')).toContainText('186.00');
+      await expect(page.getByTestId('recap-overview')).toContainText('186');
       // Wait for Chapter 04 mini poster preview image to render before capturing full-page screenshot.
       const dockImg = page.getByTestId('recap-poster-dock').getByRole('img');
       await expect(dockImg).toBeVisible();
@@ -192,7 +192,7 @@ for (const viewport of [
       await expect(dialog).toContainText('包含私人跑步记录的汇总');
       await expect(dialog.getByRole('button', { name: '关闭' })).toBeFocused();
       const image = dialog.getByRole('img');
-      await expect(image).toHaveAccessibleName(/2025 年跑步回顾.*版式 A 特刊.*总里程 186.00 km.*平均配速 6:00 \/km/);
+      await expect(image).toHaveAccessibleName(/2025 年跑步回顾.*版式 A 特刊.*总里程 186 km.*平均配速 6:00 \/km/);
       expect(
         await image.evaluate(async (img: HTMLImageElement) => {
           await img.decode();
@@ -355,7 +355,7 @@ for (const narrow of [
       await page.setViewportSize({ width: narrow.width, height: narrow.height });
       await page.addInitScript((theme) => localStorage.setItem('runnote-theme', theme), scheme);
       await page.goto(recap + '?period=year&year=2025');
-      await expect(page.getByTestId('recap-overview')).toContainText('186.00');
+      await expect(page.getByTestId('recap-overview')).toContainText('186');
       await expect(page.getByTestId('recap-poster-dock').getByRole('img')).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(narrow.width);
 
@@ -552,7 +552,7 @@ test('dual-axis terrain aligns periodic left axis and cumulative right axis for 
   // Clicking an HTML X-axis slot label selects that month and updates the inspector with cumulative mileage.
   await terrain.locator('[data-slot-index="5"]').click();
   await expect(page.getByTestId('recap-terrain-inspector')).toContainText('6月');
-  await expect(page.getByTestId('recap-terrain-inspector')).toContainText('累计 60.00 km');
+  await expect(page.getByTestId('recap-terrain-inspector')).toContainText('累计 60 km');
 
   // Case 2: Cumulative equals bucket distance (month 1 = 10 km, month 2 = 0 km, total = 10 km) -> identical Y height at top.
   await page.unroute(report);
@@ -906,7 +906,7 @@ test('zero-distance in-progress partial month still renders visible hatched mark
   const novBtn = partialCols.first();
   await expect(novBtn).toHaveAttribute('data-date', '2026-11-01');
   await expect(novBtn).toHaveClass(/is-empty/);
-  await expect(novBtn).toHaveAccessibleName(/11月，0\.0 km，进行中（未结束）/);
+  await expect(novBtn).toHaveAccessibleName(/11月，0 km，进行中（未结束）/);
   await expect(novBtn.locator('.punch-blk')).toHaveCount(1);
 
   const novStyle = await novBtn
@@ -1010,7 +1010,7 @@ test('Receipt-first sheet primitives, desk/paper contrast, zero body glass, extr
   });
   await page.setViewportSize({ width: 320, height: 568 });
   await page.goto(recap + '?period=year&year=2025');
-  await expect(page.getByTestId('recap-overview')).toContainText('99,999.99');
+  await expect(page.getByTestId('recap-overview')).toContainText('100,000');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 
   expect(errors).toEqual([]);

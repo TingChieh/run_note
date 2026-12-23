@@ -252,9 +252,6 @@
               </div>
             </div>
           </div>
-          <p class="footnote">
-            纵轴越靠上代表该时段加权平均配速越快（周期均配 {avgPaceShort} /km），均取自服务端聚合。
-          </p>
         {:else if paceChart.paced.length === 1}
           {@const single = paceChart.paced[0].bucket}
           <div class="pace-single">
@@ -480,7 +477,7 @@
     stroke-linecap: round;
     stroke-dasharray: 1400;
     stroke-dashoffset: 1400;
-    animation: pace-draw 720ms cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
+    animation: pace-draw var(--motion-draw) forwards;
   }
   .pace-dot {
     fill: var(--primary);

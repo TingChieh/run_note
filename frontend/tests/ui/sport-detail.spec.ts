@@ -81,7 +81,7 @@ test('detail keeps a compact overview beside a spacious route and stays consiste
   await splitsDetails.locator('summary').click();
   await expect(splitsDetails.locator('table')).toBeVisible();
   await splitsDetails.locator('summary').click();
-  await page.getByText('数据质量与指标说明', { exact: true }).focus();
+  await page.getByText('查看数据质量', { exact: true }).focus();
   await page.keyboard.press('Enter');
   await expect(page.getByText('有效轨迹点', { exact: true })).toBeVisible();
   await page.keyboard.press('Enter');
@@ -110,11 +110,11 @@ test('sports detail fits phones with usable map, navigation and existing privacy
   await ready(page);
   await capture(page, 'mobile');
   await capture(page, 'mobile-map', '.route-panel');
-  // A detail page belongs to 记录: its tab is marked current (not the page itself) and stays keyboard reachable.
-  const records = page.getByRole('navigation', { name: '底部导航' }).getByRole('link', { name: '记录', exact: true });
-  await expect(records).toHaveAttribute('aria-current', 'true');
-  await records.focus();
-  expect(await records.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('solid');
+  await page.getByRole('button', { name: '打开导航' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: '关闭导航' })).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: '打开导航' })).toBeFocused();
   const canvas = page.locator('.maplibregl-canvas');
   await canvas.focus();
   await page.keyboard.press('ArrowRight');
@@ -174,7 +174,7 @@ test('long titles, missing values, empty route and errors stay usable in the sam
   await expect(page.getByRole('region', { name: '运动指标' })).toContainText('—');
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await capture(page, 'mobile-missing');
-  await page.getByText('数据质量与指标说明', { exact: true }).click();
+  await page.getByText('查看数据质量', { exact: true }).click();
   await expect(page.getByText('缺失时间点', { exact: true })).toBeVisible();
   state.detailFailures = 1;
   await page.goto(`/activities/${sampleActivity.id}`);
@@ -286,7 +286,6 @@ test('sidebar goals save separate periods, survive reload, reject invalid input 
   await widget.getByRole('button', { name: '保存', exact: true }).click();
   await widget.getByLabel('目标周期').selectOption('year');
   await expect(widget).toContainText('未设目标');
-  await widget.getByText('今年 · 统计范围').click();
   await expect(widget).toContainText('2026-01-01 至 2026-10-15');
   await page.reload();
   await ready(page);
@@ -305,11 +304,10 @@ test('sidebar goals save separate periods, survive reload, reject invalid input 
   );
   await widget.getByRole('button', { name: '重试跑量' }).click();
   await expect(widget).toContainText('0 km');
-  // Phones have no goal ring in the shell (the bottom tab bar replaced the menu); goals stay on 今天 and in 目标与隐私.
   await page.setViewportSize({ width: 390, height: 900 });
+  // Phones edit goals on the data summary; the menu leaves the panel out.
+  await page.getByRole('button', { name: '打开导航' }).click();
   await expect(widget).toBeHidden();
-  await expect(page.getByTestId('mobile-tabbar')).toBeVisible();
-  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 // The record and its route load separately; hold either one to see what the page does meanwhile.
 async function hold(page: Page, pattern: RegExp) {
@@ -474,14 +472,13 @@ test('pace chart stays in loading state while route or replay is pending and onl
   await expect(paceSection.getByText('正在读取配速曲线…')).toBeVisible();
   await expect(paceSection.getByText(missingCopy)).toHaveCount(0);
 
-  // Once /replay resolves with real samples, show the chart and the splits basis note inside <details>.
+  // Once /replay resolves with real samples, show the chart and the splits table inside <details>.
   releaseReplay();
   await expect(page.getByTestId('activity-pace-chart')).toBeVisible();
   await expect(paceSection.getByText('正在读取配速曲线…')).toHaveCount(0);
   const splitsDetails = page.getByTestId('activity-splits-details');
   await splitsDetails.locator('summary').click();
-  await expect(splitsDetails).toContainText('每公里分段由前端按回放轨迹的距离与移动时间采样推导');
-  await expect(splitsDetails).toContainText('可能与服务端统计的总平均配速略有差异');
+  await expect(splitsDetails.getByRole('table')).toBeVisible();
 
   // When /replay genuinely returns without usable pace samples (simulated track), show the final empty state.
   await page.route(replayPattern, (route) =>
@@ -550,7 +547,7 @@ test('receipt-first surface keeps desk/paper contrast, zero glass on body, 44px 
   await expect(receipt.locator('.detail-cap').getByRole('button', { name: '编辑记录', exact: true })).toHaveCSS('backdrop-filter', 'none');
   await expect(page.locator('.route-panel [data-glass-overlay]').first()).toBeAttached();
   for (const locator of [
-    receipt.locator('.detail-cap .back-crumb'),
+    receipt.locator('.detail-cap .back-link'),
     receipt.locator('.detail-cap').getByRole('button', { name: '编辑记录', exact: true }),
     receipt.locator('.detail-cap').getByRole('button', { name: '分享', exact: true }),
     receipt.locator('.detail-cap').getByRole('button', { name: '更多', exact: true }),
@@ -679,4 +676,25 @@ test('receipt detail renders loading and 404/error states inside the sheet witho
   await expect(receipt.getByRole('button', { name: '返回' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect(pageErrors).toEqual([]);
+});
+
+test('phones leave the footprint deck out and never read the list behind it', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await installActivities(page);
+  await loginRunner(page);
+  const lists: string[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.pathname.endsWith('/activities') && url.searchParams.has('limit')) lists.push(url.pathname);
+  });
+  await page.goto(`/activities/${sampleActivity.id}`);
+  const deck = page.getByRole('region', { name: '本次足迹卡片' });
+  await expect(page.getByRole('region', { name: '跑步日记' })).toBeVisible();
+  await expect(page.getByTestId('guide-link-activity')).toBeVisible();
+  await expect(deck).toHaveCount(0);
+  expect(lists).toEqual([]);
+  await page.setViewportSize({ width: 799, height: 900 });
+  await expect(deck).toHaveCount(0);
+  await page.setViewportSize({ width: 800, height: 900 });
+  await expect(deck.locator('.preview-browser')).toHaveAttribute('aria-busy', 'false');
 });

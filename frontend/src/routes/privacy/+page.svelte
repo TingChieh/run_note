@@ -10,7 +10,7 @@
   const CONTACT_EMAIL = 'tingchieh77@outlook.com';
   const DELETION_SUBJECT = 'RunNote 账号删除请求';
   const DELETION_MAILTO = `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(DELETION_SUBJECT)}`;
-  const EFFECTIVE_DATE = '2026-11-28';
+  const EFFECTIVE_DATE = '2026-12-24';
 </script>
 
 <svelte:head>
@@ -21,7 +21,6 @@
   <div class="receipt-colophon" data-testid="privacy-colophon">
     <PerforatedDivider variant="plain" class="colophon-rule" />
     <div class="privacy-colophon-row">
-      <a class="privacy-back-link" href="/">← 返回展示页面</a>
       <div class="colophon-meta">
         <span>隐私政策</span>
         <span>生效日期：{EFFECTIVE_DATE}</span>
@@ -33,7 +32,7 @@
 <div class="editorial-page receipt-privacy privacy-page">
   <ReceiptSurface variant="sheet" serrated punched testId="privacy-receipt" footer={privacyColophon}>
     {#snippet header()}
-      <PageHeader title="隐私政策" meta={`生效日期：${EFFECTIVE_DATE}`}>
+      <PageHeader title="隐私政策" back={{ href: '/', label: '展示页面' }} meta={`生效日期：${EFFECTIVE_DATE}`}>
         {#snippet actions()}
           <a class="button-secondary" href="#data-deletion">账号与数据删除 →</a>
         {/snippet}
@@ -94,8 +93,9 @@
             <li>跑步日记与配图（心情、体感强度 RPE、天气、文字笔记及重编码为 PNG 的日记照片）。</li>
             <li>
               <strong>可选私人身心健康日记</strong
-              >：仅在管理员允许且你主动开启时使用，记录情绪、睡眠、症状、用药与备注。该模块数据严格私密，永不进入公开展示、分享、海报、AI
-              助手上下文、本地离线缓存或系统日志。
+              >：仅在管理员允许且你主动开启时使用，记录情绪、睡眠、症状、用药与备注。该模块数据不会进入公开展示、分享、海报、本地离线缓存或系统日志。只有在你同意
+              AI 数据使用且身心健康开启时，你向 AI
+              助手提问才可能用到各项评分、睡眠、症状名称与严重度、药物名称、服药方式与服用次数；备注、剂量与服用时间不会发送。
             </li>
             <li>
               <strong>实时 GPS 录制</strong
@@ -137,8 +137,8 @@
             <strong>默认仅本机读取；云端健康保存默认关闭</strong>：在默认状态下，Health Connect
             数据仅在你的设备本地读取和展示，<strong>不上传也不保存至服务器</strong>。仅当你主动在「设置 →
             目标与隐私」中开启<strong>「每日健康汇总上传（可选）」</strong
-            >开关后，才允许以下两类云端保存（两者共用同一开关，关闭后服务端均拒绝写入；绝不公开展示、分享、写入日志或发送给
-            AI 助手及任何第三方）：
+            >开关后，才允许以下两类云端保存（两者共用同一开关，关闭后服务端均拒绝写入；绝不公开展示、分享或写入日志）。在你同意
+            AI 数据使用后，向 AI 助手提问时可能将已上传的每日汇总发送给站点配置的 AI 服务，不发送给其他第三方：
           </p>
           <ul class="privacy-list">
             <li>
@@ -182,7 +182,7 @@
           <li>账号管理与安全防护：验证身份、维护登录会话、防范跨站请求伪造（CSRF）与暴力尝试、保障服务稳定运行。</li>
           <li>
             可选 AI
-            跑步助手（仅在已登录、你主动发起对话且服务端已启用配置时）：结合你的提问与经白名单过滤的运动统计、活动元数据及足迹地区汇总生成参考回复。
+            跑步助手（仅在已登录、你主动发起对话且服务端已启用配置时）：结合你的提问与经白名单过滤的运动统计、活动元数据、足迹地区汇总、力量训练及健康数据生成参考回复。
           </li>
         </ul>
       </section>
@@ -200,15 +200,14 @@
             S3 兼容存储）。上述设施仅用于运行服务与灾备恢复。
           </li>
           <li>
-            <strong>可选 AI 模型服务提供方</strong>：仅当你登录并主动向 AI 跑步助手发送消息（且站点已配置 AI
-            供应商，例如 OpenAI 兼容接口 / DeepSeek）时，服务端才会通过 HTTPS 将<strong
+            <strong>可选 AI 模型服务提供方</strong>：仅当你登录、同意 AI 数据使用并主动向 AI
+            跑步助手发送消息（且站点已配置 AI 供应商，例如 OpenAI 兼容接口 / DeepSeek）时，服务端才会通过 HTTPS 将<strong
               >你输入的对话文本以及当前会话中实际纳入的近期历史（可能按上下文限制裁剪）原样发送</strong
             >给该 AI 提供方，并按需附带经白名单过滤的只读工具查询结果，包括：运动汇总与趋势指标、单次活动标识（活动
-            ID）、活动日期、时区、运动类别、设备指标、对应省份/城市名称、足迹覆盖的国家/地区/城市名称以及常跑路线分组汇总（并非上传全部账户数据）。系统<strong
+            ID）、活动日期、时区、运动类别、设备指标、对应省份/城市名称、足迹覆盖的国家/地区/城市名称、常跑路线分组汇总、力量训练的动作名称与每组数据、已上传的每日健康汇总，以及身心健康日记中的各项评分、睡眠、症状名称与严重度、药物名称、服药方式与服用次数（并非上传全部账户数据）。你在「记忆」中保存的内容会随每次提问全文发送。系统<strong
               >绝不会自动附带</strong
             >邮箱、用户名、密码、原始 GPX/TCX 文件、精确 GPS
-            坐标与路线几何、活动标题/标签/备注、跑步日记与照片、身心健康日记或 Health Connect
-            数据；但你在输入框中主动键入的内容会按原文传输，请勿在对话中输入密码或敏感个人信息。
+            坐标与路线几何、活动标题/标签/备注、跑步日记与照片、身心健康备注、药物剂量与服用时间；但你在输入框中主动键入的内容会按原文传输，请勿在对话中输入密码或敏感个人信息。
           </li>
           <li>
             <strong>公开地图底图（OpenFreeMap）</strong>：开启外部底图时，浏览器仅向 OpenFreeMap
@@ -298,8 +297,8 @@
             目标与隐私」关闭上传并一键删除全部已上传的云端每日健康汇总记录。拒绝或撤销权限不影响 RunNote 其余核心功能。
           </li>
           <li>
-            <strong>停用或不使用 AI 助手</strong>：AI
-            助手仅在你主动提交消息时调用外部模型；你可以选择不使用该功能、删除历史对话，或通过邮件联系停用。
+            <strong>停用或不使用 AI 助手</strong>：AI 助手仅在你主动提交消息时调用外部模型；你可以随时在 AI
+            助手中撤回同意，撤回后不再发送；也可以选择不使用该功能、删除历史对话，或通过邮件联系停用。
           </li>
           <li>
             <strong>清除本机数据</strong>：退出登录或在「设置 → 目标与隐私」点击“清除本地缓存”即可清除本机离线缓存。
@@ -543,8 +542,7 @@
     text-decoration: underline;
     text-underline-offset: 0.2em;
   }
-  .privacy-link:focus-visible,
-  .privacy-back-link:focus-visible {
+  .privacy-link:focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 3px;
     border-radius: var(--radius-sheet);
@@ -581,17 +579,6 @@
     justify-content: space-between;
     gap: var(--space-2) var(--space-4);
     min-width: 0;
-  }
-  .privacy-back-link {
-    display: inline-flex;
-    align-items: center;
-    min-width: 2.75rem;
-    min-height: 2.75rem;
-    color: var(--primary);
-    font-size: var(--text-small);
-    font-weight: var(--weight-medium);
-    text-decoration: underline;
-    text-underline-offset: 0.2em;
   }
   @media (max-width: 639px) {
     .privacy-stack {

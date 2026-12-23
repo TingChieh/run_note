@@ -353,20 +353,7 @@ test('Receipt-first structure, desk/paper surfaces, no glass on sheets/dialogs, 
     expect(surfaceMetrics.paperBlur).toBe('none');
     expect(surfaceMetrics.glassCount).toBe(0);
 
-    // Native <details> keeps list-item disclosure marker, >=44px hit height, and Enter/Space toggle
-    const details = page.locator('details.block-details').first();
-    const summary = details.locator('> summary');
-    const summaryBox = await summary.evaluate((el) => ({
-      display: getComputedStyle(el).display,
-      height: el.getBoundingClientRect().height,
-    }));
-    expect(summaryBox.display).toBe('list-item');
-    expect(summaryBox.height).toBeGreaterThanOrEqual(44);
-    await summary.focus();
-    await page.keyboard.press('Enter');
-    await expect(details).toHaveAttribute('open', '');
-    await page.keyboard.press('Space');
-    await expect(details).not.toHaveAttribute('open', '');
+    await expect(page.getByTestId('guide-link-recording')).toHaveAttribute('href', /\/guide#recording$/);
   }
 
   // Keyboard focus + >=44px targets + receipt-like dialogs (without glass) + Escape focus restoration

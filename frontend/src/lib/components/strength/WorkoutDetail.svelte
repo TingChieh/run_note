@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
+  import GuideLink from '#lib/components/GuideLink.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import StrengthSheet from './StrengthSheet.svelte';
   import FeedbackState from '#lib/components/FeedbackState.svelte';
@@ -57,6 +58,8 @@
     if (workout.perceived_effort !== null) parts.push(`强度 ${workout.perceived_effort}/10`);
     return parts.join(' · ');
   });
+
+  const back = $derived({ href: view.href('/activities/strength'), label: '力量训练' });
 
   function exerciseTotal(entry: WorkoutView['exercises'][number]): string {
     const parts = [`${entry.working_set_count} 组`];
@@ -176,7 +179,7 @@
 
 {#snippet detailHeader()}
   {#if workout}
-    <PageHeader title={workout.title} {meta}>
+    <PageHeader title={workout.title} {back} {meta}>
       {#snippet actions()}
         <a class="button-secondary" href={view.href(`/activities/strength/${id}/edit`)}>编辑</a>
         <button type="button" class="button-secondary" onclick={(event) => openTemplateDialog(event.currentTarget)}
@@ -194,7 +197,7 @@
       {/snippet}
     </PageHeader>
   {:else}
-    <PageHeader title="力量训练" />
+    <PageHeader title="力量训练" {back} />
   {/if}
 {/snippet}
 
@@ -245,13 +248,7 @@
         </section>
       {/if}
 
-      <details class="method">
-        <summary>指标口径</summary>
-        <p>
-          训练量只计正式组（不含热身）：重量 × 次数，徒手动作计 0。估算 1RM 用 Epley 公式，仅对 1–12
-          次的负重组计算。新纪录与这次之前的全部训练比较，首次训练的动作不标记。
-        </p>
-      </details>
+      <GuideLink section="strength" />
     {:else if loadError}
       <FeedbackState kind="error" title="暂时读不到这次训练"
         ><p>{loadError}</p>
@@ -399,13 +396,6 @@
     margin-top: var(--space-2);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-  }
-  .method {
-    color: var(--muted-foreground);
-    font-size: var(--text-small);
-  }
-  .method p {
-    margin-top: var(--space-2);
   }
   .danger {
     color: var(--error);

@@ -25,7 +25,7 @@
   .sheet-bar .button-secondary { min-height: 2.75rem; }
   .record-sheet :global(.preview) { padding: var(--space-3) var(--space-4) var(--space-4); border: 0; border-radius: 0; background: var(--paper); }
   .record-sheet :global(.preview-map) { --route-map-height: 13rem; }
-  .record-sheet { transform: translateY(100%); transition: transform 320ms cubic-bezier(.22, .61, .36, 1), overlay 320ms allow-discrete, display 320ms allow-discrete; }
+  .record-sheet { transform: translateY(100%); transition: transform 320ms var(--ease-standard), overlay 320ms allow-discrete, display 320ms allow-discrete; }
   .record-sheet[open] { transform: none; }
   .record-sheet::backdrop { opacity: 0; transition: opacity 260ms ease, overlay 320ms allow-discrete, display 320ms allow-discrete; }
   .record-sheet[open]::backdrop { opacity: 1; }

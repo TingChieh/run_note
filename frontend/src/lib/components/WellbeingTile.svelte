@@ -13,6 +13,8 @@
     testid,
     dashed = false,
     span = false,
+    compact = false,
+    reading,
     actions,
     children,
   }: {
@@ -25,6 +27,9 @@
     testid?: string;
     dashed?: boolean;
     span?: boolean;
+    /** A low card with a small badge, for a value set on a bar. */
+    compact?: boolean;
+    reading?: Snippet;
     actions?: Snippet;
     children: Snippet;
   } = $props();
@@ -37,6 +42,7 @@
   data-glass-rigid
   class:dashed
   class:span
+  class:compact
   role="group"
   aria-labelledby={`${id}-label`}
   aria-describedby={subtitle ? `${id}-desc` : undefined}
@@ -71,6 +77,7 @@
           aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8" /></svg
         ></button
       >{/if}
+    {#if reading}{@render reading()}{/if}
   </header>
   {#if subtitle}<span id={`${id}-desc`} class="sr-only">{subtitle}</span>{/if}
   <div class="body">{@render children()}</div>
@@ -156,6 +163,19 @@
   .tile.span {
     grid-column: 1 / -1;
   }
+  .tile.compact {
+    gap: var(--space-1);
+    padding-block: var(--space-2) var(--space-3);
+  }
+  .compact .badge {
+    width: 2.25rem;
+    height: 2.25rem;
+    border-width: 1.5px;
+  }
+  .compact .badge svg {
+    width: 18px;
+    height: 18px;
+  }
   /* Small round buttons on the header's row, after the name and centred with the badge. */
   .corner {
     display: flex;
@@ -172,6 +192,9 @@
   @media (max-width: 639px) {
     .tile {
       padding: 1.125rem;
+    }
+    .tile.compact {
+      padding: var(--space-2) 1.125rem var(--space-3);
     }
   }
   @container (max-width: 15rem) {

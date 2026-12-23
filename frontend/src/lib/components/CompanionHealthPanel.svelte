@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import GuideLink from '#lib/components/GuideLink.svelte';
   import FeedbackState from '#lib/components/FeedbackState.svelte';
   import MetricSummary from '#lib/components/MetricSummary.svelte';
   import ReceiptSurface from '#lib/components/ReceiptSurface.svelte';
@@ -837,7 +838,7 @@
                 </dl>
               </ReceiptSurface>
               <details class="block-details">
-                <summary>睡眠分期数据表</summary>
+                <summary>查看睡眠分期</summary>
                 <table class="sleep-table">
                   <caption>最近一次睡眠分期明细</caption>
                   <thead>
@@ -983,18 +984,7 @@
       {/if}
     </div>
 
-    <details class="block-details">
-      <summary>隐私与数据最小化说明</summary>
-      <p>
-        RunNote 仅读取上述 {HEALTH_METRICS.length} 项只读健康指标用于本机展示，以及在你预览确认后补全单次跑步记录的缺失字段（永不覆盖已有
-        GPS 距离或其他既有数值）。绝不向 Health Connect / HealthKit 写入数据，也不读取后台健康数据、运动 GPS
-        轨迹、血压或体温。
-      </p>
-      <p>
-        每日健康汇总上传默认关闭；即使开启，服务端也仅保存按日聚合数值，不包含原始采样点或路线，不会公开展示，也不会发送给
-        AI 助手或任何第三方。你可以在系统健康设置中随时撤销权限，或在上方随时关闭上传并删除全部云端汇总。
-      </p>
-    </details>
+    <GuideLink section="health" label="数据如何读取与使用" />
     <p class="block-hint health-privacy-links" data-testid="health-privacy-links">
       <a class="text-primary underline" href="/privacy">隐私政策</a>
       <span aria-hidden="true">·</span>
@@ -1065,17 +1055,6 @@
     flex-wrap: wrap;
     gap: var(--space-3);
     align-items: center;
-  }
-  .uploaded-days > summary {
-    padding-block: var(--space-2);
-    color: var(--primary);
-    font-size: var(--text-small);
-    font-weight: var(--weight-medium);
-    cursor: pointer;
-  }
-  .uploaded-days > summary:focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: 2px;
   }
   .uploaded-days[open] > summary {
     margin-bottom: var(--space-2);

@@ -5,6 +5,7 @@
   import { page } from '$app/state';
   import { invalidateAll } from '$app/navigation';
   import { useSettingsHeader } from '#lib/settings-header.svelte.ts';
+  import GuideLink from '#lib/components/GuideLink.svelte';
   import FeedbackState from '#lib/components/FeedbackState.svelte';
   import LedgerRow from '#lib/components/LedgerRow.svelte';
   import PerforatedDivider from '#lib/components/PerforatedDivider.svelte';
@@ -378,7 +379,7 @@
               >
               <button type="button" class="delete-button" disabled={busy} onclick={confirmDeletion}>删除所选</button>
             </div>{/if}
-          <div class="table-scroll" role="region" aria-label="用户表格，可横向滚动">
+          <div class="table-scroll" role="region" aria-label="用户表格">
             <table>
               <caption class="sr-only">账号资料、登录状态和公开展示状态</caption><thead
                 ><tr
@@ -430,7 +431,7 @@
                         </div>
                       </div></th
                     >
-                    <td
+                    <td data-label="登录"
                       ><button
                         type="button"
                         role="switch"
@@ -444,7 +445,7 @@
                         ><span class="rn-switch-track" aria-hidden="true"><span class="rn-switch-static"></span></span
                         ></button
                       ></td
-                    ><td
+                    ><td data-label="公开展示"
                       ><button
                         type="button"
                         role="switch"
@@ -459,7 +460,7 @@
                         ></button
                       ></td
                     >
-                    <td
+                    <td data-label="身心健康"
                       ><button
                         type="button"
                         role="switch"
@@ -471,7 +472,7 @@
                         ></button
                       ></td
                     >
-                    <td
+                    <td data-label="一起跑步"
                       ><button
                         type="button"
                         role="switch"
@@ -543,12 +544,7 @@
             >
           </nav>
           <PerforatedDivider variant="plain" class="users-note-divider" />
-          <details class="block-details user-note">
-            <summary>管理说明</summary>
-            <p>
-              登录启用和公开展示分别控制。禁用会立即退出全部设备并关闭展示；重新启用后需另行开启展示。站主账号受保护。
-            </p>
-          </details>
+          <GuideLink section="accounts" />
         </section>
       {/if}
     </div>
@@ -755,6 +751,7 @@
     margin-bottom: -1px;
   }
   .users-table-section {
+    container-type: inline-size;
     padding-top: var(--space-3);
     min-width: 0;
   }
@@ -875,6 +872,90 @@
     min-width: 22rem;
     align-items: center;
   }
+  /* Seven columns need 59rem. With less room every user is a block of its own: who, the four switches with their names, the actions. */
+  @container (max-width: 60rem) {
+    table,
+    thead,
+    tbody {
+      display: block;
+    }
+    tr {
+      position: relative;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: var(--space-3) var(--space-2);
+      padding-block: var(--space-4);
+      border-bottom: 1px solid var(--border);
+    }
+    tbody tr:last-child {
+      border-bottom: 0;
+    }
+    th,
+    td {
+      display: block;
+      min-width: 0;
+      padding: 0;
+      border: 0;
+    }
+    tbody th,
+    td:last-child {
+      grid-column: 1 / -1;
+    }
+    tbody th {
+      padding-inline-end: 3rem;
+    }
+    .select-cell {
+      position: absolute;
+      inset-block-start: var(--space-3);
+      inset-inline-end: 0;
+    }
+    thead tr {
+      display: flex;
+      justify-content: flex-end;
+      padding-block: 0;
+      border-bottom: 1px dashed var(--perforation-line);
+    }
+    thead .select-cell {
+      position: static;
+      display: flex;
+      align-items: center;
+      gap: var(--space-1);
+      width: auto;
+      padding: 0;
+    }
+    thead .select-cell:has(input)::before {
+      content: '全选本页';
+    }
+    /* The column names move into the blocks; screen readers still get them from here. */
+    thead th:not(.select-cell) {
+      position: absolute;
+      inset-inline-start: 0;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    td[data-label]::before {
+      display: block;
+      margin-bottom: var(--space-1);
+      color: var(--muted-foreground);
+      font-size: var(--text-caption);
+      content: attr(data-label) / '';
+    }
+    .user-actions {
+      min-width: 0;
+    }
+    /* Nothing left to scroll; the glass of a switch may reach a few pixels past the edge. */
+    .table-scroll {
+      overflow: visible;
+    }
+  }
+  /* Four switches side by side need 18rem. */
+  @container (max-width: 18rem) {
+    tr {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
   dialog {
     margin: auto;
     width: min(36rem, calc(100vw - var(--space-8)));
@@ -976,12 +1057,6 @@
   }
   .admin-users-page :global(.button-secondary.button-compact) {
     min-width: 2.75rem;
-  }
-  .user-note > summary {
-    display: list-item;
-    min-width: 2.75rem;
-    min-height: 2.75rem;
-    padding-block: 0.6875rem;
   }
   .selection-toolbar {
     display: flex;

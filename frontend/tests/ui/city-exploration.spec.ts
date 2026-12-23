@@ -506,7 +506,7 @@ test('Receipt-first 档案布局、克制印章、玻璃边界与错误/高对�
     await expect(page.getByTestId('exploration-colophon')).toContainText('全域全部年份 · 3 城 · 343.1 km');
 
     // Summary disclosures preserve list-item native marker, >= 44px tap target, and keyboard toggling.
-    for (const sel of ['.trend details', 'details.method']) {
+    for (const sel of ['.trend details']) {
       const details = page.locator(sel);
       const summary = details.locator('> summary');
       const metrics = await summary.evaluate((el) => ({

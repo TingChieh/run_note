@@ -177,7 +177,7 @@
   {#if loading}<p role="status">正在读取跑量…</p>{:else if error}<p role="alert">{error}</p><button type="button" disabled={saving} onclick={() => refresh++}>重试跑量</button>{:else}
     {#if target !== null}<progress max="100" value={progress} aria-label={`${labels[period]}跑量目标进度`}>{Math.round(progress)}%</progress><p class="goal-note">{progress >= 100 ? '目标已达成' : `已完成 ${Math.round(progress)}%`}</p>{/if}
   {/if}
-  <details><summary>{labels[period]} · 统计范围</summary><p class="goal-note">{range.from} 至 {range.to}（不含结束日），截至今天。按活动当地日期归属；周一开始。目标仅供个人参考。</p></details>
+  <p class="goal-note" data-testid="running-goal-range">{range.from} 至 {range.to}（不含结束日）</p>
   </div>
   {#if draftRestored}<p role="status" class="goal-note" data-testid="running-goal-draft-restored">已恢复登录过期前未保存的草稿，请核对后重新保存。</p>{/if}
   {#if feedback}<p id="goal-feedback" role="alert" class="goal-note">{feedback}</p>{/if}
@@ -192,7 +192,7 @@
   .goal-distance { display:flex;align-items:baseline;gap:.25rem; margin:0; min-height:var(--space-8); line-height: var(--line-height-heading); } .goal-distance strong { font-size: var(--text-section); font-variant-numeric:tabular-nums; font-weight: var(--weight-bold);} .goal-distance span { font-size: var(--text-caption); color:var(--muted-foreground); }
   progress { appearance:none; display:block; width:100%; height:var(--space-1); border:0; border-radius:1rem; overflow:hidden; background:var(--primary-soft); color:var(--primary); }
   progress::-webkit-progress-bar { background:var(--primary-soft); border-radius:1rem; } progress::-webkit-progress-value { background:var(--primary); border-radius:1rem; } progress::-moz-progress-bar { background:var(--primary); border-radius:1rem; }
-  .goal-note, details { font-size: var(--text-caption); line-height: var(--line-height-heading); margin-top:var(--space-1); } .goal-note { color:var(--muted-foreground); } summary { cursor:pointer; }
+  .goal-note { font-size: var(--text-caption); line-height: var(--line-height-heading); margin-top:var(--space-1); } .goal-note { color:var(--muted-foreground); }
   .goal-heading>strong,.goal-distance strong{flex-shrink:0;}
   .goal-actions{display:flex;align-items:center;gap:0;--goal-launch-distance:var(--space-4);}.goal-actions button{font-size: var(--text-small);padding:.4rem .25rem;white-space:nowrap;}
   .goal-save-clip button{min-width:2rem;}

@@ -496,7 +496,7 @@
     height: 100%;
     background: var(--primary);
     transform-origin: left center;
-    animation: grow 700ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
+    animation: grow var(--motion-draw) both;
   }
   /* An unfinished year: hatched primary stripe. */
   .partial .fill {
@@ -617,7 +617,7 @@
     min-height: 2px;
     background: var(--primary);
     transform-origin: bottom;
-    animation: rise 600ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
+    animation: rise var(--motion-draw) both;
   }
   .bar.peak {
     background: var(--receipt-mark);
@@ -656,15 +656,6 @@
   .records-page :global(.data-table) {
     margin-top: var(--space-4);
     font-size: var(--text-small);
-  }
-  .records-page :global(.data-table summary) {
-    display: list-item;
-    box-sizing: border-box;
-    min-height: 2.75rem;
-    padding-block: var(--space-3);
-    cursor: pointer;
-    color: var(--primary);
-    font-weight: var(--weight-semibold);
   }
   .receipt-colophon {
     display: grid;

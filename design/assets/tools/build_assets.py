@@ -162,8 +162,6 @@ emit(
 # Icons — every path string is verified verbatim in its source file
 # ---------------------------------------------------------------------------------------------
 NAV = "frontend/src/lib/components/AppNavigation.svelte"
-NAVTS = "frontend/src/lib/navigation.ts"
-TAB = "frontend/src/lib/components/MobileTabBar.svelte"
 METRIC = "frontend/src/lib/components/MetricSummary.svelte"
 DATE = "frontend/src/lib/components/DatePicker.svelte"
 TIME = "frontend/src/lib/components/TimePicker.svelte"
@@ -182,8 +180,7 @@ ICONS = [
     ("heart-pulse", "navigation", NAV, ['<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z M9 12h2l1-2 1.5 4 1-2H17"/>'], 20, 1.6, "stroke", "身心健康"),
     ("home-outline", "navigation", NAV, ['<path d="M3 10 12 3l9 7v10H3z"/>'], 20, 1.6, "stroke", "本人工作区"),
     ("sliders", "navigation", NAV, ['<path d="M4 6h16 M4 12h16 M4 18h16 M8 3v6 M16 9v6 M10 15v6"/>'], 20, 1.6, "stroke", "设置"),
-    ("user", "navigation", NAVTS, ['<path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21c1.6-3.6 4.5-5 8-5s6.4 1.4 8 5"/>'], 22, 1.7, "stroke", "底部标签：我的"),
-    ("play", "navigation", TAB, ['<path d="M8 5.5v13l10.5-6.5z"/>'], 22, None, "fill", "底部标签：开跑（实心）"),
+    ("play", "navigation", NAV, ['<path d="M8 5.5v13l10.5-6.5z"/>'], 20, None, "fill", "手机菜单：开跑（实心）"),
     ("metric-count", "metric", METRIC, ['<path d="M6 5h12 M6 12h12 M6 19h12 M3 5h.01 M3 12h.01 M3 19h.01"/>'], 26, 1.8, "stroke", "次数"),
     ("metric-days", "metric", METRIC, ['<rect x="3" y="5" width="18" height="16" rx="2"/>', '<path d="M7 3v4 M17 3v4 M3 11h18 M8 16l3 3 5-5"/>'], 26, 1.8, "stroke", "活动天数"),
     ("metric-duration", "metric", METRIC, ['<circle cx="12" cy="12" r="8"/>', '<path d="M12 7v5l3 2 M9 2h6"/>'], 26, 1.8, "stroke", "运动时间"),

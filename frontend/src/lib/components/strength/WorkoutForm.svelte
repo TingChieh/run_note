@@ -553,7 +553,10 @@
 
 <StrengthSheet narrow testId="strength-form-receipt">
   {#snippet header()}
-    <PageHeader title={id ? '编辑训练' : '记录力量训练'} />
+    <PageHeader
+      title={id ? '编辑训练' : '记录力量训练'}
+      back={{ href: backHref, label: id ? '训练详情' : '力量训练' }}
+    />
   {/snippet}
 
   {#if id && !loaded && !loadError}

@@ -23,15 +23,25 @@
 | Do | 页面名称由页头 h1 呈现，导航只负责到达 |
 | Don't | 不在业务页再写第二条顶部栏；不把玻璃换成不透明条 |
 
-### 1.2 手机底部标签栏（Web <800px）
+### 1.2 手机顶部条与菜单（Web <800px）
 
-![底部标签栏](../reference/screenshots/components/mobile-tabbar-390-light.jpg)
+| 项 | 规范 |
+| --- | --- |
+| 结构 | 品牌标 + 站点名、主题切换、登录（仅访客）、导航按钮；菜单依次为「开跑」（登录后）、导航列表、身份与「设置」「退出登录」 |
+| 尺寸 | 高 62（`--mobile-bar-height`）；距顶 8 + 安全区；左右 12；控件 ≥44×44 |
+| 状态 | 向下滚动收起，向上滚动即出现；内容滚到条下时为玻璃，打开菜单时恢复实底 |
+| 隐藏 | 实时记录页不渲染 |
+| 无障碍 | 菜单按钮 `aria-expanded`；Escape 关闭并把焦点还给按钮；点外部或导航后关闭 |
+
+### 1.2a 底部导航（仅原生 App；Web 已于 2026-12-24 移除）
+
+![底部标签栏（Web 旧版截图）](../reference/screenshots/components/mobile-tabbar-390-light.jpg)
 
 | 项 | 规范 |
 | --- | --- |
 | 结构 | `今天 | 记录 | 开跑 | 探索 | 我的`；匿名访客只有今天/记录/探索 |
 | 尺寸 | 高 `layout.mobile-tabbar-height` 64；距底 8 + 安全区；左右 12；最宽 `layout.mobile-tabbar-max-width` 544 居中；标签 ≥44×48；图标 22 |
-| 状态 | 当前区段 `nav.active` 底 + `nav.on-active` 字；中间「开跑」是动作链接：`brand.primary` 实底 + `brand.on-primary`，阴影 `elevation.mobile-record-button`，从不 `aria-current` |
+| 状态 | 当前区段 `nav.active` 底 + `nav.on-active` 字；中间「开跑」是动作链接：`brand.primary` 实底 + `brand.on-primary`，从不 `aria-current` |
 | 隐藏 | 实时记录页不渲染；软键盘弹出时隐藏；对话框覆盖它 |
 | 交互 | 点当前标签回到页顶，不重新加载 |
 | 无障碍 | `<nav aria-label="底部导航">`；区段根页 `aria-current="page"`，子页 `true` |

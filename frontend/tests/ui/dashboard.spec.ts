@@ -193,11 +193,12 @@ test('populated dashboard: hierarchy, disclosure, calendar keyboard, date and ch
   // Section 01 deliberately omits the circular seal; badge stamps remain in 02/03A/05.
   await expect(page.getByTestId('annual-completion-stamp')).toHaveCount(0);
   await expect(page.locator('.hero .seal')).toHaveCount(0);
-  await expect(page.getByText('已知耗时合计')).toBeHidden();
-  await page.getByText('统计口径与数据质量', { exact: true }).click();
-  // Formatted markup may wrap the text between the number and its unit; it still renders as one space.
-  await expect(page.getByText(/未知\s+1\s+次/).first()).toBeVisible();
-  await page.getByText('统计口径与数据质量', { exact: true }).click();
+  const coverage = page.getByRole('row', { name: /^缺少耗时/ });
+  await expect(coverage).toBeHidden();
+  await page.getByText('查看数据覆盖', { exact: true }).click();
+  await expect(coverage).toContainText('1 次');
+  await page.getByText('查看数据覆盖', { exact: true }).click();
+  await expect(page.getByTestId('guide-link-statistics')).toHaveAttribute('href', '/guide#statistics');
   const day = page.getByRole('button', { name: /2026-10-13，/ });
   await day.focus();
   await page.keyboard.press('ArrowUp');
@@ -260,6 +261,8 @@ test('empty years, leap year, year controls, activity navigation and reload', as
   await expect(page.getByLabel('年份', { exact: true })).toHaveValue('2025');
   await page.setViewportSize({ width: 390, height: 1100 });
   await capture(page, 'mobile-empty');
+  // No chart, so no room held for one.
+  expect((await page.locator('.trend-body').boundingBox())!.height).toBeLessThan(240);
   await page.getByTestId('trend-empty').scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'test-results/dashboard-mobile-empty-trend.png', fullPage: false });
   await page.getByTestId('trend-empty').getByRole('link', { name: '查看跑步记录' }).click();

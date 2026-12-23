@@ -8,6 +8,7 @@
   const readCalendar = view.bind(scoped_readCalendar, 2);
   const readTrends = view.bind(scoped_readTrends, 2);
 
+  import GuideLink from '#lib/components/GuideLink.svelte';
   import FeedbackState from '#lib/components/FeedbackState.svelte';
   import PageSkeleton from '#lib/components/PageSkeleton.svelte';
   import { dashboardDistance } from '#lib/api/dashboard-format.ts';
@@ -349,6 +350,23 @@
     });
   });
 
+  function coverageRows(yearly: Summary, total: Summary): [label: string, yearly: string, total: string][] {
+    const row = (label: string, value: (item: Summary) => string): [string, string, string] => [
+      label,
+      value(yearly),
+      value(total),
+    ];
+    return [
+      row('已知耗时', (item) => formatDuration(item.duration_sum_seconds)),
+      row('有耗时', (item) => `${item.known_duration_count} 次`),
+      row('缺少耗时', (item) => `${item.missing_duration_count} 次`),
+      row('可靠配速', (item) => formatPace(item.avg_pace_seconds_per_km)),
+      row('计入配速', (item) => `${item.pace_eligible_count} 次`),
+      row('计入配速的距离', (item) => dashboardDistance(item.pace_eligible_distance_m)),
+      row('有质量提示', (item) => `${item.quality_warning_count} 次`),
+    ];
+  }
+
   let hasTrendActivities = $derived(trends?.buckets.some((bucket) => bucket.activity_count > 0) ?? false);
   onMount(() => {
     const url = new URL(window.location.href);
@@ -550,7 +568,7 @@
               </div>
             </div>
           {/snippet}
-          <div class="trend-body">
+          <div class="trend-body" class:is-empty={!!trends && !hasTrendActivities}>
             {#if trendLoading}<FeedbackState kind="loading" title="正在读取趋势…" />{:else if trendMessage}<FeedbackState
                 kind="error"
                 title={trendMessage}
@@ -712,32 +730,23 @@
     {#snippet footer()}
       <div class="receipt-colophon">
         <PerforatedDivider variant="plain" class="colophon-rule" />
-        <details class="statistics-notes">
-          <summary>统计口径与数据质量</summary>
-          <div class="notes-content">
-            <p>仅统计你自己的活动。历史日期按活动保存时的当地日期归属，不随当前时区改变。</p>
-            <p>
-              目标的当前周期截至今天，同期按相同日历进度比较；进度条上的竖线是按日期此刻应完成的位置。连续记录按活动当地日期计算，今日/本周尚未结束时保留昨日/上周延续。
-            </p>
-            {#if annual}<p>
-                年度已知耗时合计 {formatDuration(annual.duration_sum_seconds)}；已知 {annual.known_duration_count} 次，未知 {annual.missing_duration_count}
-                次。配速按 {annual.pace_eligible_count} 次可靠活动的总耗时 / 总距离计算，覆盖 {dashboardDistance(
-                  annual.pace_eligible_distance_m,
-                )}。含质量提示 {annual.quality_warning_count} 次。
-              </p>{/if}
-            {#if cumulative}<p>
-                累计已知耗时 {formatDuration(cumulative.duration_sum_seconds)}（已知 {cumulative.known_duration_count} 次 / 未知
-                {cumulative.missing_duration_count} 次）；累计可靠配速 {formatPace(
-                  cumulative.avg_pace_seconds_per_km,
-                )}（有效 {cumulative.pace_eligible_count}
-                次，覆盖 {dashboardDistance(cumulative.pace_eligible_distance_m)}）；累计含质量提示 {cumulative.quality_warning_count}
-                次。
-              </p>{/if}
-            <p>
-              日历按本年最大值分为四档；零距离活动用浅绿，灰色为无记录。自然周从周一开始；范围不足完整周期时标记“部分”。趋势图的黄色方块为本年最高的周期，斜线为尚未结束的周期。未知耗时与配速留空。距离显示保留最多一位小数，不改变统计计算精度。
-            </p>
-          </div>
-        </details>
+        {#if annual && cumulative}<details class="coverage">
+            <summary>查看数据覆盖</summary>
+            <div class="coverage-scroll">
+              <table>
+                <caption class="sr-only">{year} 年与累计统计的耗时、配速覆盖和质量提示</caption>
+                <thead
+                  ><tr><th scope="col">统计</th><th scope="col">{year} 年</th><th scope="col">累计</th></tr></thead
+                >
+                <tbody>
+                  {#each coverageRows(annual, cumulative) as [label, yearly, total] (label)}<tr
+                      ><th scope="row">{label}</th><td>{yearly}</td><td>{total}</td></tr
+                    >{/each}
+                </tbody>
+              </table>
+            </div>
+          </details>{/if}
+        <GuideLink section="statistics" />
 
         <div class="mileage-fingerprint" aria-hidden="true" data-testid="mileage-fingerprint">
           {#each fingerprintBars as bar, i (i)}
@@ -958,7 +967,8 @@
     flex-wrap: wrap;
     gap: 0 var(--space-6);
   }
-  .trend-body {
+  /* Holds the chart's height while a range loads; a range without runs has no chart to hold room for. */
+  .trend-body:not(.is-empty) {
     min-height: 19rem;
   }
 
@@ -1025,7 +1035,7 @@
     overflow: hidden;
     padding: 3px;
     margin: calc(var(--space-2) - 3px) -3px -3px;
-    transition: height 280ms cubic-bezier(0.22, 0.61, 0.36, 1);
+    transition: height var(--motion-fold);
   }
   .day-fade {
     animation: day-fade 240ms ease-out both;
@@ -1058,20 +1068,26 @@
   .receipt-colophon :global(.colophon-rule) {
     margin-block: 0;
   }
-  .statistics-notes {
-    color: var(--muted-foreground);
+  .coverage-scroll {
+    overflow-x: auto;
+  }
+  .coverage table {
+    width: 100%;
+    border-collapse: collapse;
     font-size: var(--text-small);
+    font-variant-numeric: tabular-nums;
   }
-  summary {
-    cursor: pointer;
-    color: var(--primary);
-    font-weight: var(--weight-medium);
+  .coverage :is(th, td) {
+    padding: var(--space-2) 0 var(--space-2) var(--space-3);
+    border-bottom: 1px solid var(--border);
+    text-align: right;
+    white-space: nowrap;
   }
-  .notes-content {
-    display: grid;
-    gap: 0.75rem;
-    margin-top: 1rem;
-    line-height: var(--line-height-body);
+  .coverage :is(th, td):first-child {
+    padding-left: 0;
+    text-align: left;
+    font-weight: var(--weight-regular);
+    color: var(--muted-foreground);
   }
   .mileage-fingerprint {
     display: grid;
@@ -1122,7 +1138,7 @@
       border-top: 1px solid var(--border);
       gap: 0;
     }
-    .trend-body {
+    .trend-body:not(.is-empty) {
       min-height: 16rem;
     }
     .dashboard-page :global(.calendar-card),

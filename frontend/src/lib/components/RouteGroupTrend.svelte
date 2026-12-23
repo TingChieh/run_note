@@ -240,15 +240,6 @@
     margin-top: var(--space-3);
     font-size: var(--text-small);
   }
-  .trend-details > summary {
-    display: list-item;
-    box-sizing: border-box;
-    min-height: 2.75rem;
-    padding-block: var(--space-3);
-    color: var(--primary);
-    font-weight: var(--weight-semibold);
-    cursor: pointer;
-  }
   .table-scroll {
     max-height: 20rem;
     margin-top: var(--space-2);

@@ -595,7 +595,7 @@ export function renderStoryStage(canvas: HTMLCanvasElement, options: StageRender
     const tag = milestoneLabel(activeItem.milestone);
     const label = tag
       ? `${storyShortDate(activeItem.activity_date)} · ${tag}`
-      : `${storyShortDate(activeItem.activity_date)} · ${storyKm(activeItem.distance_m, 1)} km`;
+      : `${storyShortDate(activeItem.activity_date)} · ${storyKm(activeItem.distance_m)} km`;
     drawBadge(ctx, w, activeHead[0], activeHead[1], label, p, p.gold);
   } else if (progress >= 0.999) {
     drawBadge(ctx, w, w / 2, h - 10, `${story.year} 全年足迹 · ${story.summary.activity_count} 次`, p, p.routeBright);

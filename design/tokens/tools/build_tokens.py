@@ -108,9 +108,9 @@ DARK_BLOCK = block(lambda b: b["prelude"].startswith(":root[data-theme='dark'], 
 ALIAS_BLOCK = block(lambda b: b["prelude"] == ":root, .sport-theme, [data-poster-theme]")
 THEME_INLINE = block(lambda b: b["prelude"] == "@theme inline")
 EDITORIAL_BLOCK = block(lambda b: b["prelude"] == ".editorial-page")
-MOBILE_SHELL = block(lambda b: "--bottom-chrome" in b["vars"] and b["prelude"] != ROOT_BLOCK["prelude"])
 
 
+NATIVE_TAB_SPEC = "design/specs/components.md"
 LIQUID_GLASS_CSS = "frontend/src/lib/styles/liquid-glass.css"
 # liquid-glass.css is @imported at the top of app.css, so its .sport-theme block precedes (and loses to)
 # app.css's own .sport-theme block on any shared property.
@@ -671,8 +671,8 @@ def web_differences(themes: dict) -> list[dict]:
         "brand.md 写「起点实心圆、终点实心方块」；代码两者都是 28px 圆，终点色 #bd4d29 未令牌化", "记录在 assets/maps 样式元数据",
         [at(ROUTE_MAP, r"\[route\.start, '起'"), at(ROUTE_MAP, r"\[route\.end, '终'"), at(BRAND_MD, r"终点实心方块")])
     add("icon-stroke", "图标描边宽度不统一",
-        "顶部条 1.6、标签栏/字段/主题 1.7、指标 1.8、日期步进箭头 2.4", "跨端统一 1.7（icon.stroke.default）",
-        [at("frontend/src/lib/components/AppNavigation.svelte", r'stroke-width="1\.6"'), at("frontend/src/lib/components/MobileTabBar.svelte", r'stroke-width="1\.7"'),
+        "顶部条 1.6、字段/主题 1.7、指标 1.8、日期步进箭头 2.4", "跨端统一 1.7（icon.stroke.default）",
+        [at("frontend/src/lib/components/AppNavigation.svelte", r'stroke-width="1\.6"'), at("frontend/src/lib/components/ThemeToggle.svelte", r'stroke-width="1\.7"'),
          at("frontend/src/lib/components/MetricSummary.svelte", r'stroke-width="1\.8"'), at("frontend/src/lib/components/DatePicker.svelte", r'stroke-width="2\.4"')])
     disabled = [
         (APP_CSS, r"opacity: 0\.55;", "0.55 原生 button/input/select/textarea"),
@@ -833,7 +833,7 @@ def build() -> dict[str, str]:
         "receipt-sheet": css_dim("--radius-receipt-sheet", "票据纸张顶部圆角（<640px 为 12px，ReceiptSurface.svelte:162）"),
         "well": css_dim("--radius-well", "纸面内凹票井"),
         "sheet": css_dim("--radius-sheet", "票据纸、地图外框 4px"),
-        "pill": css_dim("--radius-pill", "顶部条、底部标签栏、地图浮层控件、开关"),
+        "pill": css_dim("--radius-pill", "顶部条（桌面与手机）、地图浮层控件、开关"),
         "brand-mark": lit("0.625rem", APP_CSS, r"border-radius: 0\.625rem;", "Logo 方块圆角（2rem 方块的 10px）"),
     }
     border = {
@@ -859,8 +859,7 @@ def build() -> dict[str, str]:
         "level-0": {"$type": "shadow", "$value": "none", "$description": "内容区：按钮、卡片、数据区一律无阴影（brand.md §3.6）", "$extensions": {"runnote": {"source": src("docs/design-system/brand.md", find_line("docs/design-system/brand.md", r"按钮与内容区无阴影"))}}},
         "sheet": shadow("--shadow-sheet", "票据纸落在桌面上的纸影"),
         "popover": shadow("--shadow-popover", "弹层/日期选择器"),
-        "floating-bar": lit("inset 0 1px var(--glass-sheen), 0 0.5rem 1.5rem var(--glass-shadow)", APP_CSS, r"0 0\.5rem 1\.5rem var\(--glass-shadow\);", "悬浮顶部条/底部标签栏（玻璃）", "shadow"),
-        "mobile-record-button": lit("0 0.375rem 1rem color-mix(in srgb, var(--primary) 30%, transparent)", APP_CSS, r"0 0\.375rem 1rem color-mix\(in srgb, var\(--primary\) 30%", "底部标签栏中间「开跑」按钮", "shadow"),
+        "floating-bar": lit("inset 0 1px var(--glass-sheen), 0 0.5rem 1.5rem var(--glass-shadow)", APP_CSS, r"0 0\.5rem 1\.5rem var\(--glass-shadow\);", "悬浮顶部条（玻璃，桌面与手机）", "shadow"),
     }
     opacity = {
         "glass": css_number("--glass-opacity", "玻璃淡底基准（顶部条悬浮态取其 75%）"),
@@ -874,7 +873,7 @@ def build() -> dict[str, str]:
     menu_glass = "frontend/src/lib/styles/menu-glass.ts"
     blur = {
         "glass-optical": lit(2, glass_settings, r"blur: 2, highlight", "玻璃引擎默认光学模糊（DEFAULT_GLASS_SETTINGS.blur）", "number"),
-        "tab-bar-frost": lit(4, menu_glass, r"TAB_BAR_GLASS: ChromeGlass", "底部标签栏额外模糊（TAB_BAR_GLASS.frost）", "number"),
+        "phone-bar-frost": lit(4, menu_glass, r"PHONE_BAR_GLASS: ChromeGlass", "手机顶部条额外模糊（PHONE_BAR_GLASS.frost）", "number"),
         "frosted-fallback": lit("14px", APP_CSS, r"backdrop-filter: blur\(14px\) saturate\(1\.5\)", "WebKit 磨砂回退：blur(14px) saturate(1.5)"),
     }
     z_index = {k: css_number(n, d) for k, n, d in (
@@ -885,7 +884,7 @@ def build() -> dict[str, str]:
 
     # ---- motion -----------------------------------------------------------------------------
     def split_motion(name: str) -> tuple[str, str | None]:
-        value = light_decl(name)[0]
+        value = re.sub(r"var\((--ease-[a-z]+)\)", lambda m: light_decl(m.group(1))[0], light_decl(name)[0])
         m = re.match(r"(\d+ms)\s*(.*)$", value)
         return (m.group(1), m.group(2) or None) if m else (value, None)
 
@@ -893,7 +892,8 @@ def build() -> dict[str, str]:
     for key, name, description in (
         ("control", "--transition-control", "控件颜色/边框过渡"), ("reveal", "--motion-reveal", "淡入、详情数值替换"),
         ("hover", "--motion-hover", "卡片抬升、日期格悬停"), ("enter", "--motion-enter", "反馈条/工具栏/认证卡/stagger 子项进场"),
-        ("page-enter", "--motion-page-enter", "页面进入"),
+        ("page-enter", "--motion-page-enter", "页面进入"), ("fold", "--motion-fold", "区块按高度展开/收起"),
+        ("draw", "--motion-draw", "图表线条、柱与进度条首次绘出"),
     ):
         duration, easing = split_motion(name)
         line = light_decl(name)[1]
@@ -920,7 +920,7 @@ def build() -> dict[str, str]:
         "xs": lit("480px", APP_CSS, r"\(max-width: 479px\)", "479 以下：公开页导航按钮只留图标；设置分区两列网格"),
         "sm": lit("640px", APP_CSS, r"\(max-width: 639px\)", "页头动作换行全宽、指标纵排、票据纸圆角收紧"),
         "md": lit("768px", "frontend/src/routes/dashboard/+page.svelte", r"\(m(in|ax)-width: 76[78]px\)", "DatePicker 全宽；数据汇总两栏/单栏；日历 <768 隐藏"),
-        "shell": lit("800px", APP_CSS, r"\(min-width: 800px\)", "壳层断点 B：≥800 悬浮顶部条，<800 底部标签栏（CSS/enhanceNavigation/matchMedia 三处同值）"),
+        "shell": lit("800px", APP_CSS, r"\(min-width: 800px\)", "壳层断点 B：≥800 桌面悬浮顶部条，<800 手机顶部条加菜单（CSS/enhanceNavigation/matchMedia 三处同值）"),
         "lg": lit("1024px", APP_CSS, r"\(m(in|ax)-width: 102[34]px\)", "跑步记录双栏、站点设置吸顶预览、12 栏并排"),
         "nav-labels": dim_token("1360px", src(APP_CSS, nav_css), "顶部条图标+文字下限（800–1359 只有图标）"),
         "note": {"$type": "string", "$value": "次级断点 720（海报对话框堆叠）、900（身心健康三列）、1200、1280 及组件容器查询（rem）只在各自组件内使用", "$description": "未提升为全局断点", "$extensions": {"runnote": {"source": src(APP_CSS, find_line(APP_CSS, r"@media \(max-width: 719px\), \(max-height: 500px\)"))}}},
@@ -929,8 +929,9 @@ def build() -> dict[str, str]:
         "content-max-width": css_dim("--content-width", "内容最大宽度 1376px"),
         "top-navigation-height": css_dim("--top-navigation-height", "桌面顶部条高度"),
         "top-navigation-offset": css_dim("--top-navigation-offset", "桌面顶部条距视口顶/左右"),
-        "mobile-tabbar-height": css_dim("--mobile-tabbar-height", "手机底部标签栏高度"),
-        "mobile-tabbar-max-width": lit("34rem", APP_CSS, r"max-width: 34rem;", "底部标签栏最大宽度（居中）"),
+        # The Web dropped its bottom tab bar; the native app keeps one, so its metrics are sourced from the spec.
+        "mobile-tabbar-height": lit("4rem", NATIVE_TAB_SPEC, r"高 `layout\.mobile-tabbar-height` 64", "原生 App 底部导航高度"),
+        "mobile-tabbar-max-width": lit("34rem", NATIVE_TAB_SPEC, r"最宽 `layout\.mobile-tabbar-max-width` 544", "原生 App 底部导航最大宽度（居中）"),
         "grid-columns-desktop": lit(12, "docs/design-system/brand.md", r"\| Web ≥1024 \| 12 栏", "Web ≥1024：12 栏", "number"),
         "grid-gutter-desktop": lit("32px", "docs/design-system/brand.md", r"\| Web ≥1024 \| 12 栏", "Web ≥1024 栏距"),
         "grid-gutter-medium": lit("24px", "docs/design-system/brand.md", r"\| Web 800–1023 \|", "Web 800–1023 栏距"),
@@ -943,13 +944,13 @@ def build() -> dict[str, str]:
         "safe-area": {"$type": "string", "$value": "max(env(safe-area-inset-*), var(--safe-area-inset-*))", "$description": "Web 安全区；Compose 用 WindowInsets（systemBars/displayCutout/ime），二者只能选其一", "$extensions": {"runnote": {"css": "--safe-top/right/bottom/left", "source": src(APP_CSS, light_decl("--safe-top")[1])}}},
     }
     nav_svelte = "frontend/src/lib/components/AppNavigation.svelte"
-    tab_svelte = "frontend/src/lib/components/MobileTabBar.svelte"
+    theme_svelte = "frontend/src/lib/components/ThemeToggle.svelte"
     metric_svelte = "frontend/src/lib/components/MetricSummary.svelte"
     date_svelte = "frontend/src/lib/components/DatePicker.svelte"
     icon = {
         "size": {
             "nav": lit("20px", nav_svelte, r'width="20"', "桌面顶部条导航图标"),
-            "tabbar": lit("22px", tab_svelte, r'width="22"', "手机底部标签栏图标"),
+            "tabbar": lit("22px", NATIVE_TAB_SPEC, r"图标 22", "原生 App 底部导航图标"),
             "control": lit("20px", date_svelte, r'<svg width="20" height="20"', "字段内图标（日历/时钟）、主题切换"),
             "stepper": lit("16px", date_svelte, r'<svg width="16" height="16"', "步进器箭头"),
             "metric": lit("26px", metric_svelte, r'<svg width="26" height="26"', "MetricSummary（sport 外观）指标图标"),
@@ -957,16 +958,16 @@ def build() -> dict[str, str]:
         },
         "stroke": {
             "nav": lit(1.6, nav_svelte, r'stroke-width="1\.6"', "顶部条图标描边", "number"),
-            "default": lit(1.7, tab_svelte, r'stroke-width="1\.7"', "标签栏/字段/主题切换图标描边（跨端统一取此值）", "number"),
+            "default": lit(1.7, theme_svelte, r'stroke-width="1\.7"', "字段/主题切换图标描边（跨端统一取此值）", "number"),
             "metric": lit(1.8, metric_svelte, r'stroke-width="1\.8"', "指标图标描边", "number"),
             "stepper": lit(2.4, date_svelte, r'stroke-width="2\.4"', "16px 步进器箭头描边", "number"),
         },
-        "viewbox": lit("0 0 24 24", tab_svelte, r'viewBox="0 0 24 24"', "全部线性图标的 viewBox", "string"),
+        "viewbox": lit("0 0 24 24", theme_svelte, r'viewBox="0 0 24 24"', "全部线性图标的 viewBox", "string"),
     }
     touch = {
         "min-web": lit("2.75rem", APP_CSS, r"min-height: 2\.75rem;", "Web 常用控件最小高度 44px"),
         "min-android": {"$type": "dimension", "$value": "48dp", "$description": "Android/Material 最小触控目标（跨端规范要求 ≥48dp；Web 44px 换算到 Android 时一律上调）", "$extensions": {"runnote": {"source": src("docs/design-system/brand.md", find_line("docs/design-system/brand.md", r"48px 字段"))}}},
-        "tabbar-item": lit("48px", "docs/design-system/components.md", r"标签 ≥44×48px", "底部标签项最小 44×48"),
+        "tabbar-item": lit("48px", NATIVE_TAB_SPEC, r"标签 ≥44×48", "原生 App 底部标签项最小 44×48"),
         "nav-item-exception": lit("40px", "docs/design-system/README.md", r"40px 控件", "桌面顶部条导航项 40px（负责人决定保留的例外）"),
         "record-action": lit("76px", "docs/design-system/brand.md", r"单一 76px「暂停」", "实时记录单一主操作按钮"),
         "field-touch": lit("48px", "docs/design-system/brand.md", r"44px（触屏 48px、16px 字号）", "触屏字段高度 48，字号 16"),

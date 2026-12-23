@@ -584,7 +584,7 @@ test('Receipt-first structure, desk/paper contrast, glass boundary, disclosures,
     for (const label of detailEyebrows) expect(label.trim()).not.toMatch(/^\d{2}\s*·/);
 
     // Disclosures preserve native list-item arrow, >= 44px hit height, and Enter/Space toggle.
-    for (const sel of ['details.route-privacy-details', 'details.trend-details']) {
+    for (const sel of ['details.trend-details']) {
       const details = page.locator(sel).first();
       const summary = details.locator('> summary');
       const box = await summary.evaluate((el) => ({

@@ -51,7 +51,6 @@
   <div class="receipt-colophon" data-testid="admin-auth-colophon">
     <PerforatedDivider variant="plain" class="colophon-rule" />
     <div class="auth-colophon-row">
-      <p class="auth-back"><a href="/">← 返回展示页面</a></p>
       <Stamp variant="badge" tone="muted" value="受管账号" />
     </div>
   </div>
@@ -59,7 +58,7 @@
 <div class="editorial-page receipt-admin auth-receipt-shell">
   <ReceiptSurface variant="sheet" serrated testId="admin-auth-receipt" footer={authColophon}>
     {#snippet header()}
-      <PageHeader title={label} meta="身份验证 · 管理员与已启用成员" description="使用已启用账号的邮箱和密码登录。" />
+      <PageHeader title={label} back={{ href: '/', label: '展示页面' }} />
     {/snippet}
     <div class="auth-sheet-body">
       {#if page.url.searchParams.has('next') || page.url.searchParams.get('reason') === 'changed' || page.url.searchParams.get('reason') === 'expired'}
@@ -195,18 +194,5 @@
     justify-content: space-between;
     gap: var(--space-2) var(--space-3);
     min-width: 0;
-  }
-  .auth-back {
-    margin: 0;
-    font-size: var(--text-small);
-  }
-  .auth-back a {
-    display: inline-flex;
-    align-items: center;
-    min-height: 2.75rem;
-    color: var(--primary);
-    font-weight: var(--weight-medium);
-    text-decoration: underline;
-    text-underline-offset: 0.2em;
   }
 </style>

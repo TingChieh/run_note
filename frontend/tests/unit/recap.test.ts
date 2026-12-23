@@ -98,7 +98,7 @@ describe('running recap', () => {
       [null, false, true],
     ]);
     expect(recap.buckets.map((bucket) => bucket.cumulative)).toEqual([6172.5, 12345, null, null, null]);
-    expect(recap.distance).toBe('12.35');
+    expect(recap.distance).toBe('12.3');
     expect(recap.metrics[3]).toMatchObject({ label: '平均配速', value: '—' });
     expect(recap.cutoff).toBe('2025-10-12');
     expect(recap.derived.peakTied).toBe(true);
@@ -188,7 +188,7 @@ describe('running recap', () => {
     expect(recap.derived.marathons).toBeCloseTo(5.0, 3);
     expect(recap.derived.marathonsText).toBe('5.0 场全马');
     expect(recap.derived.trackLaps).toBe(Math.round(210975 / 400));
-    expect(recap.derived.avgRunKmText).toBe(`${km(210975 / 20, 1)} km`);
+    expect(recap.derived.avgRunKmText).toBe(`${km(210975 / 20)} km`);
     expect(defaultRecapBucketIndex(recap)).toBe(9);
   });
 
@@ -241,7 +241,7 @@ describe('running recap', () => {
     };
 
     const extreme = buildRecap(singleBucketReport, singleTrends);
-    expect(extreme.distance).toBe('123,456.79');
+    expect(extreme.distance).toBe('123,456.8');
     expect(extreme.derived.observedCount).toBe(1);
     expect(extreme.derived.peakSharePct).toBe(100);
     expect(extreme.derived.marathonsText).toBe('2,926 场全马');

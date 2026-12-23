@@ -313,7 +313,7 @@ function drawEditorial(ctx: CanvasRenderingContext2D, recap: Recap, p: ResolvedP
         ctx.restore();
 
         if (labeledPeaks < 2) {
-          drawText(ctx, km(pt.bucket.distance, 1), pt.x, pt.y - 24, 24, p.foreground, 700, 110, 'center', p.font);
+          drawText(ctx, km(pt.bucket.distance), pt.x, pt.y - 24, 24, p.foreground, 700, 110, 'center', p.font);
           labeledPeaks++;
         }
       } else {
@@ -748,7 +748,7 @@ function drawReceipt(ctx: CanvasRenderingContext2D, recap: Recap, p: ResolvedPal
   // Stub 02: Punch-card rhythm matrix.
   drawText(ctx, '02 · PUNCH-CARD RHYTHM', tx + 48, 792, 22, p.primary, 700, 410, 'left', p.mono);
   if (recap.max > 0 && recap.derived.peakLabelCompact) {
-    const peakTag = `${recap.derived.peakTied ? 'TIED PEAK' : 'PEAK'} · ${recap.derived.peakLabelCompact} ${km(recap.max, 1)} km`;
+    const peakTag = `${recap.derived.peakTied ? 'TIED PEAK' : 'PEAK'} · ${recap.derived.peakLabelCompact} ${km(recap.max)} km`;
     drawText(ctx, peakTag, tx + tw - 48, 792, 22, p.foreground, 700, 440, 'right', p.mono);
   }
 

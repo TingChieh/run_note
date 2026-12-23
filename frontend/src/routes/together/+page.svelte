@@ -155,7 +155,7 @@
     currentId = currentId === activity.id ? null : activity.id;
     selected = '';
   }
-  const km = (meters: number) => (meters / 1000).toFixed(2);
+  const km = (meters: number) => (meters / 1000).toLocaleString('zh-CN', { maximumFractionDigits: 1 });
   const amount = (runner: Together['participants'][number]) => runner[`${period}_m`];
   async function load() {
     const current = ++token;
@@ -369,7 +369,6 @@
             <div class="section-head">
               <h2 id="together-feed-heading">一起跑过的地方 · 最近动态</h2>
             </div>
-            <p class="hint">地图展示所选时段最近最多 500 段经过简化的路线；动态不受时段或跑者筛选影响。</p>
             {#if data.tracks_truncated}<p class="status-strip">仅显示最近 500 条轨迹</p>{/if}
             <div class="feed-layout">
               <div class="feed-list">

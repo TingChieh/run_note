@@ -29,8 +29,10 @@ test('first-use consent, quick prompt streaming, structured blocks, multi-turn, 
   await expect(page.getByRole('heading', { level: 1, name: 'AI 助手', exact: true })).toBeVisible();
   await expect(page.getByTestId('ai-quota-pill')).toContainText('今日剩余 30/30 次');
 
-  // Composer disabled until consent is explicitly granted.
+  // Composer disabled until consent is explicitly granted, and no prompt to tap that could not be answered yet.
   await expect(page.getByLabel('向 AI 助手提问')).toBeDisabled();
+  await expect(page.getByTestId('ai-consent-card')).toBeVisible();
+  await expect(page.getByRole('group', { name: '快捷提问' })).toHaveCount(0);
   await grantConsent(page);
   await expect(page.getByLabel('向 AI 助手提问')).toBeEnabled();
 

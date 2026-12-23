@@ -5,6 +5,7 @@
   import { beforeNavigate, goto } from '$app/navigation';
   import { page } from '$app/state';
   import { pageTitle } from '#lib/site.ts';
+  import GuideLink from '#lib/components/GuideLink.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import ReceiptSurface from '#lib/components/ReceiptSurface.svelte';
   import PerforatedDivider from '#lib/components/PerforatedDivider.svelte';
@@ -87,21 +88,7 @@
 {#snippet colophon()}
   <div class="receipt-colophon" data-testid="wellbeing-colophon">
     <PerforatedDivider variant="plain" class="colophon-rule" />
-    <details class="privacy">
-      <summary>这些记录如何保存</summary>
-      <ul class="privacy-ledger" aria-label="身心健康记录的保存与可见范围">
-        <LedgerRow as="li" label="可见范围" value="仅登录后的本人" wrap />
-        <LedgerRow as="li" label="公开主页、足迹墙、分享链接与跑步海报" value="不出现" wrap />
-        <LedgerRow as="li" label="AI 助手与第三方" value="不发送" wrap />
-        <LedgerRow
-          as="li"
-          label="草稿"
-          sublabel="登录过期时仅在当前标签页暂存"
-          value="同一账号可在 2 小时内恢复"
-          wrap
-        />
-      </ul>
-    </details>
+    <GuideLink section="wellbeing" />
     <div class="colophon-meta">
       <span aria-hidden="true">PRIVATE JOURNAL · 身心健康</span>
       <Stamp variant="badge" tone="muted" value="仅本人可见" />
@@ -227,33 +214,6 @@
   }
   .receipt-colophon :global(.colophon-rule) {
     margin-block: 0;
-  }
-  .privacy {
-    color: var(--muted-foreground);
-    font-size: var(--text-small);
-    line-height: var(--line-height-body);
-  }
-  .privacy summary {
-    display: flex;
-    align-items: center;
-    min-height: 2.75rem;
-    width: fit-content;
-    cursor: pointer;
-    color: var(--primary);
-    font-weight: var(--weight-medium);
-  }
-  .privacy summary:focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: 2px;
-  }
-  .privacy-ledger {
-    display: grid;
-    gap: var(--space-1);
-    max-width: 48rem;
-    margin: var(--space-1) 0 0;
-    padding: 0;
-    list-style: none;
-    color: var(--foreground);
   }
   .colophon-meta {
     display: flex;

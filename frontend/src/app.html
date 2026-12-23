@@ -16,6 +16,12 @@
         root.dataset.themePreference = preference;
         const effective = preference === 'system' ? fallback : preference;
         root.dataset.theme = effective === 'system' ? matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light' : effective;
+        // On phones the menu button is the only navigation. Keep a tap made before hydration; AppNavigation opens the menu for it.
+        const early = (event) => {
+          if (event.target.closest?.('.nav-toggle')) root.toggleAttribute('data-early-menu');
+        };
+        document.addEventListener('click', early);
+        root.addEventListener('runnote:navigation-ready', () => document.removeEventListener('click', early), { once: true });
       })();
     </script>
     %sveltekit.head%

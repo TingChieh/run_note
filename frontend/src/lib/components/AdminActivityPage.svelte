@@ -125,12 +125,11 @@
 <div class="editorial-page receipt-admin admin-readonly-page">
   <ReceiptSurface variant="sheet" serrated punched testId="admin-readonly-receipt" footer={readonlyColophon}>
     {#snippet header()}
-      <PageHeader title={detail ? activity?.title || '运动记录详情' : '运动记录'} meta={headerMeta}>
-        {#snippet actions()}
-          <a class="button-secondary" href="/admin/users">返回用户管理</a>
-          {#if detail}<a class="button-secondary" href={base}>返回记录列表</a>{/if}
-        {/snippet}
-      </PageHeader>
+      <PageHeader
+        title={detail ? activity?.title || '运动记录详情' : '运动记录'}
+        back={detail ? { href: base, label: '记录列表' } : { href: '/admin/users', label: '用户管理' }}
+        meta={headerMeta}
+      />
     {/snippet}
 
     <div class="readonly-body">
@@ -248,7 +247,7 @@
         <PerforatedDivider variant="plain" />
 
         <details class="readonly-details">
-          <summary>数据质量与指标说明</summary>
+          <summary>查看数据质量</summary>
           <p class="readonly-note">
             {qualityLabel(activity.temporal_quality)} · 指标版本：{activity.metrics_version}
           </p>
@@ -282,7 +281,7 @@
               </div>
             </ReceiptSurface>
             <details class="readonly-details-inner">
-              <summary>心率数据表</summary>
+              <summary>查看心率数据</summary>
               <table class="readonly-table">
                 <caption>本次活动心率（bpm）</caption>
                 <tbody>
@@ -399,17 +398,6 @@
   }
   .admin-readonly-page :global(.readonly-map-well) {
     padding: var(--space-2);
-  }
-  .readonly-details summary,
-  .readonly-details-inner summary {
-    display: list-item;
-    min-width: 2.75rem;
-    min-height: 2.75rem;
-    padding-block: 0.6875rem;
-    cursor: pointer;
-    color: var(--primary);
-    font-size: var(--text-small);
-    font-weight: var(--weight-medium);
   }
   .quality-list {
     display: grid;

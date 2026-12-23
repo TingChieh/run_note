@@ -373,7 +373,7 @@ test('mixed missing and complete metrics keep card heights and fact rows aligned
   const deck = page.getByRole('region', { name: '本次足迹卡片' });
   await expect(deck.locator('.preview-browser')).toHaveAttribute('aria-busy', 'false');
   await expect(deck.locator('.chosen .wall-facts')).toHaveText('用时 —·配速 —');
-  for (const width of [1920, 1100, 390]) {
+  for (const width of [1920, 1100, 800]) {
     await page.setViewportSize({ width, height: 1000 });
     await deck.scrollIntoViewIfNeeded();
     await expect(deck.locator('.preview-browser')).toHaveAttribute('aria-busy', 'false');
@@ -419,7 +419,7 @@ test('mixed short and long titles keep card height and metrics aligned across wi
   const deck = page.getByRole('region', { name: '本次足迹卡片' });
   await expect(deck.locator('.preview-browser')).toHaveAttribute('aria-busy', 'false');
 
-  for (const width of [1920, 390]) {
+  for (const width of [1920, 800]) {
     await page.setViewportSize({ width, height: 1000 });
     await deck.scrollIntoViewIfNeeded();
     await expect(deck.locator('.preview-browser')).toHaveAttribute('aria-busy', 'false');
@@ -606,7 +606,7 @@ test('rapid changes retarget a moving deck and settle on the final whole record'
 });
 
 test('touch swipes browse without selecting and preserve native vertical scrolling', async ({ browser }, info) => {
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const context = await browser.newContext({ viewport: { width: 820, height: 1180 }, hasTouch: true, isMobile: true });
   const page = await context.newPage();
   try {
     const { deck, state } = await setup(page, 20, 8);
@@ -733,18 +733,14 @@ test('cross-page record switches retain list cache and animate card movement', a
 test('coverflow reduces visible side cards without overflowing arrows or the introduction', async ({ page }, info) => {
   const { deck } = await setup(page, 30, 8);
   const cards = recordButtons(page);
-  for (const width of [1920, 1100, 768, 390, 320]) {
+  for (const width of [1920, 1100, 1024, 800]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(deck.locator('.preview-browser')).toHaveAttribute('aria-busy', 'false');
     await expect(deck.locator('.card-stack')).toHaveAttribute('data-moving', 'false');
     await deck.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     await expect(deck.locator('.preview-browser')).toHaveAttribute('aria-busy', 'false');
     await deck.scrollIntoViewIfNeeded();
-    if (width <= 390) {
-      await expect(cards).toHaveCount(1);
-      await expect(deck.locator('.stack-slot')).toHaveCount(3);
-    }
-    else if (width === 1920) await expect.poll(() => cards.count()).toBeGreaterThanOrEqual(5);
+    if (width === 1920) await expect.poll(() => cards.count()).toBeGreaterThanOrEqual(5);
     const viewport = (await deck.locator('.stack-viewport').boundingBox())!;
     const boxes = await cards.evaluateAll(elements => elements.map(el => {
       const box = el.getBoundingClientRect(); return { x: box.x, right: box.right };
@@ -762,7 +758,7 @@ test('coverflow reduces visible side cards without overflowing arrows or the int
       return document.elementFromPoint(box.x + 2, box.y + box.height / 2)?.closest('.wall-card') === el;
     }))).toBe(true);
     await page.addStyleTag({ content: '.glass-tuner { display:none!important }' });
-    if ([1920, 390, 320].includes(width)) await deck.screenshot({ path: info.outputPath(`coverflow-${width}.png`) });
+    if ([1920, 800].includes(width)) await deck.screenshot({ path: info.outputPath(`coverflow-${width}.png`) });
   }
 });
 
@@ -783,30 +779,29 @@ test('pointer tilt follows direction, resets, and honors live reduced motion', a
   await expect.poll(async () => Math.abs(await rotation())).toBeLessThan(.001);
 });
 
-test('320px touch dark layout keeps side arrows and supports keyboard record switching', async ({ browser }, info) => {
-  const context = await browser.newContext({ viewport: { width: 320, height: 800 }, hasTouch: true, isMobile: true, colorScheme: 'dark', reducedMotion: 'reduce' });
+test('tablet touch dark layout keeps side arrows and supports keyboard record switching', async ({ browser }, info) => {
+  const context = await browser.newContext({ viewport: { width: 800, height: 1024 }, hasTouch: true, isMobile: true, colorScheme: 'dark', reducedMotion: 'reduce' });
   const page = await context.newPage();
   try {
     const { deck } = await setup(page, 4, 2);
-    const cards = recordButtons(page);
-    await expect(cards).toHaveCount(1);
-    await expect(cards.first()).toHaveAttribute('aria-pressed', 'true');
+    const current = deck.locator('.wall-card[aria-pressed="true"]');
+    await expect(current).toHaveAttribute('aria-pressed', 'true');
     expect(await deck.evaluate(el => el.getAnimations({ subtree: true }).some(animation => animation.playState === 'running'))).toBe(false);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(800);
     const previous = deck.getByRole('button', { name: '较新一条' });
     await previous.focus(); await expect(previous).toBeFocused();
     await previous.press('Enter');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('足迹 2');
-    await expect(cards.first()).toHaveAttribute('aria-pressed', 'true');
-    await cards.first().dispatchEvent('pointermove', { pointerType: 'touch', clientX: 200, clientY: 100 });
-    expect(await cards.first().evaluate(el => getComputedStyle(el).transform)).toBe('none');
-    const emptyFits = await cards.first().locator('.route-thumbnail').evaluate(el => {
+    await expect(current).toHaveAttribute('aria-pressed', 'true');
+    await current.dispatchEvent('pointermove', { pointerType: 'touch', clientX: 200, clientY: 100 });
+    expect(await current.evaluate(el => getComputedStyle(el).transform)).toBe('none');
+    const emptyFits = await current.locator('.route-thumbnail').evaluate(el => {
       const outer = el.getBoundingClientRect(), empty = el.querySelector('.thumbnail-empty')!.getBoundingClientRect();
       return empty.top >= outer.top && empty.bottom <= outer.bottom;
     });
     expect(emptyFits).toBe(true);
     await page.addStyleTag({ content: '.glass-tuner { display:none!important }' });
-    await deck.screenshot({ path: info.outputPath('stack-mobile-dark.png') });
+    await deck.screenshot({ path: info.outputPath('stack-tablet-dark.png') });
   } finally { await context.close(); }
 });
 

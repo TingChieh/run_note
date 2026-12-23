@@ -196,21 +196,9 @@ test('Receipt-first 纸面、票头分区、玻璃边界与隐私账目', async 
     });
     expect(look.radius).toBeLessThanOrEqual(4);
     expect(look.shadow).toBe('none');
-    // The privacy boundary is a dotted-leader ledger in the colophon, with the private stamp.
     const colophon = page.getByTestId('wellbeing-colophon');
-    await colophon.locator('summary').click();
-    const rows = colophon.locator('.ledger-row');
-    await expect(rows).toHaveCount(4);
-    await expect(rows.nth(0)).toContainText('可见范围');
-    await expect(rows.nth(2)).toContainText('AI 助手与第三方');
-    await expect(rows.nth(2)).toContainText('不发送');
-    await expect(rows.nth(3)).toContainText('登录过期时仅在当前标签页暂存');
-    await expect(rows.nth(3)).toContainText('同一账号可在 2 小时内恢复');
-    await colophon.scrollIntoViewIfNeeded();
-    await settle(page);
-    await capture(page, `state-wellbeing-privacy-1440-${theme}`);
+    await expect(colophon.getByTestId('guide-link-wellbeing')).toHaveAttribute('href', '/guide#wellbeing');
     await expect(colophon.locator('.receipt-stamp')).toHaveText('仅本人可见');
-    await colophon.locator('summary').click();
   }
   expect(errors).toEqual([]);
 });
@@ -260,12 +248,11 @@ test('Receipt-first 键盘可达、焦点可见、目标不小于 44px', async (
   await page.keyboard.press('Enter');
   await expect(tabs.nth(1)).toHaveAttribute('aria-pressed', 'true');
   await ready(page, 'medications');
-  // The colophon disclosure is a keyboard stop with a visible ring.
-  const summary = page.getByTestId('wellbeing-colophon').locator('summary');
-  await summary.focus();
-  await page.keyboard.press('Enter');
-  await expect(page.getByTestId('wellbeing-colophon').locator('details')).toHaveAttribute('open', '');
-  expect(await summary.evaluate((el) => getComputedStyle(el).outlineStyle)).not.toBe('none');
+  // The colophon's guide link is a keyboard stop with a visible ring.
+  const guideLink = page.getByTestId('guide-link-wellbeing');
+  await guideLink.focus();
+  expect(await guideLink.evaluate((el) => getComputedStyle(el).outlineStyle)).not.toBe('none');
+  expect((await guideLink.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   // Back on the day: the clear button keeps a 44px touch area now that it prints flat.
   await openTab(page, 'today');
   const clear = page.locator('[data-metric="mood"] button.clear');

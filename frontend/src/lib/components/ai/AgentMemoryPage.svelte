@@ -244,11 +244,7 @@
 <div class="editorial-page memory-page receipt-ai">
   <ReceiptSurface variant="sheet" serrated punched testId="memory-receipt" footer={colophon}>
     {#snippet header()}
-      <PageHeader title="记忆">
-        {#snippet actions()}
-          <a class="button-secondary" href={view.href('/ai')}>返回 AI 助手</a>
-        {/snippet}
-      </PageHeader>
+      <PageHeader title="记忆" back={{ href: view.href('/ai'), label: 'AI 助手' }} />
     {/snippet}
     <div class="memory-body">
       {#if loading}
@@ -492,11 +488,6 @@
   .inline-link:disabled {
     color: var(--muted-foreground);
     cursor: default;
-  }
-  .doc-history summary {
-    color: var(--muted-foreground);
-    font-size: var(--text-small);
-    cursor: pointer;
   }
   .history-empty {
     margin: var(--space-2) 0 0;

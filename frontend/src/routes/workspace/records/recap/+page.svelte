@@ -12,6 +12,7 @@
     type PeriodReport,
   } from '#lib/api/period-report.ts';
   import { readOwnTrends } from '#lib/api/statistics.ts';
+  import BackLink from '#lib/components/BackLink.svelte';
   import DatePicker from '#lib/components/DatePicker.svelte';
   import FeedbackState from '#lib/components/FeedbackState.svelte';
   import LedgerRow from '#lib/components/LedgerRow.svelte';
@@ -78,9 +79,7 @@
     return `${count >= 100 ? Math.round(count).toLocaleString('zh-CN') : count.toFixed(1)} 场全马`;
   });
   const heroAvgRunText = $derived(
-    report && report.activity_count > 0 && totalDistanceM > 0
-      ? `${km(totalDistanceM / report.activity_count, 1)} km`
-      : '',
+    report && report.activity_count > 0 && totalDistanceM > 0 ? `${km(totalDistanceM / report.activity_count)} km` : '',
   );
   const peakRulerWidth = $derived.by(() => {
     if (!distribution) return 0;
@@ -122,7 +121,7 @@
         blocks,
         compactLabel,
         inProgress,
-        valueText: bucket.future ? '未到' : `${km(bucket.distance ?? 0, 1)} km`,
+        valueText: bucket.future ? '未到' : `${km(bucket.distance ?? 0)} km`,
       };
     });
   });
@@ -130,7 +129,7 @@
   const hasInProgressPunch = $derived(punchColumns.some((col) => col.inProgress));
 
   const punchUnitText = $derived(
-    distribution && distribution.max > 0 ? `每格 ≈ ${km(distribution.max / PUNCH_MAX_BLOCKS, 1)} km` : '',
+    distribution && distribution.max > 0 ? `每格 ≈ ${km(distribution.max / PUNCH_MAX_BLOCKS)} km` : '',
   );
 
   const maxMonth = $derived(serverToday?.slice(0, 7) ?? localMonth);
@@ -310,7 +309,7 @@
 <div class="editorial-page recap-page receipt-recap" data-testid="recap-page">
   <header class="masthead">
     <div class="masthead-lead">
-      <a class="crumb" href="/workspace/records">‹ 返回个人记录</a>
+      <BackLink href="/workspace/records" label="个人记录" />
       <h1>{recapTitle(shown)}</h1>
     </div>
 
@@ -492,7 +491,7 @@
                   {#if distribution && distribution.max > 0 && distribution.derived.peakLabelCompact}
                     <span>
                       {distribution.derived.peakTied ? '并列峰值' : '峰值'}
-                      <strong>{distribution.derived.peakLabelCompact} · {km(distribution.max, 1)} km</strong>
+                      <strong>{distribution.derived.peakLabelCompact} · {km(distribution.max)} km</strong>
                     </span>
                   {/if}
                 </p>
@@ -524,7 +523,7 @@
                 title={distribution.period === 'year' ? '逐月节律' : '逐周节律'}
                 headingId="recap-punch-title"
                 meta={distribution.max > 0 && distribution.derived.peakLabelCompact
-                  ? `${punchUnitText} · 最高 ${distribution.derived.peakLabelCompact} ${km(distribution.max, 1)} km${hasInProgressPunch ? ' · 斜线为进行中' : ''}`
+                  ? `${punchUnitText} · 最高 ${distribution.derived.peakLabelCompact} ${km(distribution.max)} km${hasInProgressPunch ? ' · 斜线为进行中' : ''}`
                   : `本期暂无有效里程${hasInProgressPunch ? ' · 斜线为进行中' : ''}`}
                 testId="recap-punch-rhythm"
               >
@@ -657,17 +656,6 @@
   }
   .masthead-lead {
     min-width: 0;
-  }
-  .crumb {
-    display: inline-flex;
-    align-items: center;
-    min-height: 2.75rem;
-    font-size: var(--text-small);
-    font-weight: var(--weight-medium);
-    color: var(--muted-foreground);
-  }
-  .crumb:hover {
-    color: var(--foreground);
   }
   h1 {
     font-size: var(--text-stat);
@@ -827,7 +815,7 @@
   .ruler-fill {
     height: 100%;
     background: var(--primary);
-    transition: width 480ms cubic-bezier(0.22, 0.61, 0.36, 1);
+    transition: width var(--motion-draw);
   }
   .ruler-caption {
     margin-top: var(--space-2);

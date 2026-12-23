@@ -8,6 +8,8 @@
 
   import { onMount, untrack } from 'svelte';
   import { afterNextPaint, warmMapLibrary } from '#lib/library-warmup.ts';
+  import BackLink from '#lib/components/BackLink.svelte';
+  import GuideLink from '#lib/components/GuideLink.svelte';
   import FeedbackState from '#lib/components/FeedbackState.svelte';
   import ReceiptSurface from '#lib/components/ReceiptSurface.svelte';
   import PerforatedDivider from '#lib/components/PerforatedDivider.svelte';
@@ -382,22 +384,6 @@
 </script>
 
 <svelte:head><title>{pageTitle(activity?.title || '活动详情', page.data.site)}</title></svelte:head>
-{#snippet backButton()}
-  <button type="button" class="back-crumb" onclick={goBack}>
-    <svg
-      width="18"
-      height="18"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="1.8"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-      aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg
-    >返回
-  </button>
-{/snippet}
-
 {#snippet detailActionButtons()}
   <div class="detail-actions">
     {#if activity?.has_route}
@@ -474,7 +460,7 @@
       {#snippet header()}
         <div class="receipt-header detail-cap">
           <div class="detail-cap-left">
-            {@render backButton()}
+            <BackLink label="返回" onclick={goBack} />
             <span class="detail-cap-sep" aria-hidden="true"></span>
             <span class="detail-cap-meta">读取失败</span>
           </div>
@@ -493,7 +479,7 @@
           {#if !isMobileDetail}
             <div class="receipt-header detail-cap" data-testid="detail-toolbar">
               <div class="detail-cap-left">
-                {@render backButton()}
+                <BackLink label="返回" onclick={goBack} />
                 <span class="detail-cap-sep" aria-hidden="true"></span>
                 <span class="detail-cap-meta">
                   <span>{receiptDate}</span>
@@ -588,7 +574,7 @@
 
           {#if isMobileDetail}
             <div class="detail-toolbar" data-testid="detail-toolbar">
-              {@render backButton()}
+              <BackLink label="返回" onclick={goBack} />
               {@render detailActionButtons()}
             </div>
           {/if}
@@ -698,10 +684,10 @@
           {/if}
           <DeviceMetrics metrics={activity} appearance="ledger" />
           <details class="section-hairline quality-details">
-            <summary>数据质量与指标说明</summary>
+            <summary>查看数据质量</summary>
             <ReceiptSurface variant="well" class="quality-well">
               <p class="font-medium">{qualityLabel(activity.temporal_quality)}</p>
-              <p class="mt-2 text-sm text-muted-foreground">“—”表示缺失或无法可靠计算。指标版本：{activity.metrics_version}</p>
+              <p class="mt-2 text-sm text-muted-foreground">指标版本：{activity.metrics_version}</p>
               {#if Object.keys(activity.quality_summary).length}
                 <dl class="mt-4 grid gap-3 sm:grid-cols-2">
                   {#each qualityEntries(activity.quality_summary) as [key, value]}
@@ -716,18 +702,21 @@
               {/if}
             </ReceiptSurface>
           </details>
+          <GuideLink section="activity" />
         </div>
 
-        <PerforatedDivider variant="notched" />
+        {#if !isMobileDetail}
+          <PerforatedDivider variant="notched" />
 
-        <ActivityWallPreview
-          {activity}
-          {route}
-          {routeLoading}
-          {routeError}
-          onauthrequired={expired}
-          onswitch={switchActivity}
-        />
+          <ActivityWallPreview
+            {activity}
+            {route}
+            {routeLoading}
+            {routeError}
+            onauthrequired={expired}
+            onswitch={switchActivity}
+          />
+        {/if}
         {#if view.manage && page.data.user}
           {#key activity.id}
             <ActivityDiary id={activity.id} onauthrequired={expired} />
@@ -757,7 +746,7 @@
       {#snippet header()}
         <div class="receipt-header detail-cap">
           <div class="detail-cap-left">
-            {@render backButton()}
+            <BackLink label="返回" onclick={goBack} />
             <span class="detail-cap-sep" aria-hidden="true"></span>
             <span class="detail-cap-meta">正在读取…</span>
           </div>
@@ -826,37 +815,6 @@
     justify-content: space-between;
     gap: var(--space-3);
     margin-bottom: var(--space-4);
-  }
-  .back-crumb {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
-    min-height: 2.75rem;
-    padding: 0 var(--space-2) 0 0;
-    border: 0;
-    border-radius: var(--radius-control);
-    background: none;
-    color: var(--muted-foreground);
-    font-size: var(--text-small);
-    font-weight: var(--weight-medium);
-  }
-  .detail-cap .back-crumb {
-    padding: 0 var(--space-2);
-    color: var(--receipt-cap-ink);
-    font-weight: var(--weight-semibold);
-  }
-  .detail-cap .back-crumb:focus-visible {
-    outline: 2px solid var(--receipt-cap-ink);
-    outline-offset: 2px;
-  }
-  @media (hover: hover) {
-    .back-crumb:hover {
-      color: var(--foreground);
-    }
-    .detail-cap .back-crumb:hover {
-      background: color-mix(in srgb, var(--receipt-cap-ink) 12%, transparent);
-      color: var(--receipt-cap-ink);
-    }
   }
   .detail-actions {
     display: flex;
@@ -1093,12 +1051,6 @@
   .route-stage :global(.route-map) {
     transition: opacity var(--motion-reveal);
   }
-  .route-stage :global(.route-privacy-details summary) {
-    display: inline-flex;
-    align-items: center;
-    min-height: 2.75rem;
-    cursor: pointer;
-  }
   .route-stage.stale :global(.route-map) {
     opacity: 0.45;
   }
@@ -1143,16 +1095,6 @@
   }
   .quality-details {
     margin-top: 0;
-  }
-  .quality-details summary {
-    display: inline-flex;
-    align-items: center;
-    min-height: 2.75rem;
-    padding-block: 0.375rem;
-    color: var(--foreground);
-    font-size: var(--text-body);
-    font-weight: var(--weight-semibold);
-    cursor: pointer;
   }
   .quality-details :global(.quality-well) {
     margin-top: var(--space-3);
@@ -1268,9 +1210,6 @@
     }
   }
   @media (forced-colors: active) {
-    .detail-cap .back-crumb {
-      color: CanvasText;
-    }
     .detail-cap-sep {
       background: CanvasText;
     }

@@ -61,14 +61,14 @@ test('settings hub shows 5 underline tabs for owner with pseudo-element divider 
   await expect(page).toHaveURL(/\/settings\/preferences$/);
   await expect(page.getByRole('heading', { level: 1, name: '目标与隐私', exact: true })).toBeVisible();
 
-  // Unrelated admin pages keep their existing PageHeader descriptions intact.
+  // The header does not explain the page under its own title.
   await tabs.getByRole('link', { name: '站点设置', exact: true }).click();
   await expect(page).toHaveURL(/\/settings\/site$/);
-  await expect(page.locator('.page-description')).toHaveText('管理站点名称、标语、默认外观和图标。');
+  await expect(page.locator('.page-description')).toHaveCount(0);
 
   await tabs.getByRole('link', { name: '用户管理', exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/users$/);
-  await expect(page.locator('.page-description')).toHaveText('管理账号、登录权限和独立个人展示链接。');
+  await expect(page.locator('.page-description')).toHaveCount(0);
 
   // Legacy shoe redirects preserve query parameters for owner in both root and workspace contexts.
   const rootLegacy = await page.request.get('/activities/shoes?status=retired&id=test-id&add=1', { maxRedirects: 0 });
@@ -459,7 +459,7 @@ test('visual QA screenshots across viewports, themes and interaction states with
   expect(pageErrors).toEqual([]);
 });
 
-test('mobile settings section tabs use a 2-column underline grid for 3, 4, and 5 links without affecting other switches', async ({
+test('mobile settings section tabs stay on one row that scrolls sideways, with the current section in view', async ({
   page,
   browser,
 }) => {
@@ -483,48 +483,22 @@ test('mobile settings section tabs use a 2-column underline grid for 3, 4, and 5
     await expect(tabs.locator(':scope > a .settings-tab-badge')).toHaveText('1');
     await expect(tabs.getByRole('link', { name: '用户管理', exact: true })).toHaveAttribute('aria-current', 'page');
 
-    const gridMetrics = await tabs.evaluate((el) => {
-      const box = el.getBoundingClientRect();
-      const adminStart = el.querySelector('a.settings-tab-admin-start')!;
-      const active = el.querySelector(':scope > a[aria-current="page"]')!;
-      const separatorStyle = getComputedStyle(adminStart, '::before');
-      const links = [...el.querySelectorAll(':scope > a')].map((link) => {
-        const rect = link.getBoundingClientRect();
-        return {
-          text: link.textContent?.trim() ?? '',
-          top: Math.round(rect.top),
-          left: rect.left,
-          right: rect.right,
-          width: rect.width,
-          height: rect.height,
-        };
-      });
+    const row = await tabs.evaluate((el) => {
+      const active = el.querySelector(':scope > a[aria-current="page"]')!.getBoundingClientRect();
+      const links = [...el.querySelectorAll(':scope > a')].map((link) => link.getBoundingClientRect());
       return {
-        scrollWidth: el.scrollWidth,
-        clientWidth: el.clientWidth,
-        boxLeft: box.left,
-        boxRight: box.right,
+        rows: new Set(links.map((rect) => Math.round(rect.top))).size,
+        minHeight: Math.min(...links.map((rect) => rect.height)),
+        scrolls: el.scrollWidth > el.clientWidth,
+        activeInView: active.left >= 0 && active.right <= window.innerWidth,
         docOverflow: document.documentElement.scrollWidth > window.innerWidth,
-        adminMarginStart: getComputedStyle(adminStart).marginInlineStart,
-        separatorDisplay: separatorStyle.display,
-        activeUnderlineWidth: getComputedStyle(active).borderBottomWidth,
-        links,
+        pageScroll: window.scrollY,
       };
     });
-
-    expect(gridMetrics.scrollWidth).toBeLessThanOrEqual(gridMetrics.clientWidth);
-    expect(gridMetrics.docOverflow).toBe(false);
-    expect(gridMetrics.adminMarginStart).toBe('0px');
-    expect(gridMetrics.separatorDisplay).toBe('none');
-    expect(gridMetrics.activeUnderlineWidth).toBe('2px');
-    expect(new Set(gridMetrics.links.map((link) => link.top)).size).toBe(3);
-    for (const link of gridMetrics.links) {
-      expect(link.left).toBeGreaterThanOrEqual(gridMetrics.boxLeft - 1);
-      expect(link.right).toBeLessThanOrEqual(gridMetrics.boxRight + 1);
-      expect(link.height).toBeGreaterThanOrEqual(44);
-    }
-    // Odd 5th item spans both columns.
-    expect(gridMetrics.links[4].width).toBeGreaterThan(gridMetrics.links[0].width * 1.5);
+    expect(row).toMatchObject({ rows: 1, scrolls: true, activeInView: true, docOverflow: false, pageScroll: 0 });
+    expect(row.minHeight).toBeGreaterThanOrEqual(44);
+    // Title, tabs and the first control share the first screen's upper half.
+    expect((await page.locator('.page-header').boundingBox())!.height).toBeLessThan(190);
   }
 
   // Keyboard focus remains clearly visible with ring above the underline.
@@ -549,39 +523,13 @@ test('mobile settings section tabs use a 2-column underline grid for 3, 4, and 5
   });
   expect(focusStyle.outlineStyle).toBe('solid');
   expect(focusStyle.outlineWidth).toBe('2px');
-  expect(focusStyle.outlineOffset).toBe('3px');
+  // Inside the tab: the row clips what sticks out of it.
+  expect(focusStyle.outlineOffset).toBe('-3px');
   expect(focusStyle.zIndex).toBe('5');
   const outDir = process.env.RUNNOTE_SETTINGS_SCREENSHOTS;
   if (outDir) {
     await page.screenshot({ path: join(outDir, 'mobile-focus-390-light.png'), animations: 'disabled' });
   }
-
-  // Long Chinese labels wrap cleanly without overflow, and 4 visible links form a balanced 2x2 grid.
-  await page.setViewportSize({ width: 320, height: 844 });
-  await page.locator('.underline-tabs.settings-tabs-sections').evaluate((el) => {
-    const links = el.querySelectorAll(':scope > a');
-    links[0].textContent = '账户资料与安全总览设置';
-    links[4]?.remove();
-  });
-  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  const fourLinkMetrics = await page.locator('.underline-tabs.settings-tabs-sections').evaluate((el) => {
-    const links = [...el.querySelectorAll(':scope > a')].map((link) => {
-      const rect = link.getBoundingClientRect();
-      return { top: Math.round(rect.top), width: rect.width, height: rect.height };
-    });
-    return {
-      scrollWidth: el.scrollWidth,
-      clientWidth: el.clientWidth,
-      docOverflow: document.documentElement.scrollWidth > window.innerWidth,
-      links,
-    };
-  });
-  expect(fourLinkMetrics.scrollWidth).toBeLessThanOrEqual(fourLinkMetrics.clientWidth);
-  expect(fourLinkMetrics.docOverflow).toBe(false);
-  expect(fourLinkMetrics.links).toHaveLength(4);
-  expect(new Set(fourLinkMetrics.links.map((link) => link.top)).size).toBe(2);
-  expect(Math.abs(fourLinkMetrics.links[3].width - fourLinkMetrics.links[0].width)).toBeLessThan(2);
-  for (const link of fourLinkMetrics.links) expect(link.height).toBeGreaterThanOrEqual(44);
 
   // Other underline/segmented switches remain single-row on mobile.
   await page.setViewportSize({ width: 390, height: 844 });
@@ -615,7 +563,7 @@ test('mobile settings section tabs use a 2-column underline grid for 3, 4, and 5
     expect(desktopMetrics.marginStart).toBeGreaterThan(0);
   }
 
-  // Non-admin member with 3 visible links renders 2 + 1 with the 3rd item spanning both columns.
+  // A member's three sections fit the row without scrolling.
   const memberUsername = `ui_mobile_tabs_${Date.now().toString(36)}`;
   const memberEmail = `${memberUsername}@example.com`;
   const memberPassword = 'Synthetic-member-password-2026';
@@ -657,8 +605,7 @@ test('mobile settings section tabs use a 2-column underline grid for 3, 4, and 5
     expect(memberMetrics.links).toHaveLength(3);
     expect(memberMetrics.scrollWidth).toBeLessThanOrEqual(memberMetrics.clientWidth);
     expect(memberMetrics.docOverflow).toBe(false);
-    expect(new Set(memberMetrics.links.map((link) => link.top)).size).toBe(2);
-    expect(memberMetrics.links[2].width).toBeGreaterThan(memberMetrics.links[0].width * 1.5);
+    expect(new Set(memberMetrics.links.map((link) => link.top)).size).toBe(1);
     for (const link of memberMetrics.links) expect(link.height).toBeGreaterThanOrEqual(44);
     if (outDir) {
       await member.screenshot({ path: join(outDir, 'member-3tabs-390-light.png'), animations: 'disabled' });

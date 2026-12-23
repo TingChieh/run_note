@@ -257,8 +257,12 @@ test('/privacy Receipt-first 纸面结构、票头、撕裂线、印章、对比
   await expect(receipt.locator('.perforated-divider.is-notched')).toHaveCount(1);
   await expect(page.getByTestId('privacy-colophon')).toBeVisible();
   await expect(receipt.locator('.receipt-stamp')).toHaveCount(2);
-  await expect(receipt.locator('.receipt-stamp').nth(0)).toHaveText('生效日期：2026-11-28');
+  await expect(receipt.locator('.receipt-stamp').nth(0)).toHaveText('生效日期：2026-12-24');
   await expect(receipt.locator('.receipt-stamp').nth(1)).toHaveText('邮件核验处理');
+  // The assistant reads wellbeing and daily health after consent, so the policy must not deny it.
+  await expect(receipt).toContainText('备注、剂量与服用时间不会发送');
+  await expect(receipt).toContainText('撤回后不再发送');
+  await expect(receipt).not.toContainText('永不进入');
 
   for (const [width, height] of VIEWPORTS) {
     for (const theme of ['light', 'dark'] as const) {
@@ -501,8 +505,8 @@ test('/privacy 标题层级、页内锚点、返回链接、链接目标、键�
   await capture(page, 'state-privacy-forced-colors-1440');
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce', forcedColors: 'none' });
 
-  // 7. Colophon back link returns to /
-  const backLink = page.getByTestId('privacy-colophon').getByRole('link', { name: '← 返回展示页面', exact: true });
+  // 7. The header's back link returns to /
+  const backLink = page.locator('.page-header').getByRole('link', { name: '返回展示页面', exact: true });
   await expect(backLink).toHaveAttribute('href', '/');
   await backLink.click();
   await expect(page).toHaveURL(/\/$/);

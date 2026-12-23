@@ -1164,13 +1164,6 @@
   .import-options {
     margin-top: var(--space-3);
   }
-  summary {
-    width: fit-content;
-    color: var(--primary);
-    font-size: var(--text-small);
-    font-weight: var(--weight-semibold);
-    cursor: pointer;
-  }
   .import-warnings {
     margin-top: var(--space-4);
   }
@@ -1179,20 +1172,20 @@
   }
   .import-chevron {
     flex: none;
-    transition: transform 320ms var(--ease-out, cubic-bezier(0.2, 0.8, 0.2, 1));
+    transition: transform var(--motion-fold);
   }
   .import-toggle[aria-expanded='true'] .import-chevron {
     transform: rotate(180deg);
   }
-  /* The import area opens and closes by height: the grid row goes 0fr <-> 1fr, so the list below slides with it. Closed it is also invisible and inert, so nothing in it can be focused. */
+  /* The import area opens and closes by height: the grid row goes 0fr <-> 1fr, so the list below slides with it. Closed it is also invisible and inert, so nothing in it can be focused. It is taller than other folds and pops at --motion-fold's 320ms, so it keeps its own 420ms. */
   .import-fold {
     display: grid;
     grid-template-rows: 0fr;
     visibility: hidden;
     opacity: 0;
     transition:
-      grid-template-rows 420ms cubic-bezier(0.4, 0, 0.2, 1),
-      opacity 260ms ease-in,
+      grid-template-rows 420ms var(--ease-standard),
+      opacity var(--motion-reveal),
       visibility 0s linear 420ms;
   }
   .import-fold.open {
@@ -1200,8 +1193,8 @@
     visibility: visible;
     opacity: 1;
     transition:
-      grid-template-rows 420ms cubic-bezier(0.2, 0.8, 0.2, 1),
-      opacity 320ms ease-out 60ms,
+      grid-template-rows 420ms var(--ease-standard),
+      opacity var(--motion-reveal),
       visibility 0s;
   }
   .import-fold-inner {

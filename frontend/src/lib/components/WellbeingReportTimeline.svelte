@@ -421,7 +421,7 @@
     </div>
   </div>
   <details class="data-table">
-    <summary>查看这张图的逐日数据表</summary>
+    <summary>查看逐日数据</summary>
     <div class="table-scroll">
       <table>
         <caption class="sr-only">范围内每一天的状态、服药和副作用条数</caption>
@@ -1063,11 +1063,6 @@
   }
   .data-table {
     font-size: var(--text-small);
-  }
-  .data-table summary {
-    cursor: pointer;
-    color: var(--primary);
-    font-weight: var(--weight-medium);
   }
   .table-scroll {
     position: relative;

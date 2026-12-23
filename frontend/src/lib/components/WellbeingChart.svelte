@@ -93,7 +93,7 @@
     data-ready={mounted ? 'true' : 'false'}
   ></div>
   <details class="data-table">
-    <summary>查看{meta.title}数据表</summary>
+    <summary>查看{meta.title}数据</summary>
     <div class="table-scroll">
       <table>
         <caption class="sr-only">{meta.title}逐日数据，{meta.direction}</caption>
@@ -163,11 +163,6 @@
   .data-table {
     margin-top: var(--space-4);
     font-size: var(--text-small);
-  }
-  .data-table summary {
-    cursor: pointer;
-    color: var(--primary);
-    font-weight: var(--weight-medium);
   }
   .table-scroll {
     position: relative;

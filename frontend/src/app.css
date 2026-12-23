@@ -150,8 +150,8 @@
   --safe-right: max(env(safe-area-inset-right, 0px), var(--safe-area-inset-right, 0px));
   --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px));
   --safe-left: max(env(safe-area-inset-left, 0px), var(--safe-area-inset-left, 0px));
-  --mobile-tabbar-height: 4rem;
-  /* What fixed chrome covers along the bottom edge. Sticky bottom bars (SaveBar) sit above it; the phone tab bar raises it, already including --safe-bottom. */
+  --mobile-bar-height: 3.875rem;
+  /* What system chrome covers along the bottom edge. Sticky bottom bars (SaveBar, the AI composer) sit above it. */
   --bottom-chrome: var(--safe-bottom);
   --font-body: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   --font-mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
@@ -210,10 +210,15 @@
   --motion-popover-enter-ease: cubic-bezier(0.2, 1.22, 0.32, 1);
   --motion-popover-exit-duration: 220ms;
   --motion-popover-exit-ease: cubic-bezier(0.4, 0, 0.7, 1);
-  --motion-page-enter: 420ms cubic-bezier(0.22, 0.61, 0.36, 1);
-  --motion-enter: 320ms cubic-bezier(0.22, 0.61, 0.36, 1);
+  /* Movement decelerates on --ease-standard; --ease-spring overshoots and is only for a small control confirming a choice. */
+  --ease-standard: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --motion-page-enter: 320ms var(--ease-standard);
+  --motion-enter: 320ms var(--ease-standard);
+  --motion-fold: 320ms var(--ease-standard);
+  --motion-draw: 720ms var(--ease-standard);
   --motion-stagger: 45ms;
-  --motion-hover: 200ms cubic-bezier(0.22, 0.61, 0.36, 1);
+  --motion-hover: 200ms var(--ease-standard);
   --z-navigation-progress: 40;
   --z-dev-tools: 50;
   --z-skip-link: 100;
@@ -321,8 +326,19 @@
       color: var(--primary);
     }
   }
-  button:not(:disabled),
-  summary {
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+  /* Every disclosure looks the same: native marker, one colour and weight, a full-height tap target. MapLibre's attribution toggle is a summary too and keeps its own look. */
+  summary:not(.maplibregl-ctrl-attrib-button) {
+    display: list-item;
+    width: fit-content;
+    min-height: 2.75rem;
+    padding-block: var(--space-3);
+    color: var(--primary);
+    font-size: var(--text-small);
+    font-weight: var(--weight-semibold);
+    line-height: var(--line-height-heading);
     cursor: pointer;
   }
   button:disabled,
@@ -458,11 +474,6 @@
   }
   .desktop-brand {
     margin: 0;
-  }
-  .nav-caption {
-    margin: 0;
-    color: var(--muted-foreground);
-    font-size: var(--text-caption);
   }
   .app-sidebar nav {
     display: grid;
@@ -619,6 +630,7 @@
   }
   @keyframes page-enter-up {
     from {
+      opacity: 0;
       transform: translate3d(0, 1.5rem, 0);
     }
     to {
@@ -627,6 +639,7 @@
   }
   @keyframes page-enter-down {
     from {
+      opacity: 0;
       transform: translate3d(0, -1.5rem, 0);
     }
     to {
@@ -636,6 +649,7 @@
   @media (min-width: 800px) {
     @keyframes page-enter-up {
       from {
+        opacity: 0;
         transform: translate3d(1.5rem, 0, 0);
       }
       to {
@@ -644,6 +658,7 @@
     }
     @keyframes page-enter-down {
       from {
+        opacity: 0;
         transform: translate3d(-1.5rem, 0, 0);
       }
       to {
@@ -703,21 +718,6 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-4);
-  }
-  /* Phones, signed out: no top bar and no 我的 tab, so appearance and sign-in live at the end of every page. */
-  .app-footer-controls {
-    display: none;
-  }
-  @media (max-width: 799px) {
-    .app-footer-controls {
-      display: flex;
-      flex-basis: 100%;
-      align-items: center;
-      justify-content: space-between;
-      gap: var(--space-3);
-      padding-bottom: var(--space-3);
-      border-bottom: 1px solid var(--border);
-    }
   }
   .app-footer-link {
     display: inline-flex;
@@ -1021,6 +1021,7 @@
   @media (prefers-reduced-transparency: reduce) {
     dialog[open],
     dialog[open]::backdrop,
+    .app-sidebar.nav-open,
     :is(.rn-glass-menu, .date-popover):popover-open {
       opacity: 1 !important;
       animation: none !important;
@@ -1031,19 +1032,139 @@
     }
   }
   @media (max-width: 799px) {
-    /* Phones have no top bar: the bottom tab bar navigates and the page header is the first thing on screen.
-       The header keeps only the hidden desktop list, so it takes no space and nothing sits over the content. */
-    .app-shell > header {
-      position: static;
-      padding: 0;
+    .mobile-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-4);
+      height: var(--mobile-bar-height);
+      padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-pill);
+      background: var(--surface);
+      transition:
+        background-color var(--transition-control),
+        border-color var(--transition-control),
+        box-shadow var(--transition-control);
+      /* Keeps the bar's buttons above the absolute-positioned menu. */
+      position: relative;
+      z-index: 1;
     }
-    /* The bottom tab bar (MobileTabBar) is the phone navigation; the desktop list stays in the DOM but hidden. */
+    .mobile-bar .brand {
+      min-height: 2.75rem;
+      min-width: 0;
+    }
+    .mobile-bar .brand-mark {
+      flex: none;
+    }
+    .mobile-bar .brand-name {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      /* The clipping box must hold descenders; .brand sets a solid line height. */
+      line-height: var(--line-height-heading);
+    }
+    .mobile-bar .nav-toggle {
+      flex: none;
+      white-space: nowrap;
+    }
+    /* The whole header (bar + menu) sticks to the top and slides away while scrolling down; the menu hangs below the bar as an overlay instead of pushing the page down. */
+    /* The hidden position is 2.5rem beyond the header so the floating bar's shadow (offset .5rem, blur 1.5rem) is off screen before visibility cuts. */
+    /* Only transform animates: an opacity (or filter) on this header would make it a backdrop root and the glass on the bar would stop seeing the page behind it mid-animation. */
+    /* Like the desktop bar the phone bar floats clear of the edges; the header's own gutters let taps through to the page. */
+    .app-shell > header:has(.mobile-bar) {
+      position: sticky;
+      top: 0;
+      z-index: var(--z-top-navigation);
+      padding: calc(var(--space-2) + var(--safe-top)) var(--space-3) 0;
+      pointer-events: none;
+      transition:
+        transform var(--motion-enter),
+        visibility 0s;
+    }
+    .app-shell > header > * {
+      pointer-events: auto;
+    }
+    .app-shell > header:has(.mobile-bar[data-hidden]) {
+      transform: translateY(calc(-100% - 2.5rem));
+      visibility: hidden;
+      transition:
+        transform var(--motion-enter),
+        visibility 0s linear 320ms;
+    }
     .app-sidebar {
+      display: none;
+      position: absolute;
+      inset: calc(100% + var(--space-2)) var(--space-3) auto;
+      width: auto;
+      max-height: calc(100dvh - var(--mobile-bar-height) - var(--space-8) - var(--safe-top) - var(--safe-bottom));
+      overflow-x: hidden;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      gap: var(--space-3);
+      padding: var(--space-3);
+      box-shadow: 0 16px 28px color-mix(in srgb, var(--foreground) 12%, transparent);
+      opacity: 0;
+      transform: translateY(calc(-1 * var(--space-3))) scale(0.96);
+      transform-origin: top right;
+      transition:
+        opacity var(--motion-reveal),
+        transform var(--motion-popover-exit-duration) var(--motion-popover-exit-ease),
+        display var(--motion-popover-exit-duration) allow-discrete;
+    }
+    .app-sidebar.nav-open {
+      display: flex;
+      opacity: 1;
+      transform: none;
+      transition:
+        opacity var(--motion-reveal),
+        transform var(--motion-popover-enter-duration) var(--motion-popover-enter-ease),
+        display var(--motion-popover-enter-duration) allow-discrete;
+    }
+    @starting-style {
+      .app-sidebar.nav-open {
+        opacity: 0;
+        transform: translateY(calc(-1 * var(--space-3))) scale(0.96);
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .app-shell > header:has(.mobile-bar),
+      .app-sidebar,
+      .app-sidebar.nav-open {
+        transition: none;
+      }
+      .app-sidebar {
+        transform: none;
+      }
+    }
+    /* A solid fill, not the translucent glass button: this is the menu's one primary action. */
+    .app-sidebar .mobile-record {
+      display: flex;
+      flex: none;
+      align-items: center;
+      justify-content: center;
+      gap: var(--space-2);
+      min-height: 3rem;
+      border-radius: var(--radius-pill);
+      background: var(--primary);
+      color: var(--primary-foreground);
+      font-weight: var(--weight-semibold);
+    }
+    .app-sidebar .nav-account {
+      margin-top: 0;
+      padding: var(--space-3) 0 0;
+    }
+    /* The brand and theme switch are in the bar, the goal is on the data summary; the menu shows the inline account block instead of the avatar menu. */
+    .app-sidebar :is(.sidebar-brand, .appearance-row, .goal-container, .account-menu-host, .account-avatar-slot, .account-login) {
       display: none;
     }
     .app-shell .content-column {
       margin-left: 0;
       min-height: 100dvh;
+    }
+    .app-shell[data-mobile-bar] .content-column {
+      min-height: calc(100dvh - var(--mobile-bar-height) - var(--space-2) - var(--safe-top));
     }
     .app-shell .navigation-progress {
       left: 0;
@@ -1052,15 +1173,28 @@
       padding-block: var(--space-8);
     }
   }
+  @media (min-width: 800px) {
+    .mobile-bar,
+    .app-sidebar .mobile-record {
+      display: none;
+    }
+  }
   @media (max-width: 639px) {
     .public-shell > header {
       position: sticky;
       top: 0;
       z-index: var(--z-top-navigation);
-      padding: calc(var(--top-navigation-offset) + var(--safe-top)) var(--space-3) 0;
+      padding: calc(var(--space-2) + var(--safe-top)) var(--space-3) 0;
       border: 0;
       background: transparent;
       pointer-events: none;
+    }
+    /* Same bar and first line as the signed-in pages. */
+    .sport-theme.public-shell .page-content {
+      padding-top: var(--space-4);
+    }
+    .auth-content {
+      justify-content: flex-start;
     }
     .public-shell > header > * {
       pointer-events: auto;
@@ -1133,18 +1267,19 @@
     }
   }
   @media (max-width: 479px) {
+    .mobile-bar .nav-toggle,
     .public-header .nav-toggle {
       width: 2.75rem;
       padding: var(--space-2);
     }
+    .mobile-bar .nav-toggle > span:not(.rn-glass-surface),
     .public-header .nav-toggle > span:not(.rn-glass-surface) {
       display: none;
     }
   }
 }
 
-/* Phone and tablet shell (<800px), item 49 方案 B: a floating bottom tab bar 今天 | 记录 | 开跑 | 探索 | 我的,
-   the 探索 section switcher and the 我的 extras. Desktop keeps the top bar and none of these show. */
+/* Shell safe areas: page content, focus and anchors stay clear of notches, the gesture bar and the phone top bar. */
 @layer components {
   .app-shell,
   .public-shell {
@@ -1157,211 +1292,12 @@
   html:has(.app-shell, .public-shell) {
     scroll-padding-bottom: var(--safe-bottom);
   }
-  .mobile-tabbar,
-  .settings-tabs.explore-tabs,
-  .mobile-account,
-  .mobile-account-slot {
-    display: none;
-  }
   @media (max-width: 799px) {
-    .app-shell[data-tabbar] {
-      --bottom-chrome: calc(var(--mobile-tabbar-height) + var(--space-2) + var(--safe-bottom));
-    }
-    /* Tab focus and scrollIntoView stop above the gesture bar (and above the fixed tab bar when shown, the desktop bar's
-       scroll-padding-top counterpart). --bottom-chrome lives on .app-shell, so the root repeats its sum, plus a gap for the focus ring. */
     html:has(.app-shell, .public-shell) {
       scroll-padding-bottom: calc(var(--space-2) + var(--safe-bottom));
     }
-    html:has(.app-shell[data-tabbar]) {
-      scroll-padding-bottom: calc(var(--mobile-tabbar-height) + var(--space-2) * 2 + var(--safe-bottom));
-    }
-    .mobile-tabbar {
-      position: fixed;
-      z-index: var(--z-top-navigation);
-      inset: auto calc(var(--space-3) + var(--safe-right)) calc(var(--space-2) + var(--safe-bottom))
-        calc(var(--space-3) + var(--safe-left));
-      display: flex;
-      align-items: center;
-      gap: var(--space-1);
-      max-width: 34rem;
-      height: var(--mobile-tabbar-height);
-      margin-inline: auto;
-      padding: var(--space-1) var(--space-2);
-      border: 1px solid var(--glass-edge);
-      border-radius: var(--radius-pill);
-      /* A denser tint than the top bars: charts and lists scroll under it and its labels must stay readable. */
-      background: color-mix(
-        in srgb,
-        var(--glass-fill-base, var(--surface)) calc((0.3 + var(--glass-opacity, 0.12) * 0.75) * 100%),
-        transparent
-      );
-      box-shadow:
-        inset 0 1px var(--glass-sheen),
-        0 0.5rem 1.5rem var(--glass-shadow);
-      color: var(--foreground);
-    }
-    .mobile-tabbar.rn-frosted-glass {
-      -webkit-backdrop-filter: blur(14px) saturate(1.5);
-      backdrop-filter: blur(14px) saturate(1.5);
-      background: color-mix(in srgb, var(--surface) calc((0.5 + var(--glass-opacity, 0.12) * 0.8) * 100%), transparent);
-    }
-    /* A focused text field brings up the keyboard; the bar would ride on top of it and cover the field. */
-    .app-shell:has(
-        :is(
-          input:not(
-            [type='checkbox'],
-            [type='radio'],
-            [type='range'],
-            [type='button'],
-            [type='submit'],
-            [type='reset'],
-            [type='file'],
-            [type='color']
-          ),
-          textarea,
-          [contenteditable='true']
-        ):focus
-      )
-      .mobile-tabbar {
-      display: none;
-    }
-    .mobile-tab,
-    .mobile-tab-record {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 0.125rem;
-      border-radius: var(--radius-pill);
-      font-size: var(--text-caption);
-      font-weight: var(--weight-semibold);
-      line-height: var(--line-height-solid);
-      text-decoration: none;
-      transition:
-        color var(--transition-control),
-        background-color var(--transition-control),
-        transform 120ms ease-out;
-    }
-    .mobile-tab {
-      flex: 1 1 0;
-      min-width: 2.75rem;
-      min-height: 3rem;
-      color: var(--foreground);
-    }
-    .mobile-tab[aria-current] {
-      color: var(--sport-nav-active-ink);
-      background: var(--sport-nav-active);
-    }
-    .mobile-tab-record {
-      flex: 0 0 3.75rem;
-      height: 3.25rem;
-      background: var(--primary);
-      color: var(--primary-foreground);
-      box-shadow: 0 0.375rem 1rem color-mix(in srgb, var(--primary) 30%, transparent);
-    }
-    .mobile-tab:active,
-    .mobile-tab-record:active {
-      transform: scale(0.95);
-    }
-    @media (hover: hover) {
-      .mobile-tab:not([aria-current]):hover {
-        background: var(--sport-nav-hover);
-      }
-      .mobile-tab-record:hover {
-        background: var(--primary-hover);
-        color: var(--primary-foreground);
-      }
-    }
-    .mobile-tabbar :focus-visible {
-      outline-offset: 2px;
-    }
-    @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
-      .mobile-tabbar,
-      .mobile-tabbar.rn-frosted-glass {
-        background: var(--surface);
-        border-color: var(--border);
-        box-shadow: none;
-        -webkit-backdrop-filter: none;
-        backdrop-filter: none;
-      }
-    }
-    @media (prefers-reduced-motion: reduce) {
-      .mobile-tab:active,
-      .mobile-tab-record:active {
-        transform: none;
-      }
-    }
-    .explore-tabs.settings-tabs {
-      display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      width: 100%;
-      margin: 0 0 var(--space-4);
-      /* Keep the base clip: right after a resize the liquid lens copies still have the old width and would widen the page. */
-      overflow-x: clip;
-      overflow-clip-margin: var(--space-2);
-      background: var(--segment-track);
-    }
-    .explore-tabs.settings-tabs > a {
-      min-width: 0;
-      min-height: 2.75rem;
-      justify-content: center;
-      padding-inline: var(--space-1);
-      white-space: nowrap;
-    }
-    .explore-tabs.settings-tabs > a[aria-current='page'] {
-      background: var(--segment-lens);
-      color: var(--segment-lens-ink);
-    }
-    .mobile-account-slot {
-      display: block;
-    }
-    .mobile-account {
-      display: grid;
-      gap: var(--space-3);
-      margin-top: var(--space-6);
-    }
-    .mobile-account-slot > .mobile-account {
-      margin-top: 0;
-    }
-    .mobile-account-title {
-      font-size: var(--text-card);
-      font-weight: var(--weight-semibold);
-    }
-    .mobile-account-list {
-      display: grid;
-      margin: 0;
-      padding: 0;
-      list-style: none;
-    }
-    .mobile-account-list li + li {
-      border-top: 1px solid var(--border);
-    }
-    .mobile-account-list a {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: var(--space-3);
-      min-height: 3rem;
-      color: var(--foreground);
-      font-weight: var(--weight-medium);
-    }
-    .mobile-account-list svg {
-      flex: none;
-      color: var(--muted-foreground);
-    }
-    .mobile-account-appearance {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: var(--space-3);
-      min-height: 3rem;
-      border-top: 1px solid var(--border);
-      color: var(--foreground);
-      font-weight: var(--weight-medium);
-    }
-    .mobile-account-logout {
-      width: 100%;
-      min-height: 3rem;
+    html:has(.app-shell[data-mobile-bar]) {
+      scroll-padding-top: calc(var(--mobile-bar-height) + var(--space-2) * 2 + var(--safe-top));
     }
   }
 }
@@ -1561,7 +1497,6 @@
     color: var(--brand-foreground);
     background: var(--sport-brand);
   }
-  .sport-theme .nav-caption,
   .sport-theme .account-email {
     color: var(--foreground);
   }
@@ -1675,14 +1610,68 @@
   .sport-theme .share-card {
     border-radius: var(--radius-card);
   }
-  /* Phones: the page starts right below the top safe area (no top bar above it). */
+  .sport-theme .mobile-bar,
+  .sport-theme .mobile-bar .brand {
+    color: var(--foreground);
+  }
+  .sport-theme .mobile-bar .brand-mark {
+    color: var(--brand-foreground);
+    background: var(--sport-brand);
+  }
+  .sport-theme .mobile-bar :focus-visible {
+    outline-color: var(--ring);
+  }
   @media (max-width: 799px) {
     .sport-theme.app-shell .page-content {
+      padding-top: var(--space-4);
+    }
+    /* The live recorder has no bar, so the page itself clears the notch. */
+    .sport-theme.app-shell:not([data-mobile-bar]) .page-content {
       padding-top: calc(var(--safe-top) + var(--space-4));
+    }
+    /* Phone bar and menu: the same floating look as the desktop bar. The menu is a rounded card; the bar turns into glass once the page has scrolled under it (data-floating). */
+    .sport-theme.app-shell .app-sidebar {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-card);
+    }
+    .sport-theme.app-shell .app-sidebar .nav-link {
+      height: 3rem;
+      min-height: 3rem;
+    }
+    .sport-theme.app-shell .mobile-bar:not([data-floating]) {
+      -webkit-backdrop-filter: none !important;
+      backdrop-filter: none !important;
+    }
+    /* A denser tint than the desktop bar: charts and lists scroll under it and its labels must stay readable. */
+    .sport-theme.app-shell .mobile-bar[data-floating] {
+      border-color: var(--glass-edge);
+      background: color-mix(
+        in srgb,
+        var(--glass-fill-base, var(--surface)) calc((0.3 + var(--glass-opacity, 0.12) * 0.75) * 100%),
+        transparent
+      );
+      box-shadow:
+        inset 0 1px var(--glass-sheen),
+        0 0.5rem 1.5rem var(--glass-shadow);
+    }
+    .sport-theme.app-shell .mobile-bar[data-floating].rn-frosted-glass {
+      -webkit-backdrop-filter: blur(14px) saturate(1.5);
+      backdrop-filter: blur(14px) saturate(1.5);
+      background: color-mix(in srgb, var(--surface) calc((0.5 + var(--glass-opacity, 0.12) * 0.8) * 100%), transparent);
+    }
+    @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+      .sport-theme.app-shell .mobile-bar[data-floating],
+      .sport-theme.app-shell .mobile-bar[data-floating].rn-frosted-glass {
+        background: var(--surface);
+        border-color: var(--border);
+        box-shadow: none;
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+      }
     }
   }
 
-  /* Desktop top navigation: the same <aside> becomes a floating glass bar. Below 800px there is no top bar (the bottom tab bar navigates). 800px is the shell breakpoint: keep it in sync with the other @media (min-width: 800px) blocks here, liquid-glass-controls.css, enhanceNavigation in liquid-glass-indicator.ts and the matchMedia in AppNavigation.svelte. */
+  /* Desktop top navigation: the same <aside> becomes a floating glass bar. Below 800px the phone bar and its menu take over. 800px is the shell breakpoint: keep it in sync with the other @media (min-width: 800px) blocks here, liquid-glass-controls.css, enhanceNavigation in liquid-glass-indicator.ts and the matchMedia in AppNavigation.svelte. */
   @media (min-width: 800px) {
     .sport-theme.app-shell .app-sidebar {
       inset: calc(var(--top-navigation-offset) + var(--safe-top)) calc(var(--top-navigation-offset) + var(--safe-right))
@@ -1755,9 +1744,6 @@
     .sport-theme.app-shell .sidebar-brand {
       margin: 0 var(--space-4) 0 0;
       flex-shrink: 0;
-    }
-    .sport-theme.app-shell .nav-caption {
-      display: none;
     }
     .sport-theme.app-shell .app-sidebar nav {
       display: flex;
@@ -1920,6 +1906,10 @@
   @media (max-width: 639px) {
     .sport-theme .page-actions {
       width: 100%;
+    }
+    /* A single button fits beside the title; the header wraps it below when it does not. */
+    .sport-theme .page-actions:has(> :is(.button-primary, .button-secondary):only-child) {
+      width: auto;
     }
   }
 }
@@ -2173,11 +2163,27 @@
     font-size: var(--text-small);
     color: var(--muted-foreground);
   }
-  .block-details summary {
-    cursor: pointer;
-  }
   .block-details p {
     margin-top: var(--space-2);
+  }
+  /* The one way pages point at the 数据说明 page (GuideLink.svelte). */
+  .guide-link {
+    display: inline-flex;
+    align-items: center;
+    justify-self: start;
+    gap: var(--space-1);
+    width: fit-content;
+    min-height: 2.75rem;
+    color: var(--muted-foreground);
+    font-size: var(--text-small);
+    font-weight: var(--weight-medium);
+  }
+  @media (hover: hover) {
+    .guide-link:hover {
+      color: var(--primary);
+      text-decoration: underline;
+      text-underline-offset: 0.2em;
+    }
   }
   .status-badge {
     justify-self: start;
@@ -3084,8 +3090,8 @@
     color: var(--foreground);
   }
   .sport-theme.app-shell:has([data-recording-done]),
-  .sport-theme.app-shell:has(:is(.receipt-dashboard, .receipt-activities, .receipt-detail, .receipt-footprints, .receipt-exploration, .receipt-records, .receipt-recap, .receipt-story, .receipt-settings, .receipt-routes, .receipt-route-detail, .receipt-record, .receipt-together, .receipt-ai, .receipt-wellbeing, .receipt-admin, .receipt-privacy)),
-  .sport-theme.public-shell:has(:is(.receipt-dashboard, .receipt-activities, .receipt-detail, .receipt-footprints, .receipt-exploration, .receipt-records, .receipt-recap, .receipt-story, .receipt-settings, .receipt-routes, .receipt-route-detail, .receipt-record, .receipt-together, .receipt-ai, .receipt-wellbeing, .receipt-admin, .receipt-privacy)) {
+  .sport-theme.app-shell:has(:is(.receipt-dashboard, .receipt-activities, .receipt-detail, .receipt-footprints, .receipt-exploration, .receipt-records, .receipt-recap, .receipt-story, .receipt-settings, .receipt-routes, .receipt-route-detail, .receipt-record, .receipt-together, .receipt-ai, .receipt-wellbeing, .receipt-admin, .receipt-privacy, .receipt-guide)),
+  .sport-theme.public-shell:has(:is(.receipt-dashboard, .receipt-activities, .receipt-detail, .receipt-footprints, .receipt-exploration, .receipt-records, .receipt-recap, .receipt-story, .receipt-settings, .receipt-routes, .receipt-route-detail, .receipt-record, .receipt-together, .receipt-ai, .receipt-wellbeing, .receipt-admin, .receipt-privacy, .receipt-guide)) {
     background: var(--desk);
   }
   /* Mobile outdoor recording & post-run receipt shell surfaces (brand.md §6.9, §8). */
@@ -3112,7 +3118,7 @@
     }
   }
   /* Receipt-first sheet ticket cap: high-saturation brand yellow (light) / deep carbon (dark), flush at sheet top. */
-  .sport-theme :is(.receipt-dashboard .page-header, .receipt-activities .page-header, .receipt-footprints .page-header, .receipt-exploration .page-header, .receipt-records .page-header, .receipt-settings .page-header, .receipt-routes .page-header, .receipt-route-detail .page-header, .receipt-record .page-header, .receipt-together .page-header, .receipt-ai .page-header, .receipt-wellbeing .page-header, .receipt-admin .page-header, .receipt-privacy .page-header, .receipt-detail .receipt-header.detail-cap, .receipt-recap .receipt-header.recap-cap, .receipt-story .receipt-header.story-cap) {
+  .sport-theme :is(.receipt-dashboard .page-header, .receipt-activities .page-header, .receipt-footprints .page-header, .receipt-exploration .page-header, .receipt-records .page-header, .receipt-settings .page-header, .receipt-routes .page-header, .receipt-route-detail .page-header, .receipt-record .page-header, .receipt-together .page-header, .receipt-ai .page-header, .receipt-wellbeing .page-header, .receipt-admin .page-header, .receipt-privacy .page-header, .receipt-guide .page-header, .receipt-detail .receipt-header.detail-cap, .receipt-recap .receipt-header.recap-cap, .receipt-story .receipt-header.story-cap) {
     margin: 0;
     padding: clamp(0.875rem, 1.6vw, 1.25rem) var(--receipt-sheet-pad, clamp(1rem, 2.8vw, 2.5rem));
     border-bottom: 1px solid var(--receipt-cap-border);
@@ -3120,10 +3126,10 @@
     background: var(--receipt-cap-bg);
     color: var(--receipt-cap-ink);
   }
-  .sport-theme :is(.receipt-dashboard, .receipt-activities, .receipt-footprints, .receipt-exploration, .receipt-records, .receipt-settings, .receipt-routes, .receipt-route-detail, .receipt-record, .receipt-together, .receipt-ai, .receipt-wellbeing, .receipt-admin, .receipt-privacy) .page-header > div:first-child {
+  .sport-theme :is(.receipt-dashboard, .receipt-activities, .receipt-footprints, .receipt-exploration, .receipt-records, .receipt-settings, .receipt-routes, .receipt-route-detail, .receipt-record, .receipt-together, .receipt-ai, .receipt-wellbeing, .receipt-admin, .receipt-privacy, .receipt-guide) .page-header > div:first-child {
     flex: 1 1 8.5rem;
   }
-  .sport-theme :is(.receipt-dashboard, .receipt-activities, .receipt-footprints, .receipt-exploration, .receipt-records, .receipt-settings, .receipt-routes, .receipt-route-detail, .receipt-record, .receipt-together, .receipt-ai, .receipt-wellbeing, .receipt-admin, .receipt-privacy) .page-header :is(.page-meta, .page-description) {
+  .sport-theme :is(.receipt-dashboard, .receipt-activities, .receipt-footprints, .receipt-exploration, .receipt-records, .receipt-settings, .receipt-routes, .receipt-route-detail, .receipt-record, .receipt-together, .receipt-ai, .receipt-wellbeing, .receipt-admin, .receipt-privacy, .receipt-guide) .page-header :is(.page-meta, .page-description) {
     color: var(--receipt-cap-muted);
   }
   .sport-theme .receipt-settings .page-header {
@@ -3144,16 +3150,16 @@
   .sport-theme .receipt-settings .rn-switch {
     --switch-ground: var(--paper);
   }
-  :is(.receipt-settings, .receipt-admin, .receipt-privacy) .receipt-colophon {
+  :is(.receipt-settings, .receipt-admin, .receipt-privacy, .receipt-guide) .receipt-colophon {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space-3);
     min-width: 0;
   }
-  :is(.receipt-settings, .receipt-admin, .receipt-privacy) .receipt-colophon .colophon-rule {
+  :is(.receipt-settings, .receipt-admin, .receipt-privacy, .receipt-guide) .receipt-colophon .colophon-rule {
     margin-block: 0;
   }
-  :is(.receipt-settings, .receipt-admin, .receipt-privacy) .colophon-meta {
+  :is(.receipt-settings, .receipt-admin, .receipt-privacy, .receipt-guide) .colophon-meta {
     display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
@@ -3165,29 +3171,29 @@
     letter-spacing: var(--tracking-caps);
     font-variant-numeric: tabular-nums;
   }
-  .sport-theme :is(.receipt-dashboard .page-header, .receipt-activities .page-header, .receipt-footprints .page-header, .receipt-exploration .page-header, .receipt-records .page-header, .receipt-settings .page-header, .receipt-routes .page-header, .receipt-route-detail .page-header, .receipt-record .page-header, .receipt-together .page-header, .receipt-ai .page-header, .receipt-wellbeing .page-header, .receipt-admin .page-header, .receipt-privacy .page-header, .receipt-detail .receipt-header.detail-cap, .receipt-recap .receipt-header.recap-cap, .receipt-story .receipt-header.story-cap) .button-secondary:where(:not([data-glass-overlay] *)) {
+  .sport-theme :is(.receipt-dashboard .page-header, .receipt-activities .page-header, .receipt-footprints .page-header, .receipt-exploration .page-header, .receipt-records .page-header, .receipt-settings .page-header, .receipt-routes .page-header, .receipt-route-detail .page-header, .receipt-record .page-header, .receipt-together .page-header, .receipt-ai .page-header, .receipt-wellbeing .page-header, .receipt-admin .page-header, .receipt-privacy .page-header, .receipt-guide .page-header, .receipt-detail .receipt-header.detail-cap, .receipt-recap .receipt-header.recap-cap, .receipt-story .receipt-header.story-cap) .button-secondary:where(:not([data-glass-overlay] *)) {
     border-color: color-mix(in srgb, var(--receipt-cap-ink) 38%, transparent);
     background: color-mix(in srgb, var(--paper) 26%, transparent);
     color: var(--receipt-cap-ink);
   }
-  :where(:root[data-theme='dark']) .sport-theme :is(.receipt-dashboard .page-header, .receipt-activities .page-header, .receipt-footprints .page-header, .receipt-exploration .page-header, .receipt-records .page-header, .receipt-settings .page-header, .receipt-routes .page-header, .receipt-route-detail .page-header, .receipt-record .page-header, .receipt-together .page-header, .receipt-ai .page-header, .receipt-wellbeing .page-header, .receipt-admin .page-header, .receipt-privacy .page-header, .receipt-detail .receipt-header.detail-cap, .receipt-recap .receipt-header.recap-cap, .receipt-story .receipt-header.story-cap) .button-secondary:where(:not([data-glass-overlay] *)) {
+  :where(:root[data-theme='dark']) .sport-theme :is(.receipt-dashboard .page-header, .receipt-activities .page-header, .receipt-footprints .page-header, .receipt-exploration .page-header, .receipt-records .page-header, .receipt-settings .page-header, .receipt-routes .page-header, .receipt-route-detail .page-header, .receipt-record .page-header, .receipt-together .page-header, .receipt-ai .page-header, .receipt-wellbeing .page-header, .receipt-admin .page-header, .receipt-privacy .page-header, .receipt-guide .page-header, .receipt-detail .receipt-header.detail-cap, .receipt-recap .receipt-header.recap-cap, .receipt-story .receipt-header.story-cap) .button-secondary:where(:not([data-glass-overlay] *)) {
     border-color: var(--control-border);
     background: color-mix(in srgb, var(--paper) 55%, transparent);
     color: var(--receipt-cap-ink);
   }
   @media (hover: hover) {
-    .sport-theme :is(.receipt-dashboard .page-header, .receipt-activities .page-header, .receipt-footprints .page-header, .receipt-exploration .page-header, .receipt-records .page-header, .receipt-settings .page-header, .receipt-routes .page-header, .receipt-route-detail .page-header, .receipt-record .page-header, .receipt-together .page-header, .receipt-ai .page-header, .receipt-wellbeing .page-header, .receipt-admin .page-header, .receipt-privacy .page-header, .receipt-detail .receipt-header.detail-cap, .receipt-recap .receipt-header.recap-cap, .receipt-story .receipt-header.story-cap) .button-secondary:where(:not([data-glass-overlay] *)):not(:disabled):hover {
+    .sport-theme :is(.receipt-dashboard .page-header, .receipt-activities .page-header, .receipt-footprints .page-header, .receipt-exploration .page-header, .receipt-records .page-header, .receipt-settings .page-header, .receipt-routes .page-header, .receipt-route-detail .page-header, .receipt-record .page-header, .receipt-together .page-header, .receipt-ai .page-header, .receipt-wellbeing .page-header, .receipt-admin .page-header, .receipt-privacy .page-header, .receipt-guide .page-header, .receipt-detail .receipt-header.detail-cap, .receipt-recap .receipt-header.recap-cap, .receipt-story .receipt-header.story-cap) .button-secondary:where(:not([data-glass-overlay] *)):not(:disabled):hover {
       background: color-mix(in srgb, var(--receipt-cap-ink) 12%, transparent);
       color: var(--receipt-cap-ink);
     }
   }
-  .sport-theme :is(.receipt-dashboard .page-header, .receipt-activities .page-header, .receipt-footprints .page-header, .receipt-exploration .page-header, .receipt-records .page-header, .receipt-settings .page-header, .receipt-routes .page-header, .receipt-route-detail .page-header, .receipt-record .page-header, .receipt-together .page-header, .receipt-ai .page-header, .receipt-wellbeing .page-header, .receipt-admin .page-header, .receipt-privacy .page-header, .receipt-detail .receipt-header.detail-cap, .receipt-recap .receipt-header.recap-cap, .receipt-story .receipt-header.story-cap) .button-secondary:where(:not([data-glass-overlay] *)):is([aria-expanded='true'], [aria-pressed='true']) {
+  .sport-theme :is(.receipt-dashboard .page-header, .receipt-activities .page-header, .receipt-footprints .page-header, .receipt-exploration .page-header, .receipt-records .page-header, .receipt-settings .page-header, .receipt-routes .page-header, .receipt-route-detail .page-header, .receipt-record .page-header, .receipt-together .page-header, .receipt-ai .page-header, .receipt-wellbeing .page-header, .receipt-admin .page-header, .receipt-privacy .page-header, .receipt-guide .page-header, .receipt-detail .receipt-header.detail-cap, .receipt-recap .receipt-header.recap-cap, .receipt-story .receipt-header.story-cap) .button-secondary:where(:not([data-glass-overlay] *)):is([aria-expanded='true'], [aria-pressed='true']) {
     border-color: var(--receipt-cap-ink);
     background: var(--receipt-cap-ink);
     color: var(--receipt-cap-bg);
   }
   @media (hover: hover) {
-    .sport-theme :is(.receipt-dashboard .page-header, .receipt-activities .page-header, .receipt-footprints .page-header, .receipt-exploration .page-header, .receipt-records .page-header, .receipt-settings .page-header, .receipt-routes .page-header, .receipt-route-detail .page-header, .receipt-record .page-header, .receipt-together .page-header, .receipt-ai .page-header, .receipt-wellbeing .page-header, .receipt-admin .page-header, .receipt-privacy .page-header, .receipt-detail .receipt-header.detail-cap, .receipt-recap .receipt-header.recap-cap, .receipt-story .receipt-header.story-cap) .button-secondary:where(:not([data-glass-overlay] *)):is([aria-expanded='true'], [aria-pressed='true']):not(:disabled):hover {
+    .sport-theme :is(.receipt-dashboard .page-header, .receipt-activities .page-header, .receipt-footprints .page-header, .receipt-exploration .page-header, .receipt-records .page-header, .receipt-settings .page-header, .receipt-routes .page-header, .receipt-route-detail .page-header, .receipt-record .page-header, .receipt-together .page-header, .receipt-ai .page-header, .receipt-wellbeing .page-header, .receipt-admin .page-header, .receipt-privacy .page-header, .receipt-guide .page-header, .receipt-detail .receipt-header.detail-cap, .receipt-recap .receipt-header.recap-cap, .receipt-story .receipt-header.story-cap) .button-secondary:where(:not([data-glass-overlay] *)):is([aria-expanded='true'], [aria-pressed='true']):not(:disabled):hover {
       background: color-mix(in srgb, var(--receipt-cap-ink) 88%, var(--receipt-cap-bg));
       color: var(--receipt-cap-bg);
     }
@@ -3201,8 +3207,8 @@
       background: Canvas;
       color: CanvasText;
     }
-    .sport-theme :is(.receipt-dashboard .page-header, .receipt-activities .page-header, .receipt-footprints .page-header, .receipt-exploration .page-header, .receipt-records .page-header, .receipt-settings .page-header, .receipt-routes .page-header, .receipt-route-detail .page-header, .receipt-record .page-header, .receipt-together .page-header, .receipt-ai .page-header, .receipt-wellbeing .page-header, .receipt-admin .page-header, .receipt-privacy .page-header, .receipt-detail .receipt-header.detail-cap, .receipt-recap .receipt-header.recap-cap, .receipt-story .receipt-header.story-cap) .button-secondary:where(:not([data-glass-overlay] *)):is([aria-expanded='true'], [aria-pressed='true']),
-    .sport-theme :is(.receipt-dashboard .page-header, .receipt-activities .page-header, .receipt-footprints .page-header, .receipt-exploration .page-header, .receipt-records .page-header, .receipt-settings .page-header, .receipt-routes .page-header, .receipt-route-detail .page-header, .receipt-record .page-header, .receipt-together .page-header, .receipt-ai .page-header, .receipt-wellbeing .page-header, .receipt-admin .page-header, .receipt-privacy .page-header, .receipt-detail .receipt-header.detail-cap, .receipt-recap .receipt-header.recap-cap, .receipt-story .receipt-header.story-cap) .button-secondary:where(:not([data-glass-overlay] *)):is([aria-expanded='true'], [aria-pressed='true']):not(:disabled):hover {
+    .sport-theme :is(.receipt-dashboard .page-header, .receipt-activities .page-header, .receipt-footprints .page-header, .receipt-exploration .page-header, .receipt-records .page-header, .receipt-settings .page-header, .receipt-routes .page-header, .receipt-route-detail .page-header, .receipt-record .page-header, .receipt-together .page-header, .receipt-ai .page-header, .receipt-wellbeing .page-header, .receipt-admin .page-header, .receipt-privacy .page-header, .receipt-guide .page-header, .receipt-detail .receipt-header.detail-cap, .receipt-recap .receipt-header.recap-cap, .receipt-story .receipt-header.story-cap) .button-secondary:where(:not([data-glass-overlay] *)):is([aria-expanded='true'], [aria-pressed='true']),
+    .sport-theme :is(.receipt-dashboard .page-header, .receipt-activities .page-header, .receipt-footprints .page-header, .receipt-exploration .page-header, .receipt-records .page-header, .receipt-settings .page-header, .receipt-routes .page-header, .receipt-route-detail .page-header, .receipt-record .page-header, .receipt-together .page-header, .receipt-ai .page-header, .receipt-wellbeing .page-header, .receipt-admin .page-header, .receipt-privacy .page-header, .receipt-guide .page-header, .receipt-detail .receipt-header.detail-cap, .receipt-recap .receipt-header.recap-cap, .receipt-story .receipt-header.story-cap) .button-secondary:where(:not([data-glass-overlay] *)):is([aria-expanded='true'], [aria-pressed='true']):not(:disabled):hover {
       forced-color-adjust: none;
       border-color: Highlight;
       background-color: Highlight !important;
@@ -3254,35 +3260,25 @@
     font-family: var(--font-mono);
   }
   @media (max-width: 479px) {
+    /* One row that scrolls sideways; SettingsTabs brings the current one into view, and a cut-off name shows there is more. */
     .underline-tabs.settings-tabs-sections {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+      flex-wrap: nowrap;
       gap: 0 var(--space-4);
-      border-bottom: 0;
+      margin-inline-end: calc(-1 * var(--receipt-sheet-pad, var(--space-4)));
+      padding-inline-end: var(--receipt-sheet-pad, var(--space-4));
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+      scrollbar-width: none;
+    }
+    .underline-tabs.settings-tabs-sections::-webkit-scrollbar {
+      display: none;
     }
     .underline-tabs.settings-tabs-sections > a {
-      width: 100%;
-      min-width: 0;
-      min-height: 2.75rem;
+      flex: none;
       margin-bottom: 0;
-      padding: var(--space-2) var(--space-1);
-      border-bottom: 1px solid color-mix(in srgb, var(--header-ink, var(--foreground)) 16%, transparent);
-      text-align: center;
-      white-space: normal;
-      line-height: var(--line-height-heading);
     }
-    .underline-tabs.settings-tabs-sections > a[aria-current='page'] {
-      border-bottom-width: 2px;
-      border-bottom-color: var(--header-ink, var(--rule));
-    }
-    .underline-tabs.settings-tabs-sections > a:last-of-type:nth-of-type(odd) {
-      grid-column: 1 / -1;
-    }
-    .underline-tabs.settings-tabs-sections > a.settings-tab-admin-start {
-      margin-inline-start: 0;
-    }
-    .underline-tabs.settings-tabs-sections > a.settings-tab-admin-start::before {
-      display: none;
+    .underline-tabs.settings-tabs-sections > a:focus-visible {
+      outline-offset: -3px;
     }
   }
   :where(.editorial-page) .text-field {

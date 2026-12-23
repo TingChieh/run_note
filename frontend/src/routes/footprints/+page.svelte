@@ -5,6 +5,7 @@
   const fetch = view.fetch;
   const readAllFootprints = view.bind(scoped_readAllFootprints, 2);
 
+  import GuideLink from '#lib/components/GuideLink.svelte';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import ReceiptSurface from '#lib/components/ReceiptSurface.svelte';
   import PerforatedDivider from '#lib/components/PerforatedDivider.svelte';
@@ -308,7 +309,6 @@
                     ><i style:background={level.color} aria-hidden="true"></i>{level.label}</span
                   >{/each}
               </div>
-              <p>热度按不同运动记录计数，不按 GPS 点数量。同一记录在同一格内只计一次。</p>
             </section>
           {/if}
         {/if}
@@ -318,24 +318,7 @@
     {#snippet footer()}
       <div class="footprints-footer">
         <PerforatedDivider variant="plain" class="notes-divider" />
-        <details class="map-notes">
-          <summary>地图说明与统计口径</summary>
-          <div class="notes-content">
-            <p>
-              拖动地图探索，使用缩放按钮或键盘方向键移动；聚焦地图后按 + / −
-              缩放。轨迹模式可点击重叠路线选择记录，也可从下方记录列表定位并进入详情；热图可点击热区，或展开热区数据查看计数。
-            </p>
-            <p>
-              热图使用固定 100 × 100
-              投影米网格（EPSG:3857）；实际地面尺度随纬度变化。同次运动的采样、绕圈和多个段只计一次，不同记录再次经过才增加热度。网格及色阶不随地图缩放变化。
-            </p>
-            <p>
-              历史日期按活动保存时的当地日期归属。不同 GPX 轨迹段保持独立，不跨断点连线。底图由 OpenFreeMap 提供，使用
-              OpenMapTiles 与 OpenStreetMap 数据；请求样式、字体、图标和当前视口瓦片，完整 GPX
-              不发送给底图服务。底图不可用时仍可查看足迹。
-            </p>
-          </div>
-        </details>
+        <GuideLink section="map" />
         {#if data && data.features.length > 0}
           <div class="receipt-colophon" data-testid="footprints-colophon">
             <PerforatedDivider variant="plain" class="colophon-rule" />
@@ -456,14 +439,6 @@
     letter-spacing: var(--tracking-caps);
     line-height: var(--line-height-solid);
   }
-  summary {
-    display: list-item;
-    box-sizing: border-box;
-    min-height: 2.75rem;
-    padding-block: var(--space-3);
-    cursor: pointer;
-    font-weight: var(--weight-semibold);
-  }
   .result-summary {
     display: flex;
     flex-wrap: wrap;
@@ -524,19 +499,6 @@
   .footprints-footer :global(.notes-divider),
   .receipt-colophon :global(.colophon-rule) {
     margin-block: 0;
-  }
-  .map-notes {
-    font-size: var(--text-small);
-  }
-  .map-notes summary {
-    color: var(--primary);
-  }
-  .notes-content {
-    display: grid;
-    gap: var(--space-3);
-    color: var(--muted-foreground);
-    margin-top: var(--space-2);
-    line-height: var(--line-height-body);
   }
   .receipt-colophon {
     display: grid;

@@ -112,7 +112,7 @@ const SCENARIOS = [
   { id: 'recap', route: '/workspace/records/recap?period=year&year=2025', auth: 'owner', viewports: ALL, state: '合成 2025 年度报告', note: '年度回顾（票据页）' },
   { id: 'settings', route: '/settings', auth: 'owner', viewports: ALL, state: '合成站主账户', note: '设置 · 账户总览（操作页）' },
   { id: 'admin-login', route: '/admin', auth: 'anon', viewports: ALL, state: '匿名', note: '公开页头 + 登录表单' },
-  { id: 'record', route: '/activities/record', auth: 'owner', viewports: [...WIDE_PHONE, 'narrow'], state: '准备开跑（无定位权限）', note: '沉浸式记录页（无底部标签栏）' },
+  { id: 'record', route: '/activities/record', auth: 'owner', viewports: [...WIDE_PHONE, 'narrow'], state: '准备开跑（无定位权限）', note: '沉浸式记录页（无顶部条）' },
   { id: 'routes', route: '/routes', auth: 'owner', viewports: WIDE_PHONE, state: '合成 API 默认数据', note: '常跑路线' },
   { id: 'preferences', route: '/settings/preferences', auth: 'owner', viewports: WIDE_PHONE, state: '目标为空', note: '目标与隐私（开关、SaveBar）' },
   { id: 'admin-users', route: '/admin/users', auth: 'owner', viewports: WIDE_PHONE, state: '1 个合成账户', note: '用户管理（表格/工具栏）' },
@@ -132,7 +132,7 @@ const SCENARIOS = [
 // Component crops for design/specs/components.md (desktop light/dark + phone light).
 const CROPS = [
   { id: 'top-navigation', route: '/', setup: async (p) => { await installActivities(p); await installDashboard(p); }, selector: '#app-navigation', viewports: ['desktop'] },
-  { id: 'mobile-tabbar', route: '/', setup: async (p) => { await installActivities(p); await installDashboard(p); }, selector: '[data-testid="mobile-tabbar"]', viewports: ['phone'] },
+  { id: 'mobile-bar', route: '/', setup: async (p) => { await installActivities(p); await installDashboard(p); }, selector: '[data-testid="mobile-bar"]', viewports: ['phone'] },
   { id: 'page-header', route: '/activities', setup: installActivities, selector: '.page-header', viewports: ['desktop', 'phone'] },
   { id: 'goal-overview', route: '/', setup: async (p) => { await installActivities(p); await installDashboard(p); }, selector: 'section.goal-overview', viewports: ['desktop', 'phone'] },
   { id: 'punch-chart', route: '/', setup: async (p) => { await installActivities(p); await installDashboard(p); }, selector: '[data-testid="punch-chart"]', viewports: ['desktop', 'phone'],

@@ -64,7 +64,7 @@ test('list error retry, empty guidance and pagination remain usable', async ({ p
 test('detail puts route before legacy share links and keeps quality available through keyboard disclosure', async ({ page }) => {
   const state = await installActivities(page); state.links = [{ link_id: '33333333-3333-4333-8333-333333333333', created_at: '2026-10-13T02:00:00Z', expires_at: null, revoked_at: null, status: 'active' }]; await loginRunner(page); await page.goto(`/activities/${sampleActivity.id}`);
   await expect(page.getByTestId('activity-distance')).toHaveText('5.1 km');
-  const quality = page.getByText('数据质量与指标说明', { exact: true }); await expect(quality).toBeVisible();
+  const quality = page.getByText('查看数据质量', { exact: true }); await expect(quality).toBeVisible();
   await expect(page.getByText('有效轨迹点', { exact: true })).toBeHidden(); await quality.focus(); await page.keyboard.press('Enter');
   await expect(page.getByText('有效轨迹点', { exact: true })).toBeVisible(); await expect(page.getByText('gpx-v1', { exact: false })).toBeVisible();
   await page.keyboard.press('Enter');
