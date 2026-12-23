@@ -314,6 +314,8 @@ test('goal editors replace the target in place without growing cards and Escape 
   });
   for (const width of [1440, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 1000 });
+    // Fonts differ between machines; wrap the comparison line for certain on the narrowest phone.
+    if (width === 320) await page.addStyleTag({ content: '.goal-facts { letter-spacing: 0.2em; }' });
     for (const [period, title] of [
       ['year', '年度目标'],
       ['month', '月度目标'],

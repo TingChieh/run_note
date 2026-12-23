@@ -801,10 +801,12 @@
       grid-column-end: -1;
     }
     form:has(.goal-target) {
-      grid-template-areas: 'title title actions actions' 'figure figure target target' 'progress progress progress progress';
+      grid-template-areas: 'title title actions actions' 'progress progress progress progress' 'figure figure target target';
     }
+    /* Hidden, but still holding the row's height: the comparison can wrap to two lines on narrow phones. */
     form:has(.goal-target) .goal-facts {
-      display: none;
+      grid-area: 3 / 1 / 4 / -1;
+      visibility: hidden;
     }
     form:has(.goal-target) .goal-value strong {
       justify-self: start;

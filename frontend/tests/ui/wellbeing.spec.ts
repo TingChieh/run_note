@@ -2047,8 +2047,8 @@ test('the save bar is liquid glass while it floats over content and a plain card
   expect(Math.abs(barBox.x - lastTile.x)).toBeLessThanOrEqual(1);
   expect(Math.abs(barBox.x + barBox.width - (lastTile.x + lastTile.width))).toBeLessThanOrEqual(1);
   expect(barBox.height).toBeLessThan(90); // still a slim bar
-  const floatingFilter = await bar.evaluate(el => getComputedStyle(el).backdropFilter);
-  expect(floatingFilter).not.toBe('none');
+  // The glass starts from `none` and gets its filter a frame or more after the bar is marked floating.
+  await expect.poll(() => bar.evaluate(el => getComputedStyle(el).backdropFilter)).not.toBe('none');
   const floatingShadow = await bar.evaluate(el => getComputedStyle(el).boxShadow);
   // End of the form: nothing is underneath, so the bar is an ordinary card again.
   await page.getByTestId('wellbeing-doses').scrollIntoViewIfNeeded();
