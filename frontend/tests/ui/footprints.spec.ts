@@ -195,7 +195,9 @@ test('keeps main-thread tasks bounded with a maximum-size synthetic track', asyn
     }),
   );
   await page.goto('/footprints');
-  await ready(page);
+  // This test bounds main-thread tasks, not total draw time: 250k points on software WebGL take 7 s on one slow core
+  // when the dev server is cold, past the default 5 s wait.
+  await expect(page.getByTestId('footprint-map-ready')).toBeVisible({ timeout: 20_000 });
   await page.waitForTimeout(100);
   const longTasks = await page.evaluate(() =>
     (
