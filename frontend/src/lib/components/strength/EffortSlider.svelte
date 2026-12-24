@@ -119,7 +119,7 @@
     width: 2.75rem;
     height: 2.75rem;
     border: 1px solid var(--control-border);
-    border-radius: var(--radius-pill);
+    border-radius: var(--radius-control);
     background: color-mix(in srgb, var(--foreground) 4%, var(--surface));
     color: var(--foreground);
     font-size: var(--text-body);

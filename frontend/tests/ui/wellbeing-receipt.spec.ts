@@ -188,13 +188,13 @@ test('Receipt-first 纸面、票头分区、玻璃边界与隐私账目', async 
     expect(surface.headerBlur).toBe('none');
     expect(surface.paperBlur).toBe('none');
     expect(surface.strayGlass).toEqual([]);
-    // Widgets print on the paper: no rounded content card and no fill of their own.
+    // Widgets print on the paper with the corner of every content block, and cast no shadow.
     const tile = page.locator('[data-metric="mood"]');
     const look = await tile.evaluate((el) => {
       const s = getComputedStyle(el);
       return { radius: parseFloat(s.borderTopLeftRadius), shadow: s.boxShadow };
     });
-    expect(look.radius).toBeLessThanOrEqual(4);
+    expect(look.radius).toBe(12);
     expect(look.shadow).toBe('none');
     const colophon = page.getByTestId('wellbeing-colophon');
     await expect(colophon.getByTestId('guide-link-wellbeing')).toHaveAttribute('href', '/guide#wellbeing');

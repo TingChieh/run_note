@@ -76,7 +76,7 @@
     padding: var(--space-6);
     border: 1px solid var(--receipt-edge);
     border-top: 1px solid var(--border);
-    border-radius: 0 0 var(--radius-sheet) var(--radius-sheet);
+    border-radius: var(--radius-well);
     background: transparent;
   }
   h3 {
@@ -118,7 +118,7 @@
     min-width: 0;
     padding: var(--space-3) var(--space-4);
     border: 1px solid color-mix(in srgb, var(--well-effect) 28%, var(--border));
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-well);
     background: color-mix(in srgb, var(--well-effect) 6%, var(--surface));
     font-size: var(--text-small);
   }
@@ -174,7 +174,7 @@
     gap: var(--space-1);
     padding: 0 var(--space-2);
     border: 1px solid color-mix(in srgb, var(--tone) 40%, var(--border));
-    border-radius: var(--radius-pill);
+    border-radius: var(--radius-tag);
     background: color-mix(in srgb, var(--tone) 12%, var(--surface));
     font-size: var(--text-caption);
   }

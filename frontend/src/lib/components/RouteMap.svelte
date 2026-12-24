@@ -350,7 +350,7 @@
   }
   .sheet {
     margin-top: 0;
-    border-radius: var(--radius-sheet);
+    border-radius: var(--radius-well);
     background: var(--recap-well);
   }
   .sheet .route-map {
@@ -374,7 +374,7 @@
     inset: 3.5rem 1rem auto;
     z-index: 2;
     background: var(--surface);
-    border-radius: 0.5rem;
+    border-radius: var(--radius-control);
   }
   .map-basemap {
     inset: auto 2.75rem var(--space-3) 4rem;

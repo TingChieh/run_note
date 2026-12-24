@@ -608,7 +608,7 @@
     width: fit-content;
     max-width: calc(100% - 2rem);
     background: var(--surface);
-    border-radius: 0.75rem;
+    border-radius: var(--radius-well);
     box-shadow: 0 0.25rem 1rem #0001;
     z-index: 2;
   }
@@ -760,7 +760,7 @@
     padding: var(--space-2) var(--space-3);
     text-align: left;
     border: 1px solid var(--border);
-    border-radius: var(--radius-sheet);
+    border-radius: var(--radius-well);
     background: var(--paper);
     transition:
       background-color 180ms ease,

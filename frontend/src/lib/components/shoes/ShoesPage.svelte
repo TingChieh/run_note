@@ -559,6 +559,8 @@
   {/if}
 
   <dialog
+    class="app-dialog"
+    data-glass-overlay
     bind:this={retireDialog}
     aria-labelledby="shoe-retire-title"
     oncancel={(event) => {
@@ -571,7 +573,7 @@
       退役后将记录为今日退役，不再出现在新活动的可选绑定列表中，并停止替换里程提醒。历史关联活动与累计里程完整保留，随时可恢复使用。
     </p>
     {#if actionError}<p role="alert" class="shoe-danger mt-2 text-sm">{actionError}</p>{/if}
-    <div class="mt-4 flex flex-wrap justify-end gap-2">
+    <div class="dialog-actions">
       <button class="button-secondary min-h-11" type="button" disabled={busy} onclick={() => retireDialog.close()}
         >取消</button
       >
@@ -587,6 +589,8 @@
   </dialog>
 
   <dialog
+    class="app-dialog"
+    data-glass-overlay
     bind:this={deleteDialog}
     aria-labelledby="shoe-delete-title"
     oncancel={(event) => {
@@ -597,12 +601,12 @@
     <h2 class="text-xl font-semibold" id="shoe-delete-title">删除跑鞋？</h2>
     <p class="mt-2 text-muted-foreground">删除后无法恢复。仍有关联活动的跑鞋可保留或退役。</p>
     {#if actionError}<p role="alert" class="shoe-danger mt-2 text-sm">{actionError}</p>{/if}
-    <div class="mt-4 flex flex-wrap justify-end gap-2">
+    <div class="dialog-actions">
       <button class="button-secondary min-h-11" type="button" disabled={busy} onclick={() => deleteDialog.close()}
         >取消</button
       >
       <button
-        class="button-primary min-h-11"
+        class="delete-confirm"
         type="button"
         disabled={busy || !freshShoe}
         onclick={() => {
@@ -776,19 +780,6 @@
   .shoe-danger {
     color: var(--error);
     border-color: var(--error-border);
-  }
-  dialog {
-    margin: auto;
-    width: min(28rem, calc(100vw - var(--space-8)));
-    padding: var(--space-6);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-card);
-    background: var(--surface);
-    color: var(--foreground);
-    overflow-wrap: anywhere;
-  }
-  dialog::backdrop {
-    background: var(--surface-backdrop);
   }
   @media (min-width: 1024px) {
     .shoe-layout:not(.single-column) {

@@ -36,7 +36,7 @@ python3 design/tokens/tools/build_android_tokens.py --check  # 校验 Android �
 | color（语义，每个含 light/dark） | 158 | opacity | 5 |
 | typography（字族/字号/字重/行高/字距/组合角色） | 53 | blur | 3 |
 | spacing | 10 | z-index | 5 |
-| radius | 10 | motion | 16 |
+| radius | 11 | motion | 16 |
 | border | 7 | breakpoint | 7 |
 | layout | 15 | icon | 11 |
 | touch-target | 6 | **合计** | **528** |
@@ -107,6 +107,5 @@ Android 12+（API 31+）**默认开启 Material You 系统动态取色**并可�
 | `route-markers` | 起终点标记 | brand.md:150 写「起点实心圆、终点实心方块」；代码两者都是 28px 圆（RouteMap.svelte:177–178），终点 `#bd4d29` 未令牌化 | 记录在 `assets/maps` 样式元数据 |
 | `icon-stroke` | 图标描边 | 顶部条 1.6、标签栏/字段/主题 1.7、指标 1.8、日期步进箭头 2.4 | 跨端统一 1.7（`icon.stroke.default`） |
 | `disabled-opacity` | 禁用透明度 | 原生控件 0.55（app.css:333）；已迁移内容按钮与玻璃菜单项 0.45（app.css:3063、liquid-glass-controls.css:69）；文件选择、滑块 0.5；年份步进、时间滚轮 0.4；身心健康日期格 0.35；海报选项组 0.65。未找到 0.7 的禁用态（app.css:2544 的 0.7 是占位符） | 按钮 0.45（`opacity.disabled-button`）；`opacity.disabled` 记原生控件全局默认 0.55 |
-| `control-radius` | 控件圆角 | 全局 `--radius-control` 12px（app.css:128），已迁移页面 `.editorial-page` 10px（app.css:2826） | 跨端以 10px（`radius.control-editorial`）为准，12px 保留作对照 |
 | `logo-mark` | Logo（**待负责人签收**） | Web `.brand-mark`（app.css:426）是站点标题首字母斜体文字，10px / 32px（31%）圆角；Android 启动图矢量 24/120（20%） | `assets/logo` 暂取 Android 矢量；统一方式与圆角待负责人签收，见 [`../assets/README.md`](../assets/README.md#logo) |
 | `favicon` | favicon | `frontend/static/favicon.ico` 不是 RunNote 标志，来源与许可未知 | 不收录、不修改 |

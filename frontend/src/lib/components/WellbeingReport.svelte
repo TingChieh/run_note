@@ -566,7 +566,7 @@
     min-width: 0;
     padding: var(--space-6);
     border: 1px solid var(--border);
-    border-radius: var(--radius-sheet);
+    border-radius: var(--radius-well);
     background: var(--paper);
   }
   h2 {
@@ -750,7 +750,7 @@
     margin-left: auto;
     padding: 0 var(--space-2);
     border: 1px solid var(--border);
-    border-radius: var(--radius-pill);
+    border-radius: var(--radius-tag);
     font-size: var(--text-caption);
     font-weight: var(--weight-semibold);
     font-variant-numeric: tabular-nums;
@@ -813,7 +813,7 @@
     bottom: -0.2rem;
     width: 3px;
     margin-left: -1.5px;
-    border-radius: 2px;
+    border-radius: var(--radius-mark);
     background: var(--tone);
   }
   .notelist {

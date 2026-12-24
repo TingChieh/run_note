@@ -72,8 +72,6 @@
 | `--paper` / `--desk` / `--receipt` | = `--recap-paper` / `--recap-desk` / `--recap-gold` | 同左（随主题） | 票据纸面、票据背后的桌面、黄票头 |
 | `--receipt-ink` | #1e2c22 | #1c1b19 | 黄票头文字；深色票头底色（文字用 `--primary`） |
 | `--receipt-mark` | #e0ab00 | #f5c519 | 纸面上的黄标记：图表峰值、今天、最快一公里。浅色对纸仅约 2:1，必须配加粗标签与数值，图表峰值另加 1px 墨色描边 |
-| `--radius-sheet` | .25rem | 同左 | 票据纸、地图外框 |
-| `--radius-header` | 1rem | 同左 | 已迁移页面的黄色页头（`.editorial-page .page-header`，内边距同时收紧为 clamp(1rem, 1.6vw, 1.375rem)） |
 | `--text-figure` | clamp(4rem, 6.2vw, 5.5rem) | 同左 | 单次跑步主数字（64→88px） |
 | `--text-period-hero` | clamp(3.5rem, 8.9vw, 8rem) | 同左 | 档案页周期主数字（数据汇总年度距离，56→128px） |
 | `--rec-bg` / `--rec-ink` | #fcfcf7 / #10251b | #161514 / #f6f4f1 | 移动端户外实时记录高对比表面与全墨色文字（对比度 15.7:1 / 16.6:1） |
@@ -82,7 +80,7 @@
 | `--text-rec-unit` / `--text-rec-action` | 1.5rem / 1.375rem | 同左 | 实时记录距离单位与 76px 主操作按钮字号 |
 | `--line-height-rec` / `--tracking-rec` / `--tracking-rec-sub` | 0.9 / -0.04em / -0.02em | 同左 | 户外大号实时数字行高与紧字距 |
 
-`.editorial-page`（页面根元素）把 `--radius-control` 覆盖为 .625rem，并让该页内容区按钮不挂 Liquid Glass；全局 `--radius-control` 仍为 .75rem，直到所有页面迁移完成。
+`.editorial-page`（页面根元素）让该页内容区按钮不挂 Liquid Glass。圆角不随页面变化，全站只有下文“圆角”一套。
 
 ### Receipt-first 票据结构令牌（数据汇总重构）
 
@@ -97,7 +95,6 @@
 | `--receipt-cap-bg` / `--receipt-cap-border` | #f5c519 / #e1b617 | #1c1b19 / #3f3c38 | 票据顶头色带背景与底边线（浅色品牌黄，深色暖炭黑） |
 | `--receipt-cap-ink` / `--receipt-cap-muted` / `--receipt-cap-accent` | #1e2c22 / #383d14 / #17745c | #f2f0ee / #a9b6ae / #f5c519 | 票据顶头标题、元信息与强调色（浅/深色均满足正文 ≥4.5:1） |
 | `--shadow-sheet` | `0 1px 2px #10251b0d, 0 10px 28px -14px #10251b1a` | `0 1px 2px #00000033, 0 12px 32px -12px #00000055` | 票据纸张落在桌面上的轻薄纸影 |
-| `--radius-receipt-sheet` / `--radius-well` | 1rem（<640px 为 .75rem）/ .75rem | 同左 | 票据纸张顶部圆角与内凹票井圆角 |
 | `--perforation-notch` / `--receipt-tooth-h` | 1.5rem（<640px 为 1.125rem）/ .625rem | 同左 | 撕裂线两侧半圆缺口直径与底部锯齿高度 |
 
 ## Typography
@@ -132,11 +129,7 @@
 | 既有 Token | 值 | 典型用途 |
 | --- | --- | --- |
 | `--space-1/2/3/4/6/8/12` | .25/.5/.75/1/1.5/2/3rem | 内边距、字段、模块与页面留白 |
-| `--radius-control` | .75rem（`.editorial-page` 内 .625rem） | 字段和基础控件 |
-| `--radius-field` | .625rem | 紧凑文本框 `.text-field` |
-| `--radius-card` | 1.5rem | 页头、弹层；未迁移页面的内容卡片（已迁移页面不再用于内容区） |
-| `--radius-sheet` | .25rem | 票据纸、地图外框 |
-| `--radius-pill` | 9999px | 胶囊与材质控件 |
+| `--radius-*` | 见下文“圆角” | — |
 | `--radius-glass-control/panel` | 引用 pill/card | 材质 CSS 中的最终几何 |
 | `--sidebar-width` | 15rem | 旧侧栏宽度。顶部条（≥800px）与手机布局（<800px）都已覆盖它，不再生效；`app.css` 里的基础规则仍引用，后续可连同旧侧栏规则一起清理，新代码不要使用 |
 | `--top-navigation-offset` | 14px | 桌面顶部条距视口顶部与左右的间距（`.app-sidebar` 的 `inset`） |
@@ -147,11 +140,28 @@
 
 ## Surfaces 与 Shadows
 
-普通表面：surface + border + radius-card；浮层在此基础上加阴影。`--surface-backdrop: rgb(0 0 0 / .5)` 与 `--shadow-popover: 0 12px 40px var(--shadow-popover-color)` 为本批语义角色；颜色 `--shadow-popover-color:#1e302b26` 保留 DatePicker 原值，本批不更改深色阴影强度。既有 dialog 尚未迁移至 backdrop 角色。
+内容块：surface 或 `--receipt-well` + border + `--radius-well`；浮层在此基础上加阴影。`--surface-backdrop: rgb(0 0 0 / .5)` 与 `--shadow-popover: 0 12px 40px var(--shadow-popover-color)` 为本批语义角色；颜色 `--shadow-popover-color:#1e302b26` 保留 DatePicker 原值，本批不更改深色阴影强度。既有 dialog 尚未迁移至 backdrop 角色。
 
 玻璃（深色：`--glass-fill-base` #474544、`--glass-surface` #47454466、`--glass-surface-hover` #47454499、`--glass-action-foreground` #f2f0ee）：`--glass-surface/hover`、`--glass-edge/sheen/reflection/rim/shadow`、`--glass-fill-base`、`--glass-action-tint-factor/foreground`、`--glass-danger-foreground/ink` 均已有浅深色定义。运动壳层还通过 color-mix 组合实际材质，不能只看 root 的半透明静态值。完整阴影几何保持在材质 CSS，不为“一致”合并不同层。
 
 `--glass-opacity` 默认 .12。默认玻璃参数取 macOS“Clear”的观感，由 `DEFAULT_GLASS_SETTINGS`（`liquid-glass-settings.ts`）管理：透明度 88、弯折带宽（bezel）.3、模糊 2、折射 14、高光 .7、高光宽度 2；曲率 3、折射率 1.5、色散 .12、光照角 -120 不变。顶部条悬浮态的淡底色取 `--glass-opacity` 的 75%（默认约 9%），与折射、亮边共同成形。普通卡片不使用折射；reduced-transparency/forced-colors 回退沿用现有 CSS/action。
+
+
+### 圆角
+
+按元素的角色取值，不按页面取值。Stylelint 只接受 `0`、`50%`、`inherit` 和下表的令牌；`architecture.test.ts` 禁止在页面或组件里重新定义它们。
+
+| Token | 值 | 用在 |
+| --- | --- | --- |
+| `--radius-mark` | 2px | 图表柱、日历热力格、图例色块 |
+| `--radius-tag` | 4px | 静态标签、印章、行内代码、导出图的预览 |
+| `--radius-control` | 10px | 能点、能输入的：按钮、字段、日期格、缩略图、Logo |
+| `--radius-well` | 12px | 内容块：票井、地图、卡片、图表底、提示框 |
+| `--radius-receipt-sheet` | 16px（<640px 为 12px） | 整张票据纸与页头、足迹卡片、分享侧栏 |
+| `--radius-card` | 24px | 浮层：对话框、弹层、菜单 |
+| `--radius-pill` | 9999px | 顶部条、地图浮层按钮、开关、滑块、可点的筛选胶囊 |
+
+`--radius-glass-control` / `--radius-glass-panel` 是材质 CSS 对 pill / card 的引用。带侧边色条的提示条（`.status-strip` 等）一律直角，否则色条会弯。圆形（`50%`）只给头像、单选点、日历里的日子和药物行里的小图标按钮。
 
 ## Motion
 

@@ -806,9 +806,6 @@
     align-items: center;
     gap: var(--space-2);
   }
-  .detail-actions :global(.anchored-trigger) {
-    border-radius: var(--radius-control);
-  }
   .detail-workspace {
     display: grid;
     grid-template-columns: 25rem minmax(0, 1fr);
@@ -1031,7 +1028,7 @@
     min-height: var(--route-map-height);
     padding: var(--space-6);
     border: 1px solid var(--border);
-    border-radius: var(--radius-sheet);
+    border-radius: var(--radius-well);
     background: var(--recap-well);
   }
   .route-swap-status {

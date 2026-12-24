@@ -320,12 +320,8 @@
 
   {#if error}<FeedbackState kind="error" title={error} />{/if}
   <div class="buttons">
-    <button type="submit" disabled={saving} class="button-primary save">{saving ? '保存中…' : '保存修改'}</button><button
-      type="button"
-      onclick={handleCancel}
-      disabled={saving}
-      class="button-secondary">取消编辑</button
-    >
+    <button type="button" onclick={handleCancel} disabled={saving} class="button-secondary">取消编辑</button>
+    <button type="submit" disabled={saving} class="button-primary save">{saving ? '保存中…' : '保存修改'}</button>
   </div>
 </form>
 
@@ -367,6 +363,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
+    justify-content: flex-end;
     gap: 0.75rem;
   }
   .save {

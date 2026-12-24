@@ -452,7 +452,7 @@
     padding: var(--space-6);
     border: 1px solid var(--receipt-edge);
     border-top: 1px solid var(--border);
-    border-radius: 0 0 var(--radius-sheet) var(--radius-sheet);
+    border-radius: var(--radius-well);
     background: transparent;
   }
   h3 {
@@ -800,7 +800,7 @@
     min-height: 4rem;
     padding: var(--space-3);
     border: 1px dashed var(--border);
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-well);
     text-align: center;
   }
   /* Narrow panel (a phone, stacked under the circle): the answers in two columns above the timeline. */
@@ -846,7 +846,7 @@
   .scroller:focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-well);
   }
   /* The day's doses in time order down a line: the time, a dot on the line, what was taken. */
   .steps {
@@ -1028,7 +1028,7 @@
     gap: var(--space-2);
     padding: var(--space-1) var(--space-3);
     border: 1px solid color-mix(in srgb, var(--tone) 40%, var(--border));
-    border-radius: var(--radius-pill);
+    border-radius: var(--radius-tag);
     background: color-mix(in srgb, var(--tone) 12%, var(--surface));
     font-size: var(--text-small);
   }
@@ -1057,7 +1057,7 @@
     white-space: nowrap;
     padding: 0 var(--space-2);
     border: 1px solid var(--well-dose);
-    border-radius: var(--radius-pill);
+    border-radius: var(--radius-tag);
     color: var(--well-dose);
     font-size: var(--text-caption);
   }

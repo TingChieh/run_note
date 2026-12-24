@@ -106,7 +106,7 @@
       <input {id} aria-label={label} type="date" bind:value {min} {max} {required} {disabled} oninput={event => onselect?.(event.currentTarget.value)}
         onkeydown={event => { if (event.key === ' ' || (event.altKey && event.key === 'ArrowDown')) { event.preventDefault(); void open(); } }} />
     {/if}
-    <button class="calendar-trigger" type="button" {disabled} bind:this={trigger} aria-label={`选择${label}`} aria-haspopup="dialog" aria-expanded={opened} aria-controls={`${id}-calendar`} onclick={() => void open()}>
+    <button class="calendar-trigger" type="button" data-date="calendar" {disabled} bind:this={trigger} aria-label={`选择${label}`} aria-haspopup="dialog" aria-expanded={opened} aria-controls={`${id}-calendar`} onclick={() => void open()}>
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M16 3v4M8 3v4M3 11h18"/></svg>
     </button>
   </div>
@@ -161,33 +161,37 @@
 
 <style>
   .date-field { display: grid; gap: .35rem; min-width: 0; font-size: var(--text-small); }
-  .date-control { display: flex; align-items: center; width: 13.5rem; max-width: 100%; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); }
+  .date-control { display: flex; align-items: center; width: 13.5rem; max-width: 100%; border: 1px solid var(--control-border); border-radius: var(--radius-control); background: var(--surface); }
   .date-control:focus-within { border-color: var(--control-accent); }
+  /* The outline is drawn inside the 44px of the field, so it lines up with a text field beside it. */
+  .date-control > * { margin-block: -1px; }
   input { width: 100%; min-width: 0; border: 0; background: transparent; padding: .5rem 0 .5rem .75rem; border-radius: var(--radius-control); color: var(--foreground); }
   input::-webkit-calendar-picker-indicator { display: none; }
   @supports not selector(:popover-open) {
     input::-webkit-calendar-picker-indicator { display: revert; opacity: 1; }
     .calendar-trigger { display: none; }
   }
-  .calendar-trigger { display: grid; place-items: center; flex-shrink: 0; width: 2.75rem; height: 2.75rem; border-radius: .65rem; color: var(--control-accent); }
-  .calendar-trigger[aria-expanded='true'] { background: var(--control-accent-soft); }
-  @media (hover: hover) { .calendar-trigger:hover { background: var(--control-accent-soft); } }
+  .calendar-trigger { display: grid; place-items: center; flex-shrink: 0; width: 2.75rem; height: 2.75rem; border-radius: var(--radius-control); color: var(--control-accent); border: 3px solid transparent; background-clip: padding-box; }
+  /* data-date keeps liquid glass off this button (as on TimePicker's clock); the sheen every button[data-date] gets is switched off here. */
+  .calendar-trigger[data-date] { background-image: none !important; box-shadow: none !important; }
+  .calendar-trigger[aria-expanded='true'] { background-color: var(--control-accent-soft); }
+  @media (hover: hover) { .calendar-trigger:hover { background-color: var(--control-accent-soft); } }
   .date-popover { position: fixed; inset: auto; margin: 0; width: 20rem; max-width: calc(100vw - 24px); max-height: calc(100dvh - 24px); overflow-y: auto; padding: 1rem; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); color: var(--foreground); box-shadow: var(--shadow-popover); }
   .calendar-header { display: flex; align-items: center; gap: var(--space-2); margin-bottom: .75rem; }
   .month-selectors { display: flex; flex: 1; min-width: 0; gap: var(--space-2); }
   select { min-width: 0; min-height: 2.5rem; border: 0; background: var(--surface); color: var(--foreground); padding: .25rem; font-size: var(--text-body); font-weight: var(--weight-semibold); }
-  .month-step { flex-shrink: 0; width: 2.5rem; height: 2.5rem; display: grid; place-items: center; border-radius: .65rem; color: var(--control-accent); }
+  .month-step { flex-shrink: 0; width: 2.5rem; height: 2.5rem; display: grid; place-items: center; border-radius: var(--radius-control); color: var(--control-accent); }
   @media (hover: hover) { .month-step:hover:not(:disabled) { background: var(--control-accent-soft); } }
   .weekdays, .calendar-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .25rem; text-align: center; }
   .weekdays { color: var(--muted-foreground); font-size: var(--text-caption); margin-bottom: .5rem; }
   .calendar-months { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .375rem; }
-  .calendar-months button { min-height: 2.75rem; border-radius: .65rem; font-size: var(--text-body); }
+  .calendar-months button { min-height: 2.75rem; border-radius: var(--radius-control); font-size: var(--text-body); }
   @media (hover: hover) { .calendar-months button:hover:not(:disabled) { background: var(--control-accent-soft); color: var(--control-accent); } }
   .calendar-months .today { box-shadow: inset 0 0 0 1px var(--control-accent); }
   .calendar-months button[aria-pressed='true'] { background: var(--primary); color: var(--primary-foreground); font-weight: var(--weight-bold); }
   @media (hover: hover) { .calendar-months button[aria-pressed='true']:hover { background: var(--primary); color: var(--primary-foreground); font-weight: var(--weight-bold); } }
   .calendar-months button:focus-visible { outline-offset: 1px; }
-  .calendar-days button { min-height: 2.25rem; border-radius: .65rem; font-size: var(--text-small); }
+  .calendar-days button { min-height: 2.25rem; border-radius: var(--radius-control); font-size: var(--text-small); }
   @media (hover: hover) { .calendar-days button:hover:not(:disabled) { background: var(--control-accent-soft); color: var(--control-accent); } }
   .calendar-days .outside { color: var(--muted-foreground); }
   .calendar-days .today { box-shadow: inset 0 0 0 1px var(--control-accent); }
@@ -195,7 +199,7 @@
   @media (hover: hover) { .calendar-days button[aria-pressed='true']:hover { background: var(--primary); color: var(--primary-foreground); font-weight: var(--weight-bold); } }
   .calendar-days button:focus-visible { outline-offset: 1px; }
   .calendar-footer { display: flex; justify-content: space-between; margin-top: .75rem; padding-top: .5rem; border-top: 1px solid var(--border); }
-  .calendar-footer button { min-height: 2.5rem; padding: .25rem .75rem; border-radius: .65rem; color: var(--control-accent); font-weight: var(--weight-semibold); }
+  .calendar-footer button { min-height: 2.5rem; padding: .25rem .75rem; border-radius: var(--radius-control); color: var(--control-accent); font-weight: var(--weight-semibold); }
   @media (hover: hover) { .calendar-footer button:hover:not(:disabled) { background: var(--control-accent-soft); } }
   .month-announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   @media (max-width: 767px) { .date-control { width: 100%; } }

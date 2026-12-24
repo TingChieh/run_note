@@ -159,7 +159,6 @@
   @media (max-width: 639px) {
     .receipt-document {
       --receipt-sheet-pad: 1rem;
-      --radius-receipt-sheet: 0.75rem;
       --perforation-notch: 1.125rem;
     }
   }

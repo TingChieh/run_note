@@ -365,7 +365,7 @@
     min-height: 11.75rem;
     padding: 0;
     border: 0;
-    border-radius: var(--radius-sheet);
+    border-radius: var(--radius-control);
     background: transparent;
     color: var(--foreground);
     cursor: pointer;
@@ -421,7 +421,7 @@
     display: block;
     width: min(100%, 2rem);
     height: 0.5625rem;
-    border-radius: 3px;
+    border-radius: var(--radius-mark);
     background: var(--primary);
     opacity: 0.86;
     transition:
@@ -431,7 +431,7 @@
   .punch-stage.is-weekly .punch-block {
     width: 100%;
     height: 0.5rem;
-    border-radius: 1.5px;
+    border-radius: var(--radius-mark);
   }
   .punch-col.is-active .punch-block,
   .punch-col:hover .punch-block {
@@ -472,7 +472,7 @@
     width: min(100%, 2rem);
     height: 0.5625rem;
     border: 1.5px dashed var(--perforation-line);
-    border-radius: 3px;
+    border-radius: var(--radius-mark);
     background: transparent;
   }
   .punch-stage.is-weekly .punch-empty-slot {
@@ -753,7 +753,7 @@
     display: inline-block;
     width: 0.75rem;
     height: 0.4375rem;
-    border-radius: 2px;
+    border-radius: var(--radius-mark);
   }
   .swatch-primary {
     background: var(--primary);

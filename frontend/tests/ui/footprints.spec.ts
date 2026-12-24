@@ -1019,8 +1019,8 @@ for (const scheme of ['light', 'dark'] as const) {
     expect(Number(tabMetrics.fontWeight)).toBeGreaterThanOrEqual(600);
     expect(tabMetrics.height).toBeGreaterThanOrEqual(44);
     expect(tabMetrics.hasGlass).toBe(false);
-    // Editorial Receipt sheet boundary: 4px map frame, flat 10px content buttons, Liquid Glass kept on map overlays.
-    expect(await page.locator('.map-frame').evaluate((el) => getComputedStyle(el).borderTopLeftRadius)).toBe('4px');
+    // Editorial Receipt sheet boundary: 12px map frame, flat 10px content buttons, Liquid Glass kept on map overlays.
+    expect(await page.locator('.map-frame').evaluate((el) => getComputedStyle(el).borderTopLeftRadius)).toBe('12px');
     expect(
       await page
         .getByRole('button', { name: '重新读取足迹', exact: true })

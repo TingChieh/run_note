@@ -161,13 +161,13 @@
   {/if}
 </article>
 <style>
-  .preview { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); overflow: hidden; min-width: 0; }
+  .preview { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-well); overflow: hidden; min-width: 0; }
   .preview-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4); padding: var(--space-4) var(--space-6) var(--space-3); }
   .preview-copy { min-width: 0; }
   .preview-title { font-size: var(--text-card); line-height: var(--line-height-heading); font-weight: var(--weight-semibold); overflow-wrap: anywhere; }
   .preview-when { margin-top: .125rem; color: var(--muted-foreground); font-size: var(--text-small); font-variant-numeric: tabular-nums; }
   .preview-labels { display: flex; flex-wrap: wrap; gap: .25rem .375rem; margin-top: .5rem; }
-  .chip { padding: .0625rem .5rem; border-radius: .4rem; background: var(--muted); color: var(--muted-foreground); font-size: var(--text-caption); }
+  .chip { padding: .0625rem .5rem; border-radius: var(--radius-tag); background: var(--muted); color: var(--muted-foreground); font-size: var(--text-caption); }
   .chip.achievement, .chip.category { color: var(--primary); background: var(--route-thumbnail); }
   .chip.achievement { font-weight: var(--weight-bold); }
   .preview-links { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); }
@@ -252,7 +252,7 @@
     --route-map-height: 14rem;
     margin-top: var(--space-3);
     border: 1px solid var(--border);
-    border-radius: var(--radius-sheet);
+    border-radius: var(--radius-well);
     overflow: hidden;
     background: var(--recap-well);
   }

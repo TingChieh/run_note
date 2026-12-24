@@ -10,7 +10,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 object RunNoteRadius {
-    val control: Dp = 12.dp
+    val control: Dp = 10.dp
     val controlEditorial: Dp = 10.dp
     val field: Dp = 10.dp
     val card: Dp = 24.dp
@@ -18,6 +18,7 @@ object RunNoteRadius {
     val receiptSheet: Dp = 16.dp
     val well: Dp = 12.dp
     val sheet: Dp = 4.dp
+    val mark: Dp = 2.dp
     val pill: Dp = 9999.dp
     val brandMark: Dp = 10.dp
 }
@@ -31,6 +32,7 @@ object RunNoteShapes {
     val receiptSheet: RoundedCornerShape = RoundedCornerShape(RunNoteRadius.receiptSheet)
     val well: RoundedCornerShape = RoundedCornerShape(RunNoteRadius.well)
     val sheet: RoundedCornerShape = RoundedCornerShape(RunNoteRadius.sheet)
+    val mark: RoundedCornerShape = RoundedCornerShape(RunNoteRadius.mark)
     val pill: RoundedCornerShape = RoundedCornerShape(RunNoteRadius.pill)
     val brandMark: RoundedCornerShape = RoundedCornerShape(RunNoteRadius.brandMark)
     val receiptSheetTop: RoundedCornerShape = RoundedCornerShape(

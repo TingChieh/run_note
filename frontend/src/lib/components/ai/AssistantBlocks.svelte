@@ -862,7 +862,7 @@
     padding: var(--space-4);
     border: 0;
     border-top: 1px solid var(--border);
-    border-radius: 0 0 var(--radius-sheet) var(--radius-sheet);
+    border-radius: var(--radius-well);
     background: var(--receipt-well);
   }
   @media (max-width: 479px) {
@@ -939,7 +939,7 @@
   }
   .status-pill {
     padding: 0.1rem 0.45rem;
-    border-radius: var(--radius-sheet);
+    border-radius: var(--radius-tag);
     font-size: var(--text-caption);
     font-weight: var(--weight-medium);
   }
@@ -1166,13 +1166,13 @@
   }
   .route-preview-box {
     min-height: 16rem;
-    border-radius: var(--radius-sheet);
+    border-radius: var(--radius-well);
     overflow: hidden;
   }
   .footprint-map-box {
     min-width: 0;
     overflow: hidden;
-    border-radius: var(--radius-sheet);
+    border-radius: var(--radius-well);
   }
   .place-chips {
     margin: 0;

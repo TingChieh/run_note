@@ -76,7 +76,7 @@
   </div>{/if}
 </article>
 <style>
-  .activity-card { display: flex; align-items: center; gap: var(--space-2); min-width: 0; overflow: hidden; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); color: var(--foreground); padding-right: var(--space-2); transition: border-color var(--transition-control), box-shadow var(--motion-hover), background-color var(--transition-control); }
+  .activity-card { display: flex; align-items: center; gap: var(--space-2); min-width: 0; overflow: hidden; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-well); color: var(--foreground); padding-right: var(--space-2); transition: border-color var(--transition-control), box-shadow var(--motion-hover), background-color var(--transition-control); }
   @media (hover: hover) { .activity-card:hover { border-color: var(--primary); } }
   .activity-card.selected, .activity-card.current { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
   .activity-card.current { background: color-mix(in srgb, var(--primary) 7%, var(--surface)); }
@@ -93,14 +93,14 @@
   .card-main { min-width: 0; flex: 1; }
   h3 { font-size: var(--text-body); font-weight: var(--weight-semibold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .card-labels { display: flex; flex-wrap: wrap; gap: .25rem .375rem; margin-top: .25rem; }
-  .chip { max-width: 100%; padding: .0625rem .5rem; border-radius: .4rem; background: var(--muted); color: var(--muted-foreground); font-size: var(--text-caption); overflow-wrap: anywhere; }
+  .chip { max-width: 100%; padding: .0625rem .5rem; border-radius: var(--radius-tag); background: var(--muted); color: var(--muted-foreground); font-size: var(--text-caption); overflow-wrap: anywhere; }
   .chip.achievement, .chip.category { color: var(--primary); background: var(--route-thumbnail); }
   .chip.achievement { font-weight: var(--weight-bold); }
   .chip.warn { color: var(--warning); background: var(--warning-soft); }
   .card-figures { display: flex; align-items: baseline; flex-wrap: wrap; gap: .125rem var(--space-3); margin-top: .25rem; color: var(--muted-foreground); font-size: var(--text-small); font-variant-numeric: tabular-nums; }
   .card-figures b { color: var(--foreground); font-size: var(--text-body); font-weight: var(--weight-bold); }
   .card-actions { display: flex; flex-wrap: wrap; gap: .375rem; flex: none; }
-  .card-actions button { min-height: 2.75rem; padding: .375rem .75rem; border: 1px solid var(--border); border-radius: .5rem; background: var(--surface); color: var(--foreground); font-size: var(--text-small); }
+  .card-actions button { min-height: 2.75rem; padding: .375rem .75rem; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); color: var(--foreground); font-size: var(--text-small); }
   @media (hover: hover) { .card-actions button:hover:enabled { border-color: var(--primary); color: var(--primary); } }
   .card-actions button:disabled { opacity: .5; cursor: not-allowed; }
   @media (max-width: 639px) { .card-link { gap: var(--space-2); padding: var(--space-2) var(--space-2); } .card-link :global(.route-thumbnail) { width: 3.25rem; height: 2.5rem; } }
@@ -152,7 +152,7 @@
     max-width: 100%;
     height: 2.5rem;
     border: 1px solid var(--border);
-    border-radius: var(--radius-sheet);
+    border-radius: var(--radius-control);
     background: var(--recap-well);
   }
   .card-title-row {

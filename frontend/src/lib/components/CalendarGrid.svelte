@@ -199,7 +199,7 @@
       outline-color var(--motion-hover),
       outline-offset var(--motion-hover),
       transform 120ms ease-out;
-    border-radius: 3px;
+    border-radius: var(--radius-mark);
     cursor: pointer;
     width: 1rem;
     height: 1rem;
@@ -262,7 +262,7 @@
     width: 100%;
     height: auto;
     aspect-ratio: 1;
-    border-radius: 2px;
+    border-radius: var(--radius-mark);
   }
   .month-grid {
     display: grid;
@@ -287,7 +287,7 @@
     min-height: 20px;
     aspect-ratio: 1;
     width: 100%;
-    border-radius: 3px;
+    border-radius: var(--radius-mark);
     font-size: var(--text-caption);
     color: var(--calendar-label);
   }

@@ -104,4 +104,37 @@ describe('frontend architecture rules', () => {
     );
     expect(unknown).toEqual([]);
   });
+
+  it('uses only corner radii from the scale in app.css', () => {
+    const css = readFileSync(join(ROOT, 'src/app.css'), 'utf8');
+    const glass = readFileSync(join(ROOT, 'src/lib/styles/liquid-glass-controls.css'), 'utf8');
+    const defined = new Set([...(css + glass).matchAll(/(--radius-[a-z-]+):/g)].map((match) => match[1]));
+    const unknown = sources.flatMap(({ path, text }) =>
+      [...text.matchAll(/var\((--radius-[a-z-]+)/g)]
+        .filter((match) => !defined.has(match[1]))
+        .map((match) => `${path}: ${match[1]}`),
+    );
+    expect(unknown).toEqual([]);
+    // A page or component that redefines a step brings back two shapes for one kind of element.
+    expect(violations(/--radius-(mark|tag|control|well|receipt-sheet|card|pill):/)).toEqual([]);
+  });
+
+  it('gives every dialog the overlay material and every irreversible delete the danger button', () => {
+    // The recording confirmations and the shared-run sheet are printed as paper receipts, without glass (brand.md §6.9).
+    const paper = /RecordingWorkspace|TogetherRecordSheet/;
+    const plain = sources
+      .filter(({ path }) => !paper.test(path))
+      .flatMap(({ path, text }) =>
+        [...text.matchAll(/<dialog\b(?:=>|[^>])*>/g)]
+          .filter((match) => !match[0].includes('data-glass-overlay'))
+          .map((match) => `${path}: ${match[0].split('\n').slice(0, 2).join(' ')}`),
+      );
+    expect(plain).toEqual([]);
+    const primaryDeletes = sources.flatMap(({ path, text }) =>
+      [...text.matchAll(/<button\b((?:=>|[^>])*)>[^<]*确认删除/g)]
+        .filter((match) => /button-primary|bg-primary/.test(match[1]))
+        .map((match) => `${path}: ${match[0].slice(-60)}`),
+    );
+    expect(primaryDeletes).toEqual([]);
+  });
 });

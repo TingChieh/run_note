@@ -472,7 +472,7 @@
     width: 0.875rem;
     height: 0.875rem;
     border: 1px solid var(--receipt-edge);
-    border-radius: 0.125rem;
+    border-radius: var(--radius-mark);
   }
   .footprints-footer {
     display: grid;

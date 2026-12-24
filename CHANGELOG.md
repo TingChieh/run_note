@@ -33,6 +33,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Web dividers**: perforations separate sections; hairlines separate everything inside one.
 - **Web phone headers** are shorter. Secondary actions of 跑步记录 and AI 助手 move into a ⋯ menu.
 - **Web dashboard on phones** lists the week, month and year goals as one table, followed by the streak.
+- **Web corners** follow one scale by role: 2 px for chart marks, 4 px for labels, 10 px for anything pressed or typed into, 12 px for blocks and maps, 16 px for a sheet of paper, 24 px for floating layers.
+- **Web dialogs** share one frame. Cancel comes first and the action last; buttons in a dialog have the same height and shape. Deleting a shoe, a workout or a template now uses the red button.
+- **Web date fields** for a shoe's purchase date and for back-filling medicine use the shared date picker; date and time fields have the same outline and height as text fields.
 - **Web activity detail on phones** no longer shows the footprint card deck, nor loads the list behind it.
 
 ### Fixed

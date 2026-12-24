@@ -411,7 +411,7 @@
     margin-bottom: var(--space-4);
     padding: var(--space-2) var(--space-3);
     border: 1px solid var(--border);
-    border-radius: var(--radius-sheet);
+    border-radius: var(--radius-well);
     background: var(--receipt-well);
     font-size: var(--text-small);
     font-variant-numeric: tabular-nums;
@@ -636,7 +636,7 @@
     display: inline-block;
     width: 0.65rem;
     height: 0.65rem;
-    border-radius: 1px;
+    border-radius: var(--radius-mark);
     vertical-align: -1px;
     margin-inline-end: var(--space-1);
   }

@@ -215,6 +215,8 @@
   {/if}
 
   <dialog
+    class="app-dialog"
+    data-glass-overlay
     bind:this={removeDialog}
     aria-labelledby="template-delete-title"
     oncancel={(event) => {
@@ -237,11 +239,11 @@
     <h2 class="text-xl font-semibold" id="template-delete-title">删除模板“{removing?.name}”？</h2>
     <p class="mt-2 text-muted-foreground">已记录的训练不受影响。</p>
     {#if removeError}<p role="alert" class="danger mt-2 text-sm">{removeError}</p>{/if}
-    <div class="mt-4 flex flex-wrap justify-end gap-2">
+    <div class="dialog-actions">
       <button class="button-secondary min-h-11" type="button" disabled={removeBusy} onclick={() => removeDialog.close()}
         >取消</button
       >
-      <button class="button-primary min-h-11" type="button" disabled={removeBusy} onclick={() => void confirmRemove()}
+      <button class="delete-confirm" type="button" disabled={removeBusy} onclick={() => void confirmRemove()}
         >{removeBusy ? '删除中…' : '确认删除'}</button
       >
     </div>
@@ -344,18 +346,6 @@
   .template-main:focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
-    border-radius: var(--radius-field);
-  }
-  dialog {
-    margin: auto;
-    width: min(28rem, calc(100vw - var(--space-8)));
-    padding: var(--space-6);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-card);
-    background: var(--surface);
-    color: var(--foreground);
-  }
-  dialog::backdrop {
-    background: var(--surface-backdrop);
+    border-radius: var(--radius-control);
   }
 </style>

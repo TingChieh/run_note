@@ -16,8 +16,9 @@
   --color-destructive: var(--error);
   --color-warning: var(--warning);
   --color-warning-soft: var(--warning-soft);
+  --radius-sm: var(--radius-mark);
   --radius-lg: var(--radius-control);
-  --radius-xl: var(--radius-card);
+  --radius-xl: var(--radius-well);
   --text-xs: 0.75rem;
   --text-xs--line-height: var(--line-height-heading);
   --text-sm: 0.875rem;
@@ -125,18 +126,18 @@
   --space-6: 1.5rem;
   --space-8: 2rem;
   --space-12: 3rem;
-  --radius-control: 0.75rem;
-  --radius-field: 0.625rem;
   --swatch-light-bg: #f6f7f4;
   --swatch-light-fg: #202d23;
   --swatch-dark-bg: #292725;
   --swatch-dark-fg: #f2f0ee;
-  --radius-pill: 9999px;
-  --radius-card: 1.5rem;
-  --radius-sheet: 0.25rem;
-  --radius-receipt-sheet: 1rem;
-  --radius-well: 0.75rem;
-  --radius-header: 1rem;
+  /* One corner scale for the whole site (docs/design-system/tokens.md "圆角"); stylelint accepts nothing else. */
+  --radius-mark: 0.125rem; /* chart bars, heat cells, legend swatches */
+  --radius-tag: 0.25rem; /* static labels, stamps, exported-image previews */
+  --radius-control: 0.625rem; /* anything pressed or typed into */
+  --radius-well: 0.75rem; /* blocks of content: wells, maps, cards, notices */
+  --radius-receipt-sheet: 1rem; /* a whole sheet of paper; 0.75rem on phones (below) */
+  --radius-card: 1.5rem; /* floating layers: dialogs, popovers, menus */
+  --radius-pill: 9999px; /* shell bars, map overlay buttons, switches, filter chips */
   --perforation-notch: 1.5rem;
   --receipt-tooth-h: 0.625rem;
   --content-width: 86rem;
@@ -241,6 +242,12 @@
   --glass-preview-a: #8fc5de;
   --glass-preview-b: #e6bd89;
   --glass-preview-c: #93c9b0;
+}
+
+@media (max-width: 639px) {
+  :root {
+    --radius-receipt-sheet: 0.75rem;
+  }
 }
 
 @layer base {
@@ -371,7 +378,7 @@
   }
   input::file-selector-button {
     border: 0;
-    border-radius: 0.375rem;
+    border-radius: var(--radius-tag);
     background: var(--muted);
     color: var(--foreground);
     padding: 0.35rem 0.5rem;
@@ -381,20 +388,17 @@
   :where(label) {
     font-weight: var(--weight-medium);
   }
-  :where(.rounded-xl.border.bg-white) {
-    border-radius: var(--radius-card);
-  }
   :where(p[role='alert']) {
     padding: var(--space-3) var(--space-4);
     border: 1px solid var(--error-border);
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-well);
     background: var(--error-soft);
     color: var(--error);
     overflow-wrap: anywhere;
   }
   :where(p[role='status']) {
     padding: var(--space-3) var(--space-4);
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-well);
     background: var(--muted);
     overflow-wrap: anywhere;
   }
@@ -444,7 +448,7 @@
     place-items: center;
     width: 2rem;
     height: 2rem;
-    border-radius: 0.625rem;
+    border-radius: var(--radius-control);
     background: var(--sport-brand);
     color: var(--brand-foreground);
     font-size: var(--text-section);
@@ -780,7 +784,7 @@
   .auth-card {
     width: 100%;
     border: 1px solid var(--border);
-    border-radius: var(--radius-card);
+    border-radius: var(--radius-well);
     background: var(--surface);
     padding: clamp(1.25rem, 4vw, 2rem);
   }
@@ -790,7 +794,7 @@
     gap: var(--space-3);
     padding: var(--space-4);
     border: 1px solid var(--border);
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-well);
     background: var(--muted);
     color: var(--foreground);
   }
@@ -917,6 +921,64 @@
     width: 100%;
     overflow: hidden;
   }
+  /* The plain dialog: a confirmation or a short form. Pages set only a width of their own; the poster, replay and
+     journal dialogs keep their own layout. Mark it [data-glass-overlay] so its buttons take the overlay material. */
+  .app-dialog {
+    margin: auto;
+    width: min(28rem, calc(100vw - var(--space-8)));
+    max-height: calc(100dvh - var(--space-8));
+    overflow-y: auto;
+    padding: var(--space-6);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    background: var(--surface);
+    color: var(--foreground);
+    overflow-wrap: anywhere;
+  }
+  .app-dialog::backdrop {
+    background: var(--surface-backdrop);
+  }
+  :is(.app-dialog, .app-dialog > form) > h2 {
+    margin: 0;
+    font-size: var(--text-section);
+    font-weight: var(--weight-semibold);
+    line-height: var(--line-height-heading);
+  }
+  /* Cancel first, the action last, aligned to the end. */
+  .dialog-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-2);
+    margin-top: var(--space-6);
+  }
+  .delete-confirm {
+    min-height: 2.75rem;
+    padding: 0.5rem 1rem;
+    border: 1px solid var(--error);
+    border-radius: var(--radius-control);
+    background: var(--error);
+    color: var(--glass-danger-foreground);
+    font-size: var(--text-small);
+    font-weight: var(--weight-semibold);
+  }
+  @media (max-width: 639px) {
+    .app-dialog {
+      padding: var(--space-4);
+    }
+  }
+  @media (forced-colors: active) {
+    .app-dialog {
+      border-color: CanvasText;
+    }
+    .delete-confirm {
+      forced-color-adjust: none;
+      border-color: ButtonText;
+      background: ButtonFace;
+      color: ButtonText;
+    }
+  }
   /* Poster dialogs (RoutePosterDialog, ActivityPosterDialog): capped to the viewport; the header stays put and the
      two columns scroll on their own (the whole body scrolls when stacked), so nothing is cut off without a way to reach it. */
   .poster-dialog {
@@ -993,7 +1055,7 @@
     max-height: var(--poster-preview-max);
     aspect-ratio: 1080 / 1920;
     object-fit: contain;
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-tag);
   }
   .poster-dialog .poster-style svg {
     height: calc(var(--space-12) * 1.5);
@@ -1326,7 +1388,7 @@
     min-width: 0;
     padding: clamp(1rem, 3vw, 1.5rem);
     border: 1px solid var(--border);
-    border-radius: var(--radius-card);
+    border-radius: var(--radius-well);
     background: var(--surface);
   }
   .aux-stack {
@@ -1416,7 +1478,7 @@
   .file-pick-tag {
     flex: none;
     padding: 0.125rem 0.5rem;
-    border-radius: var(--radius-pill);
+    border-radius: var(--radius-tag);
     background: var(--surface);
     color: var(--primary);
     font-size: var(--text-caption);
@@ -1478,8 +1540,6 @@
     --muted-foreground: #5c695e;
     --border: #e0e6da;
     --ring: #17745c;
-    --radius-card: 1.5rem;
-    --radius-control: 0.75rem;
     --text-body: 1rem;
     --content-width: 86rem;
     background: var(--background);
@@ -1516,7 +1576,7 @@
     height: 3.5rem;
     min-height: 3.5rem;
     padding: 0.5rem 0.75rem;
-    border-radius: 0.75rem;
+    border-radius: var(--radius-control);
     font-size: var(--text-body);
   }
   @media (hover: hover) {
@@ -1608,7 +1668,7 @@
     padding-top: 2rem;
   }
   .sport-theme .share-card {
-    border-radius: var(--radius-card);
+    border-radius: var(--radius-well);
   }
   .sport-theme .mobile-bar,
   .sport-theme .mobile-bar .brand {
@@ -1872,7 +1932,7 @@
   .sport-theme .page-header {
     padding: var(--header-pad);
     background: var(--header-tint);
-    border-radius: var(--radius-card);
+    border-radius: var(--radius-receipt-sheet);
     color: var(--header-ink);
     align-items: center;
   }
@@ -1893,9 +1953,17 @@
   .sport-theme .public-header .brand {
     color: var(--foreground);
   }
+  /* Same height and type as .button-secondary, so a pair of buttons lines up in dialogs and overlays too. */
   .sport-theme .button-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    min-height: 2.75rem;
+    padding: 0.5rem 1.25rem;
+    border-radius: var(--radius-control);
+    font-size: var(--text-small);
     font-weight: var(--weight-semibold);
-    padding: 0.75rem 1.25rem;
   }
   .sport-theme .button-secondary {
     font-weight: var(--weight-semibold);
@@ -1919,7 +1987,7 @@
     padding: 1.25rem;
     background: var(--hero-bg);
     border: 1px solid var(--hero-border);
-    border-radius: 1rem;
+    border-radius: var(--radius-well);
     color: var(--header-ink);
   }
   .sport-theme .auth-intro p {
@@ -2188,7 +2256,7 @@
   .status-badge {
     justify-self: start;
     padding: 0.125rem 0.75rem;
-    border-radius: var(--radius-pill);
+    border-radius: var(--radius-tag);
     background: var(--muted);
     font-size: var(--text-small);
     color: var(--muted-foreground);
@@ -2232,7 +2300,7 @@
     width: fit-content;
     max-width: 100%;
     padding: 0.25rem 0.875rem;
-    border-radius: var(--radius-pill);
+    border-radius: var(--radius-tag);
     background: var(--muted);
     font-size: var(--text-small);
     overflow-wrap: anywhere;
@@ -2252,7 +2320,7 @@
     gap: var(--space-3);
     padding: var(--space-3) var(--space-4);
     border: 1px solid var(--border);
-    border-radius: var(--radius-card);
+    border-radius: var(--radius-control);
     background: color-mix(in srgb, var(--surface) 88%, transparent);
     backdrop-filter: blur(16px) saturate(1.4);
     box-shadow: 0 0.5rem 1.5rem var(--glass-shadow);
@@ -2320,7 +2388,7 @@
     height: 1.25rem;
     padding-inline: 0.3rem;
     border: 1px solid var(--warning-border);
-    border-radius: var(--radius-pill);
+    border-radius: var(--radius-tag);
     background: var(--warning-soft);
     color: var(--warning);
     font-size: var(--text-caption);
@@ -2331,7 +2399,7 @@
   .settings-hub-strip {
     display: grid;
     border: 1px solid var(--border);
-    border-radius: var(--radius-card);
+    border-radius: var(--radius-well);
     background: var(--surface);
     overflow: hidden;
   }
@@ -2427,7 +2495,7 @@
     min-width: 0;
     padding: var(--space-4);
     border: 1px solid var(--border);
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-well);
     background: color-mix(in srgb, var(--muted) 35%, var(--surface));
   }
   .goal-input-row {
@@ -2462,7 +2530,7 @@
     min-width: 0;
     padding: var(--space-4);
     border: 1px solid var(--border);
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-well);
     background: var(--surface);
   }
   @media (max-width: 479px) {
@@ -2487,7 +2555,7 @@
       overflow-x: visible;
       gap: var(--space-1);
       padding: var(--space-1);
-      border-radius: var(--radius-card);
+      border-radius: var(--radius-well);
     }
     .settings-tabs.settings-tabs-sections > a {
       width: 100%;
@@ -2531,7 +2599,7 @@
     min-height: 2.25rem;
     padding: 0.375rem 0.75rem;
     border: 1px solid var(--border);
-    border-radius: var(--radius-field);
+    border-radius: var(--radius-control);
     background: var(--surface);
     color: var(--foreground);
     font-size: var(--text-body);
@@ -2667,7 +2735,7 @@
     grid-template-columns: 1fr 1fr;
     height: 3rem;
     overflow: hidden;
-    border-radius: 0.5rem;
+    border-radius: var(--radius-tag);
     border: 1px solid var(--border);
   }
   .theme-swatch i {
@@ -2689,7 +2757,7 @@
     display: grid;
     gap: var(--space-3);
     padding: var(--space-4);
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-well);
     background: var(--muted);
   }
   /* A small sample of the top navigation bar: a surface card with a border, the green logo tile and the site name in the foreground colour. */
@@ -2710,7 +2778,7 @@
     width: 2rem;
     height: 2rem;
     overflow: hidden;
-    border-radius: 0.625rem;
+    border-radius: var(--radius-control);
     background: var(--sport-brand);
     color: var(--brand-foreground);
     font-weight: var(--weight-bold);
@@ -2829,16 +2897,10 @@
     font-variant-numeric: tabular-nums;
     color: var(--header-ink-muted, var(--muted-foreground));
   }
-  .editorial-page {
-    --radius-control: 0.625rem;
-  }
-  .editorial-page [data-glass-overlay] {
-    --radius-control: 0.75rem;
-  }
   /* The yellow brand header stays (brand.md §12) but prints as a compact band: less height, a tighter radius. */
   .sport-theme .editorial-page .page-header {
     padding-block: clamp(1rem, 1.6vw, 1.375rem);
-    border-radius: var(--radius-header);
+    border-radius: var(--radius-receipt-sheet);
   }
   /* Sections are separated by the sheet's perforation (PerforatedDivider); groups inside a section open with this hairline. */
   .section-hairline {
@@ -2880,13 +2942,13 @@
     min-width: 0;
     padding: var(--sheet-pad);
     border: 1px solid var(--border);
-    border-radius: var(--radius-sheet);
+    border-radius: var(--radius-receipt-sheet);
     background: var(--paper);
     overflow-x: clip;
   }
   .receipt-sheet.receipt-serrated {
     border-bottom: 0;
-    border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+    border-radius: var(--radius-receipt-sheet) var(--radius-receipt-sheet) 0 0;
     margin-bottom: 0.75rem;
   }
   .receipt-sheet.receipt-serrated::after {
@@ -2909,7 +2971,7 @@
     gap: var(--space-1) var(--space-3);
     margin: calc(-1 * var(--sheet-pad, 0px)) calc(-1 * var(--sheet-pad, 0px)) var(--sheet-pad, var(--space-4));
     padding: var(--space-3) var(--sheet-pad, var(--space-3));
-    border-radius: calc(var(--radius-sheet) - 1px) calc(var(--radius-sheet) - 1px) 0 0;
+    border-radius: calc(var(--radius-receipt-sheet) - 1px) calc(var(--radius-receipt-sheet) - 1px) 0 0;
     background: var(--receipt);
     color: var(--receipt-ink);
     font-family: var(--font-mono);
@@ -3260,7 +3322,7 @@
     outline-offset: 3px;
   }
   .underline-tabs.settings-tabs-sections .settings-tab-badge {
-    border-radius: var(--radius-sheet);
+    border-radius: var(--radius-tag);
     font-family: var(--font-mono);
   }
   @media (max-width: 479px) {

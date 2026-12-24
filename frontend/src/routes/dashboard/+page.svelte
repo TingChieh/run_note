@@ -899,7 +899,7 @@
     gap: 0.25rem 0.75rem;
     padding: var(--space-2) var(--space-3);
     border: 1px solid var(--border);
-    border-radius: var(--radius-sheet);
+    border-radius: var(--radius-well);
     background: var(--receipt-well);
     font-size: var(--text-small);
     color: var(--muted-foreground);
@@ -1072,7 +1072,7 @@
   .fp-bar {
     display: block;
     width: 100%;
-    border-radius: 1px;
+    border-radius: var(--radius-mark);
     background: var(--foreground);
   }
   .colophon-meta {

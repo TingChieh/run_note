@@ -103,7 +103,7 @@
      split by hairlines; the category is a mono label, not a coloured badge. The hero variant (/records) keeps its
      card until that page migrates. */
   .records-banner { --gap: var(--space-6); position: relative; container-type: inline-size; min-width: 0; padding: var(--space-4) 0 0; border-top: 1px solid var(--border); }
-  .records-banner.hero { padding: var(--space-6); border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); }
+  .records-banner.hero { padding: var(--space-6); border: 1px solid var(--border); border-radius: var(--radius-well); background: var(--surface); }
   .records-banner.hero.ledger { padding: var(--space-4) 0 0; border: 0; border-top: 1px solid var(--border); border-radius: 0; background: transparent; }
   .records-banner.receipt { padding: 0; border-top: 0; }
   .records-banner.hero.receipt { padding: 0; border: 0; border-radius: 0; background: transparent; }

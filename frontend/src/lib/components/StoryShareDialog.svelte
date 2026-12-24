@@ -372,7 +372,7 @@
   .dock-frame {
     padding: 0;
     border: 1px solid var(--border);
-    border-radius: var(--radius-sheet);
+    border-radius: var(--radius-well);
     overflow: hidden;
     background: var(--paper);
     box-shadow: var(--shadow-popover);
@@ -386,7 +386,7 @@
   .dock-placeholder {
     width: 8rem;
     aspect-ratio: 9 / 16;
-    border-radius: var(--radius-sheet);
+    border-radius: var(--radius-well);
     border: 1px dashed var(--border);
     background: var(--recap-well);
   }
@@ -443,7 +443,7 @@
     display: grid;
     place-items: center;
     padding: var(--space-4);
-    border-radius: var(--radius-sheet);
+    border-radius: var(--radius-well);
     background: var(--desk);
     border: 1px solid var(--border);
     min-height: 20rem;
@@ -453,7 +453,7 @@
     width: min(100%, 19rem);
     aspect-ratio: 9 / 16;
     height: auto;
-    border-radius: var(--radius-sheet);
+    border-radius: var(--radius-tag);
     box-shadow: var(--shadow-popover);
   }
   .dialog-controls {

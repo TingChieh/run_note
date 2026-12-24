@@ -142,15 +142,17 @@
 
 <style>
   .time-field { display: grid; gap: .35rem; min-width: 0; font-size: var(--text-small); }
-  .time-control { display: flex; align-items: center; width: 100%; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--surface); }
+  .time-control { display: flex; align-items: center; width: 100%; border: 1px solid var(--control-border); border-radius: var(--radius-control); background: var(--surface); }
   .time-control:focus-within { border-color: var(--control-accent); }
+  /* The outline is drawn inside the 44px of the field, so it lines up with a text field beside it. */
+  .time-control > * { margin-block: -1px; }
   input { width: 100%; min-width: 0; border: 0; background: transparent; padding: .5rem 0 .5rem .75rem; border-radius: var(--radius-control); color: var(--foreground); font-variant-numeric: tabular-nums; }
   input::placeholder { color: var(--muted-foreground); font-weight: var(--weight-regular); }
-  .clock-trigger { display: grid; place-items: center; flex-shrink: 0; width: 2.75rem; height: 2.75rem; border-radius: .65rem; color: var(--control-accent); }
+  .clock-trigger { display: grid; place-items: center; flex-shrink: 0; width: 2.75rem; height: 2.75rem; border-radius: var(--radius-control); color: var(--control-accent); border: 3px solid transparent; background-clip: padding-box; }
   /* Without popover support there is only the typed field. */
   @supports not selector(:popover-open) { .clock-trigger { display: none; } }
-  .clock-trigger[aria-expanded='true'] { background: var(--control-accent-soft); }
-  @media (hover: hover) { .clock-trigger:hover { background: var(--control-accent-soft); } }
+  .clock-trigger[aria-expanded='true'] { background-color: var(--control-accent-soft); }
+  @media (hover: hover) { .clock-trigger:hover { background-color: var(--control-accent-soft); } }
   .time-popover { position: fixed; inset: auto; margin: 0; width: 17rem; max-width: calc(100vw - 24px); max-height: calc(100dvh - 24px); overflow-y: auto; padding: 1rem; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--surface); color: var(--foreground); box-shadow: var(--shadow-popover); }
   /* The time being set, big, so the two columns below read as the two halves of it. */
   /* The same pop-in as the calendar popover (its glass material is not wanted here). */
@@ -159,7 +161,8 @@
   @media (prefers-reduced-motion: reduce) { .time-popover { transition: none; } }
   /* Flat controls: no plate, no shadow, no sheen. */
   /* data-date keeps liquid glass from enhancing these buttons, but the global stylesheet still puts a glass sheen (a gradient and inset highlights) on every button[data-date]: it is switched off here. */
-  .time-popover button[data-date], .clock-trigger[data-date] { background-color: transparent; background-image: none !important; box-shadow: none !important; }
+  .time-popover button[data-date] { background-color: transparent; }
+  .time-popover button[data-date], .clock-trigger[data-date] { background-image: none !important; box-shadow: none !important; }
   .preview { display: flex; align-items: baseline; justify-content: center; gap: var(--space-2); margin-bottom: var(--space-3); font-size: var(--text-stat); font-weight: var(--weight-bold); font-variant-numeric: tabular-nums; line-height: var(--line-height-solid); }
   .preview i { color: var(--muted-foreground); font-style: normal; }
   .columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
@@ -167,16 +170,16 @@
   .caption { color: var(--muted-foreground); font-size: var(--text-caption); text-align: center; }
   /* A wheel: the chosen time is fixed in the middle (the band) and the column scrolls under it; scrolling is choosing. The ends fade out. */
   .box { position: relative; min-width: 0; }
-  .band { position: absolute; left: 0; right: 0; top: calc((12.5rem - 2.25rem) / 2); height: 2.25rem; border-radius: .65rem; background: var(--primary); pointer-events: none; }
+  .band { position: absolute; left: 0; right: 0; top: calc((12.5rem - 2.25rem) / 2); height: 2.25rem; border-radius: var(--radius-control); background: var(--primary); pointer-events: none; }
   .wheel { position: relative; display: grid; align-content: start; gap: .125rem; height: 12.5rem; overflow-y: auto; scroll-snap-type: y mandatory; scrollbar-width: none; overscroll-behavior: contain; padding-block: calc((12.5rem - 2.25rem) / 2); mask-image: linear-gradient(to bottom, transparent, #000 28%, #000 72%, transparent); }
   .wheel::-webkit-scrollbar { display: none; }
-  .wheel button { scroll-snap-align: center; min-height: 2.25rem; border-radius: .65rem; font-size: var(--text-body); font-variant-numeric: tabular-nums; color: var(--foreground); }
+  .wheel button { scroll-snap-align: center; min-height: 2.25rem; border-radius: var(--radius-control); font-size: var(--text-body); font-variant-numeric: tabular-nums; color: var(--foreground); }
   .wheel button:disabled { color: var(--muted-foreground); opacity: .4; cursor: not-allowed; }
   @media (hover: hover) { .wheel button:hover:not(:disabled):not([aria-selected='true']) { color: var(--primary); } }
   .wheel button[aria-selected='true'] { color: var(--primary-foreground); font-weight: var(--weight-bold); }
   .wheel button:focus-visible { outline-offset: 1px; }
   .footer { display: flex; justify-content: space-between; margin-top: var(--space-3); padding-top: var(--space-2); border-top: 1px solid var(--border); }
-  .footer button { min-height: 2.5rem; padding: .25rem .75rem; border-radius: .65rem; color: var(--control-accent); font-weight: var(--weight-semibold); }
+  .footer button { min-height: 2.5rem; padding: .25rem .75rem; border-radius: var(--radius-control); color: var(--control-accent); font-weight: var(--weight-semibold); }
   @media (hover: hover) { .footer button:hover:not(:disabled) { background: var(--control-accent-soft); } }
   .footer button:disabled { opacity: .4; cursor: not-allowed; }
   @media (prefers-reduced-motion: reduce) { .wheel { scroll-behavior: auto; } }

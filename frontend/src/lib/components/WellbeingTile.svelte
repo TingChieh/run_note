@@ -93,7 +93,7 @@
     padding: 1.5rem;
     border: 1px solid var(--receipt-edge);
     border-top: 1px solid var(--border);
-    border-radius: 0 0 var(--radius-sheet) var(--radius-sheet);
+    border-radius: var(--radius-well);
     background: transparent;
   }
   /* A card stretched to its row's height shares the spare room between its rows; the header stays at the top so every card's name lines up. */

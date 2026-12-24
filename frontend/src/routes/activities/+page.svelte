@@ -951,6 +951,8 @@
 </div>
 {#if view.manage}
   <dialog
+    class="app-dialog"
+    data-glass-overlay
     bind:this={editDialog}
     aria-labelledby="edit-record-title"
     oncancel={(event) => {
@@ -967,6 +969,8 @@
       />{/if}
   </dialog>
   <dialog
+    class="app-dialog"
+    data-glass-overlay
     bind:this={deleteDialog}
     aria-labelledby="delete-records-title"
     aria-describedby="delete-records-hint"
@@ -980,7 +984,7 @@
       所选记录、关联轨迹和导入文件将永久删除，分享链接随之失效。此操作无法撤销。
     </p>
     {#if deleteError}<FeedbackState kind="error" title={deleteError} />{/if}
-    <div class="dialog-buttons">
+    <div class="dialog-actions">
       <button class="button-secondary" disabled={deleting} onclick={cancelDelete}>取消</button><button
         class="delete-confirm"
         disabled={deleting}
@@ -1088,46 +1092,18 @@
   .delete-button {
     color: var(--error);
   }
-  .delete-confirm {
-    min-height: 2.75rem;
-    padding: 0.625rem 0.875rem;
-    border-radius: 0.75rem;
-    font-size: var(--text-small);
-    font-weight: var(--weight-semibold);
-    background: var(--error);
-    color: white;
-    border: 1px solid var(--error);
-  }
   button:disabled {
     opacity: 0.45;
     cursor: not-allowed;
   }
   dialog {
-    margin: auto;
-    width: min(34rem, calc(100vw - 2rem));
-    max-height: calc(100dvh - 2rem);
-    overflow-y: auto;
-    padding: 1.5rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-card);
-    background: var(--surface);
-    color: var(--foreground);
-  }
-  dialog::backdrop {
-    background: var(--surface-backdrop);
+    width: min(34rem, calc(100vw - var(--space-8)));
   }
   .dialog-hint {
     margin-top: 1rem;
     color: var(--muted-foreground);
     font-size: var(--text-small);
     line-height: var(--line-height-body);
-  }
-  .dialog-buttons {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.75rem;
-    justify-content: flex-end;
-    margin-top: 1.5rem;
   }
   .import-card {
     margin-top: 0;
