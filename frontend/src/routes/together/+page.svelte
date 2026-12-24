@@ -733,7 +733,7 @@
     overflow-wrap: anywhere;
     padding: var(--space-3);
     border: 1px solid var(--receipt-edge);
-    border-radius: var(--radius-sheet);
+    border-radius: var(--radius-well);
     background: var(--paper);
     box-shadow: var(--shadow-sheet);
     color: var(--foreground);

@@ -21,7 +21,7 @@
   .record-sheet { margin: auto 0 0; width: 100%; max-width: 100%; max-height: min(78dvh, 40rem); padding: 0; border: 0; border-radius: var(--radius-receipt-sheet) var(--radius-receipt-sheet) 0 0; background: var(--paper); color: var(--foreground); box-shadow: 0 0 0 1px var(--receipt-edge), var(--shadow-sheet); overflow-y: auto; overscroll-behavior: contain; padding-bottom: env(safe-area-inset-bottom); }
   .record-sheet::backdrop { background: var(--surface-backdrop); }
   .sheet-bar { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; min-height: 3.5rem; padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--border); background: var(--paper); }
-  .sheet-grip { width: 2.5rem; height: .25rem; border-radius: 999px; background: var(--receipt-edge); }
+  .sheet-grip { width: 2.5rem; height: .25rem; border-radius: var(--radius-pill); background: var(--receipt-edge); }
   .sheet-bar .button-secondary { min-height: 2.75rem; }
   .record-sheet :global(.preview) { padding: var(--space-3) var(--space-4) var(--space-4); border: 0; border-radius: 0; background: var(--paper); }
   .record-sheet :global(.preview-map) { --route-map-height: 13rem; }
@@ -31,6 +31,5 @@
   .record-sheet[open]::backdrop { opacity: 1; }
   @starting-style { .record-sheet[open] { transform: translateY(100%); } .record-sheet[open]::backdrop { opacity: 0; } }
   @media (prefers-reduced-motion: reduce) { .record-sheet, .record-sheet::backdrop { transition: none; } }
-  @media (max-width: 639px) { .record-sheet { --radius-receipt-sheet: .75rem; } }
   @media (forced-colors: active) { .record-sheet { border: 1px solid CanvasText; border-bottom: 0; box-shadow: none; } .sheet-bar { border-bottom-color: CanvasText; } .sheet-grip { background: CanvasText; } }
 </style>

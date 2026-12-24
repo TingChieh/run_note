@@ -531,7 +531,7 @@
     padding: var(--space-3);
     overflow: auto;
     border: 1px solid var(--border);
-    border-radius: var(--radius-field);
+    border-radius: var(--radius-well);
     font-family: var(--font-mono);
     font-size: var(--text-small);
     white-space: pre-wrap;

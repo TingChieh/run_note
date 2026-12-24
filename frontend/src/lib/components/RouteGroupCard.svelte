@@ -48,7 +48,7 @@
     grid-template-rows: auto 1fr;
     background: var(--paper);
     border: 1px solid var(--border);
-    border-radius: var(--radius-sheet);
+    border-radius: var(--radius-well);
     overflow: hidden;
     min-width: 0;
     transition: border-color var(--transition-control);

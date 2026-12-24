@@ -8,6 +8,7 @@
     registerSessionDraftKeeper,
     saveSessionDraft,
   } from '#lib/session-draft.ts';
+  import DatePicker from './DatePicker.svelte';
   import FeedbackState from './FeedbackState.svelte';
   import PageSkeleton from './PageSkeleton.svelte';
   import WellbeingDialog from './WellbeingDialog.svelte';
@@ -595,10 +596,11 @@
           >{/each}
       </div>
     </div>
-    <div class="buttons">
-      <button type="submit" class="button-primary small" disabled={busy}
+    <div class="dialog-actions">
+      <button type="button" class="button-secondary" disabled={busy} onclick={closeEditor}>取消</button>
+      <button type="submit" class="button-primary" disabled={busy}
         >{busy ? '保存中…' : f.id ? '保存修改' : '保存药物'}</button
-      ><button type="button" class="button-secondary small" disabled={busy} onclick={closeEditor}>取消</button>
+      >
     </div>
   </form>
 {/snippet}
@@ -637,26 +639,12 @@
     {:else}
       <p class="hint">日期范围内每天按所选时间点各记一条；同一时刻已有的不会重复。</p>
       <div class="grid">
-        <label class="field"
-          >开始日期<input
-            class="text-field"
-            type="date"
-            name="start"
-            max={today}
-            bind:value={p.start}
-            disabled={busy}
-          /></label
-        >
-        <label class="field"
-          >结束日期<input
-            class="text-field"
-            type="date"
-            name="end"
-            max={today}
-            bind:value={p.end}
-            disabled={busy}
-          /></label
-        >
+        <div class="field">
+          <DatePicker label="开始日期" max={today} {timezone} bind:value={p.start} disabled={busy} />
+        </div>
+        <div class="field">
+          <DatePicker label="结束日期" max={today} {timezone} bind:value={p.end} disabled={busy} />
+        </div>
         <label class="field"
           >每次几{med.count_unit}<input
             class="text-field"
@@ -711,10 +699,11 @@
         >
       </div>
     {/if}
-    <div class="buttons">
-      <button type="submit" class="button-primary small" disabled={busy}
+    <div class="dialog-actions">
+      <button type="button" class="button-secondary" disabled={busy} onclick={closeEditor}>取消</button>
+      <button type="submit" class="button-primary" disabled={busy}
         >{busy ? '保存中…' : p.kind === 'restock' ? '确认补货' : p.kind === 'count' ? '确认盘点' : '生成记录'}</button
-      ><button type="button" class="button-secondary small" disabled={busy} onclick={closeEditor}>取消</button>
+      >
     </div>
   </form>
 {/snippet}
@@ -972,7 +961,7 @@
     gap: var(--space-3);
     padding: var(--space-1) var(--space-3);
     border: 1px solid var(--success-border);
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-well);
     background: var(--success-soft);
     color: var(--success);
     font-size: var(--text-small);
@@ -1081,7 +1070,7 @@
   .chip {
     padding: 0 var(--space-2);
     border: 1px solid var(--border);
-    border-radius: var(--radius-pill);
+    border-radius: var(--radius-tag);
     color: var(--muted-foreground);
     font-size: var(--text-caption);
   }
@@ -1115,7 +1104,7 @@
     margin-top: var(--space-2);
     padding: var(--space-2);
     border: 1px solid var(--border);
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-well);
     background: var(--muted);
   }
   .pace-days {
@@ -1186,6 +1175,12 @@
     gap: var(--space-2) var(--space-3);
     align-items: end;
   }
+  .grid:has(:global(.date-field)) {
+    grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  }
+  .grid :global(.date-control) {
+    width: 100%;
+  }
   .grid .wide {
     grid-column: span 2;
   }
@@ -1199,7 +1194,7 @@
     gap: var(--space-2);
     padding: var(--space-3);
     border: 1px solid var(--border);
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-well);
     background: var(--muted);
   }
   .effects {
@@ -1254,11 +1249,6 @@
   .x:focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 1px;
-  }
-  .buttons {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
   }
   .times {
     display: flex;

@@ -134,7 +134,7 @@
     padding: var(--space-6);
     border: 1px solid var(--receipt-edge);
     border-top: 1px solid var(--border);
-    border-radius: 0 0 var(--radius-sheet) var(--radius-sheet);
+    border-radius: var(--radius-well);
     background: transparent;
   }
   h3 {
@@ -172,7 +172,7 @@
     min-width: 0;
     padding: var(--space-4);
     border: 1px solid color-mix(in srgb, var(--tone) 30%, var(--border));
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-well);
     background: color-mix(in srgb, var(--tone) 6%, var(--surface));
     font-size: var(--text-small);
   }
@@ -224,7 +224,7 @@
     margin-left: auto;
     padding: 0 var(--space-2);
     border: 1px solid var(--border);
-    border-radius: var(--radius-pill);
+    border-radius: var(--radius-tag);
     background: var(--surface);
     font-size: var(--text-caption);
     font-weight: var(--weight-semibold);
@@ -247,12 +247,12 @@
   }
   .day {
     height: 25%;
-    border-radius: 1px;
+    border-radius: var(--radius-mark);
     background: color-mix(in srgb, var(--muted-foreground) 32%, var(--surface));
   }
   .day.lit {
     height: 100%;
-    border-radius: 2px;
+    border-radius: var(--radius-mark);
     background: var(--tone);
   }
   .strip.dots .day {
@@ -322,7 +322,7 @@
   .pill {
     padding: 0 var(--space-2);
     border: 1px solid var(--border);
-    border-radius: var(--radius-pill);
+    border-radius: var(--radius-tag);
     background: var(--surface);
     font-size: var(--text-caption);
   }

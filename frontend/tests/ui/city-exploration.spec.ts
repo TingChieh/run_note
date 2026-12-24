@@ -420,7 +420,7 @@ for (const width of [320, 390, 768, 1440]) {
       await expect(page.getByTestId('exploration-map')).toHaveAttribute('data-drawn', 'true');
       await expect(page.getByTestId('exploration-map')).toHaveAttribute('data-glass-overlay', '');
       expect(await page.getByTestId('exploration-map').evaluate((el) => getComputedStyle(el).borderTopLeftRadius)).toBe(
-        '4px',
+        '12px',
       );
       await expect(page.locator('.month.peak')).toHaveCount(1);
       await expect(page.locator('.month.peak .bar-val')).toHaveText('23');

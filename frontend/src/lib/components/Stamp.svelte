@@ -125,7 +125,7 @@
     gap: 0.25rem;
     padding: 0.125rem 0.4375rem;
     border: 1.5px solid var(--stamp-color);
-    border-radius: var(--radius-sheet);
+    border-radius: var(--radius-tag);
     background: color-mix(in srgb, var(--stamp-color) 7%, transparent);
     font-size: var(--text-caption);
     font-weight: var(--weight-bold);

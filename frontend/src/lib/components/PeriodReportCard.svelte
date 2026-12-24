@@ -441,7 +441,7 @@
   .tag {
     padding: 0.125rem var(--space-2);
     border: 1px solid var(--border);
-    border-radius: var(--radius-sheet);
+    border-radius: var(--radius-tag);
     color: var(--foreground);
     font-family: var(--font-mono);
     font-size: var(--text-caption);

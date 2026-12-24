@@ -209,7 +209,7 @@
       gap: 2pt;
       padding: 6pt 8pt;
       border: 1px solid #000;
-      border-radius: 4pt;
+      border-radius: var(--radius-tag);
       break-inside: avoid;
     }
     .boxes span {

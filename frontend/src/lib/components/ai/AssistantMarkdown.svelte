@@ -135,7 +135,7 @@
   }
   .md-inline-code {
     padding: 0.08rem 0.35rem;
-    border-radius: var(--radius-sheet);
+    border-radius: var(--radius-tag);
     background: var(--receipt-well);
     font-family: var(--font-mono);
     font-size: var(--text-small);

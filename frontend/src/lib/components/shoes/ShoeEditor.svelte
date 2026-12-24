@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import SaveBar from '#lib/components/SaveBar.svelte';
+  import { page } from '$app/state';
+  import DatePicker from '#lib/components/DatePicker.svelte';
   import {
     createShoe,
     editShoe,
@@ -103,7 +104,8 @@
 </script>
 
 <dialog
-  class="w-[min(36rem,calc(100%-2rem))] max-h-[calc(100dvh-2rem)] overflow-y-auto"
+  class="app-dialog"
+  data-glass-overlay
   bind:this={dialog}
   aria-labelledby={uid + '-title'}
   oncancel={(event) => {
@@ -121,7 +123,7 @@
       </label>
       <label>品牌 <input bind:value={brand} name="brand" maxlength="60" /></label>
       <label>型号 <input bind:value={model} name="model" maxlength="60" /></label>
-      <label>购入日期 <input bind:value={purchased} name="purchased" type="date" /></label>
+      <DatePicker label="购入日期" bind:value={purchased} timezone={page.data.user?.timezone} disabled={busy} />
       <label
         >替换阈值（km）
         <input
@@ -150,28 +152,24 @@
     </fieldset>
     {#if error}<p role="alert" id={uid + '-error'} class="text-sm" style:color="var(--error)">{error}</p>{/if}
   </form>
-  <SaveBar form={uid} dirty={!!name.trim()} {busy} label="保存跑鞋" ondiscard={() => dialog.close()} />
-  {#if !name.trim() && !busy}<button class="button-secondary mt-4 min-h-11" type="button" onclick={() => dialog.close()}
-      >取消</button
-    >{/if}
+  <div class="dialog-actions">
+    <button class="button-secondary" type="button" disabled={busy} onclick={() => dialog.close()}>取消</button>
+    <button class="button-primary" type="submit" form={uid} disabled={busy}>{busy ? '保存中…' : '保存跑鞋'}</button>
+  </div>
 </dialog>
 
 <style>
   dialog {
-    margin: auto;
-    padding: var(--space-6);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-card);
-    background: var(--surface);
-    color: var(--foreground);
-  }
-  dialog::backdrop {
-    background: var(--surface-backdrop);
+    width: min(36rem, calc(100vw - var(--space-8)));
   }
   label {
     display: grid;
     min-width: 0;
     gap: var(--space-1);
+    font-size: var(--text-small);
+  }
+  fieldset :global(.date-control) {
+    width: 100%;
   }
   :is(input, textarea) {
     width: 100%;

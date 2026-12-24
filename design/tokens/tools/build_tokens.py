@@ -107,7 +107,6 @@ SPORT_BLOCK = block(lambda b: b["prelude"] == ".sport-theme" and "--sport-brand"
 DARK_BLOCK = block(lambda b: b["prelude"].startswith(":root[data-theme='dark'], :root[data-theme='dark'] .sport-theme"))
 ALIAS_BLOCK = block(lambda b: b["prelude"] == ":root, .sport-theme, [data-poster-theme]")
 THEME_INLINE = block(lambda b: b["prelude"] == "@theme inline")
-EDITORIAL_BLOCK = block(lambda b: b["prelude"] == ".editorial-page")
 
 
 NATIVE_TAB_SPEC = "design/specs/components.md"
@@ -689,9 +688,6 @@ def web_differences(themes: dict) -> list[dict]:
         "；".join(d[2] for d in disabled) + "。未找到 0.7 的禁用态用法（app.css 中 opacity: 0.7 是输入框占位符）",
         "按钮取 0.45（opacity.disabled-button，已迁移页面规范）；0.55 记为 opacity.disabled（原生控件全局默认）",
         [src(d[0], find_line(d[0], d[1], d[3] if len(d) > 3 else 1)) for d in disabled])
-    add("control-radius", "控件圆角两套",
-        "全局 --radius-control 12px，已迁移页面 .editorial-page 10px", "跨端以 10px（radius.control-editorial）为准，12px 保留作对照",
-        [src(APP_CSS, light_decl("--radius-control")[1]), at(APP_CSS, r"^  \.editorial-page \{")])
     add("logo-mark", "Logo：Web 文字标 vs Android 矢量（待负责人签收）",
         "Web .brand-mark 是站点标题首字母的斜体文字，32px 方块、10px 圆角（31%）；Android 启动图矢量方块圆角 24/120（20%）",
         "design/assets 暂取 Android 矢量；统一方式与圆角待负责人签收",
@@ -825,16 +821,17 @@ def build() -> dict[str, str]:
     spacing["header-pad"] = css_dim("--header-pad", "页头内边距（20→32px）")
     spacing["receipt-sheet-pad"] = lit("clamp(1.25rem, 2.5vw, 1.75rem)", APP_CSS, r"--sheet-pad: clamp", "票据纸内边距（20→28px）")
     radius = {
-        "control": css_dim("--radius-control", "全局控件圆角 12px（`.editorial-page` 内 10px，见 radius.control-editorial）"),
-        "control-editorial": dim_token(EDITORIAL_BLOCK["vars"]["--radius-control"][0], src(APP_CSS, EDITORIAL_BLOCK["vars"]["--radius-control"][1]), "已迁移页面（.editorial-page）的按钮/输入/选择器圆角 10px；跨端以此为准"),
-        "field": css_dim("--radius-field", "紧凑文本框 .text-field"),
-        "card": css_dim("--radius-card", "弹层与对话框；未迁移页面的内容卡片（内容区拟停用）"),
-        "header": css_dim("--radius-header", "已迁移页面的页头色带"),
-        "receipt-sheet": css_dim("--radius-receipt-sheet", "票据纸张顶部圆角（<640px 为 12px，ReceiptSurface.svelte:162）"),
-        "well": css_dim("--radius-well", "纸面内凹票井"),
-        "sheet": css_dim("--radius-sheet", "票据纸、地图外框 4px"),
-        "pill": css_dim("--radius-pill", "顶部条（桌面与手机）、地图浮层控件、开关"),
-        "brand-mark": lit("0.625rem", APP_CSS, r"border-radius: 0\.625rem;", "Logo 方块圆角（2rem 方块的 10px）"),
+        "control": css_dim("--radius-control", "能点、能输入的控件 10px，全站同一个值"),
+        "control-editorial": css_dim("--radius-control", "同 radius.control；保留旧名供 Android 引用"),
+        "field": css_dim("--radius-control", "同 radius.control；保留旧名供 Android 引用"),
+        "card": css_dim("--radius-card", "浮层：对话框、弹层、菜单"),
+        "header": css_dim("--radius-receipt-sheet", "页头色带，与票据纸张顶部一致"),
+        "receipt-sheet": css_dim("--radius-receipt-sheet", "整张票据纸（<640px 为 12px）"),
+        "well": css_dim("--radius-well", "内容块：票井、地图、卡片、提示框"),
+        "sheet": css_dim("--radius-tag", "静态标签、印章、导出图预览 4px；保留旧名供 Android 引用"),
+        "mark": css_dim("--radius-mark", "图表柱、日历热力格、图例色块 2px"),
+        "pill": css_dim("--radius-pill", "顶部条（桌面与手机）、地图浮层控件、开关、筛选胶囊"),
+        "brand-mark": css_dim("--radius-control", "Logo 方块圆角（2rem 方块的 10px）"),
     }
     border = {
         "hairline": dim_token("1px", src(APP_CSS, find_line(APP_CSS, r"border-top: 1px solid var\(--border\)", find_line(APP_CSS, r"\.hairline-rows > \* \+ \*"))), "结构发丝线（行/列/次级分组），颜色 border.default"),

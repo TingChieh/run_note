@@ -21,7 +21,7 @@
 </dl>
 <style>
   .metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); }
-  .metrics > div { min-width: 0; padding: var(--space-6); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); }
+  .metrics > div { min-width: 0; padding: var(--space-6); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-well); }
   dt { color: var(--muted-foreground); font-size: var(--text-small); }
   dd { margin-top: var(--space-2); font-size: var(--text-stat); line-height: var(--line-height-title); font-weight: var(--weight-bold); letter-spacing: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
   .compact { gap: var(--space-3); }
@@ -30,7 +30,7 @@
   .compact dd { font-size: var(--text-section); margin-top: .25rem; letter-spacing: 0; font-weight: var(--weight-bold);}
   .sport { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); }
   .sport.stacked { grid-template-columns: 1fr; }
-  .sport > div { position: relative; padding: 1.4rem 1.5rem; border-radius: var(--radius-card); }
+  .sport > div { position: relative; padding: 1.4rem 1.5rem; border-radius: var(--radius-well); }
   .sport dt { padding-left: 4.5rem; font-size: var(--text-small); }
   .sport dd { padding-left: 4.5rem; margin-top: .25rem; font-size: var(--text-stat); letter-spacing: 0; font-weight: var(--weight-bold);}
   .metric-icon { position: absolute; left: 1.5rem; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 3.5rem; height: 3.5rem; border-radius: 50%; color: var(--sport-ink, #20332b); background: var(--sport-green, #86a912); }

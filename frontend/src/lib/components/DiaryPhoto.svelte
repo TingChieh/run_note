@@ -47,7 +47,7 @@
   });
 </script>
 
-<div class="grid aspect-[4/3] place-items-center overflow-hidden rounded-lg bg-surface-muted">
+<div class="grid aspect-[4/3] place-items-center overflow-hidden rounded-xl bg-surface-muted">
   {#if failed}
     <button type="button" class="button-secondary button-compact" onclick={load}>重试加载{label}</button>
   {:else if src}

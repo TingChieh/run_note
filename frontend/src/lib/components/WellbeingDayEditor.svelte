@@ -1298,10 +1298,11 @@
               disabled={eventBusy}
             /></label
           >
-          <div class="buttons foot">
+          <div class="dialog-actions foot">
+            <button type="button" class="button-secondary" disabled={eventBusy} onclick={closeDose}>取消</button>
             <button type="submit" class="button-primary" disabled={eventBusy}
               >{eventBusy ? '保存中…' : form.id ? '保存修改' : '保存服药'}</button
-            ><button type="button" class="button-secondary" disabled={eventBusy} onclick={closeDose}>取消</button>
+            >
           </div>
         </form>
       {/snippet}
@@ -1525,11 +1526,11 @@
   .row-item.with-effects {
     padding-block: var(--space-2);
     padding-left: calc(var(--space-4) + var(--space-1));
-    border-radius: 1.75rem;
+    border-radius: var(--radius-card);
   }
   .dose .tag {
     padding: 0 var(--space-2);
-    border-radius: var(--radius-pill);
+    border-radius: var(--radius-tag);
     background: color-mix(in srgb, var(--well-effect) 16%, var(--surface));
     color: var(--well-effect);
     font-size: var(--text-caption);
@@ -1801,9 +1802,13 @@
     display: grid;
     grid-template-columns: 2.75rem minmax(0, 1fr) 2.75rem;
     align-items: stretch;
-    border: 1px solid var(--border);
+    border: 1px solid var(--control-border);
     border-radius: var(--radius-control);
     background: var(--surface);
+  }
+  /* As in DatePicker: the outline is drawn inside the 44px of the field. */
+  .stepper > :global(*) {
+    margin-block: -1px;
   }
   .stepper:focus-within {
     border-color: var(--control-accent);
@@ -1908,7 +1913,7 @@
     gap: var(--space-3);
     padding: var(--space-3);
     border: 1px solid var(--border);
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-well);
     background: var(--muted);
   }
   .chips {
@@ -2033,11 +2038,6 @@
   .chip-button:focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
-  }
-  .buttons {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-3);
   }
   .dim {
     color: var(--muted-foreground);

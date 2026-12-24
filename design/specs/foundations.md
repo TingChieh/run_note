@@ -123,14 +123,15 @@
 
 | 令牌 | 值 | 用途 |
 | --- | --- | --- |
-| `radius.control-editorial` | 10 | 按钮、输入框、选择器（跨端标准） |
-| `radius.control` | 12 | Web 未迁移页面（仅对照） |
-| `radius.field` | 10 | 紧凑文本框 |
-| `radius.sheet` | 4 | 票据纸、地图外框 |
-| `radius.receipt-sheet` | 16（<640 为 12） | 整张票据纸顶部圆角 |
-| `radius.well` | 12 | 纸面内凹槽 |
+| `radius.control-editorial` | 10 | 同 `radius.control`，旧名 |
+| `radius.control` | 10 | 按钮、输入框、选择器、缩略图（跨端标准） |
+| `radius.field` | 10 | 同 `radius.control`，旧名 |
+| `radius.mark` | 2 | 图表柱、热力格、图例 |
+| `radius.sheet` | 4 | 静态标签、印章 |
+| `radius.receipt-sheet` | 16（<640 为 12） | 整张票据纸 |
+| `radius.well` | 12 | 内容块：票井、地图、卡片、提示框 |
 | `radius.header` | 16 | 页头色带 |
-| `radius.card` | 24 | 弹层与对话框（内容区不再用） |
+| `radius.card` | 24 | 浮层：对话框、弹层、菜单 |
 | `radius.pill` | 9999 | 顶部条（桌面与手机）、地图浮层控件、开关 |
 
 - 线：`border.hairline` 1px 发丝线用于区块内的分组、行、列；`border.perforation` 2px 虚线 + 两侧半圆缺口用于大区块之间；`border.rule` 墨色只作当前标签下划线与选中描边；点线引导 2px dotted。

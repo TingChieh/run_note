@@ -150,6 +150,7 @@
 {/if}
 
 <dialog
+  class="app-dialog"
   bind:this={dialog}
   data-glass-overlay
   aria-labelledby="delete-activity-title"
@@ -167,7 +168,7 @@
     记录、关联轨迹和导入文件将永久删除，分享链接随之失效。此操作无法撤销。
   </p>
   {#if deleteError}<FeedbackState kind="error" title={deleteError} />{/if}
-  <div class="dialog-buttons">
+  <div class="dialog-actions">
     <button type="button" onclick={() => dialog.close()} disabled={deleting} class="button-secondary">取消</button>
     <button type="button" onclick={() => void remove()} disabled={deleting} class="delete-confirm">
       {deleting ? '删除中…' : '确认删除'}
@@ -189,60 +190,12 @@
     font-size: var(--text-small);
     line-height: var(--line-height-body);
   }
-  dialog {
-    margin: auto;
-    width: min(28rem, calc(100% - 2rem));
-    max-height: calc(100svh - 2rem);
-    overflow-y: auto;
-    padding: var(--space-6);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-card);
-    background: var(--surface);
-    color: var(--foreground);
-  }
-  dialog::backdrop {
-    background: var(--surface-backdrop);
-  }
   .delete-title {
     margin: var(--space-4) 0 var(--space-2);
     overflow-wrap: anywhere;
     font-weight: var(--weight-semibold);
   }
-  .dialog-buttons {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: flex-end;
-    gap: var(--space-3);
-    margin-top: var(--space-6);
-  }
-  .delete-confirm {
-    min-height: 2.75rem;
-    padding: 0.625rem 1rem;
-    border: 1px solid var(--error);
-    border-radius: var(--radius-control);
-    background: var(--error);
-    color: white;
-    font-size: var(--text-small);
-    font-weight: var(--weight-semibold);
-  }
   dialog :global(.feedback) {
     margin-top: var(--space-4);
-  }
-  @media (max-width: 639px) {
-    dialog {
-      padding: var(--space-4);
-    }
-  }
-  @media (forced-colors: active) {
-    dialog {
-      border-color: CanvasText;
-    }
-    .delete-confirm {
-      forced-color-adjust: none;
-      border-color: ButtonText;
-      background: ButtonFace;
-      color: ButtonText;
-    }
   }
 </style>

@@ -1215,7 +1215,7 @@
     gap: var(--space-2);
     padding: var(--space-3);
     border: 1px solid var(--border);
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-well);
     background: var(--surface);
   }
   .city-actions {
@@ -1262,7 +1262,7 @@
     gap: 0.5rem;
     padding: 0.5rem 0.75rem;
     border: 1px solid var(--border);
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-well);
     background: var(--surface);
     color: var(--muted-foreground);
     font-size: var(--text-small);
@@ -1282,7 +1282,7 @@
     overflow: hidden;
     height: min(720px, max(424px, calc(100dvh - 26rem)));
     border: 1px solid var(--border);
-    border-radius: var(--radius-card);
+    border-radius: var(--radius-well);
     background: var(--muted);
   }
   .map-canvas {
@@ -1302,7 +1302,7 @@
     top: 0;
     will-change: transform;
     padding: 0.125rem 0.45rem;
-    border-radius: var(--radius-field);
+    border-radius: var(--radius-tag);
     border: 1px solid var(--border);
     background: color-mix(in srgb, var(--surface) 92%, transparent);
     color: var(--foreground);
@@ -1325,7 +1325,7 @@
     gap: 0.125rem;
     max-width: 13.5rem;
     padding: var(--space-2) var(--space-3);
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-well);
     border: 1px solid var(--border);
     background: var(--surface);
     color: var(--foreground);
@@ -1350,7 +1350,7 @@
     justify-content: space-between;
     gap: var(--space-2);
     padding: var(--space-2) var(--space-3);
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-well);
     border: 1px solid var(--border);
     background: var(--surface);
     box-shadow: var(--shadow-popover);
@@ -1387,7 +1387,7 @@
     border-left: 3px solid var(--primary);
     padding: 0.75rem 1rem;
     background: var(--primary-soft);
-    border-radius: var(--radius-control);
+    border-radius: 0;
   }
   .route-choices ul,
   .record-list ul {
@@ -1425,7 +1425,7 @@
   .heat-selection {
     padding: 0.75rem 1rem;
     color: var(--primary);
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-well);
     background: var(--primary-soft);
   }
   .record-list,
@@ -1496,13 +1496,6 @@
     color: var(--foreground);
     padding: var(--space-2) var(--space-3);
   }
-  .sheet .map-frame {
-    border-radius: var(--radius-sheet);
-  }
-  .sheet .route-choices,
-  .sheet .heat-selection {
-    border-radius: var(--radius-sheet);
-  }
   .sheet .route-choices li + li,
   .sheet .record-list li + li {
     border-top: 1px solid var(--border);
@@ -1533,13 +1526,10 @@
   .receipt .map-frame {
     background: var(--receipt-well);
   }
-  .receipt .map-label {
-    border-radius: var(--radius-sheet);
-  }
   .receipt .route-choices {
     border: 1px solid var(--border);
     border-left: 3px solid var(--primary);
-    border-radius: var(--radius-sheet);
+    border-radius: 0;
     background: var(--receipt-well);
     color: var(--foreground);
   }

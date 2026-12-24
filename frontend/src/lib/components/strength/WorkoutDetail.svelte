@@ -259,6 +259,8 @@
     {/if}
 
     <dialog
+      class="app-dialog"
+      data-glass-overlay
       bind:this={templateDialog}
       aria-labelledby="workout-template-title"
       oncancel={(event) => {
@@ -289,7 +291,7 @@
           /></label
         >
         {#if templateError}<p role="alert" class="danger mt-2 text-sm">{templateError}</p>{/if}
-        <div class="mt-4 flex flex-wrap justify-end gap-2">
+        <div class="dialog-actions">
           <button class="button-secondary min-h-11" type="button" disabled={busy} onclick={() => templateDialog.close()}
             >取消</button
           >
@@ -305,6 +307,8 @@
     </dialog>
 
     <dialog
+      class="app-dialog"
+      data-glass-overlay
       bind:this={dialog}
       aria-labelledby="workout-delete-title"
       oncancel={(event) => {
@@ -318,11 +322,11 @@
       <h2 class="text-xl font-semibold" id="workout-delete-title">删除这次训练？</h2>
       <p class="mt-2 text-muted-foreground">删除后无法恢复，动作库中的动作会保留。</p>
       {#if deleteError}<p role="alert" class="danger mt-2 text-sm">{deleteError}</p>{/if}
-      <div class="mt-4 flex flex-wrap justify-end gap-2">
+      <div class="dialog-actions">
         <button class="button-secondary min-h-11" type="button" disabled={busy} onclick={() => dialog.close()}
           >取消</button
         >
-        <button class="button-primary min-h-11" type="button" disabled={busy} onclick={() => void remove()}
+        <button class="delete-confirm" type="button" disabled={busy} onclick={() => void remove()}
           >{busy ? '删除中…' : '确认删除'}</button
         >
       </div>
@@ -403,17 +407,5 @@
   .template-saved {
     color: var(--muted-foreground);
     font-size: var(--text-small);
-  }
-  dialog {
-    margin: auto;
-    width: min(28rem, calc(100vw - var(--space-8)));
-    padding: var(--space-6);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-card);
-    background: var(--surface);
-    color: var(--foreground);
-  }
-  dialog::backdrop {
-    background: var(--surface-backdrop);
   }
 </style>

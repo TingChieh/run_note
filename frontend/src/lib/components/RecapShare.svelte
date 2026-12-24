@@ -382,7 +382,7 @@
     width: 100%;
     padding: 0;
     border: 1px solid var(--border);
-    border-radius: var(--radius-sheet);
+    border-radius: var(--radius-well);
     background: var(--desk);
     box-shadow: var(--shadow-popover);
     overflow: hidden;
@@ -543,14 +543,14 @@
     padding: var(--space-3);
     background: var(--desk);
     border: 1px solid var(--border);
-    border-radius: var(--radius-sheet);
+    border-radius: var(--radius-well);
   }
   .preview img {
     width: auto;
     max-height: 52dvh;
     max-width: 100%;
     height: auto;
-    border-radius: var(--radius-sheet);
+    border-radius: var(--radius-tag);
     border: 1px solid var(--border);
   }
   .actions {

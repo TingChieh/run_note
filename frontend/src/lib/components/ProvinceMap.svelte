@@ -1974,7 +1974,7 @@
     flex-direction: column;
     min-width: 0;
     border: 1px solid var(--border);
-    border-radius: var(--radius-card);
+    border-radius: var(--radius-well);
     padding: var(--space-4);
     background: var(--surface);
   }
@@ -2033,7 +2033,7 @@
     min-height: 21.5rem;
     margin-top: var(--space-4);
     border: 1px solid var(--border);
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-well);
     /* The space around the 3D globe; the flat map paints its own ocean over it. */
     background: var(--background);
   }
@@ -2051,7 +2051,7 @@
   .globe-canvas:focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: -2px;
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-well);
   }
   .stage-top-left {
     position: absolute;
@@ -2253,12 +2253,6 @@
     font-family: var(--font-mono);
     font-size: var(--text-caption);
   }
-  .ledger .globe-stage {
-    border-radius: var(--radius-sheet);
-  }
-  .ledger .globe-canvas:focus-visible {
-    border-radius: var(--radius-sheet);
-  }
   .ledger .footprint-chip {
     border-radius: var(--radius-control);
   }
@@ -2285,11 +2279,8 @@
     border-radius: var(--radius-well);
     background: var(--receipt-well);
   }
-  .receipt .globe-canvas:focus-visible {
-    border-radius: var(--radius-well);
-  }
   .receipt .footprint-chip {
-    border-radius: var(--radius-sheet);
+    border-radius: var(--radius-control);
     background: var(--paper);
   }
   .receipt .footprint-chip[aria-pressed='true'] {

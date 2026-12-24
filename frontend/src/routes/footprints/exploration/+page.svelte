@@ -1167,7 +1167,7 @@
     margin-inline-start: var(--space-1);
     padding: 0 var(--space-1);
     border: 1px solid currentColor;
-    border-radius: 2px;
+    border-radius: var(--radius-mark);
     color: var(--primary);
     font-family: var(--font-mono);
     font-size: var(--text-caption);

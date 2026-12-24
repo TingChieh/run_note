@@ -1362,7 +1362,7 @@
   .sub-best-chip {
     padding: var(--space-1) var(--space-3);
     border: 1px solid var(--border);
-    border-radius: var(--radius-sheet);
+    border-radius: var(--radius-tag);
     background: var(--receipt-well);
     font-family: var(--font-mono);
     font-size: var(--text-caption);
@@ -1489,7 +1489,7 @@
   .stage-canvas-wrap {
     width: 100%;
     aspect-ratio: 4 / 3;
-    border-radius: var(--radius-sheet);
+    border-radius: var(--radius-well);
     overflow: hidden;
     border: 1px solid var(--border);
   }
@@ -1566,7 +1566,7 @@
     position: relative;
     width: 100%;
     aspect-ratio: 16 / 9;
-    border-radius: var(--radius-sheet);
+    border-radius: var(--radius-well);
     overflow: hidden;
     border: 1px solid var(--border);
   }
@@ -1576,7 +1576,7 @@
     left: var(--space-3);
     max-width: calc(100% - 1.5rem);
     padding: var(--space-1) var(--space-3);
-    border-radius: var(--radius-sheet);
+    border-radius: var(--radius-tag);
     background: var(--paper);
     border: 1px solid var(--border);
     font-family: var(--font-mono);

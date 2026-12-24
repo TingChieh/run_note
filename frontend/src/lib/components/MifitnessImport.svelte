@@ -116,7 +116,7 @@
   {/if}
 </section>
 <style>
-  .mifitness-import{margin-top:var(--space-4);padding:var(--space-4) var(--space-6);background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-card);min-width:0;}
+  .mifitness-import{margin-top:var(--space-4);padding:var(--space-4) var(--space-6);background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-well);min-width:0;}
   :global(.editorial-page) .mifitness-import{margin-top:var(--space-4);padding:var(--space-4) 0 0;background:transparent;border:0;border-top:1px solid var(--border);border-radius:0;}
   .head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:var(--space-1) var(--space-4);margin-bottom:var(--space-3);}
   h2{font-size: var(--text-section);font-weight: var(--weight-semibold);}h3{font-weight: var(--weight-semibold);overflow-wrap:anywhere;}
@@ -130,7 +130,7 @@
   ol{display:grid;gap:var(--space-4);margin-top:var(--space-4);}ol>li{border-top:1px solid var(--border);padding-top:var(--space-4);min-width:0;}
   dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,7rem),1fr));gap:var(--space-3);margin-top:var(--space-3);}dt{font-size: var(--text-caption);color:var(--muted-foreground);}dd{font-weight: var(--weight-bold);}
   .state{font-size: var(--text-small);color:var(--muted-foreground);margin-top:var(--space-2);}
-  .warnings{margin-top:var(--space-3);padding:var(--space-3);color:var(--warning);background:var(--warning-soft);border-radius:var(--radius-control);font-size: var(--text-small);}
+  .warnings{margin-top:var(--space-3);padding:var(--space-3);color:var(--warning);background:var(--warning-soft);border-radius:var(--radius-well);font-size: var(--text-small);}
   :global(.editorial-page) .warnings{border-left:3px solid var(--warning);border-radius:0;color:var(--foreground);}
   .error{color:var(--error);overflow-wrap:anywhere;}
   @media(max-width:639px){.mifitness-import{padding:var(--space-3) var(--space-4);}:global(.editorial-page) .mifitness-import{padding:var(--space-4) 0 0;}}

@@ -443,7 +443,7 @@
     gap: var(--space-3);
     padding: var(--space-4);
     border: 1px solid var(--border);
-    border-radius: var(--radius-sheet);
+    border-radius: var(--radius-well);
     background: var(--paper, var(--surface));
   }
   .fill-match-reason {
@@ -457,7 +457,7 @@
     margin: 0;
     padding: var(--space-3);
     border: 1px solid var(--border);
-    border-radius: var(--radius-sheet);
+    border-radius: var(--radius-well);
   }
   .fill-candidates legend {
     font-size: var(--text-caption);

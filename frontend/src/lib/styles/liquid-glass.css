@@ -318,6 +318,7 @@
     button.bg-primary,
     button.save,
     button.apply-button,
+    button.delete-confirm,
     .mode-switch,
     .mode-switch button:not(.rn-menu-option):not(.rn-select-toggle)
   ):where(:not(.editorial-page *), [data-glass-overlay] *) {

@@ -858,7 +858,7 @@
       display: block;
       width: min(100%, 1.625rem);
       height: 0.5625rem;
-      border-radius: 2px;
+      border-radius: var(--radius-mark);
       background: var(--primary);
       opacity: 0.85;
     }

@@ -533,7 +533,7 @@
     aspect-ratio: 1;
     width: 100%;
     max-width: 1.25rem;
-    border-radius: 2px;
+    border-radius: var(--radius-mark);
     background: var(--primary);
   }
   .dot[data-level='0'] {

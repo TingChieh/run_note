@@ -552,6 +552,7 @@
 </div>
 
 <dialog
+  class="app-dialog"
   bind:this={editor}
   data-glass-overlay
   aria-labelledby="user-editor-title"
@@ -616,13 +617,15 @@
       >{/if}
     {#if dialogError}<FeedbackState kind="error" title={dialogError} />{/if}
     <div class="dialog-actions">
-      <button type="submit" class="rounded bg-primary px-4 py-2 text-primary-foreground" disabled={busy}
+      <button type="button" class="button-secondary" disabled={busy} onclick={() => editor.close()}>取消</button>
+      <button type="submit" class="button-primary" disabled={busy}
         >{busy ? '保存中…' : mode === 'create' ? '创建用户' : '保存资料'}</button
-      ><button type="button" class="button-secondary" disabled={busy} onclick={() => editor.close()}>取消</button>
+      >
     </div>
   </form>
 </dialog>
 <dialog
+  class="app-dialog"
   bind:this={confirmation}
   data-glass-overlay
   aria-labelledby="user-confirm-title"
@@ -688,13 +691,15 @@
       </p>{/if}
     {#if dialogError}<FeedbackState kind="error" title={dialogError} />{/if}
     <div class="dialog-actions">
-      <button type="submit" class="delete-confirm rounded bg-primary px-4 py-2 text-primary-foreground" disabled={busy}
+      <button type="button" class="button-secondary" disabled={busy} onclick={() => confirmation.close()}>取消</button>
+      <button type="submit" class="delete-confirm" disabled={busy}
         >{busy ? '处理中…' : action === 'password' ? '确认重置密码' : '确认操作'}</button
-      ><button type="button" class="button-secondary" disabled={busy} onclick={() => confirmation.close()}>取消</button>
+      >
     </div>
   </form>
 </dialog>
 <dialog
+  class="app-dialog"
   bind:this={deletion}
   data-glass-overlay
   aria-labelledby="user-delete-title"
@@ -720,9 +725,10 @@
     <label>输入“删除”以确认<input class="text-field" autocomplete="off" bind:value={removal} disabled={busy} /></label>
     {#if dialogError}<FeedbackState kind="error" title={dialogError} />{/if}
     <div class="dialog-actions">
-      <button type="submit" class="delete-confirm delete-submit" disabled={busy || removal !== '删除'}
+      <button type="button" class="button-secondary" disabled={busy} onclick={() => deletion.close()}>取消</button>
+      <button type="submit" class="delete-confirm" disabled={busy || removal !== '删除'}
         >{busy ? '删除中…' : '永久删除'}</button
-      ><button type="button" class="button-secondary" disabled={busy} onclick={() => deletion.close()}>取消</button>
+      >
     </div>
   </form>
 </dialog>
@@ -957,20 +963,7 @@
     }
   }
   dialog {
-    margin: auto;
     width: min(36rem, calc(100vw - var(--space-8)));
-    max-height: calc(100dvh - var(--space-8));
-    overflow-y: auto;
-    border: 1px solid var(--receipt-edge);
-    border-top: 1px solid var(--border);
-    border-radius: var(--radius-card);
-    padding: var(--space-6);
-    color: var(--foreground);
-    background: var(--paper);
-    box-shadow: var(--shadow-popover);
-  }
-  dialog::backdrop {
-    background: var(--surface-backdrop);
   }
   dialog .text-field {
     min-height: 2.75rem;
@@ -1015,9 +1008,7 @@
     color: var(--foreground);
   }
   .dialog-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-3);
+    margin-top: 0;
   }
   .dialog-actions :is(button, a) {
     min-width: 2.75rem;
@@ -1065,9 +1056,8 @@
     gap: var(--space-3);
     padding: var(--space-3) var(--space-4);
     margin-bottom: var(--space-4);
-    border: 1px solid var(--control-border);
-    border-left: 3px solid var(--primary);
-    border-radius: var(--radius-sheet);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-well);
     background: var(--receipt-well);
   }
   .selected-count {
@@ -1079,8 +1069,7 @@
     font-weight: var(--weight-semibold);
     font-variant-numeric: tabular-nums;
   }
-  .delete-button,
-  .delete-submit {
+  .delete-button {
     min-height: 2.75rem;
     padding: 0.5rem 0.875rem;
     border-radius: var(--radius-control);
@@ -1090,7 +1079,6 @@
     border: 1px solid var(--error-border);
     background: var(--error-soft);
   }
-  .delete-submit:disabled,
   .delete-button:disabled {
     opacity: 0.5;
   }

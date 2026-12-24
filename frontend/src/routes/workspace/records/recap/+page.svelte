@@ -842,7 +842,7 @@
     min-height: 2.75rem;
     padding: var(--space-1) 0;
     border: 0;
-    border-radius: var(--radius-sheet);
+    border-radius: var(--radius-control);
     background: transparent;
     color: var(--foreground);
     cursor: pointer;
@@ -869,7 +869,7 @@
     display: block;
     width: min(100%, 2.5rem);
     height: 0.625rem;
-    border-radius: 2px;
+    border-radius: var(--radius-mark);
     background: var(--primary);
     opacity: 0.85;
   }

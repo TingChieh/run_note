@@ -341,7 +341,7 @@
     min-height: 2.75rem;
     padding: var(--space-2);
     border: 1px solid var(--border);
-    border-radius: var(--radius-sheet);
+    border-radius: var(--radius-control);
     background: var(--receipt-well);
     color: var(--foreground);
     font-variant-numeric: tabular-nums;
@@ -528,7 +528,7 @@
   .pace-single {
     padding: var(--space-4);
     border: 1px solid var(--border);
-    border-radius: var(--radius-sheet);
+    border-radius: var(--radius-well);
     background: var(--paper);
     font-variant-numeric: tabular-nums;
   }

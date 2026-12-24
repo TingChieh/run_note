@@ -3989,7 +3989,7 @@
     display: grid;
     place-items: center;
     border: 2px solid currentColor;
-    border-radius: 0.875rem;
+    border-radius: var(--radius-control);
     background: transparent;
     color: inherit;
   }
@@ -4102,7 +4102,7 @@
     min-height: 4.75rem;
     padding: 0 var(--space-4);
     border: 0;
-    border-radius: 1rem;
+    border-radius: var(--radius-control);
     background: var(--rec-ink);
     color: var(--rec-bg);
     font-size: var(--text-rec-action);
@@ -4120,7 +4120,7 @@
     min-height: 3.75rem;
     padding: 0 var(--space-4);
     border: 2px solid currentColor;
-    border-radius: 1rem;
+    border-radius: var(--radius-control);
     background: transparent;
     color: inherit;
     font-size: var(--text-body);

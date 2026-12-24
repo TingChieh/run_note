@@ -1387,7 +1387,7 @@
 
   <dialog
     bind:this={historyDialog}
-    class="sheet-dialog"
+    class="app-dialog"
     data-glass-overlay
     aria-labelledby="mobile-history-title"
     onclose={() => {
@@ -1407,7 +1407,7 @@
 
   <dialog
     bind:this={consentDialog}
-    class="sheet-dialog consent-dialog"
+    class="app-dialog consent-dialog"
     data-glass-overlay
     aria-labelledby="consent-dialog-title"
     onclose={() => {
@@ -1782,7 +1782,7 @@
     max-width: min(44rem, 100%);
     padding: var(--space-3) var(--space-4);
     border-right: 3px solid var(--primary);
-    border-radius: var(--radius-sheet);
+    border-radius: 0;
     background: var(--receipt-well);
     color: var(--foreground);
     font-size: var(--text-body);
@@ -1947,19 +1947,6 @@
     color: var(--error);
   }
 
-  .sheet-dialog {
-    width: min(32rem, calc(100vw - 2rem));
-    max-height: calc(100dvh - 3rem);
-    margin: auto;
-    padding: var(--space-4);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-control);
-    background: var(--surface);
-    color: var(--foreground);
-  }
-  .sheet-dialog::backdrop {
-    background: var(--surface-backdrop);
-  }
   .consent-dialog {
     width: min(46rem, calc(100vw - 2rem));
   }

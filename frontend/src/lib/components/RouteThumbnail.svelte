@@ -170,7 +170,7 @@
     display: grid;
     place-items: center;
     background: var(--route-thumbnail);
-    border-radius: 1rem;
+    border-radius: var(--radius-well);
     color: var(--primary);
   }
   .route-watermark {
@@ -218,7 +218,7 @@
   .compact {
     width: 104px;
     aspect-ratio: 4/3;
-    border-radius: 0.625rem;
+    border-radius: var(--radius-control);
   }
   .compact .route-watermark {
     display: none;

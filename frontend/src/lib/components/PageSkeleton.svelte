@@ -14,7 +14,7 @@
 
 <style>
   .skeleton-layout { display: grid; gap: var(--space-4); }
-  .skeleton-block { background: var(--muted); border-radius: var(--radius-control); animation: skeleton-breathe 1.5s ease-in-out infinite alternate; }
+  .skeleton-block { background: var(--muted); border-radius: var(--radius-well); animation: skeleton-breathe 1.5s ease-in-out infinite alternate; }
   .skeleton-title { width: 35%; height: var(--space-8); }
   .skeleton-description { width: 60%; height: var(--space-4); }
   .skeleton-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); margin-top: var(--space-2); }

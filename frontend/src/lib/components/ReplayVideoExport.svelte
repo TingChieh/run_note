@@ -367,7 +367,7 @@
   /* A brief tint when the panel opens, so choosing 导出视频 visibly lands somewhere. */
   .video-export {
     animation: video-export-arrive 1.2s ease-out;
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-well);
   }
   @keyframes video-export-arrive {
     from {
@@ -381,12 +381,12 @@
     gap: var(--space-4);
     padding: var(--space-4);
     border: 1px solid var(--border);
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-well);
   }
   .video-preview {
     max-width: 100%;
     height: auto;
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-well);
     background: var(--muted);
   }
   .video-progress-body {
@@ -448,7 +448,7 @@
     gap: var(--space-4);
     padding: var(--space-4);
     border: 1px solid var(--border);
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-well);
   }
   .video-result-body {
     flex: 1 1 16rem;
@@ -463,7 +463,7 @@
     display: block;
     max-width: 100%;
     max-height: min(24rem, 50dvh);
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-well);
     background: var(--muted);
   }
 </style>

@@ -85,7 +85,7 @@
 <style>
   .anchored-anchor { display: inline-flex; }
   .anchored.inline .anchored-anchor { display: none; }
-  .anchored-trigger { width: 2.75rem; height: 2.75rem; padding: 0; border-radius: var(--radius-pill); }
+  .anchored-trigger { width: 2.75rem; height: 2.75rem; padding: 0; border-radius: var(--radius-control); }
   .anchored-trigger.text { width: auto; padding: 0.5rem 0.875rem; border-radius: var(--radius-control); }
   .anchored-panel { width: 20rem; max-width: calc(100vw - var(--space-8)); max-height: calc(100dvh - var(--space-6)); }
   .anchored.inline .anchored-panel { width: auto; max-width: none; max-height: none; }

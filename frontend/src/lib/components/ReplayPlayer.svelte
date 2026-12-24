@@ -284,7 +284,7 @@
     position: relative;
     overflow: hidden;
     border: 1px solid var(--border);
-    border-radius: var(--radius-card);
+    border-radius: var(--radius-well);
   }
   .replay-map {
     height: clamp(16rem, 52dvh, 34rem);
@@ -299,7 +299,7 @@
     position: absolute;
     inset: 3.5rem var(--space-4) auto;
     background: var(--surface);
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-well);
   }
   .replay-map :global(.replay-runner) {
     width: 1.125rem;
@@ -318,7 +318,7 @@
     min-width: 0;
     padding: var(--space-2) var(--space-3);
     border: 1px solid var(--border);
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-well);
   }
   .replay-readout dt {
     color: var(--muted-foreground);

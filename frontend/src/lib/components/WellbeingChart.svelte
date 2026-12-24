@@ -123,7 +123,7 @@
     padding: var(--space-6);
     border: 1px solid var(--receipt-edge);
     border-top: 1px solid var(--border);
-    border-radius: 0 0 var(--radius-sheet) var(--radius-sheet);
+    border-radius: var(--radius-well);
     background: transparent;
   }
   h3 {
@@ -156,7 +156,7 @@
     margin-top: var(--space-4);
     padding: var(--space-4);
     border: 1px dashed var(--border);
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-well);
     color: var(--muted-foreground);
     font-size: var(--text-small);
   }

@@ -950,14 +950,14 @@
     position: relative;
     min-height: clamp(22rem, 52vh, 34rem);
     overflow: hidden;
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-well);
     border: 1px solid var(--border);
     background: var(--muted);
   }
   /* Editorial Receipt sheet appearance (brand.md §5, W-17): 4px fine frame, 620px desktop stage. */
   .map.sheet {
     min-height: clamp(24rem, 62vh, 38.75rem);
-    border-radius: var(--radius-sheet);
+    border-radius: var(--radius-well);
   }
   .map:focus-visible {
     outline: 2px solid var(--ring);
@@ -1000,7 +1000,7 @@
     position: absolute;
     transform: translate(-50%, -50%);
     padding: 0.125rem 0.45rem;
-    border-radius: var(--radius-field);
+    border-radius: var(--radius-tag);
     border: 1px solid var(--border);
     background: color-mix(in srgb, var(--surface) 92%, transparent);
     color: var(--foreground);
@@ -1032,7 +1032,7 @@
     gap: 0.125rem;
     max-width: 13.5rem;
     padding: var(--space-2) var(--space-3);
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-well);
     border: 1px solid var(--border);
     background: var(--surface);
     color: var(--foreground);
@@ -1056,7 +1056,7 @@
     justify-content: space-between;
     gap: var(--space-2);
     padding: var(--space-2) var(--space-3);
-    border-radius: var(--radius-control);
+    border-radius: var(--radius-well);
     border: 1px solid var(--border);
     background: var(--surface);
     box-shadow: var(--shadow-popover);
@@ -1154,13 +1154,6 @@
     height: 0.8rem;
     background: var(--primary);
   }
-  .map.sheet .map-label {
-    border-radius: var(--radius-sheet);
-  }
-  .map.sheet .hover-card,
-  .map.sheet .tap-bar {
-    border-radius: var(--radius-sheet);
-  }
   .swatch {
     display: inline-grid;
     grid-template-columns: repeat(4, 1fr);
@@ -1168,7 +1161,7 @@
     height: 0.65rem;
     overflow: hidden;
     border: 1px solid var(--receipt-edge);
-    border-radius: 2px;
+    border-radius: var(--radius-mark);
     vertical-align: middle;
   }
   .swatch i:nth-child(1) {

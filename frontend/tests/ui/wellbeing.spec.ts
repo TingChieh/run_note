@@ -1842,8 +1842,8 @@ test('several days can be back-filled at once, and repeating it adds nothing', a
   await card.getByRole('button', { name: '补录 示例药物 多天记录' }).click();
   const panel = meds.getByTestId('wellbeing-panel-batch');
   const yesterday = addDays(today(), -1);
-  await panel.getByLabel('开始日期').fill(addDays(today(), -3));
-  await panel.getByLabel('结束日期').fill(yesterday);
+  await panel.getByLabel('开始日期', { exact: true }).fill(addDays(today(), -3));
+  await panel.getByLabel('结束日期', { exact: true }).fill(yesterday);
   await expect(panel.getByTestId('wellbeing-batch-preview')).toContainText('将生成最多 6 条（3 天 × 2 次）');
   await panel.getByRole('button', { name: '加时间点' }).click();
   await expect(panel.getByTestId('wellbeing-batch-preview')).toContainText('9 条（3 天 × 3 次）');
@@ -1859,8 +1859,8 @@ test('several days can be back-filled at once, and repeating it adds nothing', a
   await expect(paceDetails).toContainText('共 6 颗 ÷ 3 天 = 每天 2 颗');
   // The same request again is a no-op.
   await card.getByRole('button', { name: '补录 示例药物 多天记录' }).click();
-  await panel.getByLabel('开始日期').fill(addDays(today(), -3));
-  await panel.getByLabel('结束日期').fill(yesterday);
+  await panel.getByLabel('开始日期', { exact: true }).fill(addDays(today(), -3));
+  await panel.getByLabel('结束日期', { exact: true }).fill(yesterday);
   await panel.getByRole('button', { name: '生成记录' }).click();
   await expect(page.getByTestId('wellbeing-med-notice')).toContainText('已补录 0 条，6 条已存在已跳过');
   await expect(card.getByTestId('wellbeing-stock')).toContainText('共 22 颗');

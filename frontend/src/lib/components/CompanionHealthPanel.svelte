@@ -996,6 +996,7 @@
 </section>
 
 <dialog
+  class="app-dialog"
   bind:this={deleteDialog}
   data-glass-overlay
   aria-labelledby="delete-health-sync-title"
@@ -1013,7 +1014,7 @@
   {#if deleteError}
     <div class="mt-3"><FeedbackState kind="error" title={deleteError} /></div>
   {/if}
-  <div class="dialog-buttons">
+  <div class="dialog-actions">
     <button type="button" class="button-secondary" disabled={deleteBusy} onclick={() => deleteDialog?.close()}>
       取消
     </button>
@@ -1086,7 +1087,7 @@
     display: flex;
     gap: 2px;
     height: 0.75rem;
-    border-radius: var(--radius-sheet);
+    border-radius: var(--radius-mark);
     overflow: hidden;
     background: var(--muted);
   }
@@ -1168,7 +1169,7 @@
     gap: var(--space-2);
     padding: var(--space-3);
     border: 1px solid var(--border);
-    border-radius: var(--radius-sheet);
+    border-radius: var(--radius-well);
     background: var(--receipt-well);
   }
   .tz-conflict-title {
@@ -1193,41 +1194,5 @@
     border-top: 1px solid var(--border);
     font-size: var(--text-small);
     font-variant-numeric: tabular-nums;
-  }
-  dialog {
-    margin: auto;
-    width: min(28rem, calc(100% - 2rem));
-    max-height: calc(100svh - 2rem);
-    overflow-y: auto;
-    padding: var(--space-6);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-card);
-    background: var(--surface);
-    color: var(--foreground);
-  }
-  dialog::backdrop {
-    background: var(--surface-backdrop);
-  }
-  dialog h2 {
-    margin: 0;
-    font-size: var(--text-section);
-    font-weight: var(--weight-semibold);
-  }
-  .dialog-buttons {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: flex-end;
-    gap: var(--space-2);
-    margin-top: var(--space-6);
-  }
-  .delete-confirm {
-    min-height: 2.75rem;
-    padding: 0.625rem 1rem;
-    border-radius: var(--radius-control);
-    background: var(--error);
-    color: white;
-    font-size: var(--text-small);
-    font-weight: var(--weight-semibold);
   }
 </style>

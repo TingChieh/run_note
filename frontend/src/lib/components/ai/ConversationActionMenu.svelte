@@ -333,7 +333,7 @@
     min-height: 2.75rem;
     padding: 0;
     border: 0;
-    border-radius: var(--radius-pill);
+    border-radius: var(--radius-control);
     background: transparent;
     color: var(--muted-foreground);
     cursor: pointer;

@@ -545,7 +545,7 @@
   .privacy-link:focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 3px;
-    border-radius: var(--radius-sheet);
+    border-radius: var(--radius-tag);
   }
   .privacy-ledger-link {
     display: inline-block;

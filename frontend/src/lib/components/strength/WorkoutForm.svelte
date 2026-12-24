@@ -781,13 +781,17 @@
       </div>
     </form>
 
-    <dialog bind:this={removeDialog} aria-labelledby={uid + '-remove-title'} onclose={() => (removal = null)}>
+    <dialog
+      class="app-dialog"
+      data-glass-overlay
+      bind:this={removeDialog}
+      aria-labelledby={uid + '-remove-title'} onclose={() => (removal = null)}>
       <h2 id={uid + '-remove-title'} class="text-xl font-semibold">{removal?.title}</h2>
       <p class="mt-2 text-muted-foreground">将删除 {removal?.count} 组已完成的记录。</p>
-      <div class="mt-4 flex flex-wrap justify-end gap-2">
+      <div class="dialog-actions">
         <button class="button-secondary min-h-11" type="button" onclick={() => removeDialog.close()}>取消</button>
         <button
-          class="button-primary min-h-11"
+          class="delete-confirm"
           type="button"
           onclick={() => {
             removeDialog.close();
@@ -798,6 +802,8 @@
     </dialog>
 
     <dialog
+      class="app-dialog"
+      data-glass-overlay
       bind:this={replaceDialog}
       aria-labelledby="template-replace-title"
       onclose={() => {
@@ -808,7 +814,7 @@
     >
       <h2 class="text-xl font-semibold" id="template-replace-title">改用模板“{pendingTemplate?.name}”？</h2>
       <p class="mt-2 text-muted-foreground">当前已填写或打勾的组会被该模板替换。</p>
-      <div class="mt-4 flex flex-wrap justify-end gap-2">
+      <div class="dialog-actions">
         <button class="button-secondary min-h-11" type="button" onclick={() => replaceDialog.close()}>取消</button>
         <button
           class="button-primary min-h-11"
@@ -1128,17 +1134,5 @@
     .totals {
       flex-basis: 100%;
     }
-  }
-  dialog {
-    margin: auto;
-    width: min(28rem, calc(100vw - var(--space-8)));
-    padding: var(--space-6);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-card);
-    background: var(--surface);
-    color: var(--foreground);
-  }
-  dialog::backdrop {
-    background: var(--surface-backdrop);
   }
 </style>
