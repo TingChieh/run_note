@@ -195,6 +195,35 @@
     if (mapReady) sceneHandle?.syncSelection();
   });
 
+  // The country row scrolls sideways once the names no longer fit: keep the chosen one in sight without moving the page.
+  let countryTabs = $state<HTMLDivElement>();
+  let countryOverflow = $state<'start' | 'end' | 'both'>();
+
+  function measureCountryTabs() {
+    if (!countryTabs) return;
+    const before = countryTabs.scrollLeft > 1;
+    const after = countryTabs.scrollLeft + countryTabs.clientWidth < countryTabs.scrollWidth - 1;
+    countryOverflow = before && after ? 'both' : before ? 'start' : after ? 'end' : undefined;
+  }
+
+  $effect(() => {
+    void selectedCountryCode;
+    void data;
+    const tab = countryTabs?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (!countryTabs || !tab) return;
+    const rail = countryTabs.getBoundingClientRect();
+    const box = tab.getBoundingClientRect();
+    countryTabs.scrollLeft += box.left - rail.left - (rail.width - box.width) / 2;
+    measureCountryTabs();
+  });
+
+  $effect(() => {
+    if (!countryTabs) return;
+    const observer = new ResizeObserver(measureCountryTabs);
+    observer.observe(countryTabs);
+    return () => observer.disconnect();
+  });
+
   let cityBoundsLookup = new Map<string, GeoBounds>();
 
   function regionFocusBounds(region: GlobalFootprintRegion): GeoBounds {
@@ -260,7 +289,8 @@
   function horizontalWheel(event: WheelEvent) {
     if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
     const rail = event.currentTarget as HTMLDivElement;
-    if (rail.scrollWidth <= rail.clientWidth) return;
+    // At either end the wheel goes back to scrolling the page.
+    if (event.deltaY < 0 ? rail.scrollLeft <= 0 : rail.scrollLeft + rail.clientWidth >= rail.scrollWidth - 1) return;
     event.preventDefault();
     rail.scrollLeft += event.deltaY;
   }
@@ -1903,15 +1933,21 @@
     {#if data.countries.length}
       <div class="nav-block">
         {#if data.countries.length > 1}
-          <div class="country-scroll" onwheel={horizontalWheel}>
-            <div class="mode-switch compact-switch" role="group" aria-label="已点亮国家或地区">
-              {#each data.countries as country}<button
-                  type="button"
-                  aria-pressed={selectedCountry?.code === country.code}
-                  onclick={() => selectCountry(country)}
-                  >{country.name} <span class="tab-count">{country.region_count}</span></button
-                >{/each}
-            </div>
+          <div
+            bind:this={countryTabs}
+            class="underline-tabs country-tabs"
+            role="group"
+            aria-label="已点亮国家或地区"
+            data-more={countryOverflow}
+            onwheel={horizontalWheel}
+            onscroll={measureCountryTabs}
+          >
+            {#each data.countries as country}<button
+                type="button"
+                aria-pressed={selectedCountry?.code === country.code}
+                onclick={() => selectCountry(country)}
+                >{country.name} <span class="tab-count">{country.region_count}</span></button
+              >{/each}
           </div>
         {/if}
 
@@ -2126,12 +2162,32 @@
     gap: var(--space-2);
     padding-top: var(--space-3);
   }
-  /* Room inside the scroller for the switch's glass rim and shadow, which draw past its box; the negative
-     margin keeps the layout where it was. */
-  .country-scroll {
+  /* One line however many countries there are; a faded edge says the row goes on. */
+  .country-tabs {
+    --fade-start: 0px;
+    --fade-end: 0px;
+    flex-wrap: nowrap;
     overflow-x: auto;
-    padding: 0.75rem;
-    margin: -0.75rem;
+    scrollbar-width: none;
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      #000 var(--fade-start),
+      #000 calc(100% - var(--fade-end)),
+      transparent
+    );
+  }
+  .country-tabs:is([data-more='start'], [data-more='both']) {
+    --fade-start: 2rem;
+  }
+  .country-tabs:is([data-more='end'], [data-more='both']) {
+    --fade-end: 2rem;
+  }
+  .country-tabs > button {
+    flex-shrink: 0;
+  }
+  .country-tabs > button:focus-visible {
+    outline-offset: -2px;
   }
   .tab-count {
     font-size: var(--text-caption);

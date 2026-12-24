@@ -39,6 +39,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Web activity detail on phones** no longer shows the footprint card deck, nor loads the list behind it.
 
 ### Fixed
+- **Web footprint map** keeps the country names on one line. With many countries they were squeezed into two or three lines each; the row now scrolls sideways and shows the chosen country.
 - **Web wellbeing and device-health notes** no longer claim nothing is sent to the AI assistant; the guide states what is sent after consent.
 - **Web privacy policy** now says that, after consent, assistant questions may use daily health totals, strength training and wellbeing ratings, sleep, symptoms and medicine counts. It previously said wellbeing and health data were never sent. Effective 2026-12-24.
 - **Web records on phones** no longer show a stray dashed line down the left edge of the 10K and total panels.
