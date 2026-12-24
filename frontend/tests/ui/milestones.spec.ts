@@ -420,6 +420,97 @@ for (const area of ['overview', 'sidebar'] as const) {
   });
 }
 
+const MANY_COUNTRIES = ['越南', '柬埔寨', '马来西亚', '泰国', '印度尼西亚', '老挝', '菲律宾', '新加坡'].map(
+  (name, i) => {
+    const center = [100 + i * 3, 5 + i],
+      bounds = [center[0] - 1, center[1] - 1, center[0] + 1, center[1] + 1];
+    const place = { name: `${name}城`, short_name: `${name}城`, activity_count: 1, distance_m: 5200 };
+    return {
+      code: `X${String.fromCharCode(65 + i)}A`,
+      name,
+      activity_count: 1,
+      distance_m: 5200,
+      region_count: 1,
+      city_count: 1,
+      bounds,
+      regions: [
+        {
+          ...place,
+          code: `X${i}-01`,
+          bounds,
+          center,
+          cities: [{ ...place, code: `GN-${i}`, lon: center[0], lat: center[1] }],
+        },
+      ],
+    };
+  },
+);
+
+for (const [width, height, scheme] of [
+  [1440, 900, 'light'],
+  [768, 1024, 'dark'],
+  [390, 844, 'light'],
+  [320, 568, 'dark'],
+] as const) {
+  test(`many countries stay on one line and the chosen one is in sight at ${width}px (${scheme})`, async ({
+    page,
+  }, info) => {
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ colorScheme: scheme });
+    await installMilestones(page);
+    await page.route('**/api/v1/showcase/footprints/global**', (route) =>
+      route.fulfill({
+        json: {
+          data: {
+            year: null,
+            activity_count: 8,
+            located_activity_count: 8,
+            region_count: 8,
+            city_count: 8,
+            countries: MANY_COUNTRIES,
+            region_features: { type: 'FeatureCollection', features: [] },
+          },
+        },
+      }),
+    );
+    await loginRunner(page);
+    await page.goto('/');
+    const rail = page.getByRole('region', { name: '足迹地图' }).getByRole('group', { name: '已点亮国家或地区' });
+    await expect(rail.getByRole('button')).toHaveCount(MANY_COUNTRIES.length);
+    const boxes = await rail.getByRole('button').evaluateAll((all) =>
+      all.map((button) => {
+        const range = document.createRange();
+        range.selectNodeContents(button);
+        const middles = [...range.getClientRects()].map((rect) => (rect.top + rect.bottom) / 2);
+        return {
+          height: button.getBoundingClientRect().height,
+          top: button.getBoundingClientRect().top,
+          spread: Math.max(...middles) - Math.min(...middles),
+        };
+      }),
+    );
+    expect(new Set(boxes.map((box) => box.top)).size).toBe(1);
+    for (const box of boxes) {
+      expect(box.height).toBe(44);
+      expect(box.spread, 'name and count share one line').toBeLessThan(6);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    const scroller = rail.locator('xpath=ancestor-or-self::*[contains(@class,"country-tabs")][1]');
+    if (width < 768) await expect(scroller).toHaveAttribute('data-more', 'end');
+    await rail.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath(`countries-${width}.png`) });
+
+    const pageTop = await page.evaluate(() => scrollY);
+    await rail.getByRole('button', { name: /新加坡/ }).evaluate((button: HTMLButtonElement) => button.click());
+    const last = rail.getByRole('button', { name: /新加坡/ });
+    await expect(last).toHaveAttribute('aria-pressed', 'true');
+    await expect(last).toBeInViewport({ ratio: 0.99 });
+    expect(await page.evaluate(() => scrollY)).toBe(pageTop);
+    if (width < 768) await expect(scroller).toHaveAttribute('data-more', 'start');
+    await page.screenshot({ path: info.outputPath(`countries-${width}-last.png`) });
+  });
+}
+
 test('home has real period goals, streaks, province lighting and a private wall preview', async ({ page }) => {
   await installMilestones(page);
   await loginRunner(page);
