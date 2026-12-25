@@ -5,10 +5,11 @@
   import '../app.css';
   import type { Component, Snippet } from 'svelte';
   import { onMount } from 'svelte';
-  import { beforeNavigate } from '$app/navigation';
+  import { afterNavigate, beforeNavigate } from '$app/navigation';
   import { navigating, page } from '$app/state';
   import AppNavigation from '#lib/components/AppNavigation.svelte';
   import { isRecordingRoute } from '#lib/navigation.ts';
+  import { pageView, reportPageView } from '#lib/analytics.ts';
   import PageHeader from '#lib/components/PageHeader.svelte';
   import PerforatedDivider from '#lib/components/PerforatedDivider.svelte';
   import ReceiptSurface from '#lib/components/ReceiptSurface.svelte';
@@ -253,6 +254,13 @@
       window.removeEventListener('runnote-shoes-changed', invalidateShoeBadge);
     };
   });
+  afterNavigate(({ from, to, type }) => {
+    const analytics = page.data.analytics;
+    if (!analytics || isCapacitorNative() || (from && from.url.pathname === to?.url.pathname)) return;
+    const view = pageView(to?.route.id ?? null, type === 'enter' ? document.referrer : '', location.origin);
+    if (view) void reportPageView(analytics, view);
+  });
+
   beforeNavigate((navigation) => {
     publicMenuOpen = false;
     shallowNavigation = navigation.shallow;

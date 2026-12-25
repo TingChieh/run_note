@@ -10,7 +10,7 @@
   const CONTACT_EMAIL = 'tingchieh77@outlook.com';
   const DELETION_SUBJECT = 'RunNote 账号删除请求';
   const DELETION_MAILTO = `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(DELETION_SUBJECT)}`;
-  const EFFECTIVE_DATE = '2026-12-24';
+  const EFFECTIVE_DATE = '2026-12-25';
 </script>
 
 <svelte:head>
@@ -165,6 +165,19 @@
               为支持离线浏览与增量同步，客户端会在本机 IndexedDB
               中按账号隔离缓存只读数据汇总、活动记录与足迹元数据（不缓存令牌、Cookie、原始 GPX/TCX
               文件、离线地图瓦片或身心健康日记）。退出登录、会话失效或切换账号时自动清除。
+            </li>
+          </ul>
+        </div>
+
+        <div class="privacy-subsection">
+          <h3>5. 访客访问统计</h3>
+          <ul class="privacy-list">
+            <li>
+              站点启用访问统计时，仅对<strong>未登录访客</strong
+              >记录访问的页面类型、来源网站、浏览器、操作系统、设备类型、屏幕尺寸、语言，以及由 IP
+              推算的国家/地区与城市。统计程序由运营方自行部署，不使用 Cookie，不保存 IP
+              地址，也不记录完整网址、分享链接令牌、用户名、活动 ID
+              或页面标题。登录后不统计；浏览器开启“请勿跟踪”时也不统计。
             </li>
           </ul>
         </div>

@@ -257,10 +257,11 @@ test('/privacy Receipt-first 纸面结构、票头、撕裂线、印章、对比
   await expect(receipt.locator('.perforated-divider.is-notched')).toHaveCount(1);
   await expect(page.getByTestId('privacy-colophon')).toBeVisible();
   await expect(receipt.locator('.receipt-stamp')).toHaveCount(2);
-  await expect(receipt.locator('.receipt-stamp').nth(0)).toHaveText('生效日期：2026-12-24');
+  await expect(receipt.locator('.receipt-stamp').nth(0)).toHaveText('生效日期：2026-12-25');
   await expect(receipt.locator('.receipt-stamp').nth(1)).toHaveText('邮件核验处理');
   // The assistant reads wellbeing and daily health after consent, so the policy must not deny it.
   await expect(receipt).toContainText('备注、剂量与服用时间不会发送');
+  await expect(receipt).toContainText('仅对未登录访客记录访问的页面类型');
   await expect(receipt).toContainText('撤回后不再发送');
   await expect(receipt).not.toContainText('永不进入');
 

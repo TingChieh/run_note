@@ -16,6 +16,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- **Web visitor statistics** (optional, off by default): set `ANALYTICS_SCRIPT_URL` and `ANALYTICS_WEBSITE_ID` in the frontend environment to report page views to a self-hosted Umami. Only signed-out visitors are counted, and only the route template is sent, never the address, title or any ID. The privacy page describes it.
 - **Web 数据说明 page** at `/guide` (also under `/workspace` and `/p/{username}`). How figures are counted, how maps work, and who sees what now live in one place; pages link to the matching section.
 
 ### Changed
